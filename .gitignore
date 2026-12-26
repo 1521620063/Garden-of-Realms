@@ -1,0 +1,17 @@
+# Unreal Engine generated files
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/Plugins/**/Binaries/
+/Plugins/**/Intermediate/
+
+# Local editor and IDE files
+/.codex/
+/.vs/
+/.idea/
+*.sln
+*.slnx
+*.suo
+*.user
+*.VC.db
