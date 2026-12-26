@@ -1,0 +1,61 @@
+TechnologyId,CivilizationId,NameZh,Branch,Tier,LabId,PriorId,Cost,Seconds,EffectZh,IconKey
+FED_T01,FED,智能装卸,经济,1,FED_B06,-,250,20,空载采晶车速度提高 15%,FED_T01_Icon
+FED_T02,FED,复合晶仓,经济,2,FED_B06,FED_T01,550,35,单次运输上限增加 20 庭晶,FED_T02_Icon
+FED_T03,FED,精密萃取,经济,3,FED_B06,FED_T02,950,55,精炼站卸货时间缩短至 1 秒,FED_T03_Icon
+FED_T04,FED,脉冲增压,军事,1,FED_B06,-,250,20,U03 连续射击时第二发起伤害提高 12%，换目标重置,FED_T04_Icon
+FED_T05,FED,磁轨校准,军事,2,FED_B06,FED_T04,550,35,U06 对重甲伤害提高 15%,FED_T05_Icon
+FED_T06,FED,量子火控,军事,3,FED_B06,FED_T05,950,55,U11 和 U14 射程增加 3 米,FED_T06_Icon
+FED_T07,FED,陶瓷衬板,防御,1,FED_B06,-,250,20,U03–05 最大生命增加 10%,FED_T07_Icon
+FED_T08,FED,复合堡垒,防御,2,FED_B06,FED_T07,550,35,B02 和 B07 最大生命增加 25%,FED_T08_Icon
+FED_T09,FED,天盾网格,防御,3,FED_B06,FED_T08,950,55,B09 射程增加 4 米,FED_T09_Icon
+FED_T10,FED,电流整流,文明,1,FED_B06,-,250,20,B04 调度冷却缩短至 4 秒,FED_T10_Icon
+FED_T11,FED,双线排产,文明,2,FED_B06,FED_T10,550,35,B07 切换生产线缩短至 3 秒,FED_T11_Icon
+FED_T12,FED,轨道校时,文明,3,FED_B06,FED_T11,950,55,轨道天基打击的充能时间减至 165 秒,FED_T12_Icon
+ARC_T01,ARC,引晶咒,经济,1,ARC_B06,-,250,20,U01 装载时间减少 1 秒,ARC_T01_Icon
+ARC_T02,ARC,无重晶匣,经济,2,ARC_B06,ARC_T01,550,35,U01 满载时速度提升 20%,ARC_T02_Icon
+ARC_T03,ARC,星象炼金,经济,3,ARC_B06,ARC_T02,950,55,每交付一整批额外获得 10 庭晶,ARC_T03_Icon
+ARC_T04,ARC,咒印增幅,军事,1,ARC_B06,-,250,20,U03 雨幕半径增加 2 米,ARC_T04_Icon
+ARC_T05,ARC,符文灌注,军事,2,ARC_B06,ARC_T04,550,35,U06 符文甲持续时间延长至 7 秒,ARC_T05_Icon
+ARC_T06,ARC,法则刻印,军事,3,ARC_B06,ARC_T05,950,55,U13 禁锢范围半径增加 2 米,ARC_T06_Icon
+ARC_T07,ARC,浮光屏障,防御,1,ARC_B06,-,250,20,U03–05 获得离战 10 秒后恢复的 25 点护盾,ARC_T07_Icon
+ARC_T08,ARC,守律壁垒,防御,2,ARC_B06,ARC_T07,550,35,B04 受到的攻城伤害降低 20%,ARC_T08_Icon
+ARC_T09,ARC,穹顶星盾,防御,3,ARC_B06,ARC_T08,950,55,B09 命中空中目标后额外减速 15% 持续 2 秒,ARC_T09_Icon
+ARC_T10,ARC,潮汐汲取,文明,1,ARC_B06,-,250,20,B04 元素产量改为每 2.5 秒 1 点,ARC_T10_Icon
+ARC_T11,ARC,远雷共振,文明,2,ARC_B06,ARC_T10,550,35,湿地雷击可额外弹射至 4 名敌人,ARC_T11_Icon
+ARC_T12,ARC,星雨余烬,文明,3,ARC_B06,ARC_T11,950,55,群星陨落增加 1 批，累计核心伤害上限不变,ARC_T12_Icon
+TAI_T01,TAI,引灵法,经济,1,TAI_B06,-,250,20,U01 返程加速改为 20%,TAI_T01_Icon
+TAI_T02,TAI,须弥袋,经济,2,TAI_B06,TAI_T01,550,35,单次运输上限增加 25 庭晶,TAI_T02_Icon
+TAI_T03,TAI,丹炉淬晶,经济,3,TAI_B06,TAI_T02,950,55,核心额外每秒产生 1 庭晶,TAI_T03_Icon
+TAI_T04,TAI,凝剑诀,军事,1,TAI_B06,-,250,20,U03 剑气上限增加至 4 个目标,TAI_T04_Icon
+TAI_T05,TAI,破阵诀,军事,2,TAI_B06,TAI_T04,550,35,U04 破罡持续时间延长至 7 秒,TAI_T05_Icon
+TAI_T06,TAI,万剑天心,军事,3,TAI_B06,TAI_T05,950,55,U10 和 U14 在己方阵法范围内时伤害提高 12%,TAI_T06_Icon
+TAI_T07,TAI,金身诀,防御,1,TAI_B06,-,250,20,可修炼弟子在突破一次后额外增加 10% 最大生命,TAI_T07_Icon
+TAI_T08,TAI,护山符,防御,2,TAI_B06,TAI_T07,550,35,B05 处于运行阵法范围内时伤害提高 20%,TAI_T08_Icon
+TAI_T09,TAI,云霄禁制,防御,3,TAI_B06,TAI_T08,950,55,B09 对已减速空军伤害提高 25%,TAI_T09_Icon
+TAI_T10,TAI,静心诀,文明,1,TAI_B06,-,250,20,闭关时长降至 17 秒,TAI_T10_Icon
+TAI_T11,TAI,阵眼归元,文明,2,TAI_B06,TAI_T10,550,35,阵眼作用半径扩大至 12 米,TAI_T11_Icon
+TAI_T12,TAI,剑意共鸣,文明,3,TAI_B06,TAI_T11,950,55,万剑归宗冷却减至 40 秒,TAI_T12_Icon
+EMR_T01,EMR,林下采撷,经济,1,EMR_B06,-,250,20,U01 林道加速提升至 25%,EMR_T01_Icon
+EMR_T02,EMR,巨兽驮架,经济,2,EMR_B06,EMR_T01,550,35,单次运输上限增加 15 庭晶且卸货减少 0.5 秒,EMR_T02_Icon
+EMR_T03,EMR,共生根系,经济,3,EMR_B06,EMR_T02,950,55,B04 范围内矿点装载时间缩短 30%,EMR_T03_Icon
+EMR_T04,EMR,风羽箭,军事,1,EMR_B06,-,250,20,U03 林地射程增加 3 米,EMR_T04_Icon
+EMR_T05,EMR,铁牙利爪,军事,2,EMR_B06,EMR_T04,550,35,U07 奔袭冷却缩短至 16 秒,EMR_T05_Icon
+EMR_T06,EMR,远古战歌,军事,3,EMR_B06,EMR_T05,950,55,U14 践踏半径增加 2 米,EMR_T06_Icon
+EMR_T07,EMR,藤甲术,防御,1,EMR_B06,-,250,20,U04 扎根时减伤提高至 45%,EMR_T07_Icon
+EMR_T08,EMR,树皮城垣,防御,2,EMR_B06,EMR_T07,550,35,U09 携带工坊时获得 200 点护盾，展开时移除,EMR_T08_Icon
+EMR_T09,EMR,风语守望,防御,3,EMR_B06,EMR_T08,950,55,B09 视野和反隐半径各增加 5 米,EMR_T09_Icon
+EMR_T10,EMR,泉水滋养,文明,1,EMR_B06,-,250,20,B04 治疗作用半径扩大至 12 米,EMR_T10_Icon
+EMR_T11,EMR,快速扎营,文明,2,EMR_B06,EMR_T10,550,35,装载和展开时间均降至 4 秒,EMR_T11_Icon
+EMR_T12,EMR,长春祝福,文明,3,EMR_B06,EMR_T11,950,55,万物复苏持续时间延至 15 秒,EMR_T12_Icon
+NGT_T01,NGT,寻晶冥火,经济,1,NGT_B06,-,250,20,U01 满载时减伤提高至 20%,NGT_T01_Icon
+NGT_T02,NGT,无底魂匣,经济,2,NGT_B06,NGT_T01,550,35,单次运输上限增加 30 庭晶,NGT_T02_Icon
+NGT_T03,NGT,夜幕精炼,经济,3,NGT_B06,NGT_T02,950,55,每成功重塑一名部队返还 20 庭晶,NGT_T03_Icon
+NGT_T04,NGT,锐骨术,军事,1,NGT_B06,-,250,20,U03 相邻列阵时伤害提高 12%,NGT_T04_Icon
+NGT_T05,NGT,冥铁淬炼,军事,2,NGT_B06,NGT_T04,550,35,U06 护盾增加至 225 点,NGT_T05_Icon
+NGT_T06,NGT,军团誓约,军事,3,NGT_B06,NGT_T05,950,55,U14 对建筑伤害提高 25%,NGT_T06_Icon
+NGT_T07,NGT,骨甲术,防御,1,NGT_B06,-,250,20,U03 和 U04 最大生命提高 15%,NGT_T07_Icon
+NGT_T08,NGT,黑曜石墙,防御,2,NGT_B06,NGT_T07,550,35,B04 与 B11 最大生命提升 20%,NGT_T08_Icon
+NGT_T09,NGT,永夜天幕,防御,3,NGT_B06,NGT_T08,950,55,B09 击毁空军后射击间隔缩短 25% 持续 5 秒，重复触发刷新,NGT_T09_Icon
+NGT_T10,NGT,长明魂灯,文明,1,NGT_B06,-,250,20,地面魂灯寿命延长至 40 秒,NGT_T10_Icon
+NGT_T11,NGT,接引长路,文明,2,NGT_B06,NGT_T10,550,35,B04 回收半径扩大至 18 米,NGT_T11_Icon
+NGT_T12,NGT,刻名传承,文明,3,NGT_B06,NGT_T11,950,55,重塑费用改为原价的 55%,NGT_T12_Icon

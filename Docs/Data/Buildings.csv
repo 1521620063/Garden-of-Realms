@@ -1,0 +1,61 @@
+BuildingId,CivilizationId,NameZh,Role,Tier,Prerequisites,Cost,Seconds,Health,Grid,Limit,FunctionZh,AbilityId,MeshKey,IconKey
+FED_B01,FED,联邦指挥站,固定核心,1,初始,0,0,6500,6x6,1,维持远征、基础收入、施工与侦察生产,-,FED_B01_Mesh,FED_B01_Icon
+FED_B02,FED,庭晶精炼站,资源处理,1,FED_B01,400,22,1500,4x4,0,卸载庭晶、生产采集单位,-,FED_B02_Mesh,FED_B02_Icon
+FED_B03,FED,联邦兵营,基础生产,1,FED_B01,320,16,1100,4x3,0,生产 U03–05,-,FED_B03_Mesh,FED_B03_Icon
+FED_B04,FED,聚变供能站,文明能源,1,FED_B01,350,18,950,3x3,0,电力调度,FED_A16,FED_B04_Mesh,FED_B04_Icon
+FED_B05,FED,哨戒炮台,基础防御,1,FED_B03,300,15,820,2x2,0,地面炮塔，每秒 35 轻武伤害，射程 17 米,-,FED_B05_Mesh,FED_B05_Icon
+FED_B06,FED,科技中心,科技研究,1,FED_B03|FED_B04,650,32,1350,4x4,1,三阶段研究与两个时代升级,-,FED_B06_Mesh,FED_B06_Icon
+FED_B07,FED,模块工厂,重型生产,2,FED_B06,800,36,2100,5x4,0,生产 U06–09,FED_A18,FED_B07_Mesh,FED_B07_Icon
+FED_B08,FED,空天基地,空军生产,2,FED_B06,950,40,1700,5x5,0,生产 U10–11,-,FED_B08_Mesh,FED_B08_Icon
+FED_B09,FED,天盾系统,高级防空,2,FED_B06,490,23,1000,2x2,0,每秒 55 对空伤害，射程 23 米,-,FED_B09_Mesh,FED_B09_Icon
+FED_B10,FED,前进基地,前线扩张,2,FED_B06,550,28,1450,3x3,0,提供建造区与反隐,-,FED_B10_Mesh,FED_B10_Icon
+FED_B11,FED,量子工程厂,高阶生产,3,FED_B06|FED_B07,1600,62,2300,5x5,0,生产 U12–15,-,FED_B11_Mesh,FED_B11_Icon
+FED_B12,FED,轨道中继器,终极设施,3,FED_B11,2200,80,2500,5x5,1,轨道天基打击，解锁 U15,FED_A17,FED_B12_Mesh,FED_B12_Icon
+ARC_B01,ARC,律典圣殿,固定核心,1,初始,0,0,6500,6x6,1,维持远征、基础收入、施工与侦察生产,-,ARC_B01_Mesh,ARC_B01_Icon
+ARC_B02,ARC,水晶净化塔,资源处理,1,ARC_B01,400,22,1500,4x4,0,卸载庭晶、生产采集单位,-,ARC_B02_Mesh,ARC_B02_Icon
+ARC_B03,ARC,奥术学院,基础生产,1,ARC_B01,320,16,1100,4x3,0,生产 U03–05,-,ARC_B03_Mesh,ARC_B03_Icon
+ARC_B04,ARC,元素高塔,文明能源,1,ARC_B01,350,18,950,3x3,0,元素储备,ARC_A16,ARC_B04_Mesh,ARC_B04_Icon
+ARC_B05,ARC,魔法棱塔,基础防御,1,ARC_B03,300,15,820,2x2,0,地面炮塔，每秒 35 轻武伤害，射程 17 米,-,ARC_B05_Mesh,ARC_B05_Icon
+ARC_B06,ARC,律典图书馆,科技研究,1,ARC_B03|ARC_B04,650,32,1350,4x4,1,三阶段研究与两个时代升级,-,ARC_B06_Mesh,ARC_B06_Icon
+ARC_B07,ARC,魔像工坊,重型生产,2,ARC_B06,800,36,2100,5x4,0,生产 U06–09,-,ARC_B07_Mesh,ARC_B07_Icon
+ARC_B08,ARC,浮空圣坛,空军生产,2,ARC_B06,950,40,1700,5x5,0,生产 U10–11,-,ARC_B08_Mesh,ARC_B08_Icon
+ARC_B09,ARC,雷暴尖塔,高级防空,2,ARC_B06,490,23,1000,2x2,0,每秒 55 对空伤害，射程 23 米,-,ARC_B09_Mesh,ARC_B09_Icon
+ARC_B10,ARC,空间信标,前线扩张,2,ARC_B06,550,28,1450,3x3,0,提供建造区与反隐,-,ARC_B10_Mesh,ARC_B10_Icon
+ARC_B11,ARC,高等奥术院,高阶生产,3,ARC_B06|ARC_B07,1600,62,2300,5x5,0,生产 U12–15,-,ARC_B11_Mesh,ARC_B11_Icon
+ARC_B12,ARC,群星观测台,终极设施,3,ARC_B11,2200,80,2500,5x5,1,群星陨落，解锁 U15,ARC_A17,ARC_B12_Mesh,ARC_B12_Icon
+TAI_B01,TAI,太虚山门,固定核心,1,初始,0,0,6500,6x6,1,维持远征、基础收入、施工与侦察生产,-,TAI_B01_Mesh,TAI_B01_Icon
+TAI_B02,TAI,炼晶阁,资源处理,1,TAI_B01,400,22,1500,4x4,0,卸载庭晶、生产采集单位,-,TAI_B02_Mesh,TAI_B02_Icon
+TAI_B03,TAI,弟子院,基础生产,1,TAI_B01,320,16,1100,4x3,0,生产 U03–05,-,TAI_B03_Mesh,TAI_B03_Icon
+TAI_B04,TAI,聚灵阵,文明能源,1,TAI_B01,350,18,950,3x3,0,闭关结阵,TAI_A16,TAI_B04_Mesh,TAI_B04_Icon
+TAI_B05,TAI,守山剑阵,基础防御,1,TAI_B03,300,15,820,2x2,0,地面炮塔，每秒 35 轻武伤害，射程 17 米,-,TAI_B05_Mesh,TAI_B05_Icon
+TAI_B06,TAI,藏经阁,科技研究,1,TAI_B03|TAI_B04,650,32,1350,4x4,1,三阶段研究与两个时代升级,-,TAI_B06_Mesh,TAI_B06_Icon
+TAI_B07,TAI,炼器殿,重型生产,2,TAI_B06,800,36,2100,5x4,0,生产 U06–09,-,TAI_B07_Mesh,TAI_B07_Icon
+TAI_B08,TAI,御剑峰,空军生产,2,TAI_B06,950,40,1700,5x5,0,生产 U10–11,-,TAI_B08_Mesh,TAI_B08_Icon
+TAI_B09,TAI,九霄雷阵,高级防空,2,TAI_B06,490,23,1000,2x2,0,每秒 55 对空伤害，射程 23 米,-,TAI_B09_Mesh,TAI_B09_Icon
+TAI_B10,TAI,分宗阵眼,前线扩张,2,TAI_B06,550,28,1450,3x3,0,提供建造区与反隐，可闭关与结阵,-,TAI_B10_Mesh,TAI_B10_Icon
+TAI_B11,TAI,渡劫台,高阶生产,3,TAI_B06|TAI_B07,1600,62,2300,5x5,0,生产 U12–15,-,TAI_B11_Mesh,TAI_B11_Icon
+TAI_B12,TAI,天道祭坛,终极设施,3,TAI_B11,2200,80,2500,5x5,1,九天雷劫，解锁 U15,TAI_A17,TAI_B12_Mesh,TAI_B12_Icon
+EMR_B01,EMR,古树议厅,固定核心,1,初始,0,0,6500,6x6,1,维持远征、基础收入、施工与侦察生产,-,EMR_B01_Mesh,EMR_B01_Icon
+EMR_B02,EMR,集晶棚,资源处理,1,EMR_B01,400,22,1500,4x4,0,卸载庭晶、生产采集单位,-,EMR_B02_Mesh,EMR_B02_Icon
+EMR_B03,EMR,兽背工坊,基础生产,1,EMR_B01,320,16,1100,4x3,0,生产 U03–05，可被 U09 装载迁移,-,EMR_B03_Mesh,EMR_B03_Icon
+EMR_B04,EMR,生命之泉,文明能源,1,EMR_B01,350,18,950,3x3,0,生命泉涌,EMR_A16,EMR_B04_Mesh,EMR_B04_Icon
+EMR_B05,EMR,藤木哨塔,基础防御,1,EMR_B03,300,15,820,2x2,0,地面炮塔，每秒 35 轻武伤害，射程 17 米,-,EMR_B05_Mesh,EMR_B05_Icon
+EMR_B06,EMR,长者议会,科技研究,1,EMR_B03|EMR_B04,650,32,1350,4x4,1,三阶段研究与两个时代升级,-,EMR_B06_Mesh,EMR_B06_Icon
+EMR_B07,EMR,巨兽兽栏,重型生产,2,EMR_B06,800,36,2100,5x4,0,生产 U06–09,-,EMR_B07_Mesh,EMR_B07_Icon
+EMR_B08,EMR,鹰巢,空军生产,2,EMR_B06,950,40,1700,5x5,0,生产 U10–11,-,EMR_B08_Mesh,EMR_B08_Icon
+EMR_B09,EMR,风语巨树,高级防空,2,EMR_B06,490,23,1000,2x2,0,每秒 55 对空伤害，射程 23 米,-,EMR_B09_Mesh,EMR_B09_Icon
+EMR_B10,EMR,迁徙营地,前线扩张,2,EMR_B06,550,28,1450,3x3,0,提供建造区与反隐,-,EMR_B10_Mesh,EMR_B10_Icon
+EMR_B11,EMR,远古圣林,高阶生产,3,EMR_B06|EMR_B07,1600,62,2300,5x5,0,生产 U12–15,-,EMR_B11_Mesh,EMR_B11_Icon
+EMR_B12,EMR,世界树圣坛,终极设施,3,EMR_B11,2200,80,2500,5x5,1,万物复苏，解锁 U15,EMR_A17,EMR_B12_Mesh,EMR_B12_Icon
+NGT_B01,NGT,永夜皇庭,固定核心,1,初始,0,0,6500,6x6,1,维持远征、基础收入、施工与侦察生产,-,NGT_B01_Mesh,NGT_B01_Icon
+NGT_B02,NGT,冥晶熔炉,资源处理,1,NGT_B01,400,22,1500,4x4,0,卸载庭晶、生产采集单位,-,NGT_B02_Mesh,NGT_B02_Icon
+NGT_B03,NGT,招魂墓园,基础生产,1,NGT_B01,320,16,1100,4x3,0,生产 U03–05,-,NGT_B03_Mesh,NGT_B03_Icon
+NGT_B04,NGT,守名塔,文明能源,1,NGT_B01,350,18,950,3x3,0,魂灯重塑,NGT_A16,NGT_B04_Mesh,NGT_B04_Icon
+NGT_B05,NGT,白骨哨塔,基础防御,1,NGT_B03,300,15,820,2x2,0,地面炮塔，每秒 35 轻武伤害，射程 17 米,-,NGT_B05_Mesh,NGT_B05_Icon
+NGT_B06,NGT,记忆长廊,科技研究,1,NGT_B03|NGT_B04,650,32,1350,4x4,1,三阶段研究与两个时代升级,-,NGT_B06_Mesh,NGT_B06_Icon
+NGT_B07,NGT,黑铁铸造场,重型生产,2,NGT_B06,800,36,2100,5x4,0,生产 U06–09,-,NGT_B07_Mesh,NGT_B07_Icon
+NGT_B08,NGT,幽翼巢穴,空军生产,2,NGT_B06,950,40,1700,5x5,0,生产 U10–11,-,NGT_B08_Mesh,NGT_B08_Icon
+NGT_B09,NGT,灵魂尖塔,高级防空,2,NGT_B06,490,23,1000,2x2,0,每秒 55 对空伤害，射程 23 米,-,NGT_B09_Mesh,NGT_B09_Icon
+NGT_B10,NGT,冥界界碑,前线扩张,2,NGT_B06,550,28,1450,3x3,0,提供建造区与反隐,-,NGT_B10_Mesh,NGT_B10_Icon
+NGT_B11,NGT,远古陵墓,高阶生产,3,NGT_B06|NGT_B07,1600,62,2300,5x5,0,生产 U12–15,-,NGT_B11_Mesh,NGT_B11_Icon
+NGT_B12,NGT,归魂大殿,终极设施,3,NGT_B11,2200,80,2500,5x5,1,亡者归来，解锁 U15,NGT_A17,NGT_B12_Mesh,NGT_B12_Icon

@@ -1,0 +1,158 @@
+# 《万象之庭》完整开发总计划 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**目标**　完成五文明、五地图的单机与局域网会战，全部功能、正式资产、平衡和稳定性验收后一次发布。
+
+**架构**　以单一 UE 运行时模块承载权威规则。先完成一个可从菜单打到结算的双文明内部版本，用五个独立 ID 同步验证席位与性能，再扩充内容。每个阶段只承诺表中明确的验收范围。
+
+**技术栈**　UE 5.9、C++、Enhanced Input、UMG、NavigationSystem、Niagara、OnlineSubsystemNull、Automation、Gauntlet、Git LFS、Blender。
+
+**设计依据**　[游戏总纲](../specs/2026-12-26-game-design.md) · [文明设定](../specs/2026-12-26-civilizations.md) · [数据字典](../specs/2026-12-26-units-buildings.md) · [战场设定](../specs/2026-12-26-maps.md) · [技术架构](../specs/2026-12-26-technical-architecture.md) · [美术与工具](../specs/2026-12-26-art-production.md) · [文档索引](../../README.md)
+
+## 全局约束
+
+- UE 5.9、Win64、简体中文、单一 GardenOfRealms 运行时模块。遵循 本地 `AGENTS.md` 的目录、构建和测试规范。
+- 2–5 席自由混战，真人与 AI 共享五个唯一文明名额。每方一座不可重建的固定核心。界潮只改变通路。
+- 所有任务均为后续实施计划。路径相对项目根目录，`模块` 指 `Source/GardenOfRealms/`。代码任务使用该模块下的 Public 和 Private。蓝图、地图与模型用编辑器创建和移动。
+- 每个任务先增加测试或验收场景，编译 Development Editor 后验证未满足行为，再实现并复测。下列断言为测试意图示例，变量由同任务夹具构造。编辑器控制台按用例全名运行，出现 0 条用例、编译失败或缺少证据不能记为通过。多人变更另查 PIE 两端。
+- 阶段完成时记录环境、修订、结果与问题。提交前只暂存本任务内容，检查 `git diff --cached`。本地令牌、编辑器缓存和代理设置排除在外。
+
+## 重点复核
+
+- G01　测试过滤器存在但没有发现任何项目用例。
+- G02　单位引用其他文明工厂、循环前置或缺失能力。
+- G03　两名真人、真人与 AI 或存档可能带入相同文明。
+- G04　多人检出只有 LFS 指针或误带本地令牌。
+- G05　编辑器依赖临时关卡导致打包版本找不到启动地图。
+
+---
+
+## 里程碑和资源预算
+
+**当前进度**　文档与策划表已建立。以下工程、美术和测试任务尚未执行。复选框只在验收证据齐备后勾选。全程个人主导，AI 辅助，先估人日再根据实际产率修订。
+
+| 阶段 | 交付与任务 | 放行条件 | 人日 |
+|---|---|---|---:|
+| P0 | 本文 G01–G05，工程、数据、工具与测试基线 | 规则能读、错误能报、空白开发包可启动 | 10–20 |
+| P1 | [基础操作 R01–R04](2026-12-26-rts-foundation.md) | 镜头、选择、编队、命令与集群通行可验 | 30–50 |
+| P2 | [完整首局 R05–R10](2026-12-26-rts-foundation.md)，并完成 M01、C01、C04、A01、A02 基础版本 | 联邦和王庭交换出生位能打完一局，五席与 400 单位独立压测 | 50–80 |
+| P3 | [局域网 L01–L07](2026-12-26-multiplayer.md) | 真机建房，2–5 席具备唯一性、结算与接管 | 40–70 |
+| P4 | [文明 C01–C08](2026-12-26-civilization-development.md) | 75 单位、60 建筑、60 研究、86 能力记录全部有效 | 85–140 |
+| P5 | [地图 M01–M05](2026-12-26-map-development.md) | 五张战场四种人数全部可达，资源公平 | 45–75 |
+| P6 | [体验 A01–A07](2026-12-26-ai-development.md) | 三档 AI、菜单、设置、百科、存读档与结算可独立使用 | 45–75 |
+| P7 | [美术 M06–M08](2026-12-26-map-development.md) | 正式资产替换，近中远景、静音与低画质可辨 | 300–600 |
+| P8 | [测试 Q01–Q08](2026-12-26-testing-release.md) | 自动化、多机、性能、平衡与干净环境验收 | 65–110 |
+| **总计** | **完整 Win64 版本** | **内部检查点不对外分批发行** | **670–1,220** |
+
+早期引用的专项任务只计一次。P2 计入初版，P4–P7 对应补齐、迭代和正式验收。测试从 P0 开始，P8 集中做全量回归。按每年 220 个有效工作日折算约 3–5.5 个全职人年，未计等待设备或外部授权的日历时间。没有承诺上线日期。
+
+### 依赖与复核顺序
+
+首次开发的建议顺序为 G01–G05 → R01–R05 → R08 → R06、R07、R09 → M01 → C01、C04 基础机制 → A01、A02 基础行为 → R10。R08 的视野接口先于施工校验，M01 的灰盒用于验证上下层。在 P2 结束时只验收本阶段试验范围，后续专项仍须按正式资产和全部地图重验。
+
+1. P0 确认工程可编译、数据有一致身份。P1 完成镜头与命令后可开始五件资产样板，优先确认占地和轮廓。
+2. P2 的白鹭湾灰盒先使用永久路和可手动切换的旧路。基础 AI 会采集、生产、进攻和守核心。只使用本阶段已经可用的兵种，另外三文明用互异占位数据测试容量。禁止借用重复文明绕过校验。
+3. 首局后记录工程、模型、动画、关卡和修复分别消耗的人日，按剩余件数乘实测每件时间更新估算。若性能不足，先查导航、动画和同步。任何降低人数、单位量或取消地图的调整需要重新确认范围。
+4. 五人连接验证完成后，P4 和 P5 可按共同数据定义并行推进。P6 的 AI 行为按正式兵种与地图重新验证。P7 分批替换，每一批都重测选择、碰撞和帧时间。
+5. 候选包冻结规则修订与地图版本。修复问题时回归受影响的所有人数和文明，将失败种子永久保留。正式发布时只包含可发行资产与所需运行依赖。
+
+## 后续开发用的构建基线
+
+从项目根目录运行 PowerShell。构建前关闭编辑器。以下命令为后续执行说明。
+
+```powershell
+$engine = 'D:\Epic Games\UE_5.9\Engine'
+$project = (Resolve-Path .\GardenOfRealms.uproject).Path
+& "$engine\Build\BatchFiles\Build.bat" GardenOfRealmsEditor Win64 Development "-Project=$project" -WaitMutex
+if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
+& "$engine\Binaries\Win64\UnrealEditor.exe" $project
+```
+
+编辑器控制台整套命令为 `Automation RunTests GardenOfRealms`。用例未被发现时先检查测试文件和模块编译状态。多人按两人 PIE 验证两端，再用独立包做不同进程和不同电脑的测试。
+
+## P0 任务
+
+### G01　工程与测试发现
+
+**依赖**　当前 UE 工程和总纲
+
+**目标文件**　`GardenOfRealms.uproject`、`Source/GardenOfRealms/GardenOfRealms.Build.cs`、`模块/Public/Core/RealmTypes.h`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/BootstrapTests.cpp` 中的 `GardenOfRealms.Bootstrap.FiveSeats`
+
+**接口**　`FRealmSeat` 与 `FRealmMatchConfig` 依照技术架构定义，`constexpr int32 MaxRealmSeats = 5`。
+
+- [ ] 1. 设置测试场景。默认规则和五个空席位。关键断言为 `TestEqual(TEXT("MaxSeats"), MaxRealmSeats, 5)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Bootstrap.FiveSeats`，确认用例已注册，在实现前复现风险。测试过滤器存在但没有发现任何项目用例。
+- [ ] 3. 建立测试注册与数据类型，维持现有单一运行时模块。在模块中仅按任务实际使用添加依赖。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Bootstrap.FiveSeats`，确认用例通过并核对以下结果。Win64 Development Editor 构建成功，测试列表出现并运行该用例。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add realm configuration types`。
+
+### G02　验证策划数据与引用
+
+**依赖**　G01
+
+**目标文件**　`模块/Public/Core/RealmCatalog.h`、`模块/Private/Core/RealmCatalog.cpp`、`Content/Data/DA_RealmCatalog`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/CatalogTests.cpp` 中的 `GardenOfRealms.Catalog.ValidateReferences`
+
+**接口**　`bool FRealmCatalog::Validate(TArray<FString>& OutErrors) const`。固定四张输入表为 Units、Buildings、Technologies、Abilities。
+
+- [ ] 1. 设置测试场景。正确表和将 FED_U03 的 ProducerId 替换为 EMR_B03 的副本。关键断言为 `TestFalse(TEXT("ForeignProducer"), BadCatalog.Validate(Errors))`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Catalog.ValidateReferences`，确认用例已注册，在实现前复现风险。单位引用其他文明工厂、循环前置或缺失能力。
+- [ ] 3. 定义按 ID 检索的不可变目录，按列校验引用、数量、阵营、数值范围、前置无环与效果标识。P0 可使用测试替身，C08 放行前逐条绑定正式处理器。失败列出行号与 ID，拒绝替换有效目录。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Catalog.ValidateReferences`，确认用例通过并核对以下结果。有效表恰有 75、60、60、86 条，坏表保留具体错误，打包后可离线读取。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate realm content catalog`。
+
+### G03　冻结席位与配置
+
+**依赖**　G01、G02
+
+**目标文件**　`模块/Public/Core/RealmMatchRules.h`、`模块/Private/Core/RealmMatchRules.cpp`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/MatchTests.cpp` 中的 `GardenOfRealms.Match.InvalidSeatConfig`
+
+**接口**　`ERealmConfigResult FRealmMatchRules::Validate(const FRealmMatchConfig& Config)`。成功返回 Valid，失败区分人数、文明、出生、地图和版本。
+
+- [ ] 1. 设置测试场景。2–5 席各一组合法配置，另给 1 席、6 席、重复文明、重复出生及无效地图。关键断言为 `TestTrue(TEXT("Duplicate"), Result == ERealmConfigResult::DuplicateCivilization)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Match.InvalidSeatConfig`，确认用例已注册，在实现前复现风险。两名真人、真人与 AI 或存档可能带入相同文明。
+- [ ] 3. 建立大厅、开始、加载和测试共用的合法性入口。一个席位绑定一种文明和一个互异出生点，人数必须等于布局容量。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Match.InvalidSeatConfig`，确认用例通过并核对以下结果。全五席恰为五文明，所有坏输入在生成实体前失败。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate unique match seats`。
+
+### G04　资产跟踪与重新检出
+
+**依赖**　G02
+
+**目标文件**　`.gitattributes`、`.gitignore`、`Content/Data/DA_RealmCatalog.uasset`。源资产后续在 `ArtSource/` 维护
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/AssetsTests.cpp` 中的 `GardenOfRealms.Assets.CatalogAvailable`
+
+**接口**　`URealmCatalogAsset` 以软引用加载 `/Game/Data/DA_RealmCatalog.DA_RealmCatalog`，缺失时阻止开局。
+
+- [ ] 1. 设置测试场景。在隔离测试检出中模拟目录资产缺失并校验正式内容引用。关键断言为 `TestNotNull(TEXT("Catalog"), LoadedCatalog)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Assets.CatalogAvailable`，确认用例已注册，在实现前复现风险。多人检出只有 LFS 指针或误带本地令牌。
+- [ ] 3. 核实远端 LFS 容量并跟踪 uasset、umap、blend、fbx、psd、wav 等母版，缓存及私密配置保持本地。用编辑器创建目录资产，验证重新检出。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Assets.CatalogAvailable`，确认用例通过并核对以下结果。git lfs ls-files 可列出样板，独立工作副本成功加载，差异中无本地配置。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track game assets and verify catalog loading`。
+
+### G05　首个可打包启动场景
+
+**依赖**　G03、G04
+
+**目标文件**　`Content/Maps/L_Boot`、`Config/DefaultEngine.ini` 的游戏地图设置、`模块/Private/Core/RealmGameMode.cpp`、`模块/Public/Core/RealmGameMode.h`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/BootstrapTests.cpp` 中的 `GardenOfRealms.Bootstrap.OpenEntryMap`
+
+**接口**　`ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)`，按配置进入入口或战场。
+
+- [ ] 1. 设置测试场景。干净启动，确认世界名去除 PIE 前缀后是 L_Boot。关键断言为 `TestTrue(TEXT("Boot"), WorldName.EndsWith(TEXT("L_Boot")))`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Bootstrap.OpenEntryMap`，确认用例已注册，在实现前复现风险。编辑器依赖临时关卡导致打包版本找不到启动地图。
+- [ ] 3. 新建持久启动地图，设置默认游戏地图，使用 Development 打包并验证干净启动。禁止提交含设备令牌的无关行。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Bootstrap.OpenEntryMap`，确认用例通过并核对以下结果。在编辑器外打开包后出现可退出的主界面框架，日志无缺失默认地图。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add persistent game entry map`。
+
+## 交接与变更记录
+
+每次任务记录任务号、提交版本、输入地图、人数与文明、复现步骤、运行设备、预期、实际、日志或截图、缺陷编号和复验结论。按需将明细保存在团队可访问的测试报告位置，生成缓存不进入源码库。阶段未过时保留未勾选，回到对应任务修复。只有 Q08 放行后才把内部候选包标为正式完成。

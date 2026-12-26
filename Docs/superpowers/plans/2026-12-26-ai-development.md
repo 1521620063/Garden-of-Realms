@@ -1,0 +1,157 @@
+# 电脑对手、战场界面和单机存档 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**目标**　让一名玩家能独立完成建房、对战、存读档、结算、重开与查看百科，AI 在相同规则下能操控每个文明。
+
+**架构**　AI 从席位视图决策，按经济、生产、侦察、战术与战略分层。用户界面发送请求并接收原因。存档只写完整模拟步的稳定数据。
+
+**技术栈**　UE 5.9、AIModule、C++、UMG、Enhanced Input、SaveGame、Automation。
+
+**设计依据**　[游戏总纲](../specs/2026-12-26-game-design.md) · [文明设定](../specs/2026-12-26-civilizations.md) · [技术架构](../specs/2026-12-26-technical-architecture.md) · [美术与工具](../specs/2026-12-26-art-production.md) · [文档索引](../../README.md) · [总计划](2026-12-26-development-master.md)
+
+## 全局约束
+
+- UE 5.9、Win64、简体中文、单一 GardenOfRealms 运行时模块。遵循 本地 `AGENTS.md` 的目录、构建和测试规范。
+- 2–5 席自由混战，真人与 AI 共享五个唯一文明名额。每方一座不可重建的固定核心。界潮只改变通路。
+- 所有任务均为后续实施计划。路径相对项目根目录，`模块` 指 `Source/GardenOfRealms/`。代码任务使用该模块下的 Public 和 Private。蓝图、地图与模型用编辑器创建和移动。
+- 每个任务先增加测试或验收场景，编译 Development Editor 后验证未满足行为，再实现并复测。下列断言为测试意图示例，变量由同任务夹具构造。编辑器控制台按用例全名运行，出现 0 条用例、编译失败或缺少证据不能记为通过。多人变更另查 PIE 两端。
+- 阶段完成时记录环境、修订、结果与问题。提交前只暂存本任务内容，检查 `git diff --cached`。本地令牌、编辑器缓存和代理设置排除在外。
+
+## 重点复核
+
+- A01　AI 全部采集者被消灭后永久停摆，或暗中获得额外收入。
+- A02　AI 知晓未发现的敌方核心，或始终只向同一条堵塞道路进攻。
+- A03　电脑只会训练同一兵种，忽略文明特性、第三方或潮期。
+- A04　不同分辨率看不全按钮，文明锁定原因、停产原因或下一潮期无法辨识。
+- A05　修改快捷键后无法退出菜单，切出窗口仍在移动镜头。
+
+---
+
+## 难度与运行频率
+
+| 难度 | 重新评估战略 | 主动战线 | 侦察和用兵 |
+|---|---|---|---|
+| 简单 | 12 秒 | 1 | 常规扩张，遭袭回防，优先单线推进 |
+| 普通 | 6 秒 | 2 | 按侦察补充反甲、防空、攻城和扰矿部队 |
+| 困难 | 3 秒 | 3 | 评估侧翼威胁、分路、截矿与潮窗，失去优势时撤退 |
+
+基础采集与堵塞修正每秒检查一次，战术交战每 0.5 秒一次。不得用额外资源、无限人口、瞬间生产或敌方隐藏状态区分难度。策略优先防卫遭袭核心，然后恢复采集、维持生产、扩张、侦察、反制、进攻。未发现核心时探索未侦察区域，禁止从全局实体表直接锁定敌方基地。
+
+A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难度、五文明、全地图和 UI 交付。
+
+### A01　经济、基地与恢复
+
+**依赖**　R03、R05–R08
+
+**目标文件**　`模块/Public/AI/RealmAIStrategyComponent.h` 与 `模块/Private/AI/RealmAIStrategyComponent.cpp`、`模块/Public/AI/RealmEconomyPlanner.h` 与 `模块/Private/AI/RealmEconomyPlanner.cpp`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/AITests.cpp` 中的 `GardenOfRealms.AI.RecoverHarvesters`
+
+**接口**　`void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)`，输出传入 R03 的 `FRealmOrder`。
+
+- [ ] 1. 设置测试场景。摧毁所有采集者、处理站，余晶为 0，核心存活并关闭其他收入。关键断言为 `TestTrue(TEXT("Recovery"), Earned == 2 * ElapsedSeconds && ActiveHarvesters >= 1)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.AI.RecoverHarvesters`，确认用例已注册，在实现前复现风险。AI 全部采集者被消灭后永久停摆，或暗中获得额外收入。
+- [ ] 3. 先在模块的 `Public/Network/RealmSeatView.h` 定义共享席位视图，L05 直接复用。按可用余额优先恢复 B02、U01，再补兵营、供能、经济和防御。选择合法落点，资金紧张时暂停非必需订单。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.RecoverHarvesters`，确认用例通过并核对以下结果。从零庭晶在 400 秒内利用保底收入重新启动采集，核心被毁后停止发令。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Recover AI production without resource bonuses`。
+
+### A02　侦察、进攻与撤退
+
+**依赖**　A01、R09、M01
+
+**目标文件**　`模块/Public/AI/RealmScoutPlanner.h` 与 `模块/Private/AI/RealmScoutPlanner.cpp`、`模块/Public/AI/RealmTacticsPlanner.h` 与 `模块/Private/AI/RealmTacticsPlanner.cpp`、`模块/Public/AI/RealmAIStrategyComponent.h` 与 `模块/Private/AI/RealmAIStrategyComponent.cpp`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/AITests.cpp` 中的 `GardenOfRealms.AI.ScoutBeforeStrike`
+
+**接口**　`TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step) const`。
+
+- [ ] 1. 设置测试场景。两个只在雾中敌军位置上不同的世界，步数和随机流相同。关键断言为 `TestTrue(TEXT("SameKnowledge"), FirstOrders == SecondOrders)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.AI.ScoutBeforeStrike`，确认用例已注册，在实现前复现风险。AI 知晓未发现的敌方核心，或始终只向同一条堵塞道路进攻。
+- [ ] 3. 侦察中立矿区与未知路口，记忆敌情时间。优先显露的威胁，核心未发现时不下精确攻击令。目标受阻重算，单位低于 30% 生命且有退路时撤回。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.ScoutBeforeStrike`，确认用例通过并核对以下结果。能防守矿区、组成攻城军、完成核心击毁并在目标淘汰后换目标。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Drive attacks from observed intelligence`。
+
+### A03　文明专属策略和难度
+
+**依赖**　A02、M03、C08
+
+**目标文件**　`模块/Public/AI/RealmFactionPlanner.h` 与 `模块/Private/AI/RealmFactionPlanner.cpp`、`Content/Data/AI/DA_RealmDifficulties`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/AITests.cpp` 中的 `GardenOfRealms.AI.FiveCivilizations`
+
+**接口**　`FRealmOrder FRealmFactionPlanner::ChooseAbility(const FRealmSeatView& View, FName CivilizationId) const`。
+
+- [ ] 1. 设置测试场景。五文明乘三档难度，固定步数脚本分别给予有效使用机会。关键断言为 `TestTrue(TEXT("Skills"), SupportedCases == 15 && InvalidOrders == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例已注册，在实现前复现风险。电脑只会训练同一兵种，忽略文明特性、第三方或潮期。
+- [ ] 3. 实现联邦调电、议会雨雷或冰、仙盟轮换闭关、王庭迁营、帝国回收重塑。评估出行时间和关闭窗口，按上表区分战略频率与战线数量。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例通过并核对以下结果。15 组都有成功的文明行为，困难 AI 可根据敌方反制调整生产，所有难度收入记录守恒。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Teach AI faction and tide decisions`。
+
+### A04　主菜单、百科与战斗界面
+
+**依赖**　R10、L04、C07，P2 仅需临时界面
+
+**目标文件**　`模块/Public/UI/RealmHUDViewModel.h` 与 `模块/Private/UI/RealmHUDViewModel.cpp`、`Content/UI/WBP_MainMenu`、`Content/UI/WBP_MatchSetup`、`Content/UI/WBP_BattleHUD`、`Content/UI/WBP_Codex`、`Source/GardenOfRealms/GardenOfRealms.Build.cs`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/UITests.cpp` 中的 `GardenOfRealms.UI.MatchFlow`
+
+**接口**　`void URealmHUDViewModel::Refresh(const FRealmSeatView& View)`。
+
+- [ ] 1. 设置测试场景。单机 1+4、LAN 五席、混选、无电、缺晶、出口受阻和无有效存档。关键断言为 `TestTrue(TEXT("Menus"), SelectableMaps == 5 && StoryGates == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例已注册，在实现前复现风险。不同分辨率看不全按钮，文明锁定原因、停产原因或下一潮期无法辨识。
+- [ ] 3. 加入 UMG、Slate 和 SlateCore。实现主菜单、地图预览、人数、文明、难度、右侧六类生产与科技栏、顶部资源及潮期、左下地图和底部命令。百科按原稿整理八章与五文明。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例通过并核对以下结果。全流程简体中文，所有地图无需故事解锁，空选择、混选、停产与已占用文明有明确反馈。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add Chinese match flow and battle interface`。
+
+### A05　本地选项与输入焦点
+
+**依赖**　A04、R01
+
+**目标文件**　`模块/Public/UI/RealmUserSettings.h` 与 `模块/Private/UI/RealmUserSettings.cpp`、`Content/UI/WBP_Options`、`Content/UI/WBP_Pause`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/SettingsTests.cpp` 中的 `GardenOfRealms.Settings.PersistLocalOptions`
+
+**接口**　`bool URealmUserSettings::TryBind(FName Action, FKey Key)`、`void ResetInputDefaults()`。
+
+- [ ] 1. 设置测试场景。冲突按键、分辨率切换、静音、镜头速度、失焦、恢复默认和重启。关键断言为 `TestTrue(TEXT("Options"), bConflictReported && bRestored && bPersisted)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Settings.PersistLocalOptions`，确认用例已注册，在实现前复现风险。修改快捷键后无法退出菜单，切出窗口仍在移动镜头。
+- [ ] 3. 保存图像、音频、边缘滚动、镜头速度、提示和改键。冲突可取消，保留退出路径。失焦暂停本地镜头输入，联机菜单不暂停服务器。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Settings.PersistLocalOptions`，确认用例通过并核对以下结果。单机暂停后冷却与 AI 同停，联机另一端正常运动，重启后选项未丢失。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Persist input and presentation settings`。
+
+### A06　单机保存与恢复
+
+**依赖**　A03、A04、R09、M03、C08
+
+**目标文件**　`模块/Public/SaveGame/RealmSaveGame.h` 与 `模块/Private/SaveGame/RealmSaveGame.cpp`、`模块/Public/SaveGame/RealmSnapshotService.h` 与 `模块/Private/SaveGame/RealmSnapshotService.cpp`、`Content/UI/WBP_SaveSlots`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/SaveTests.cpp` 中的 `GardenOfRealms.Save.RoundTrip`
+
+**接口**　`bool URealmSnapshotService::WriteSlot(const FString& SlotName)` 与 `bool RestoreSlot(const FString& SlotName, FText& OutError)`。
+
+- [ ] 1. 设置测试场景。闸口内单位、半程采集、在途弹药、迁营、闭关、魂灯、未付款和已预留订单，另加损坏文件与版本失配。关键断言为 `TestTrue(TEXT("RoundTrip"), StateBefore == StateAfter && !bCorruptLoaded)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Save.RoundTrip`，确认用例已注册，在实现前复现风险。读档会重复付费、重复生成单位或更改迷雾，损坏文件覆盖好档。
+- [ ] 3. 按技术架构在完整步末保存，校验版本、引用、席位与唯一文明，分阶段恢复，保留前一份可读档。多人禁用。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Save.RoundTrip`，确认用例通过并核对以下结果。恢复瞬间数据相同，推进下一步不重复结算，读坏档有说明且当前单机局不受损。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Restore versioned offline match snapshots`。
+
+### A07　战报和重开
+
+**依赖**　A04–A06、L07
+
+**目标文件**　`模块/Public/Core/RealmMatchSummary.h` 与 `模块/Private/Core/RealmMatchSummary.cpp`、`Content/UI/WBP_Result`、`Content/UI/WBP_MainMenu`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/ResultsTests.cpp` 中的 `GardenOfRealms.Results.ResetAndExplain`
+
+**接口**　`FRealmMatchSummary BuildSummary(const FRealmMatchState& State)`，每席位记录收入、生产、损失、击毁、研究和存活时长。
+
+- [ ] 1. 设置测试场景。两方互毁、五方逐个出局、房主强退、单机读档后结算和再来一局。关键断言为 `TestTrue(TEXT("Summary"), FinalizedOnce && !StaleStats && !AbortHasWinner)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Results.ResetAndExplain`，确认用例已注册，在实现前复现风险。统计把保底收入归入矿产或把房主退出当作正常获胜。
+- [ ] 3. 分开采集、保底和退款。显示获胜、淘汰、平局、中止及不同退出方式。单机重开沿用对局设定，重新分配本局状态。局域网回房清准备。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Results.ResetAndExplain`，确认用例通过并核对以下结果。进菜单、开局、暂停、读档、结束、重开、退出所有路径可独立操作。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Show accurate battle results and rematch controls`。
+
+## 试玩记录
+
+邀请首次接触游戏的参与者在无口头帮助下开一局，记录找不到的操作、错误提示、首次采矿、首批出兵、首次看懂界潮和第一次攻击核心的时刻。再换文明检查是否理解新机制与可反制时机。真人反馈与自动化胜率分开入报告。

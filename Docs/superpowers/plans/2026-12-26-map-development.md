@@ -1,0 +1,175 @@
+# 五张战场、布局、界潮与正式资产 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**目标**　制作五张具备各自战术特点的正式地图，覆盖二十套人数布局，完成美术、音效与用户界面的生产和验收。
+
+**架构**　关卡负责几何与地形标志，布局资产负责出生、资源和路网，权威模拟决定潮态与通行。视觉和音效读取同一套状态。样板通过后再批量生产。
+
+**技术栈**　UE 编辑器、NavigationSystem、Niagara、UMG、Blender 与 Python、Git LFS、Unreal Insights。
+
+**设计依据**　[战场设定](../specs/2026-12-26-maps.md) · [美术与工具](../specs/2026-12-26-art-production.md) · [游戏总纲](../specs/2026-12-26-game-design.md) · [技术架构](../specs/2026-12-26-technical-architecture.md) · [文档索引](../../README.md) · [总计划](2026-12-26-development-master.md)
+
+## 全局约束
+
+- UE 5.9、Win64、简体中文、单一 GardenOfRealms 运行时模块。遵循 本地 `AGENTS.md` 的目录、构建和测试规范。
+- 2–5 席自由混战，真人与 AI 共享五个唯一文明名额。每方一座不可重建的固定核心。界潮只改变通路。
+- 所有任务均为后续实施计划。路径相对项目根目录，`模块` 指 `Source/GardenOfRealms/`。代码任务使用该模块下的 Public 和 Private。蓝图、地图与模型用编辑器创建和移动。
+- 每个任务先增加测试或验收场景，编译 Development Editor 后验证未满足行为，再实现并复测。下列断言为测试意图示例，变量由同任务夹具构造。编辑器控制台按用例全名运行，出现 0 条用例、编译失败或缺少证据不能记为通过。多人变更另查 PIE 两端。
+- 阶段完成时记录环境、修订、结果与问题。提交前只暂存本任务内容，检查 `git diff --cached`。本地令牌、编辑器缓存和代理设置排除在外。
+
+## 重点复核
+
+- M01　同一屏幕坐标选错道路层，部队跨桥跳层或触发错误视野。
+- M02　较少席位仍能取得未启用区域的富矿，一方起点被堵。
+- M03　关门瞬间排队部队进入禁道，已进入者无法离开。
+- M04　最后两方被道路或玩家建筑永久隔开。
+- M05　同一文明只因出生点不同而稳定获得更快采集或进攻。
+
+---
+
+## 阶段拆分
+
+M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 在 P5 完成全部地图。M06 可从 P1 后开始试制，正式批量制作与 M07–M08 计入 P7。工具采购与连接不是本次文档交付的一部分。
+
+| 关卡资产 | 内容负责人需要完成的地标 | 动态道路 |
+|---|---|---|
+| `Content/Maps/L_BAY` | 东西高地、盐田、九拱桥、候车厅 | 双层桥下旧路 |
+| `Content/Maps/L_VAL` | 林道、泉口、草地环道、两座石桥 | 浅河渡口 |
+| `Content/Maps/L_SEA` | 海墙、钟楼、礁岛、中央高台 | 海床浅滩 |
+| `Content/Maps/L_SUN` | 城门、外墙、内城、环形广场 | 奇偶闸门 |
+| `Content/Maps/L_STA` | 货场、坡顶车站、悬桥与山脊 | 单向古道 |
+
+每张关卡在 `Content/Data/Maps/` 创建四份 `DA_地图代码_人数` 布局，如 `DA_BAY_2`。按[布局明细](../specs/2026-12-26-maps.md)填写出生次序，禁止只关闭多余出生点。
+
+### M01　白鹭湾三路灰盒
+
+**依赖**　R04、R08
+
+**目标文件**　`模块/Public/Navigation/RealmRoadGraph.h` 与 `模块/Private/Navigation/RealmRoadGraph.cpp`、`Content/Maps/L_BAY`、`Content/Data/Maps/DA_BAY_2`、`Content/Data/Maps/DA_BAY_5`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/MapTests.cpp` 中的 `GardenOfRealms.Map.BayRoadLayers`
+
+**接口**　`FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer) const`。
+
+- [ ] 1. 设置测试场景。九拱桥、旧路、候车厅和盐田四条路径的射线及桥下伏击者。关键断言为 `TestTrue(TEXT("Layer"), Surface.Layer != Underpass.Layer && !bVisibleAcrossDeck)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.BayRoadLayers`，确认用例已注册，在实现前复现风险。同一屏幕坐标选错道路层，部队跨桥跳层或触发错误视野。
+- [ ] 3. UE 编辑器中建灰盒，两端出生、近矿和中央矿按布局落位。错开入口，独立层号和通行连接。临时五席使用完整外环。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.BayRoadLayers`，确认用例通过并核对以下结果。地面大军过桥、小队走候车厅、桥下目标不受桥上探隐或空袭，露天出口恢复索敌。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Build layered White Heron Bay blockout`。
+
+### M02　编排全部出生与资源配置
+
+**依赖**　M01、G03
+
+**目标文件**　`模块/Public/Core/RealmLayout.h` 与 `模块/Private/Core/RealmLayout.cpp`、`Content/Data/Maps`、`Content/Maps/L_VAL`、`Content/Maps/L_SEA`、`Content/Maps/L_SUN`、`Content/Maps/L_STA`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/MapTests.cpp` 中的 `GardenOfRealms.Map.TwentyLayouts`
+
+**接口**　`bool URealmLayout::Resolve(FName MapId, uint8 SeatCount, FRealmLayoutData& OutLayout) const`。
+
+- [ ] 1. 设置测试场景。每图人数从 2 到 5 依次启用，额外校验 1 和 6。关键断言为 `TestTrue(TEXT("Layouts"), ValidLayouts == 20 && StrayMines == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.TwentyLayouts`，确认用例已注册，在实现前复现风险。较少席位仍能取得未启用区域的富矿，一方起点被堵。
+- [ ] 3. 配置各自出生环、禁建出口、近矿、扩张矿、中央富矿、林道与林地。按布局启停对象，资源、文明和出生位分别存储。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TwentyLayouts`，确认用例通过并核对以下结果。每个出生点都有两条独立进出方向，初始资源相同，王庭 U01 与 U12 在每套布局都有可用地形。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Configure twenty balanced map layouts`。
+
+### M03　界潮预警与关门疏散
+
+**依赖**　M01、R04
+
+**目标文件**　`模块/Public/Navigation/RealmTideSubsystem.h` 与 `模块/Private/Navigation/RealmTideSubsystem.cpp`、`模块/Public/Navigation/RealmNavigationSubsystem.h` 与 `模块/Private/Navigation/RealmNavigationSubsystem.cpp`、`Content/UI/WBP_TideWarning`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/TideTests.cpp` 中的 `GardenOfRealms.Tide.ExitAfterClose`
+
+**接口**　`FRealmTideState URealmTideSubsystem::Evaluate(int64 Step) const`、`bool CanEnter(uint32 UnitId, uint32 EdgeId) const`。
+
+- [ ] 1. 设置测试场景。149、150、179、180、224、225 和 360 秒，路内外各一支队伍。关键断言为 `TestTrue(TEXT("Close"), !bNewEntry && bMayExit && bRerouted)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例已注册，在实现前复现风险。关门瞬间排队部队进入禁道，已进入者无法离开。
+- [ ] 3. 按 20 Hz 推导潮态，预警 30 秒，开路 45 秒，周期 180 秒。只禁新进入，内侧继续至出口，外侧重算路径。按奇偶周期更新闸门和单行方向。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例通过并核对以下结果。三声站钟和静音图标一致，闸口无掉头、驻守、错误捷径或穿越。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Schedule tide entrances and safe exits`。
+
+### M04　永久可达与建筑阻挡
+
+**依赖**　M02、M03、R06
+
+**目标文件**　`模块/Public/Navigation/RealmRoadGraph.h` 与 `模块/Private/Navigation/RealmRoadGraph.cpp`、`模块/Public/Buildings/RealmPlacement.h` 与 `模块/Private/Buildings/RealmPlacement.cpp`、`Content/Data/Maps`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/MapTests.cpp` 中的 `GardenOfRealms.Map.ReachableAllTides`
+
+**接口**　`bool FRealmRoadGraph::CanReach(uint8 From, uint8 To, ERealmMobility Mobility, const FRealmTideState& Tide) const`。
+
+- [ ] 1. 设置测试场景。每套布局所有有序出生对、小型与大型地面和空中三类、五种潮态及边缘施工。关键断言为 `TestEqual(TEXT("Unreachable"), UnreachablePairs, 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例已注册，在实现前复现风险。最后两方被道路或玩家建筑永久隔开。
+- [ ] 3. 对常态、预警、奇偶开放、关闭过渡进行全图遍历。保护出入口和永久宽路。水域按浅滩状态和深水区分，空军独立。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例通过并核对以下结果。共 3,000 组有序路线检查通过，临时道路全部关闭仍可到达任何核心。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Protect permanent routes for all armies`。
+
+### M05　资源与地理公平性
+
+**依赖**　M04
+
+**目标文件**　`模块/Public/Core/RealmLayout.h` 与 `模块/Private/Core/RealmLayout.cpp`、`Content/Data/Maps`、`Content/Maps`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/MapTests.cpp` 中的 `GardenOfRealms.Map.TravelFairness`
+
+**接口**　`FRealmTravelMetrics MeasureLayout(const FRealmLayoutData& Layout, int32 Seed)`，由测试夹具采样。
+
+- [ ] 1. 设置测试场景。同型采集者、三次往返、相同部队、每个出生位和开放潮态。关键断言为 `TestTrue(TEXT("Fair"), HarvestSpread <= 0.05 && MarchSpread <= 0.10)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例已注册，在实现前复现风险。同一文明只因出生点不同而稳定获得更快采集或进攻。
+- [ ] 3. 记录近矿往返中位数和等价争夺区行军时间，差值除以均值，超标优先移动矿、路口或出生位置并复测。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例通过并核对以下结果。全部 20 份布局留有时间表和起始截图，再轮换文明检查异常地利。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Balance starting travel and expansion routes`。
+
+### M06　五件样板与导出校验
+
+**依赖**　G04、R01、M01 灰盒
+
+**目标文件**　`ArtSource/Tools/export_realm.py`、`ArtSource/Samples`、`Content/Environment/Bay`、`Content/Civilizations/Federation`、`Content/Civilizations/Emerald`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/ArtTests.cpp` 中的 `GardenOfRealms.Art.FiveSamples`
+
+**接口**　导出清单 `MeshKey、Source、Scale、Forward、Pivot、Socket、LOD、License`，导入后按键映射资产。
+
+- [ ] 1. 设置测试场景。FED_U01、FED_B07、EMR_U09、EMR_B01 及九拱桥单跨。关键断言为 `TestTrue(TEXT("Samples"), ValidSamples == 5 && MissingSockets == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例已注册，在实现前复现风险。模型比例、正面、原点、骨骼或选择碰撞错误导致批量返工。
+- [ ] 3. 建立 Blender Python 导出规范，核验 1 米对应 100 UE 单位、+X 前向、+Z 向上。验证挂点、碰撞、形体和重复导入。保留概念稿与来源。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例通过并核对以下结果。近景、中景、远景、灰度截图齐备，工坊挂点迁营无穿插，桥面碰撞独立。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Verify representative art samples`。
+
+### M07　正式批量模型、动画和图标
+
+**依赖**　M06、C08、M05
+
+**目标文件**　`ArtSource/AssetRegister.csv`、`Content/Civilizations`、`Content/Environment`、`Content/Materials`、`Content/Animations`、`Content/UI/Icons`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/ArtTests.cpp` 中的 `GardenOfRealms.Art.ReleaseCoverage`
+
+**接口**　由 G02 目录读取 `MeshKey` 和 `IconKey`，输出缺失、临时、无授权与无法加载四类列表。
+
+- [ ] 1. 设置测试场景。完整目录、五张战场、打包后资产清单和缺失样本。关键断言为 `TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例已注册，在实现前复现风险。有数据却无可见资产，打包遗漏软引用或遗留调试几何体。
+- [ ] 3. 按单位骨架与建筑模块批次完成 135 套主体、195 个基础及研究图标、主动技能图、地标、动画、伤损与施工。源文件、许可和导出记录逐项登记。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例通过并核对以下结果。每项都能加载，军团远景轮廓清晰，替换后 M04 与 M05 仍通过。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete final faction and map asset coverage`。
+
+### M08　声音、特效与视觉可读性
+
+**依赖**　M07、A04、C08
+
+**目标文件**　`Content/Audio`、`Content/Effects`、`Content/UI`、`Source/GardenOfRealms/GardenOfRealms.Build.cs`
+
+**验收入口**　`Source/GardenOfRealms/Private/Tests/ArtTests.cpp` 中的 `GardenOfRealms.Art.ReadableWarnings`
+
+**接口**　`FRealmPresentationEvent` 使用事件 ID、类别、路层、公开性、目标席位和发生步数过滤表现。
+
+- [ ] 1. 设置测试场景。五文明技能同屏、低画质、静音、色觉辅助、不可见敌人。关键断言为 `TestTrue(TEXT("Warnings"), PublicVisualWarnings == Expected && HiddenEvents == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReadableWarnings`，确认用例已注册，在实现前复现风险。预警只靠声音或颜色，迷雾中出现不应看见的特效。
+- [ ] 3. 接入 Niagara、音效、三声钟和五文明界面主题。限制重复语音，保留受袭、潮期和终极能力的文字、范围及图形提示。释放视野外非公开特效。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReadableWarnings`，确认用例通过并核对以下结果。1080p 与 1440p 无裁切，三种镜头距离可读，混战无提示丢失并进入 Q05 性能采样。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Finish accessible battlefield feedback`。
+
+## 计算口径
+
+每张图有 2×1 + 3×2 + 4×3 + 5×4 = 40 个不同起止的有序出生对。5 张图 × 40 对 × 3 类移动 × 5 种潮态 = 3,000 组基础检查。逆向古道与特殊闭路另做回归。最终报告对照 [TestMatrix](../../Data/TestMatrix.csv) 记录地图修订。
