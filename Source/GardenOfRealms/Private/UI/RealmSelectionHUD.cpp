@@ -2,6 +2,8 @@
 
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmEntity.h"
+#include "Camera/RealmCameraPawn.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 
 void ARealmSelectionHUD::DrawHUD()
 {
@@ -10,6 +12,58 @@ void ARealmSelectionHUD::DrawHUD()
 	if (!Player)
 	{
 		return;
+	}
+	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn());
+	if (Camera && Fog->Active())
+	{
+		const uint8 Seat = Player->GetSeatId();
+		const FVector Center = Camera->GetActorLocation();
+		const FVector2D Half = Camera->GetViewExtent();
+		constexpr double Pitch = 200.;
+		const int32 First = FMath::FloorToInt((Center.Y - Half.Y) / Pitch);
+		const int32 Last = FMath::CeilToInt((Center.Y + Half.Y) / Pitch);
+		// Merge adjacent fog cells into horizontal strips in the fixed orthographic view.
+		for (int32 X = FMath::FloorToInt((Center.X - Half.X) / Pitch); X <= FMath::CeilToInt((Center.X + Half.X) / Pitch); ++X)
+		{
+			int32 Begin = First;
+			int32 Prior = 0;
+			for (int32 Y = First; Y <= Last + 1; ++Y)
+			{
+				const FVector Point(X * Pitch, Y * Pitch, 0.);
+				const int32 Shade = Y > Last || Fog->Visible(Seat, Point, 0) ? 0 : Fog->Explored(Seat, Point, 0) ? 1 : 2;
+				if (Prior != Shade)
+				{
+					if (Prior != 0)
+					{
+						FVector2D A, B;
+						Player->ProjectWorldLocationToScreen({(X + .5) * Pitch, (Begin - .5) * Pitch, 0.}, A);
+						Player->ProjectWorldLocationToScreen({(X - .5) * Pitch, (Y - .5) * Pitch, 0.}, B);
+						DrawRect({.006f, .019f, .031f, Prior == 1 ? .54f : .94f}, A.X, A.Y, B.X - A.X, B.Y - A.Y);
+					}
+					Prior = Shade;
+					Begin = Y;
+				}
+			}
+		}
+		for (const auto& Pair : Fog->Contacts(Seat))
+		{
+			const auto& Marker = Pair.Value;
+			FVector2D P;
+			if (Marker.bRemembered && Player->ProjectWorldLocationToScreen(Marker.Position, P))
+			{
+				FVector2D Edge;
+				Player->ProjectWorldLocationToScreen(Marker.Position + FVector(0., 360., 0.), Edge);
+				const float Radius = (Edge - P).Size();
+				const FLinearColor Grey(.62f,.69f,.72f,.85f);
+				DrawRect({.24f,.3f,.32f,.6f}, P.X - Radius, P.Y - Radius, Radius * 2, Radius * 2);
+				for (int32 Side : {-1, 1})
+				{
+					DrawLine(P.X - Radius, P.Y + Radius * Side, P.X + Radius, P.Y + Radius * Side, Grey, 2);
+					DrawLine(P.X + Radius * Side, P.Y - Radius, P.X + Radius * Side, P.Y + Radius, Grey, 2);
+				}
+			}
+		}
 	}
 	const FLinearColor Mint(.34f, 1.f, .77f);
 	if (const auto Drag = Player->GetDragRect())

@@ -44,6 +44,7 @@ public:
 
 private:
 	friend class ARealmEntity;
+	friend class URealmFogOfWarSubsystem;
 	uint32 NextId = 1;
 	TMap<uint32, TWeakObjectPtr<ARealmEntity>> Entities;
 };

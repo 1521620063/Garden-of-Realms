@@ -4,6 +4,7 @@
 #include "Core/RealmTypes.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmFormation.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
@@ -58,7 +59,8 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	if (Order.Kind == K::Attack || Order.Kind == K::Interact)
 	{
 		const ARealmEntity* Target = Registry->Find(Order.TargetEntityId);
-		if (!Target || !Target->IsVisibleTo(SeatId))
+		const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+		if (!Target || !(Fog->Active() ? Fog->CanObserve(SeatId, Order.TargetEntityId) : Target->IsVisibleTo(SeatId)))
 		{
 			return R::InvalidTarget;
 		}

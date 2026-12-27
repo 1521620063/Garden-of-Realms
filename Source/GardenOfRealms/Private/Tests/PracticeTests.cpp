@@ -8,6 +8,7 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "GameFramework/GameModeBase.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
@@ -224,6 +225,79 @@ bool FRealmHarvestMapTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRealmHarvest());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutMapTest, "GardenOfRealms.Vision.ScoutRange",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FScoutRangeLeg, FAutomationTestBase*, Test, bool, bReturn);
+
+bool FScoutRangeLeg::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Test->TestNotNull(TEXT("Scout controller"), Player))
+	{
+		return true;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	if (!bReturn)
+	{
+		int32 Width, Height;
+		Player->GetViewportSize(Width, Height);
+		Player->SelectScreen({0.,0.}, FVector2D(Width, Height), false, false);
+		Test->TestEqual(TEXT("Scout selected"), Player->GetSelectionCount(), 1);
+		Test->TestEqual(TEXT("Only own contact"), Fog->Contacts(0).Num(), 1);
+	}
+	FVector2D Pixel;
+	Player->ProjectWorldLocationToScreen(FVector(0., bReturn ? -3400. : 450., 0.), Pixel);
+	Test->TestTrue(TEXT("Scout moves"), Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted);
+	for (int32 Step = 0; Step < 100; ++Step)
+	{
+		Nav->Step();
+	}
+	const auto& Markers = Fog->Contacts(0);
+	Test->TestEqual(TEXT("Displayed contacts"), Markers.Num(), bReturn ? 2 : 4);
+	int32 Memories = 0;
+	for (const auto& Pair : Markers)
+	{
+		Memories += Pair.Value.bRemembered && Pair.Value.bBuilding;
+	}
+	Test->TestEqual(TEXT("Old footprint only on return"), Memories, bReturn ? 1 : 0);
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCaptureScoutRange, bool, bReturn);
+
+bool FCaptureScoutRange::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmScoutShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot + (bReturn ? TEXT("-after.png") : TEXT("-before.png")), true, false);
+	}
+	return true;
+}
+
+bool FRealmScoutMapTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_ScoutTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FScoutRangeLeg(this, false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureScoutRange(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FScoutRangeLeg(this, true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureScoutRange(true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;

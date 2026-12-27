@@ -9,6 +9,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmPlayerState.h"
 #include "Economy/RealmHarvestComponent.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -32,7 +33,7 @@ void Part(ARealmEntity* Entity, UStaticMesh* Shape, UMaterialInterface* Material
 	Mesh->RegisterComponent();
 }
 
-void PopulateRange(UWorld* World, bool bBridge, URealmHarvestComponent* Quarry)
+void PopulateRange(UWorld* World, bool bBridge, URealmHarvestComponent* Quarry, URealmFogOfWarSubsystem* Recon)
 {
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	auto* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -48,6 +49,29 @@ void PopulateRange(UWorld* World, bool bBridge, URealmHarvestComponent* Quarry)
 	auto* Red = UMaterialInstanceDynamic::Create(Base, World);
 	Blue->SetVectorParameterValue(TEXT("Tint"), FLinearColor::FromSRGBColor(FColor(87, 185, 255)));
 	Red->SetVectorParameterValue(TEXT("Tint"), FLinearColor::FromSRGBColor(FColor(255, 130, 122)));
+	if (Recon)
+	{
+		auto* Scout = World->SpawnActor<ARealmUnit>(FVector(0,-3400,0), FRotator::ZeroRotator);
+		Scout->Initialize(0, TEXT("FED_U02"));
+		Part(Scout, Cube, Iron, {0,0,68}, {2.25,2.68,1.36});
+		Part(Scout, Cube, Blue, {0,0,151}, {2.15,2.5,.48});
+		Part(Scout, Cylinder, Tile, {0,0,199}, {1.42,1.42,.48});
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto* Opponent = World->SpawnActor<ARealmUnit>(FVector(I == 0 ? -450. : 0., I == 0 ? 0. : 800., 0.), FRotator::ZeroRotator);
+			Opponent->Initialize(1, I == 0 ? TEXT("EMR_U03") : TEXT("EMR_U12"));
+			Recon->SetConcealed(Opponent->GetEntityId(), I == 1);
+			Part(Opponent, Cube, Iron, {0,0,36}, {2.,2.,.72});
+			Part(Opponent, Cylinder, Red, {0,0,109}, {1.74,1.74,1.24});
+			Part(Opponent, Cone, I == 0 ? Tile : Iron, {0,0,221}, {1.9,1.9,1.3});
+		}
+		auto* Post = World->SpawnActor<ARealmBuilding>(FVector(600,2600,0), FRotator::ZeroRotator);
+		Post->Initialize(1, TEXT("EMR_B03"));
+		Part(Post, Cube, Iron, {0,0,70}, {7.,7.,1.4});
+		Part(Post, Cylinder, Tile, {0,0,237}, {6.,6.,2.4});
+		Part(Post, Cone, Red, {0,0,473}, {7.5,7.5,2.6});
+		return;
+	}
 	if (Quarry)
 	{
 		FRealmSeat Seat;
@@ -181,7 +205,14 @@ void ARealmPracticeMode::StartPlay()
 		}
 		const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
 		const bool bQuarry = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
-		PopulateRange(GetWorld(), bBridge, bQuarry ? Harvest.Get() : nullptr);
+		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+		const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
+		if (bRecon)
+		{
+			Fog->Configure(Data, 2);
+		}
+		PopulateRange(GetWorld(), bBridge, bQuarry ? Harvest.Get() : nullptr, bRecon ? Fog : nullptr);
+		Fog->Advance();
 		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
 		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, bBridge);
 		if (auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn()))

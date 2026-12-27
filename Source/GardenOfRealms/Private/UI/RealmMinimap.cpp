@@ -2,6 +2,8 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/RealmCameraPawn.h"
+#include "Commands/RealmPlayerController.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Styling/CoreStyle.h"
 
 namespace
@@ -29,6 +31,22 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	Box({}, Size, Gold);
 	Box({2,2}, Size - FVector2D(4,4), {.008f, .022f, .026f});
 	Box(Inset, Field, {.045f, .135f, .12f});
+	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	if (Player && Fog->Active())
+	{
+		const uint8 Seat = Player->GetSeatId();
+		Box(Inset, Field, {.008f, .023f, .032f});
+		for (const auto& Pair : Fog->Contacts(Seat))
+		{
+			const auto& Marker = Pair.Value;
+			const auto Color = Marker.bOwned ? FLinearColor(.2f,.78f,1.f) :
+				Marker.bRemembered ? FLinearColor(.42f,.48f,.5f) : FLinearColor(1.f,.27f,.21f);
+			const double Radius = Marker.bBuilding ? 3. : 2.;
+			Box(Inset + Camera->GroundToMap(Marker.Position) * Field - FVector2D(Radius, Radius),
+				FVector2D(Radius * 2., Radius * 2.), Color);
+		}
+	}
 	FPaintContext Paint(Geometry, Cull, Elements, Layer, Style, bEnabled);
 	auto Line = [&](FVector2D A, FVector2D B, FLinearColor Color, float Width)
 	{
@@ -41,8 +59,11 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 		Line({T,0}, {T,1}, Grid, 1.f);
 		Line({0,T}, {1,T}, Grid, 1.f);
 	}
-	Line({.49,.5}, {.51,.5}, Gold, 3.f);
-	Line({.5,.49}, {.5,.51}, Gold, 3.f);
+	if (!Fog->Active())
+	{
+		Line({.49,.5}, {.51,.5}, Gold, 3.f);
+		Line({.5,.49}, {.5,.51}, Gold, 3.f);
+	}
 	const FVector Center = Camera->GetActorLocation();
 	const FVector2D Half = Camera->GetViewExtent();
 	const FVector2D A = Camera->GroundToMap(Center + FVector(Half.X, -Half.Y, 0.));

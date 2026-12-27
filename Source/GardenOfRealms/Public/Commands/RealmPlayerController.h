@@ -16,6 +16,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
+	uint8 GetSeatId() const { return Seat; }
 	void AssignSeat(uint8 InSeat);
 	TArray<uint32> GetSelectedIds() const { return Selection.GetLiveIds(); }
 	TOptional<FBox2D> GetDragRect() const;

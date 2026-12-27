@@ -156,11 +156,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`bool URealmFogOfWarSubsystem::CanObserve(uint8 SeatId, uint32 EntityId) const`。
 
-- [ ] 1. 设置测试场景。相同 XY 上下桥各一目标、隐形目标与移出视野的敌方建筑。关键断言为 `TestFalse(TEXT("UnderBridge"), CanSeeLowerLayer)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Vision.HiddenAfterExit`，确认用例已注册，在实现前复现风险。跨层侦察、最后目击状态或小地图暴露敌军即时位置。
-- [ ] 3. 建立各席位独立的已探索、当前可见、反隐图层和建筑旧影，使用目标所在层判断。R06 施工和 R03 攻击统一查询。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Vision.HiddenAfterExit`，确认用例通过并核对以下结果。目标离开视野后标记、音效、技能预览均不再泄露其实时位置。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track visibility by seat and road layer`。
+- [x] 1. 设置测试场景。相同 XY 上下桥各一目标、隐形目标与移出视野的敌方建筑。关键断言为 `TestFalse(TEXT("UnderBridge"), CanSeeLowerLayer)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Vision.HiddenAfterExit`，确认用例已注册，在实现前复现风险。跨层侦察、最后目击状态或小地图暴露敌军即时位置。
+- [x] 3. 建立各席位独立的已探索、当前可见、反隐图层和建筑旧影，使用目标所在层判断。R06 施工和 R03 攻击统一查询。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Vision.HiddenAfterExit`，确认用例通过并核对以下结果。目标离开视野后标记、音效、技能预览均不再泄露其实时位置。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track visibility by seat and road layer`。
 
 ### R09　伤害、同一步淘汰与结算
 

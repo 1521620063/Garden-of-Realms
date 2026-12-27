@@ -1,0 +1,198 @@
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+
+#include "Buildings/RealmBuilding.h"
+#include "Commands/RealmPlayerController.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Engine/World.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+
+namespace
+{
+constexpr double CellSize = 200.;
+
+FIntVector Cell(FVector P, uint8 Layer)
+{
+	return {FMath::RoundToInt32(P.X / CellSize), FMath::RoundToInt32(P.Y / CellSize), Layer};
+}
+
+void Explore(FRealmVision& View, const FRealmObserver& Source)
+{
+	const auto Origin = Cell(Source.Position, Source.Layer);
+	const int32 Radius = FMath::CeilToInt(Source.Sight / CellSize);
+	for (int32 X = Origin.X - Radius; X <= Origin.X + Radius; ++X)
+	{
+		for (int32 Y = Origin.Y - Radius; Y <= Origin.Y + Radius; ++Y)
+		{
+			const FVector Center(X * CellSize, Y * CellSize, 0.);
+			if (FVector::DistSquared2D(Center, Source.Position) <= FMath::Square(Source.Sight))
+			{
+				View.History.Add(FIntVector(X, Y, Source.Layer));
+			}
+		}
+	}
+}
+}
+
+void URealmFogOfWarSubsystem::Configure(const URealmCatalogAsset* Data, uint8 SeatCount)
+{
+	Catalog = Data;
+	Views.Reset();
+	Concealed.Reset();
+	CurrentStep = 0;
+	if (Data && SeatCount >= 2 && SeatCount <= MaxRealmSeats && GetWorld()->GetNetMode() != NM_Client)
+	{
+		Views.SetNum(SeatCount);
+	}
+}
+
+void URealmFogOfWarSubsystem::SetConcealed(uint32 Id, bool bHidden)
+{
+	if (bHidden)
+	{
+		Concealed.Add(Id);
+	}
+	else
+	{
+		Concealed.Remove(Id);
+	}
+}
+
+bool URealmFogOfWarSubsystem::Covered(uint8 Seat, FVector Point, uint8 Layer, bool bDetection) const
+{
+	if (Views.IsValidIndex(Seat) && Layer <= 1)
+	{
+		for (const auto& Observer : Views[Seat].Observers)
+		{
+			const double Radius = bDetection ? Observer.Detection : Observer.Sight;
+			if (Observer.Layer == Layer && Radius > 0. && FVector::DistSquared2D(Point, Observer.Position) <= Radius * Radius)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool URealmFogOfWarSubsystem::Visible(uint8 Seat, FVector Point, uint8 Layer) const
+{
+	return Covered(Seat, Point, Layer, false);
+}
+
+bool URealmFogOfWarSubsystem::Explored(uint8 Seat, FVector Point, uint8 Layer) const
+{
+	return Views.IsValidIndex(Seat) && !Point.ContainsNaN() && (Views[Seat].History.Contains(Cell(Point, Layer))
+		|| Visible(Seat, Point, Layer));
+}
+
+TOptional<FVector> URealmFogOfWarSubsystem::CuePosition(uint8 Seat, uint32 Id) const
+{
+	if (CanObserve(Seat, Id))
+	{
+		return Contacts(Seat).FindChecked(Id).Position;
+	}
+	return {};
+}
+
+bool URealmFogOfWarSubsystem::CanObserve(uint8 SeatId, uint32 EntityId) const
+{
+	const auto* Marker = Contacts(SeatId).Find(EntityId);
+	return Marker && !Marker->bRemembered && GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(EntityId);
+}
+
+const TMap<uint32, FRealmContact>& URealmFogOfWarSubsystem::Contacts(uint8 Seat) const
+{
+	static const TMap<uint32, FRealmContact> Empty;
+	return Views.IsValidIndex(Seat) ? Views[Seat].Markers : Empty;
+}
+
+void URealmFogOfWarSubsystem::Advance()
+{
+	if (Active())
+	{
+		Refresh(CurrentStep + 1, GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->RoadLayers());
+	}
+}
+
+void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Layers)
+{
+	if (!Active())
+	{
+		return;
+	}
+	CurrentStep = Step;
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto& Data = Catalog->GetCatalog();
+	TArray<ARealmEntity*> Entities;
+	for (auto& View : Views)
+	{
+		View.Observers.Reset();
+	}
+	for (const auto& Pair : Registry->Entities)
+	{
+		auto* Entity = Registry->Find(Pair.Key);
+		if (!Entity)
+		{
+			continue;
+		}
+		Entities.Add(Entity);
+		const uint8 Owner = Entity->GetOwnerSeat();
+		if (!Views.IsValidIndex(Owner))
+		{
+			continue;
+		}
+		const auto Definition = Entity->GetDefinitionId();
+		const auto* Unit = Data.GetUnits().Find(Definition);
+		const auto* Building = Data.GetBuildings().Find(Definition);
+		if (!Unit && !Building)
+		{
+			continue;
+		}
+		// Buildings currently have no sight column. Use their protected construction radius
+		// for hubs and the test range's 12 m default for other structures.
+		const FString Id = Definition.ToString();
+		const double Sight = Unit ? Unit->SightCm : Id.EndsWith(TEXT("_B01")) ? 3600. : Id.EndsWith(TEXT("_B10")) ? 2400. : 1200.;
+		const double Detection = Id.EndsWith(TEXT("_U02")) ? 800. : Id.EndsWith(TEXT("_B10")) ? 1200. : 0.;
+		FRealmVision& View = Views[Owner];
+		const FRealmObserver Observer{Entity->GetActorLocation(), Sight, Detection, Layers.FindRef(Pair.Key)};
+		View.Observers.Add(Observer);
+		Explore(View, Observer);
+	}
+
+	const auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+	for (int32 Seat = 0; Seat < Views.Num(); ++Seat)
+	{
+		auto& View = Views[Seat];
+		// Age contacts using only the old snapshot. A hidden death or relocation cannot erase it.
+		for (auto It = View.Markers.CreateIterator(); It; ++It)
+		{
+			auto& Old = It.Value();
+			if (!Old.bBuilding || Old.bOwned || Visible(Seat, Old.Position, Old.Layer))
+			{
+				It.RemoveCurrent();
+			}
+			else
+			{
+				Old.bRemembered = true;
+			}
+		}
+		for (auto* Entity : Entities)
+		{
+			const uint32 Id = Entity->GetEntityId();
+			const uint8 Layer = Layers.FindRef(Id);
+			const FVector Position = Entity->GetActorLocation();
+			const bool bOwned = Entity->GetOwnerSeat() == Seat;
+			const bool bObserved = bOwned || (Visible(Seat, Position, Layer)
+				&& (!Concealed.Contains(Id) || Covered(Seat, Position, Layer, true)));
+			Entity->SetVisibleTo(Seat, bObserved);
+			if (bObserved)
+			{
+				View.Markers.Add(Id, FRealmContact{Position, Step, Layer, false, Entity->IsA<ARealmBuilding>(), bOwned});
+				View.History.Add(Cell(Position, Layer));
+			}
+			if (Local && Local->IsLocalController() && Local->GetSeatId() == Seat)
+			{
+				Entity->SetActorHiddenInGame(!bObserved);
+			}
+		}
+	}
+}

@@ -11,6 +11,7 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "UI/RealmSelectionHUD.h"
 #include "EngineUtils.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -101,6 +102,9 @@ void ARealmGameMode::StartPlay()
 				Local = nullptr;
 			}
 		}
+		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Configure(Catalog, Count);
+		Fog->Advance();
 		return;
 	}
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();

@@ -16,6 +16,7 @@
 TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 {
 	const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
+	const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
 	const bool bQuarry = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
 	const FLinearColor Gold(.97f, .73f, .37f);
 	const FLinearColor Ink(.012f, .03f, .032f, .92f);
@@ -49,12 +50,13 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
-					.Text(FText::FromString(bQuarry ? TEXT("采集训练场") : bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
+					.Text(FText::FromString(bRecon ? TEXT("侦察训练场") : bQuarry ? TEXT("采集训练场") : bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
+					.Text(FText::FromString(bRecon ? TEXT("侦察车向东移动　·　视野 24 米　·　探隐 8 米　·　灰框为旧影") :
+						bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
 						bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :
 						TEXT("方向键平移　·　滚轮缩放　·　右键下令　·　A 攻击移动　S 停止　H 警戒")))
 				]

@@ -40,6 +40,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FAfterMovement);
 	FAfterMovement AfterMovement;
 	void Step();
+	const TMap<uint32, uint8>& RoadLayers() const { return Layers; }
 	uint8 PreferredLayer() const { return bBridge ? 1 : 0; }
 	uint8 GetLayer(uint32 Id) const;
 	virtual void Tick(float DeltaTime) override;

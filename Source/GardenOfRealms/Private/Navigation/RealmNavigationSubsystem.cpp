@@ -4,6 +4,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmEntity.h"
 #include "Engine/World.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmFormation.h"
 
 namespace
@@ -212,6 +213,7 @@ void URealmNavigationSubsystem::Step()
 		}
 	}
 	AfterMovement.Broadcast();
+	GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
 }
 
 void URealmNavigationSubsystem::Tick(float DeltaTime)
