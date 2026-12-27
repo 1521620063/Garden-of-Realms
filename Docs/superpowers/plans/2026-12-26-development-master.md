@@ -83,11 +83,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
 
 **接口**　`FRealmSeat` 与 `FRealmMatchConfig` 依照技术架构定义，`constexpr int32 MaxRealmSeats = 5`。
 
-- [ ] 1. 设置测试场景。默认规则和五个空席位。关键断言为 `TestEqual(TEXT("MaxSeats"), MaxRealmSeats, 5)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Bootstrap.FiveSeats`，确认用例已注册，在实现前复现风险。测试过滤器存在但没有发现任何项目用例。
-- [ ] 3. 建立测试注册与数据类型，维持现有单一运行时模块。在模块中仅按任务实际使用添加依赖。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Bootstrap.FiveSeats`，确认用例通过并核对以下结果。Win64 Development Editor 构建成功，测试列表出现并运行该用例。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add realm configuration types`。
+- [x] 1. 设置测试场景。默认规则和五个空席位。关键断言为 `TestEqual(TEXT("MaxSeats"), MaxRealmSeats, 5)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Bootstrap.FiveSeats`，确认用例已注册，在实现前复现风险。测试过滤器存在但没有发现任何项目用例。
+- [x] 3. 建立测试注册与数据类型，维持现有单一运行时模块。在模块中仅按任务实际使用添加依赖。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Bootstrap.FiveSeats`，确认用例通过并核对以下结果。Win64 Development Editor 构建成功，测试列表出现并运行该用例。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add realm configuration types`。
 
 ### G02　验证策划数据与引用
 
