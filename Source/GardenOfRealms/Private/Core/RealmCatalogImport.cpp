@@ -1,6 +1,7 @@
 #include "Core/RealmCatalog.h"
 
 #if WITH_EDITOR
+#include "Core/RealmTypes.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/Csv/CsvParser.h"
 
@@ -125,6 +126,11 @@ void ParseTable(const TCHAR* Table, const FString& Source, const TCHAR* Columns,
 		Entry.SourceLine = Line + 1;
 		Entry.Id = Row.Name(0);
 		Entry.CivilizationId = Row.Name(1);
+		if (!IsRealmCivilization(Entry.CivilizationId))
+		{
+			Row.Error(1);
+			continue;
+		}
 		if (Output.Contains(Entry.Id))
 		{
 			Errors.Add(Location + TEXT(" duplicate ID"));

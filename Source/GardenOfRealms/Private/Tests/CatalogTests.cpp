@@ -64,6 +64,10 @@ bool FRealmCatalogTest::RunTest(const FString& Parameters)
 		TEXT("FED_B03,-,-1,6,1,135"), TEXT("FED_U03"), TEXT("Cost"));
 	Reject(TEXT("Building cycle"), &FRealmCatalogSource::Buildings, TEXT("FED_B01,320,16,1100"),
 		TEXT("FED_B06,320,16,1100"), TEXT("FED_B03"), TEXT("cycle"));
+	Reject(TEXT("Lab gated by its own upgrade"), &FRealmCatalogSource::Buildings, TEXT("科技研究,1,FED_B03|FED_B04,650"),
+		TEXT("科技研究,2,FED_B03|FED_B04,650"), TEXT("Buildings:7 FED_B06"), TEXT("Tier"));
+	Reject(TEXT("Factory gated by its own upgrade"), &FRealmCatalogSource::Buildings, TEXT("重型生产,2,FED_B06,800"),
+		TEXT("重型生产,3,FED_B06,800"), TEXT("Buildings:8 FED_B07"), TEXT("Tier"));
 	Reject(TEXT("Research cycle"), &FRealmCatalogSource::Technologies, TEXT("FED_B06,-,250,20,空载"),
 		TEXT("FED_B06,FED_T02,250,20,空载"), TEXT("FED_T01"), TEXT("cycle"));
 	Reject(TEXT("Invalid owner"), &FRealmCatalogSource::Abilities, TEXT("FED_A03,FED,FED_U03"),
@@ -72,6 +76,14 @@ bool FRealmCatalogTest::RunTest(const FString& Parameters)
 		TEXT("FED_A19,FED,"), TEXT("FED_A19"), TEXT("EffectId"));
 	Reject(TEXT("Header"), &FRealmCatalogSource::Units, TEXT("Health,"), TEXT("HitPoints,"),
 		TEXT("Units:1"), TEXT("Health"));
+
+	FRealmCatalogSource Unknown = Source;
+	Unknown.Units.ReplaceInline(TEXT("FED_U03,FED,"), TEXT("FED_U03,XYZ,"));
+	TestFalse(TEXT("Unknown civilization"), Catalog.TryImport(Unknown, Errors));
+	TestEqual(TEXT("Reject civilization before deriving dependent IDs"), Errors.Num(), 1);
+	const FString LongRow = TEXT("FED_U03,") + FString::ChrN(NAME_SIZE - 1, 'X') + TEXT(",");
+	Reject(TEXT("Maximum length civilization"), &FRealmCatalogSource::Units, TEXT("FED_U03,FED,"),
+		*LongRow, TEXT("Units:4 FED_U03"), TEXT("CivilizationId"));
 
 	FRealmCatalogSource Missing = Source;
 	Missing.Abilities.Reset();

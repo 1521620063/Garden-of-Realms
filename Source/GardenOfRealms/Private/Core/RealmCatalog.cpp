@@ -5,6 +5,10 @@ namespace
 {
 FName MakeId(FName Civilization, TCHAR Category, int32 Number)
 {
+	if (!IsRealmCivilization(Civilization))
+	{
+		return NAME_None;
+	}
 	return FName(*FString::Printf(TEXT("%s_%c%02d"), *Civilization.ToString(), Category, Number));
 }
 
@@ -138,6 +142,11 @@ bool FRealmCatalog::Validate(TArray<FString>& OutErrors) const
 		const int32 Number = Check.CheckId(Pair.Key, 'B', 12);
 		const FName Civ = Building.CivilizationId;
 		Check.Entity(Building, Number == 1 || Number == 6 || Number == 12, Number == 1);
+		// Age II requires the lab. Age III also requires the heavy factory.
+		if (Number == 6 || Number == 7)
+		{
+			Check.Require(Building.Tier <= (Number == 6 ? 1 : 2), TEXT("Tier for age upgrade"));
+		}
 		Check.Require(Building.Grid.X > 0 && Building.Grid.Y > 0, TEXT("Grid"));
 		Check.Require(Building.Prerequisites.IsEmpty() == (Number == 1), TEXT("Prerequisites"));
 		for (FName Id : Building.Prerequisites)
