@@ -110,11 +110,11 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 
 **接口**　`void ARealmPlayerController::ServerSubmitOrder(const FRealmOrder& Order)`、`FRealmSeatView BuildSeatView(uint8 SeatId) const`。
 
-- [ ] 1. 设置测试场景。两个 PIE 玩家、一辆进入再离开视野的侦察车，另一个客户端提交同序号越权指令。关键断言为 `TestFalse(TEXT("Private"), View.ContainsHiddenLiveState())`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Network.SeatVisibility`，确认用例已注册，在实现前复现风险。控制其他席位或敌人退出迷雾后仍收到位置。
-- [ ] 3. 按连接解析席位并进入 R03，分开公共战况、拥有者队列、按视野可见实体。清除脱离视野的实时更新和预览，房主本地也使用同一展示过滤。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Network.SeatVisibility`，确认用例通过并核对以下结果。两端截图与同步日志一致，位置、私有余额、科技及生产不泄露。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Replicate seat-specific battle views`。
+- [x] 1. 设置测试场景。两个 PIE 玩家、一辆进入再离开视野的侦察车，另一个客户端提交同序号越权指令。关键断言为 `TestFalse(TEXT("Private"), View.ContainsHiddenLiveState())`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Network.SeatVisibility`，确认用例已注册，在实现前复现风险。控制其他席位或敌人退出迷雾后仍收到位置。
+- [x] 3. 按连接解析席位并进入 R03，分开公共战况、拥有者队列、按视野可见实体。清除脱离视野的实时更新和预览，房主本地也使用同一展示过滤。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Network.SeatVisibility`，确认用例通过并核对以下结果。两端截图与同步日志一致，位置、私有余额、科技及生产不泄露。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Replicate seat-specific battle views`。
 
 ### L06　掉线、投降与房主出局
 

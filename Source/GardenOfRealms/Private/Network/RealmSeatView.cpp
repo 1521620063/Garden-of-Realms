@@ -9,6 +9,7 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Units/RealmUnit.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 
 FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent& Economy, const URealmProductionComponent& Lines)
 {
@@ -32,14 +33,31 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 	View.Core = Hub->GetEntityId();
 	View.Balance = Wallet->GetBalance();
 	View.Age = Lines.Age(SeatId);
+	View.bNeedsStation = Economy.NeedsStation(SeatId);
+	for (const auto Id : Economy.GetWorkers(SeatId))
+	{
+		View.Cargo += Economy.Cargo(Id);
+	}
+	for (const auto& Tech : Data.GetTechnologies())
+	{
+		if (Lines.HasTechnology(SeatId, Tech.Key))
+		{
+			View.Technologies.Add(Tech.Key);
+		}
+	}
 	View.FreePopulation = Lines.Capacity(SeatId) - Lines.Population(SeatId) - Lines.Reserved(SeatId);
 	if (const auto* Job = Rules.Current(SeatId))
 	{
 		View.Construction = Job->Definition;
+		View.BuildCell = Job->Cell;
+		View.BuildSteps = Job->Steps;
+		View.BuildPaid = Job->Paid;
 		View.ConstructionDue = Data.GetBuildings().FindChecked(Job->Definition).Cost - Job->Paid;
 	}
 	const auto* Router = World->GetSubsystem<URealmOrderRouter>();
-	for (const auto& Pair : World->GetSubsystem<URealmFogOfWarSubsystem>()->Contacts(SeatId))
+	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (const auto& Pair : Fog->Contacts(SeatId))
 	{
 		const auto& Marker = Pair.Value;
 		const auto* Entity = Marker.bRemembered ? nullptr : Registry->Find(Pair.Key);
@@ -80,18 +98,33 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		if (Item.Owner == SeatId)
 		{
 			const auto& Queue = Router->GetQueue(Item.Id);
+			// Do not include tracking information after a target drops out of sight.
 			Item.bIdle = Queue.IsEmpty();
-			if (!Item.bIdle)
+			if (!Item.bIdle && (!Queue[0].TargetEntityId || Fog->CanObserve(SeatId, Queue[0].TargetEntityId)))
 			{
 				Item.OrderKind = Queue[0].Kind;
 				Item.Target = Queue[0].TargetEntityId;
 				Item.bEngaged = Router->IsEngaged(Item.Id)
 					|| (Item.OrderKind == ERealmOrderKind::Attack && !Router->GetApproach(Item.Id));
 				Item.Goal = Queue[0].Destination;
+				Nav->AppendRoute(Item.Id, Queue[0].Sequence, Item.Waypoints);
+				for (const auto& Order : Queue)
+				{
+					if (Order.TargetEntityId && !Fog->CanObserve(SeatId, Order.TargetEntityId))
+					{
+						break;
+					}
+					if (Order.Kind != ERealmOrderKind::Guard)
+					{
+						const auto* Approach = &Order == &Queue[0] ? Router->GetApproach(Item.Id) : nullptr;
+						Item.Waypoints.Add(Approach ? *Approach : Order.Destination);
+					}
+				}
 			}
 			const auto& Jobs = Lines.GetJobs(Item.Id);
 			if (!Jobs.IsEmpty())
 			{
+				Item.Jobs = Jobs;
 				Item.Producing = Jobs[0].Definition;
 				Item.bPaused = Jobs[0].bPaused;
 				for (const auto& Job : Jobs)

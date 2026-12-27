@@ -2,23 +2,37 @@
 
 #include "CoreMinimal.h"
 #include "Commands/RealmOrder.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "RealmSeatView.generated.h"
 
 class URealmHarvestComponent;
-class URealmProductionComponent;
 
 // Plain values only. A remembered position never carries the actor's current state.
+USTRUCT()
 struct FRealmObservedEntity
 {
+	GENERATED_BODY()
+
+	UPROPERTY()
 	uint32 Id = 0;
+	UPROPERTY()
 	uint8 Owner = MAX_uint8;
+	UPROPERTY()
 	FName Definition;
+	UPROPERTY()
 	FVector Location = FVector::ZeroVector;
+	UPROPERTY()
 	int32 Health = 0;
 	int32 MaxHealth = 0;
+	UPROPERTY()
 	int32 Stock = 0;
+	UPROPERTY()
 	uint8 Layer = 0;
+	UPROPERTY()
 	int64 ObservedAt = 0;
+	UPROPERTY()
 	bool bRemembered = false;
+	UPROPERTY()
 	bool bBuilding = false;
 	bool bAir = false;
 	FName Targets;
@@ -30,19 +44,49 @@ struct FRealmObservedEntity
 	bool bPaused = false;
 	FName Producing;
 	int32 Unpaid = 0;
+	UPROPERTY()
+	TArray<FVector> Waypoints;
+	UPROPERTY()
+	TArray<uint32> ShotTargets;
+	UPROPERTY()
+	TArray<FRealmProductionJob> Jobs;
 };
 
+USTRUCT()
 struct GARDENOFREALMS_API FRealmSeatView
 {
+	GENERATED_BODY()
+
+	UPROPERTY()
 	uint8 Seat = MAX_uint8;
+	UPROPERTY()
 	FName Civilization;
+	UPROPERTY()
 	uint32 Core = 0;
+	UPROPERTY()
 	int32 Balance = 0;
+	UPROPERTY()
 	int32 Age = 1;
 	int32 FreePopulation = 0;
+	UPROPERTY()
 	FName Construction;
 	int32 ConstructionDue = 0;
+	UPROPERTY()
 	TArray<FRealmObservedEntity> Entities;
+	UPROPERTY()
+	TArray<FName> Technologies;
+	UPROPERTY()
+	int32 Cargo = 0;
+	UPROPERTY()
+	bool bNeedsStation = false;
+	UPROPERTY()
+	FIntPoint BuildCell = FIntPoint::ZeroValue;
+	UPROPERTY()
+	int32 BuildSteps = 0;
+	UPROPERTY()
+	int32 BuildPaid = 0;
+	UPROPERTY()
+	int64 Step = 0;
 
 	static FRealmSeatView Build(uint8 SeatId, const URealmHarvestComponent& Economy, const URealmProductionComponent& Lines);
 	const FRealmObservedEntity* Own(FName Definition) const;

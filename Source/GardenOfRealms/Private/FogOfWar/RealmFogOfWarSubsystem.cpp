@@ -4,6 +4,8 @@
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "Network/RealmSeatView.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
 namespace
@@ -115,7 +117,7 @@ void URealmFogOfWarSubsystem::Advance()
 
 void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Layers)
 {
-	if (!Active())
+	if (!Active() || GetWorld()->GetNetMode() == NM_Client)
 	{
 		return;
 	}
@@ -158,7 +160,8 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 		Explore(View, Observer);
 	}
 
-	const auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+	const auto* Instance = GetWorld()->GetGameInstance();
+	const auto* Local = Instance ? Cast<ARealmPlayerController>(Instance->GetFirstLocalPlayerController()) : nullptr;
 	for (int32 Seat = 0; Seat < Views.Num(); ++Seat)
 	{
 		auto& View = Views[Seat];
@@ -193,6 +196,34 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 			{
 				Entity->SetActorHiddenInGame(!bObserved);
 			}
+		}
+	}
+}
+
+void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealmCatalogAsset* Data)
+{
+	if (GetWorld()->GetNetMode() != NM_Client || !Data || View.Seat >= MaxRealmSeats)
+	{
+		return;
+	}
+	Catalog = Data;
+	Views.SetNum(View.Seat + 1);
+	auto& Local = Views[View.Seat];
+	Local.Markers.Reset();
+	Local.Observers.Reset();
+	for (const auto& Item : View.Entities)
+	{
+		const bool bOwn = Item.Owner == View.Seat;
+		Local.Markers.Add(Item.Id, FRealmContact{Item.Location, Item.ObservedAt, Item.Layer, Item.bRemembered, Item.bBuilding, bOwn});
+		Local.History.Add(Cell(Item.Location, Item.Layer));
+		if (bOwn && !Item.bRemembered)
+		{
+			const auto* Unit = Data->GetCatalog().GetUnits().Find(Item.Definition);
+			const FString Id = Item.Definition.ToString();
+			const double Sight = Unit ? Unit->SightCm : Id.EndsWith(TEXT("_B01")) ? 3600. : Id.EndsWith(TEXT("_B10")) ? 2400. : 1200.;
+			const FRealmObserver Observer{Item.Location, Sight, 0., Item.Layer};
+			Local.Observers.Add(Observer);
+			Explore(Local, Observer);
 		}
 	}
 }

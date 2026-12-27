@@ -1,0 +1,62 @@
+L05-red
+[2026.12.27-11.03.11:045][599]LogAutomationController: Error: Test Completed. Result={Fail} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.03.11:045][599]LogAutomationController: Error: Expected 'Orders enter through the owning controller' to be true.
+[2026.12.27-11.03.11:045][599]LogAutomationController: Error: Expected 'No live scout or target preview' to be false.
+[2026.12.27-11.03.11:046][599]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L05-first
+[2026.12.27-11.08.42:103][599]LogAutomationController: Display: Test Completed. Result={Success} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.08.42:106][599]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L05-second
+[2026.12.27-11.10.25:493][325]LogAutomationController: Display: Test Completed. Result={Success} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.10.25:495][326]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L05-final
+[2026.12.27-11.16.50:460][331]LogAutomationController: Error: Test Completed. Result={Fail} Name={RecoverHarvesters} Path={GardenOfRealms.AI.RecoverHarvesters}
+[2026.12.27-11.16.50:460][331]LogAutomationController: Error: Expected 'Loaded and delivered' to be true.
+[2026.12.27-11.16.50:461][331]LogAutomationController: Error: Expected 'Loaded and delivered' to be true.
+[2026.12.27-11.16.56:108][408]LogAutomationController: Display: Test Completed. Result={Success} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.16.56:297][425]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 39 tests performed.
+L05-retest
+[2026.12.27-11.18.32:398][334]LogAutomationController: Display: Test Completed. Result={Success} Name={RecoverHarvesters} Path={GardenOfRealms.AI.RecoverHarvesters}
+[2026.12.27-11.18.38:121][417]LogAutomationController: Display: Test Completed. Result={Success} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.18.38:305][434]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 39 tests performed.
+L05-client
+[2026.12.27-11.20.54:426][668]LogAutomationController: Display: Test Completed. Result={Success} Name={RecoverHarvesters} Path={GardenOfRealms.AI.RecoverHarvesters}
+[2026.12.27-11.21.11:954][822]LogAutomationController: Error: Test Completed. Result={Fail} Name={PracticeQuarry} Path={GardenOfRealms.Economy.PracticeQuarry}
+[2026.12.27-11.21.54:485][530]LogAutomationController: Error: Test Completed. Result={Fail} Name={PlayAndRestart} Path={GardenOfRealms.Match.PlayAndRestart}
+[2026.12.27-11.21.57:407][928]LogAutomationController: Error: Test Completed. Result={Fail} Name={PracticeBridge} Path={GardenOfRealms.Navigation.PracticeBridge}
+[2026.12.27-11.21.57:420][930]LogAutomationController: Display: Test Completed. Result={Success} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.22.04:759][962]LogAutomationController: Error: Test Completed. Result={Fail} Name={PracticeMap} Path={GardenOfRealms.Selection.PracticeMap}
+[2026.12.27-11.22.08:054][453]LogAutomationController: Error: Test Completed. Result={Fail} Name={ScoutRange} Path={GardenOfRealms.Vision.ScoutRange}
+[2026.12.27-11.22.08:055][454]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 49 tests performed.
+L05-client2
+[2026.12.27-11.31.19:988][ 35]LogAutomationController: Display: Test Completed. Result={Success} Name={RecoverHarvesters} Path={GardenOfRealms.AI.RecoverHarvesters}
+[2026.12.27-11.31.35:822][353]LogAutomationController: Display: Test Completed. Result={Success} Name={PracticeQuarry} Path={GardenOfRealms.Economy.PracticeQuarry}
+[2026.12.27-11.32.17:499][585]LogAutomationController: Display: Test Completed. Result={Success} Name={PlayAndRestart} Path={GardenOfRealms.Match.PlayAndRestart}
+[2026.12.27-11.32.20:165][210]LogAutomationController: Display: Test Completed. Result={Success} Name={PracticeBridge} Path={GardenOfRealms.Navigation.PracticeBridge}
+[2026.12.27-11.32.20:173][212]LogAutomationController: Display: Test Completed. Result={Success} Name={SeatVisibility} Path={GardenOfRealms.Network.SeatVisibility}
+[2026.12.27-11.32.27:104][905]LogAutomationController: Display: Test Completed. Result={Success} Name={PracticeMap} Path={GardenOfRealms.Selection.PracticeMap}
+[2026.12.27-11.32.30:254][699]LogAutomationController: Display: Test Completed. Result={Success} Name={ScoutRange} Path={GardenOfRealms.Vision.ScoutRange}
+[2026.12.27-11.32.30:257][700]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 49 tests performed.
+L05-pie2
+[2026.12.27-11.20.13:133][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-11.20.17:515][379]LogPython: GARDEN PIE five alive, guest sees three own units, seat wallets populated
+[2026.12.27-11.20.17:766][399]LogPython: GARDEN PIE enemy entered vision, guest sees four units
+[2026.12.27-11.20.18:010][420]LogPython: GARDEN PIE passed, enemy left vision, guest sees three units, server still owns fifteen
+L05-duo2-host
+[2026.12.27-11.19.17:279][682]LogTemp: Display: BattlePeer started seat=0 own=5 wallet=2000 visible=6 alive=2
+[2026.12.27-11.19.17:433][687]LogTemp: Display: BattlePeer order seat=1 seq=1 result=0
+[2026.12.27-11.19.20:068][772]LogTemp: Display: BattlePeer order seat=1 seq=2 result=3
+[2026.12.27-11.19.20:068][772]LogTemp: Display: BattlePeer order seat=1 seq=2 result=2
+[2026.12.27-11.19.21:740][827]LogTemp: Display: BattlePeer contact enemy=11 visible=10 wallet=2008
+[2026.12.27-11.19.23:644][856]LogTemp: Display: BattlePeer hidden enemy=11 visible=8 wallet=2010
+[2026.12.27-11.19.23:998][864]LogTemp: Display: BattlePeer order seat=1 seq=3 result=0
+[2026.12.27-11.19.28:648][ 14]LogTemp: Display: BattlePeer passed seat=0
+L05-duo2-client
+[2026.12.27-11.19.17:374][147]LogTemp: Display: BattlePeer started seat=1 own=11 wallet=2000 visible=6 alive=2
+[2026.12.27-11.19.17:999][167]LogTemp: Display: BattlePeer private production=EMR_U01 wallet=1992
+[2026.12.27-11.19.20:024][205]LogTemp: Display: BattlePeer contact enemy=5 visible=7 wallet=1958
+[2026.12.27-11.19.22:921][295]LogTemp: Display: BattlePeer hidden enemy=5 visible=6 wallet=1923
+[2026.12.27-11.19.24:569][345]LogTemp: Display: BattlePeer passed seat=1
+L05-sun
+[2026.12.27-11.14.05:249][  0]LogPython: GARDEN Before [(1.600000023841858, 0), (4.5, 0)]
+[2026.12.27-11.14.05:594][  0]LogPython: GARDEN BAY primary light priority 1 saved

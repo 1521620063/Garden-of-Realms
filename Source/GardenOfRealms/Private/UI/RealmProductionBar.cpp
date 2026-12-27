@@ -37,7 +37,8 @@ bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
 	const int32 Age = Production->Age(Seat);
 	if (Id == TEXT("FED_A18"))
 	{
-		return Production->Civilization.IsValid() && !Production->Civilization->Power.Switching(Building->GetEntityId());
+		return GetWorld()->GetNetMode() == NM_Client
+			|| (Production->Civilization.IsValid() && !Production->Civilization->Power.Switching(Building->GetEntityId()));
 	}
 	if (const auto* Unit = Catalog->GetCatalog().GetUnits().Find(Id))
 	{

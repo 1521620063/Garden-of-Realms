@@ -30,8 +30,7 @@ TSharedRef<SWidget> URealmBuildPreview::Button(const FString& Title, FName Id)
 			if (Id.ToString().EndsWith(TEXT("_B07")))
 			{
 				const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
-				auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
-				const auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+				const auto* Lines = Player ? Player->GetProduction() : nullptr;
 				if (!Player || !Lines || Lines->Age(Player->GetSeatId()) < 2)
 				{
 					return EVisibility::Collapsed;

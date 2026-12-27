@@ -2,6 +2,11 @@
 
 #include "Core/RealmTypes.h"
 #include "Commands/RealmOrderRouter.h"
+#include "Buildings/RealmBuilding.h"
+#include "Core/RealmBlockout.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "Network/RealmSeatView.h"
+#include "Units/RealmUnit.h"
 
 ARealmEntity::ARealmEntity()
 {
@@ -74,4 +79,58 @@ TArray<uint32> URealmEntityRegistry::VisibleIds(uint8 Seat) const
 		}
 	}
 	return Ids;
+}
+
+void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCatalogAsset* Data)
+{
+	if (GetWorld()->GetNetMode() != NM_Client || !Data)
+	{
+		return;
+	}
+	TArray<uint32> Previous;
+	Entities.GetKeys(Previous);
+	TSet<uint32> Live;
+	for (const auto& Item : View.Entities)
+	{
+		if (Item.bRemembered)
+		{
+			continue;
+		}
+		Live.Add(Item.Id);
+		auto* Actor = Find(Item.Id);
+		if (!Actor)
+		{
+			UClass* Class = Item.bBuilding ? ARealmBuilding::StaticClass() :
+				Item.Definition == TEXT("CrystalDeposit") ? ARealmDeposit::StaticClass() : ARealmUnit::StaticClass();
+			Actor = GetWorld()->SpawnActor<ARealmEntity>(Class, Item.Location, FRotator::ZeroRotator);
+			if (!Actor)
+			{
+				continue;
+			}
+			Actor->EntityId = Item.Id;
+			Actor->DefinitionId = Item.Definition;
+			Actor->OwnerSeat = Item.Owner;
+			Actor->SetVisibleTo(View.Seat, true);
+			Entities.Add(Item.Id, Actor);
+			FRealmBlockout::Dress(Actor, Data);
+		}
+		Actor->SetActorLocation(Item.Location);
+		if (auto* Mine = Cast<ARealmDeposit>(Actor))
+		{
+			Mine->Remaining = Item.Stock;
+			Actor->PickHeight = 365.;
+			Actor->PickRadius = 340.;
+		}
+	}
+	for (uint32 Id : Previous)
+	{
+		if (!Live.Contains(Id))
+		{
+			if (auto* Actor = Find(Id))
+			{
+				Actor->Destroy();
+			}
+			Entities.Remove(Id);
+		}
+	}
 }

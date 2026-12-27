@@ -39,6 +39,7 @@ public:
 	void Configure(const URealmCatalogAsset* Data, uint8 SeatCount);
 	bool Active() const { return !Views.IsEmpty(); }
 	void Advance();
+	void ApplyView(const struct FRealmSeatView& View, const URealmCatalogAsset* Data);
 	void SetConcealed(uint32 Id, bool bHidden);
 	void Refresh(int64 Step, const TMap<uint32, uint8>& Layers);
 	bool CanObserve(uint8 SeatId, uint32 EntityId) const;

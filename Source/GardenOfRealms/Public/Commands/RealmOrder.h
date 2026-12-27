@@ -18,7 +18,9 @@ enum class ERealmOrderKind : uint8
 	Produce,
 	PauseProduction,
 	ResumeProduction,
-	CancelConstruction
+	CancelConstruction,
+	CancelProduction,
+	ToggleRepair
 };
 
 UENUM()
@@ -61,6 +63,9 @@ struct GARDENOFREALMS_API FRealmOrder
 
 	UPROPERTY()
 	bool bAppend = false;
+
+	UPROPERTY()
+	uint32 JobId = 0;
 
 	UPROPERTY()
 	bool bRepair = false;

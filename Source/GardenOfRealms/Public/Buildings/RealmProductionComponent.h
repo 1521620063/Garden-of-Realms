@@ -10,19 +10,34 @@ class URealmHarvestComponent;
 class ARealmUnit;
 class ARealmBuilding;
 
+USTRUCT()
 struct FRealmProductionJob
 {
+	GENERATED_BODY()
+
+	UPROPERTY()
 	uint32 Id = 0;
+	UPROPERTY()
 	uint8 Seat = 0;
+	UPROPERTY()
 	FName Definition;
+	UPROPERTY()
 	int32 Cost = 0;
+	UPROPERTY()
 	int32 Duration = 0;
+	UPROPERTY()
 	int32 Steps = 0;
+	UPROPERTY()
 	int32 Fraction = 0;
+	UPROPERTY()
 	int32 Paid = 0;
+	UPROPERTY()
 	int32 Population = 0;
+	UPROPERTY()
 	bool bReserved = false;
+	UPROPERTY()
 	bool bNeedsFunds = false;
+	UPROPERTY()
 	bool bPaused = false;
 };
 
@@ -33,6 +48,7 @@ class GARDENOFREALMS_API URealmProductionComponent : public UActorComponent
 
 public:
 	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;
+	void ApplyView(const struct FRealmSeatView& View);
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats);
 	uint32 Queue(uint8 Seat, uint32 Facility, FName Definition);
 	bool Cancel(uint32 JobId);

@@ -53,6 +53,10 @@ bool ARealmPlayerController::Surrender()
 
 uint32 ARealmPlayerController::CoreId() const
 {
+	if (!HasAuthority())
+	{
+		return LocalView.Core;
+	}
 	auto* Mode = GetWorld()->GetAuthGameMode();
 	const auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
 	return Harvest ? Harvest->GetCore(Seat) : 0;
@@ -79,7 +83,7 @@ ERealmOrderResult ARealmPlayerController::SubmitFacilityOrder(ERealmOrderKind Ki
 	Order.UnitIds = {Facility};
 	Order.DefinitionId = Definition;
 	Order.Destination = Point;
-	return GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+	return SubmitLocal(Order);
 }
 
 bool ARealmPlayerController::OrderProduction(FName Id)
@@ -94,13 +98,21 @@ bool ARealmPlayerController::OrderProduction(FName Id)
 bool ARealmPlayerController::CancelProduction()
 {
 	const auto* Facility = SelectedFacility();
-	auto* Mode = GetWorld()->GetAuthGameMode();
-	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	auto* Lines = GetProduction();
 	if (Facility && Lines)
 	{
 		const auto& Jobs = Lines->GetJobs(Facility->GetEntityId());
-		if (!Jobs.IsEmpty() && Jobs[0].Seat == Seat && Lines->Cancel(Jobs[0].Id))
+		if (!Jobs.IsEmpty() && Jobs[0].Seat == Seat)
 		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::CancelProduction;
+			Order.Sequence = NextSequence++;
+			Order.UnitIds = {Facility->GetEntityId()};
+			Order.JobId = Jobs[0].Id;
+			if (SubmitLocal(Order) != ERealmOrderResult::Accepted)
+			{
+				return false;
+			}
 			GroupMessage = TEXT("已取消，退回已付庭晶");
 			return true;
 		}
@@ -136,9 +148,31 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 #endif
 	if (bValid)
 	{
-		if (!HasAuthority() && Count == 3)
+		if (!HasAuthority())
 		{
-			FRealmBlockout::ShortRing(GetWorld());
+			RemoteCatalog = URealmCatalogAsset::LoadValidated(Errors);
+			auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+			Nav->Configure(RemoteCatalog, false);
+			Nav->ConfigureBay(Count);
+			if (Count == 3)
+			{
+				FRealmBlockout::ShortRing(GetWorld());
+			}
+			auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+			Rules.Configure(GetWorld(), RemoteCatalog, nullptr, Layout->HalfExtent);
+			for (int32 X = -int32(Layout->HalfExtent / 200.); X <= int32(Layout->HalfExtent / 200.); ++X)
+			{
+				for (int32 Y = -16; Y <= 16; ++Y)
+				{
+					Rules.ProtectRoad({X,Y});
+				}
+			}
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const FVector Direction = (Layout->Expansions[I] - Layout->Starts[I]).GetSafeNormal2D();
+				FRealmBlockout::Woodland(GetWorld(), Layout->Starts[I] + Direction * 6600., Direction);
+				Rules.MarkExpansion(FRealmPlacement::Snap(Layout->Expansions[I] + FVector(1200,0,0)), true);
+			}
 		}
 		InitialFocus = Layout->Starts[Spawn];
 		InitialExtent = Layout->HalfExtent;
@@ -460,7 +494,7 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.Sequence = NextSequence++;
 	Order.bRepair = bRepair;
 	Order.Destination = Point;
-	const auto Result = GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+	const auto Result = SubmitLocal(Order);
 	if (Ability == TEXT("EMR_A09"))
 	{
 		GroupMessage = Result == ERealmOrderResult::Accepted ? TEXT("") : Target ? TEXT("无法装载") : TEXT("扎营位置无效");
@@ -584,7 +618,7 @@ ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Po
 		Order.Kind = ERealmOrderKind::Rally;
 		Order.UnitIds = Ids;
 	}
-	const auto Result = GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+	const auto Result = SubmitLocal(Order);
 	GroupMessage = Result == ERealmOrderResult::Accepted && bMine ? TEXT("采集庭晶") : RealmOrderMessage(Result, Order.Kind);
 	if (Result == ERealmOrderResult::Accepted && Order.Kind != ERealmOrderKind::Stop)
 	{
@@ -600,6 +634,17 @@ TArray<FVector> ARealmPlayerController::GetWaypoints() const
 	const auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
 	for (uint32 Id : GetSelectedIds())
 	{
+		if (GetNetMode() != NM_Standalone)
+		{
+			const auto* Item = LocalView.Entities.FindByPredicate([Id](const auto& Row) { return Row.Id == Id; });
+			if (Item && !Item->Waypoints.IsEmpty())
+			{
+				Points.Add(Item->Location);
+				Points.Append(Item->Waypoints);
+				break;
+			}
+			continue;
+		}
 		const auto& Queue = Router->GetQueue(Id);
 		if (Queue.IsEmpty())
 		{
@@ -636,7 +681,7 @@ void ARealmPlayerController::ChooseBuilding(FName Id)
 		bool bChanged = false;
 		for (uint32 EntityId : GetSelectedIds())
 		{
-			bChanged |= Rules.ToggleRepair(Seat, EntityId);
+			bChanged |= SubmitFacilityOrder(ERealmOrderKind::ToggleRepair, EntityId, NAME_None) == ERealmOrderResult::Accepted;
 		}
 		GroupMessage = bChanged ? TEXT("维修状态已切换") : TEXT("请先选中己方建筑");
 	}

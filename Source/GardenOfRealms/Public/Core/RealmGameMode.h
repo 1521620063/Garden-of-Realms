@@ -27,6 +27,8 @@ public:
 	FRealmLobbyState Lobby;
 	void PublishLobby(class ARealmLobbyController* Requester = nullptr, ERealmLobbyResult Result = ERealmLobbyResult::Accepted);
 	void ResolveStep(int64 Step);
+	struct FRealmSeatView BuildSeatView(uint8 SeatId) const;
+	void PublishViews(int64 Step);
 	bool IsDuel() const { return bDuel; }
 	bool RestartDuel();
 	const FRealmMatchConfig* GetMatchConfig() const { return Match ? &Match.GetValue() : nullptr; }

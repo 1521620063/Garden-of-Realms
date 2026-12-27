@@ -210,7 +210,9 @@ void ARealmCameraPawn::Tick(float DeltaSeconds)
 		return;
 	}
 	float X, Y;
-	if (Player->GetMousePosition(X, Y) && X >= 0 && Y >= 0 && X < W && Y < H
+	// An offscreen viewport can inherit a desktop cursor at its corner.
+	static const bool bOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
+	if (!bOffscreen && Player->GetMousePosition(X, Y) && X >= 0 && Y >= 0 && X < W && Y < H
 		&& (!Minimap || !Minimap->IsHovered()))
 	{
 		const float Edge = FMath::Clamp(H * .01f, 5.f, 20.f);

@@ -21,6 +21,12 @@ FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind)
 	case ERealmOrderKind::Guard: return TEXT("原地警戒");
 	case ERealmOrderKind::Stop: return TEXT("停止");
 	case ERealmOrderKind::Rally: return TEXT("设置集结点");
+	case ERealmOrderKind::Build: return TEXT("开始施工");
+	case ERealmOrderKind::CancelConstruction: return TEXT("取消施工");
+	case ERealmOrderKind::Produce: return TEXT("加入生产队列");
+	case ERealmOrderKind::ToggleRepair: return TEXT("切换维修");
+	case ERealmOrderKind::CancelProduction: return TEXT("取消生产");
+	case ERealmOrderKind::Ability: return TEXT("执行技能");
 	case ERealmOrderKind::Interact: return TEXT("前往设施");
 	default: return TEXT("未知指令");
 	}

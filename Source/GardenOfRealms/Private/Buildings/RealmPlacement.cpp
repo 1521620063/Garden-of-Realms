@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "Network/RealmSeatView.h"
 
 namespace
 {
@@ -120,7 +121,7 @@ ERealmPlacementResult FRealmPlacement::Check(uint8 Seat, FName Id, FIntPoint Cel
 ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint Cell, bool bDeploy) const
 {
 	using R = ERealmPlacementResult;
-	if (!World.IsValid() || !Catalog.IsValid() || !Harvest.IsValid() || !Harvest->GetEconomy(Seat))
+	if (!World.IsValid() || !Catalog.IsValid() || (!LocalCore && (!Harvest.IsValid() || !Harvest->GetEconomy(Seat))))
 	{
 		return R::Unavailable;
 	}
@@ -147,7 +148,7 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 		}
 	}
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
-	const auto* Core = Registry->Find(Harvest->GetCore(Seat));
+	const auto* Core = Registry->Find(LocalCore ? LocalCore : Harvest->GetCore(Seat));
 	if (!Core || !Core->GetDefinitionId().ToString().StartsWith(Spec->CivilizationId.ToString() + TEXT("_"))
 		|| Spec->Tier > FMath::Max(1, Tiers.FindRef(Seat)))
 	{
@@ -224,7 +225,7 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 			return R::ProtectedExit;
 		}
 	}
-	if (bForward)
+	if (bForward && !LocalCore)
 	{
 		for (uint8 Other = 0; Other < MaxRealmSeats; ++Other)
 		{
@@ -437,5 +438,19 @@ FString FRealmPlacement::Message(ERealmPlacementResult Result)
 	case R::InvalidSurface: return TEXT("地表不可施工");
 	case R::EnemyCore: return TEXT("敌方核心保护区");
 	default: return TEXT("尚未满足建造条件");
+	}
+}
+
+void FRealmPlacement::ApplyView(const FRealmSeatView& View)
+{
+	if (World.IsValid() && World->GetNetMode() == NM_Client)
+	{
+		LocalCore = View.Core;
+		SetTier(View.Seat, View.Age);
+		Pending.Reset();
+		if (!View.Construction.IsNone())
+		{
+			Pending.Add(View.Seat, FRealmConstruction{View.Construction, View.BuildCell, View.BuildSteps, View.BuildPaid});
+		}
 	}
 }

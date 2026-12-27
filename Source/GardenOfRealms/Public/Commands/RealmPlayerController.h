@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Commands/RealmOrder.h"
+#include "Network/RealmSeatView.h"
 #include "Commands/RealmSelection.h"
 #include "GameFramework/PlayerController.h"
 #include "RealmPlayerController.generated.h"
@@ -16,6 +17,20 @@ public:
 	ARealmPlayerController();
 	virtual void BeginPlay() override;
 	void ShowResult();
+	UFUNCTION(Server, Reliable)
+	void ServerSubmitOrder(const FRealmOrder& Order);
+	UFUNCTION(Client, Reliable)
+	void ClientOrderReceipt(uint32 Sequence, ERealmOrderKind Kind, ERealmOrderResult Result);
+	UFUNCTION(Client, Reliable)
+	void ClientSeatView(const FRealmSeatView& View);
+	UFUNCTION(Server, Reliable)
+	void ServerViewReceived(int64 Step);
+	bool CanSendView() const { return PendingStep == 0; }
+	void SendView(const FRealmSeatView& View);
+	const FRealmSeatView& BattleView() const { return LocalView; }
+	class URealmProductionComponent* GetProduction() const;
+	UFUNCTION(BlueprintPure, Category = Match)
+	int32 ObservedBalance() const { return LocalView.Balance; }
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool Surrender();
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
@@ -68,6 +83,14 @@ public:
 private:
 	ERealmOrderResult SubmitFacilityOrder(ERealmOrderKind Kind, uint32 Facility, FName Definition, FVector Point = FVector::ZeroVector);
 	uint32 CoreId() const;
+	ERealmOrderResult SubmitLocal(const FRealmOrder& Order);
+	ERealmOrderResult SubmitBound(const FRealmOrder& Order);
+	int64 PendingStep = 0;
+	FRealmSeatView LocalView;
+	UPROPERTY()
+	TObjectPtr<URealmProductionComponent> RemoteProduction;
+	UPROPERTY()
+	TObjectPtr<const class URealmCatalogAsset> RemoteCatalog;
 	UPROPERTY()
 	TSubclassOf<class URealmResult> ResultClass;
 	const ARealmEntity* Pick(FVector2D Pixel, bool bOwnedOnly) const;

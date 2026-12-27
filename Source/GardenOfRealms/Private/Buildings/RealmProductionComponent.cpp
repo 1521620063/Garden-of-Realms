@@ -10,6 +10,27 @@
 #include "Engine/World.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Units/RealmUnit.h"
+#include "Network/RealmSeatView.h"
+
+void URealmProductionComponent::ApplyView(const FRealmSeatView& View)
+{
+	if (GetWorld()->GetNetMode() != NM_Client)
+	{
+		return;
+	}
+	Research.Reset();
+	Lines.Reset();
+	auto& Local = Research.Add(View.Seat);
+	Local.Age = View.Age;
+	Local.Completed.Append(View.Technologies);
+	for (const auto& Item : View.Entities)
+	{
+		if (Item.Owner == View.Seat && !Item.Jobs.IsEmpty())
+		{
+			Lines.Add(Item.Id, Item.Jobs);
+		}
+	}
+}
 
 void URealmProductionComponent::Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats)
 {

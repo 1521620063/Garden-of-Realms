@@ -86,11 +86,11 @@ void ARealmSelectionHUD::DrawHUD()
 	auto* Mode = GetWorld()->GetAuthGameMode();
 	const auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
 	const auto* Catalog = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
-	if (Combat && Catalog && Fog->Active())
+	if (Catalog && Fog->Active())
 	{
 		const uint8 Seat = Player->GetSeatId();
 		const auto* Entities = GetWorld()->GetSubsystem<URealmEntityRegistry>();
-		if (const auto* Civ = Mode->FindComponentByClass<URealmCivilizationComponent>())
+		if (const auto* Civ = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr)
 		{
 			for (const auto& Link : Civ->Power.Links())
 			{
@@ -112,15 +112,32 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 			}
 		}
-		for (const auto& Shot : Combat->RecentShots())
+		auto DrawShot = [&](uint32 Source, uint32 Target)
 		{
-			const auto Start = Fog->CuePosition(Seat, Shot.Source);
-			const auto End = Fog->CuePosition(Seat, Shot.Target);
+			const auto Start = Fog->CuePosition(Seat, Source);
+			const auto End = Fog->CuePosition(Seat, Target);
 			FVector2D A, B;
 			if (Start && End && Player->ProjectWorldLocationToScreen(*Start + FVector(0,0,190), A)
 				&& Player->ProjectWorldLocationToScreen(*End + FVector(0,0,140), B))
 			{
 				DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f,.8f,.4f,.83f), 2.f);
+			}
+		};
+		if (GetNetMode() != NM_Standalone)
+		{
+			for (const auto& Item : Player->BattleView().Entities)
+			{
+				for (uint32 Id : Item.ShotTargets)
+				{
+					DrawShot(Item.Id, Id);
+				}
+			}
+		}
+		else if (Combat)
+		{
+			for (const auto& Shot : Combat->RecentShots())
+			{
+				DrawShot(Shot.Source, Shot.Target);
 			}
 		}
 		for (const auto& Pair : Fog->Contacts(Seat))
@@ -136,7 +153,12 @@ void ARealmSelectionHUD::DrawHUD()
 			const FRealmEntityDefinition* Spec = Building ?
 				static_cast<const FRealmEntityDefinition*>(Data.GetBuildings().Find(Entity->GetDefinitionId())) :
 				Data.GetUnits().Find(Entity->GetDefinitionId());
-			const int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
+			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
+			if (!Mode)
+			{
+				const auto* Item = Player->BattleView().Entities.FindByPredicate([&](const auto& Row) { return Row.Id == Pair.Key; });
+				HP = Item ? Item->Health : 0;
+			}
 			FVector2D P;
 			if (!Spec || !HP || HP >= Spec->Health || !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))

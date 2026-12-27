@@ -3,6 +3,7 @@
 #include "Civilizations/RealmCivilizationComponent.h"
 
 #include "Commands/RealmOrderRouter.h"
+#include "Commands/RealmPlayerController.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmEntity.h"
 #include "Engine/World.h"
@@ -149,6 +150,15 @@ void URealmNavigationSubsystem::AppendRoute(uint32 Id, uint32 Sequence, TArray<F
 
 uint8 URealmNavigationSubsystem::GetLayer(uint32 Id) const
 {
+	if (GetWorld()->GetNetMode() == NM_Client)
+	{
+		const auto* Player = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+		if (Player)
+		{
+			const auto* Contact = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->Contacts(Player->GetSeatId()).Find(Id);
+			return Contact ? Contact->Layer : 0;
+		}
+	}
 	return Layers.FindRef(Id);
 }
 

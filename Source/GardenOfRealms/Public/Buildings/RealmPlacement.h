@@ -30,6 +30,7 @@ struct GARDENOFREALMS_API FRealmPlacement
 	void ProtectExit(FIntPoint Cell);
 	void MarkExpansion(FIntPoint Cell, bool bReachable);
 	void SetTier(uint8 Seat, int32 Age);
+	void ApplyView(const struct FRealmSeatView& View);
 	ERealmPlacementResult Check(uint8 SeatId, FName BuildingId, FIntPoint Cell) const;
 	ERealmPlacementResult Begin(uint8 Seat, FName Id, FIntPoint Cell);
 	bool Cancel(uint8 Seat);
@@ -57,6 +58,7 @@ private:
 	TWeakObjectPtr<const URealmCatalogAsset> Catalog;
 	TWeakObjectPtr<URealmHarvestComponent> Harvest;
 	double HalfMap = 0.;
+	uint32 LocalCore = 0;
 	bool bClosed = false;
 	TMap<uint8, int32> Tiers;
 	TSet<FIntPoint> Roads;

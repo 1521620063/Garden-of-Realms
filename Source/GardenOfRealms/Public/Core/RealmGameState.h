@@ -3,6 +3,21 @@
 #include "GameFramework/GameStateBase.h"
 #include "RealmGameState.generated.h"
 
+USTRUCT()
+struct FRealmPublicBattle
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<uint8> Survivors;
+	UPROPERTY()
+	TArray<int64> EliminationSteps;
+	UPROPERTY()
+	int64 Step = 0;
+	UPROPERTY()
+	bool bFinished = false;
+};
+
 // Public match information only. Visibility, finances and research remain seat-private.
 UCLASS()
 class GARDENOFREALMS_API ARealmGameState : public AGameStateBase
@@ -10,6 +25,8 @@ class GARDENOFREALMS_API ARealmGameState : public AGameStateBase
 	GENERATED_BODY()
 
 public:
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UFUNCTION(BlueprintPure, Category = Match)
 	int32 AliveCount() const { return Alive.Num(); }
 	bool IsAlive(uint8 Seat) const { return Alive.Contains(Seat); }
 	UFUNCTION(BlueprintPure, Category = Match)
@@ -23,6 +40,10 @@ public:
 
 private:
 	friend class URealmCombatComponent;
+	UPROPERTY(ReplicatedUsing=OnRep_PublicBattle)
+	FRealmPublicBattle PublicBattle;
+	UFUNCTION()
+	void OnRep_PublicBattle();
 	TSet<uint8> Alive;
 	TMap<uint8, int64> OutAt;
 	int64 CurrentStep = 0;

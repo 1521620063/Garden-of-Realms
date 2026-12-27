@@ -42,7 +42,11 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	}
 	// Consume a rejected sequence too. A retry must never become legal due to a visibility change.
 	LastSequence[SeatId] = Order.Sequence;
-	if (Order.Kind >= K::Build && Order.Kind <= K::CancelConstruction)
+	if (Order.JobId && Order.Kind != K::CancelProduction)
+	{
+		return R::InvalidKind;
+	}
+	if (Order.Kind >= K::Build && Order.Kind <= K::ToggleRepair)
 	{
 		const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 		const auto* Site = Order.UnitIds.Num() == 1 ? Cast<ARealmBuilding>(Registry->Find(Order.UnitIds[0])) : nullptr;
@@ -53,6 +57,11 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		if (Order.bAppend || Order.TargetEntityId || Order.bRepair || Order.RoadLayer != 0)
 		{
 			return R::InvalidKind;
+		}
+		if (Order.Kind == K::ToggleRepair)
+		{
+			return GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.ToggleRepair(SeatId, Site->GetEntityId())
+				? R::Accepted : R::InvalidTarget;
 		}
 		if (Order.Kind == K::Build || Order.Kind == K::CancelConstruction)
 		{
@@ -76,6 +85,12 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		if (!Production.IsValid())
 		{
 			return R::Inactive;
+		}
+		if (Order.Kind == K::CancelProduction)
+		{
+			const auto& Jobs = Production->GetJobs(Site->GetEntityId());
+			return !Jobs.IsEmpty() && Jobs[0].Seat == SeatId && Jobs[0].Id == Order.JobId && Production->Cancel(Order.JobId)
+				? R::Accepted : R::InvalidTarget;
 		}
 		if (Order.Kind == K::Produce)
 		{

@@ -1,0 +1,121 @@
+#include "Commands/RealmPlayerController.h"
+
+#include "Buildings/RealmPlacement.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Core/RealmGameState.h"
+#include "Core/RealmPlayerState.h"
+#include "Core/RealmEntity.h"
+#include "Core/RealmCatalogAsset.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "GameFramework/GameModeBase.h"
+#include "Practice/RealmPracticeBar.h"
+#include "UI/RealmBuildPreview.h"
+#include "UI/RealmProductionBar.h"
+
+URealmProductionComponent* ARealmPlayerController::GetProduction() const
+{
+	const auto* Mode = GetWorld()->GetAuthGameMode();
+	return Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : RemoteProduction.Get();
+}
+
+ERealmOrderResult ARealmPlayerController::SubmitBound(const FRealmOrder& Order)
+{
+	if (GetNetMode() != NM_Standalone)
+	{
+		const auto* State = GetWorld()->GetGameState<ARealmGameState>();
+		const auto* Identity = GetPlayerState<ARealmPlayerState>();
+		if (!HasAuthority() || !Identity || Identity->GetSeatId() != Seat || !State
+			|| !State->IsAlive(Seat) || State->IsFinished())
+		{
+			return ERealmOrderResult::Inactive;
+		}
+	}
+	return GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+}
+
+ERealmOrderResult ARealmPlayerController::SubmitLocal(const FRealmOrder& Order)
+{
+	if (HasAuthority())
+	{
+		return SubmitBound(Order);
+	}
+	if (Remaining != 0 || !RemoteProduction)
+	{
+		return ERealmOrderResult::Inactive;
+	}
+	ServerSubmitOrder(Order);
+	return ERealmOrderResult::Accepted;
+}
+
+void ARealmPlayerController::ServerSubmitOrder_Implementation(const FRealmOrder& Order)
+{
+	const auto Result = SubmitBound(Order);
+#if WITH_DEV_AUTOMATION_TESTS
+	if (FParse::Param(FCommandLine::Get(), TEXT("RealmBattleLog")))
+	{
+		UE_LOG(LogTemp, Display, TEXT("BattlePeer order seat=%d seq=%u result=%d"), Seat, Order.Sequence, int32(Result));
+	}
+#endif
+	ClientOrderReceipt(Order.Sequence, Order.Kind, Result);
+}
+
+void ARealmPlayerController::ClientOrderReceipt_Implementation(uint32 Sequence, ERealmOrderKind Kind, ERealmOrderResult Result)
+{
+	if (Sequence == NextSequence - 1)
+	{
+		GroupMessage = RealmOrderMessage(Result, Kind);
+	}
+}
+
+void ARealmPlayerController::SendView(const FRealmSeatView& View)
+{
+	if (IsLocalController())
+	{
+		LocalView = View;
+		return;
+	}
+	// Keep just one complete snapshot in flight. Rebuild from current vision after the acknowledgement.
+	PendingStep = View.Step;
+	ClientSeatView(View);
+}
+
+void ARealmPlayerController::ServerViewReceived_Implementation(int64 Step)
+{
+	if (PendingStep == Step)
+	{
+		PendingStep = 0;
+	}
+}
+
+void ARealmPlayerController::ClientSeatView_Implementation(const FRealmSeatView& View)
+{
+	if (!RemoteCatalog || HasAuthority() || View.Seat != Seat || View.Step <= LocalView.Step)
+	{
+		return;
+	}
+	LocalView = View;
+	GetWorld()->GetSubsystem<URealmEntityRegistry>()->ApplyView(View, RemoteCatalog);
+	GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->ApplyView(View, RemoteCatalog);
+	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.ApplyView(View);
+	const bool bFirst = !RemoteProduction;
+	if (bFirst)
+	{
+		RemoteProduction = NewObject<URealmProductionComponent>(this);
+	}
+	RemoteProduction->ApplyView(View);
+	if (bFirst)
+	{
+		auto* Bar = CreateWidget<URealmPracticeBar>(this);
+		Bar->AddToViewport();
+		Bar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (auto* Preview = LoadClass<URealmBuildPreview>(nullptr, TEXT("/Game/UI/WBP_BuildPreview.WBP_BuildPreview_C")))
+		{
+			CreateWidget<URealmBuildPreview>(this, Preview)->Open(RemoteCatalog);
+		}
+		if (auto* Lines = LoadClass<URealmProductionBar>(nullptr, TEXT("/Game/UI/WBP_ProductionBar.WBP_ProductionBar_C")))
+		{
+			CreateWidget<URealmProductionBar>(this, Lines)->Open(RemoteCatalog, RemoteProduction);
+		}
+	}
+	ServerViewReceived(View.Step);
+}

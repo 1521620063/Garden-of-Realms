@@ -216,6 +216,40 @@ void ARealmGameMode::HandleStartingNewPlayer_Implementation(APlayerController* N
 	}
 }
 
+FRealmSeatView ARealmGameMode::BuildSeatView(uint8 SeatId) const
+{
+	auto View = FRealmSeatView::Build(SeatId, *Harvest, *Production);
+	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	for (const auto& Shot : Combat->RecentShots())
+	{
+		if (Fog->CanObserve(SeatId, Shot.Source) && Fog->CanObserve(SeatId, Shot.Target))
+		{
+			if (auto* Source = View.Entities.FindByPredicate([&](const auto& Row) { return Row.Id == Shot.Source; }))
+			{
+				Source->ShotTargets.AddUnique(Shot.Target);
+			}
+		}
+	}
+	return View;
+}
+
+void ARealmGameMode::PublishViews(int64 Step)
+{
+	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		auto* Player = Cast<ARealmPlayerController>(It->Get());
+		if (Player && Player->CanSendView())
+		{
+			auto View = BuildSeatView(Player->GetSeatId());
+			View.Step = Step;
+			if (View.Seat != MAX_uint8)
+			{
+				Player->SendView(View);
+			}
+		}
+	}
+}
+
 void ARealmGameMode::ResolveStep(int64 Step)
 {
 	Combat->ResolveStep(Step);
@@ -491,6 +525,10 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	Civilization->Configure(Harvest, Production);
 	Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
 	Nav->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
+	if (GetNetMode() == NM_ListenServer)
+	{
+		Nav->AfterVision.AddUObject(this, &ARealmGameMode::PublishViews);
+	}
 	if (Layout && !bWorkshopPreview)
 	{
 		for (const auto& Seat : Config.Seats)
