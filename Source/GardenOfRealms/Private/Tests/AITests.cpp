@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AI/RealmAIStrategyComponent.h"
+#include "AI/RealmTacticsPlanner.h"
+#include "Combat/RealmCombatComponent.h"
+#include "Core/RealmGameState.h"
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -176,6 +179,231 @@ bool FRealmEconomyOrderTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Resume once station ready"), Lines->GetJobs(Barracks).IsEmpty() && Lines->Population(0) == 4);
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutFirstTest, "GardenOfRealms.AI.ScoutBeforeStrike",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmScoutFirstTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	TArray<FVector> Paths[2];
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* Owner = World->SpawnActor<AActor>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(Owner);
+		auto* Lines = NewObject<URealmProductionComponent>(Owner);
+		auto* AI = NewObject<URealmAIStrategyComponent>(Owner);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Router->Start(2, 26000.);
+		Nav->Configure(Data, false);
+		Nav->ConfigureBay(false);
+		FRealmSeat Seat;
+		Seat.CivilizationId = TEXT("EMR");
+		Seat.ControllerKind = ERealmControllerKind::AI;
+		Harvest->OpenSeat(Seat, FVector(0,-18500,0));
+		auto Other = Seat;
+		Other.SeatId = 1;
+		Other.CivilizationId = TEXT("FED");
+		Harvest->OpenSeat(Other, FVector(Pass ? 5000. : 0.,18500,0));
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Fog->Configure(Data, 2);
+		Fog->Advance();
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Combat = NewObject<URealmCombatComponent>(State);
+		Combat->Configure(Data, Harvest, Lines, State);
+		Nav->CombatPhase.AddUObject(Combat, &URealmCombatComponent::ResolveStep);
+		AI->Configure(Seat, {0,-14700,0}, Harvest, Lines);
+		const auto View = FRealmSeatView::Build(0, *Harvest, *Lines);
+		const auto* Scout = View.Own(TEXT("EMR_U02"));
+		if (TestNotNull(TEXT("Own scout"), Scout))
+		{
+			for (int32 Tick = 0; Tick < 240; ++Tick)
+			{
+				Nav->Step();
+				const auto& Queue = Router->GetQueue(Scout->Id);
+				if (!Queue.IsEmpty())
+				{
+					Paths[Pass].Add(Queue[0].Destination);
+					if (Queue[0].TargetEntityId || Queue[0].Destination.Y >= 17000.)
+					{
+						AddError(TEXT("Ordered against undiscovered base"));
+						break;
+					}
+				}
+			}
+			TestTrue(TEXT("Scout leaves home"), Registry->Find(Scout->Id)->GetActorLocation().Y > -17000.);
+			TestFalse(TEXT("Enemy absent"), Fog->CanObserve(0, Harvest->GetCore(1)));
+		}
+		World->DestroyWorld(false);
+	}
+	TestTrue(TEXT("SameKnowledge"), !Paths[0].IsEmpty() && Paths[0] == Paths[1]);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAISiegeTest, "GardenOfRealms.AI.SiegeFromEconomy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAISiegeTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(State);
+		auto* Lines = NewObject<URealmProductionComponent>(State);
+		auto* AI = NewObject<URealmAIStrategyComponent>(State);
+		auto* Combat = NewObject<URealmCombatComponent>(State);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Router->Start(2, 26000.);
+		Nav->Configure(Data, false);
+		Nav->ConfigureBay(false);
+		Nav->AfterMovement.AddUObject(Harvest, &URealmHarvestComponent::AdvanceOneStep);
+		FRealmSeat Seat;
+		Seat.CivilizationId = Pass ? TEXT("FED") : TEXT("EMR");
+		Seat.ControllerKind = ERealmControllerKind::AI;
+		const FVector Start(0, Pass ? -18500. : 18500., 0);
+		const FVector Mine = Start + FVector(0,3800,0);
+		Harvest->OpenSeat(Seat, Start);
+		const uint32 OwnMine = Harvest->AddDeposit(Mine, 12000, 0);
+		auto Other = Seat;
+		Other.SeatId = 1;
+		Other.CivilizationId = Pass ? TEXT("EMR") : TEXT("FED");
+		Harvest->OpenSeat(Other, -Start);
+		Harvest->AddDeposit(-Start + FVector(0,3800,0), 12000, 1);
+		Harvest->AddDeposit(FVector(12500.,8200.,0), 9000, MAX_uint8);
+		Harvest->AddDeposit(FVector(12500.,-8200.,0), 9000, MAX_uint8);
+		Harvest->AddDeposit(FVector(0,0,800), 18000, MAX_uint8);
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Fog->Configure(Data, 2);
+		Fog->Advance();
+		Combat->Configure(Data, Harvest, Lines, State);
+		Nav->CombatPhase.AddUObject(Combat, &URealmCombatComponent::ResolveStep);
+		AI->Configure(Seat, Mine, Harvest, Lines);
+		bool bSeen = false;
+		bool bSiege = false;
+		bool bLeftLocalMine = false;
+		for (int32 Step = 0; Step < 12000 && !State->IsFinished(); ++Step)
+		{
+			Nav->Step();
+			bSeen |= Fog->CanObserve(0, Harvest->GetCore(1));
+			if (Step % 20 == 0)
+			{
+				const auto View = FRealmSeatView::Build(0, *Harvest, *Lines);
+				if (Harvest->Stock(OwnMine) > 0)
+				{
+					bLeftLocalMine |= View.Entities.ContainsByPredicate([&](const auto& Item)
+					{
+						return Item.Owner == 0 && Item.Definition == View.Type(TEXT("_U01"))
+							&& FVector::DistSquared2D(Item.Location, Start) > FMath::Square(5500.);
+					});
+				}
+				bSiege |= View.Own(View.Type(TEXT("_U08"))) != nullptr;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%s step %lld, age %d, units %d, funds %d, orders %u"),
+			*Seat.CivilizationId.ToString(), State->Step(), Lines->Age(0), Lines->Population(0),
+			Harvest->GetEconomy(0)->GetBalance(), AI->OrdersIssued()));
+		TestFalse(TEXT("Scouting must not lure harvesters away from an active local mine"), bLeftLocalMine);
+		TestTrue(TEXT("Discovered core"), bSeen);
+		TestTrue(TEXT("Produced siege"), bSiege);
+		TestTrue(TEXT("Victory by combat"), State->IsFinished() && State->Winner() == 0 && !Registry->Find(Harvest->GetCore(1)));
+		World->DestroyWorld(false);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDefenseTest, "GardenOfRealms.AI.DefendAndWithdraw",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmDefenseTest::RunTest(const FString& Parameters)
+{
+	using K = ERealmOrderKind;
+	FRealmSeatView View;
+	View.Seat = 0;
+	View.Core = 1;
+	View.Civilization = TEXT("FED");
+	auto Add = [&](uint8 Seat, FName Type, double Y)
+	{
+		auto& Item = View.Entities.AddDefaulted_GetRef();
+		Item.Id = View.Entities.Num();
+		Item.Definition = Type;
+		Item.Owner = Seat;
+		Item.Location = FVector(0,Y,0);
+		Item.Health = Item.MaxHealth = 100;
+		Item.bBuilding = Type.ToString().Contains(TEXT("_B"));
+		Item.bIdle = true;
+	};
+	Add(0, TEXT("FED_B01"), -18500);
+	Add(0, TEXT("FED_U01"), -14900);
+	Add(0, TEXT("FED_U03"), -16500);
+	Add(0, TEXT("FED_U08"), -16800);
+	Add(1, TEXT("EMR_B01"), 18500);
+	Add(2, TEXT("ARC_B01"), 14000);
+	Add(2, TEXT("ARC_U04"), -14500);
+	FRealmTacticsPlanner Planner;
+	auto Has = [&](uint32 Source, K Kind, uint32 Target)
+	{
+		return Planner.Choose(View, 120).ContainsByPredicate([&](const FRealmOrder& Order)
+		{
+			return Order.UnitIds.Contains(Source) && Order.Kind == Kind && Order.TargetEntityId == Target;
+		});
+	};
+	TestTrue(TEXT("Protect exposed worker"), Has(3, K::Attack, 7));
+	View.Entities[2].Health = 29;
+	TestTrue(TEXT("Withdraw instead of attacking"), Has(3, K::Move, 0));
+	View.Entities.Pop();
+	TestTrue(TEXT("Attack closer visible core"), Has(4, K::Attack, 6));
+	View.Entities.Pop();
+	TestTrue(TEXT("Change target after elimination"), Has(4, K::Attack, 5));
+	View.Entities.Last().bRemembered = true;
+	TestFalse(TEXT("Never attack stale ID"), Has(4, K::Attack, 5));
+
+	auto& Cannon = View.Entities[3];
+	Cannon.bIdle = false;
+	Cannon.OrderKind = K::AttackMove;
+	Cannon.Goal = View.Entities.Last().Location;
+	Planner.Choose(View, 140);
+	const auto Detour = Planner.Choose(View, 240);
+	TestTrue(TEXT("Blocked siege diverts to salt crossing"), Detour.ContainsByPredicate([](const auto& Order)
+	{
+		return Order.UnitIds.Contains(4) && Order.Kind == K::AttackMove && Order.Destination.X == 12500.;
+	}));
+
+	Add(0, TEXT("FED_U02"), 16400);
+	FRealmScoutPlanner Scout;
+	View.Entities[4].bRemembered = false;
+	View.Entities.Last().bIdle = false;
+	View.Entities.Last().OrderKind = K::Move;
+	const auto Hold = Scout.Choose(View, 260);
+	TestTrue(TEXT("Scout holds sight on visible core"), Hold && Hold->Kind == K::Stop);
+	View.Entities[4].bRemembered = true;
+	View.Entities.Last().bIdle = true;
+	const auto First = Scout.Choose(View, 280);
+	View.Entities.Last().bIdle = false;
+	const auto Alternate = Scout.Choose(View, 380);
+	TestTrue(TEXT("Stalled scout changes waypoint"), First && Alternate && First->Destination != Alternate->Destination);
 	return true;
 }
 

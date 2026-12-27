@@ -66,11 +66,11 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step) const`。
 
-- [ ] 1. 设置测试场景。两个只在雾中敌军位置上不同的世界，步数和随机流相同。关键断言为 `TestTrue(TEXT("SameKnowledge"), FirstOrders == SecondOrders)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.AI.ScoutBeforeStrike`，确认用例已注册，在实现前复现风险。AI 知晓未发现的敌方核心，或始终只向同一条堵塞道路进攻。
-- [ ] 3. 侦察中立矿区与未知路口，记忆敌情时间。优先显露的威胁，核心未发现时不下精确攻击令。目标受阻重算，单位低于 30% 生命且有退路时撤回。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.ScoutBeforeStrike`，确认用例通过并核对以下结果。能防守矿区、组成攻城军、完成核心击毁并在目标淘汰后换目标。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Drive attacks from observed intelligence`。
+- [x] 1. 设置测试场景。两个只在雾中敌军位置上不同的世界，步数和随机流相同。关键断言为 `TestTrue(TEXT("SameKnowledge"), FirstOrders == SecondOrders)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.AI.ScoutBeforeStrike`，确认用例已注册，在实现前复现风险。AI 知晓未发现的敌方核心，或始终只向同一条堵塞道路进攻。
+- [x] 3. 侦察中立矿区与未知路口，记忆敌情时间。优先显露的威胁，核心未发现时不下精确攻击令。目标受阻重算，单位低于 30% 生命且有退路时撤回。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.ScoutBeforeStrike`，确认用例通过并核对以下结果。能防守矿区、组成攻城军、完成核心击毁并在目标淘汰后换目标。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Drive attacks from observed intelligence`。
 
 ### A03　文明专属策略和难度
 

@@ -103,7 +103,7 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		Request(K::Produce, Station->Id, Worker);
 		Available -= 250;
 	}
-	if (bRecovering || Step % 120 != 0 || !View.Construction.IsNone())
+	if (bRecovering || Step % 120 != 0)
 	{
 		return Orders;
 	}
@@ -119,12 +119,49 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		const FName Id = View.Type(Plan.Suffix);
 		if (!View.Own(Id))
 		{
-			if (View.Age >= Plan.Age && Available >= Plan.Cost)
+			if (View.Construction.IsNone() && View.Age >= Plan.Age && Available >= Plan.Cost)
 			{
 				Request(K::Build, View.Core, Id);
+				Available -= Plan.Cost;
 			}
-			return Orders;
+			break;
 		}
+	}
+	if (Workers < 3)
+	{
+		return Orders;
+	}
+	const auto* Lab = View.Own(View.Type(TEXT("_B06")));
+	if (Lab && View.Age == 1 && Lab->Producing.IsNone() && Available >= 900)
+	{
+		Request(K::Produce, Lab->Id, TEXT("Age2"));
+		Available -= 900;
+	}
+	int32 Slots = View.FreePopulation;
+	auto Train = [&](const TCHAR* Source, const TCHAR* Type, int32 Limit, int32 Price)
+	{
+		const auto* Facility = View.Own(View.Type(Source));
+		const auto Unit = View.Type(Type);
+		if (Slots > 0 && Facility && Facility->Producing.IsNone() && View.Count(Unit) < Limit && Available >= Price)
+		{
+			Request(K::Produce, Facility->Id, Unit);
+			Available -= Price;
+			--Slots;
+			return true;
+		}
+		return false;
+	};
+	if (!Train(TEXT("_B07"), TEXT("_U08"), 2, 680) && View.Own(View.Type(TEXT("_U08"))))
+	{
+		Train(TEXT("_B07"), TEXT("_U06"), 2, 470);
+	}
+	if (!Train(TEXT("_B03"), TEXT("_U03"), 3, 100))
+	{
+		Train(TEXT("_B03"), TEXT("_U04"), 2, 190);
+	}
+	if (Available >= 400)
+	{
+		Train(TEXT("_B01"), TEXT("_U02"), 1, 140);
 	}
 	return Orders;
 }

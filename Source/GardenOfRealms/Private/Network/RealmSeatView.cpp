@@ -76,7 +76,16 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		}
 		if (Item.Owner == SeatId)
 		{
-			Item.bIdle = Router->GetQueue(Item.Id).IsEmpty();
+			const auto& Queue = Router->GetQueue(Item.Id);
+			Item.bIdle = Queue.IsEmpty();
+			if (!Item.bIdle)
+			{
+				Item.OrderKind = Queue[0].Kind;
+				Item.Target = Queue[0].TargetEntityId;
+				Item.bEngaged = Router->IsEngaged(Item.Id)
+					|| (Item.OrderKind == ERealmOrderKind::Attack && !Router->GetApproach(Item.Id));
+				Item.Goal = Queue[0].Destination;
+			}
 			const auto& Jobs = Lines.GetJobs(Item.Id);
 			if (!Jobs.IsEmpty())
 			{

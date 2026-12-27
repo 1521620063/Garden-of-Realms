@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Commands/RealmOrder.h"
 
 class URealmHarvestComponent;
 class URealmProductionComponent;
@@ -20,6 +21,10 @@ struct FRealmObservedEntity
 	bool bRemembered = false;
 	bool bBuilding = false;
 	bool bIdle = false;
+	bool bEngaged = false;
+	ERealmOrderKind OrderKind = ERealmOrderKind::Stop;
+	uint32 Target = 0;
+	FVector Goal = FVector::ZeroVector;
 	bool bPaused = false;
 	FName Producing;
 	int32 Unpaid = 0;

@@ -1,0 +1,131 @@
+#include "AI/RealmTacticsPlanner.h"
+
+TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step) const
+{
+	using K = ERealmOrderKind;
+	TArray<FRealmOrder> Orders;
+	const auto* Home = View.Own(View.Type(TEXT("_B01")));
+	if (!Home)
+	{
+		return Orders;
+	}
+	const auto Worker = View.Type(TEXT("_U01"));
+	const auto Scout = View.Type(TEXT("_U02"));
+	const auto Siege = View.Type(TEXT("_U08"));
+	const bool bReady = View.Own(Siege) != nullptr;
+	const FRealmObservedEntity* Core = nullptr;
+	const FRealmObservedEntity* Threat = nullptr;
+	const FRealmObservedEntity* Memory = nullptr;
+	auto Distance = [Home](const FRealmObservedEntity& Item)
+	{
+		return FVector::DistSquared2D(Home->Location, Item.Location);
+	};
+	for (const auto& Item : View.Entities)
+	{
+		if (Item.Owner == View.Seat)
+		{
+			continue;
+		}
+		if (Item.bRemembered)
+		{
+			if (Item.bBuilding && Step - Item.ObservedAt < 6000 && (!Memory || Item.ObservedAt > Memory->ObservedAt))
+			{
+				Memory = &Item;
+			}
+			continue;
+		}
+		if (Item.Owner == MAX_uint8 || Item.Layer != 0)
+		{
+			continue;
+		}
+		if (Item.bBuilding && Item.Definition.ToString().EndsWith(TEXT("_B01")) && (!Core || Distance(Item) < Distance(*Core)))
+		{
+			Core = &Item;
+		}
+		if (!Item.bBuilding && (Distance(Item) < FMath::Square(4200.) || View.Entities.ContainsByPredicate([&](const auto& Ally)
+			{
+				return Ally.Owner == View.Seat && Ally.Definition == Worker
+					&& FVector::DistSquared2D(Ally.Location, Item.Location) < FMath::Square(2000.);
+			})) && (!Threat || Distance(Item) < Distance(*Threat)))
+		{
+			Threat = &Item;
+		}
+	}
+	const double Side = Home->Location.Y > 0. ? 1. : -1.;
+	TMap<uint32, FAdvance> Active;
+	for (const auto& Unit : View.Entities)
+	{
+		if (Unit.Owner != View.Seat || Unit.bBuilding || Unit.Definition == Worker || Unit.bRemembered)
+		{
+			continue;
+		}
+		FRealmOrder Order;
+		Order.UnitIds = {Unit.Id};
+		const bool bHurt = Unit.Health * 10 < Unit.MaxHealth * 3;
+		const bool bCanFight = Unit.Definition == View.Type(TEXT("_U03")) || Unit.Definition == View.Type(TEXT("_U04"))
+			|| Unit.Definition == View.Type(TEXT("_U06")) || Unit.Definition == Siege;
+		if (bHurt && (bCanFight || Unit.Definition == Scout))
+		{
+			if (Distance(Unit) < FMath::Square(1250.))
+			{
+				continue;
+			}
+			Order.Kind = K::Move;
+			Order.Destination = Home->Location + FVector(900, -600. * Side, 0);
+		}
+		else if (!bCanFight)
+		{
+			continue;
+		}
+		else if (Threat || (bReady && Core))
+		{
+			Order.Kind = K::Attack;
+			Order.TargetEntityId = Threat ? Threat->Id : Core->Id;
+		}
+		else if (bReady)
+		{
+			Order.Kind = K::AttackMove;
+			Order.Destination = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.)
+				: FVector(0,-15800. * Side,0);
+		}
+		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
+		{
+			Order.Kind = K::Move;
+			Order.Destination = Home->Location + FVector((int32(Unit.Id % 7) - 3) * 350., -3200. * Side, 0.);
+		}
+		else
+		{
+			continue;
+		}
+		// Only divert a column that has stopped on the home bank, never one firing in range.
+		if (!Threat && bReady && !bHurt && Unit.Location.Y * Side >= 2800.)
+		{
+			auto& Advance = Active.Add(Unit.Id, Marches.FindRef(Unit.Id));
+			if (!Advance.Since || Unit.bIdle || Unit.bEngaged
+				|| FVector::DistSquared2D(Advance.Position, Unit.Location) >= FMath::Square(100.))
+			{
+				Advance.Position = Unit.Location;
+				Advance.Since = Step;
+			}
+			if (Step - Advance.Since >= 100)
+			{
+				Advance.bViaSalt = !Advance.bViaSalt;
+				Advance.Since = Step;
+			}
+			if (Advance.bViaSalt)
+			{
+				Order.Kind = K::AttackMove;
+				Order.TargetEntityId = 0;
+				Order.Destination = FVector(12500., -4200. * Side, 0.);
+			}
+		}
+		if (!Unit.bIdle && Unit.OrderKind == Order.Kind && (Order.TargetEntityId ? Unit.Target == Order.TargetEntityId
+			: Unit.Goal.Equals(Order.Destination, 1.)))
+		{
+			continue;
+		}
+		Orders.Add(Order);
+	}
+	Marches = MoveTemp(Active);
+	return Orders;
+}

@@ -24,7 +24,7 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 
 void URealmAIStrategyComponent::Update(int64 Step)
 {
-	if (Step % 20 == 0 && Economy.IsValid() && Lines.IsValid())
+	if (Step % 10 == 0 && Economy.IsValid() && Lines.IsValid())
 	{
 		Think(FRealmSeatView::Build(SeatId, *Economy.Get(), *Lines.Get()), Step);
 	}
@@ -39,6 +39,18 @@ bool URealmAIStrategyComponent::Submit(FRealmOrder Order)
 void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 {
 	if (!View.Core || View.Seat != SeatId)
+	{
+		return;
+	}
+	if (const auto Scout = Scouting.Choose(View, Step))
+	{
+		Submit(*Scout);
+	}
+	for (const auto& Order : Tactics.Choose(View, Step))
+	{
+		Submit(Order);
+	}
+	if (Step % 20 != 0)
 	{
 		return;
 	}

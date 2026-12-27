@@ -31,6 +31,8 @@ struct FRealmHaul
 	uint32 Sequence = 0;
 	uint32 Trip = 0;
 	uint32 Target = 0;
+	uint32 LastMine = 0;
+	FVector LastMinePosition = FVector::ZeroVector;
 	int32 Amount = 0;
 	int32 Elapsed = 0;
 };

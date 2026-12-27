@@ -234,6 +234,8 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 	{
 		Release(Worker, Job);
 		Job.Sequence = Order.Sequence;
+		Job.LastMine = bGather ? Order.TargetEntityId : 0;
+		Job.LastMinePosition = Order.Destination;
 		if (!bGather && (!Fleet.Stations.Contains(Order.TargetEntityId) || bLoading))
 		{
 			Router->Complete(Worker);
@@ -244,10 +246,19 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 	if (!Target || !Target->IsVisibleTo(Unit->GetOwnerSeat()) || (bLoading && !Stock(Job.Target)))
 	{
 		Release(Worker, Job);
-		const auto* Requested = Registry->Find(Order.TargetEntityId);
-		const bool bUseRequested = Requested && Requested->IsVisibleTo(Unit->GetOwnerSeat())
-			&& (bLoading ? Stock(Order.TargetEntityId) > 0 : Fleet.Stations.Contains(Order.TargetEntityId));
-		Job.Target = bUseRequested ? Order.TargetEntityId : Nearest(Worker, bLoading ? Deposits : Fleet.Stations, bLoading);
+		const uint32 Preferred = bLoading ? Job.LastMine : Order.TargetEntityId;
+		const auto* Requested = Registry->Find(Preferred);
+		const bool bVisible = Requested && Requested->IsVisibleTo(Unit->GetOwnerSeat());
+		// A convoy can lose sight of its own deposit while unloading. Revisit the observed
+		// location before switching to a distant deposit revealed by another scout.
+		if (bLoading && Preferred && !bVisible
+			&& FVector::DistSquared2D(Unit->GetActorLocation(), Job.LastMinePosition) > FMath::Square(600.))
+		{
+			Router->SetApproach(Worker, Job.LastMinePosition);
+			return;
+		}
+		const bool bUseRequested = bVisible && (bLoading ? Stock(Preferred) > 0 : Fleet.Stations.Contains(Preferred));
+		Job.Target = bUseRequested ? Preferred : Nearest(Worker, bLoading ? Deposits : Fleet.Stations, bLoading);
 		Target = Registry->Find(Job.Target);
 		if (!Target)
 		{
@@ -256,6 +267,11 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 				Router->Complete(Worker);
 			}
 			return; // Keep a loaded trip intact until a station is rebuilt.
+		}
+		if (bLoading)
+		{
+			Job.LastMine = Job.Target;
+			Job.LastMinePosition = Target->GetActorLocation();
 		}
 		Lines.FindOrAdd(Job.Target).Add(Worker);
 	}

@@ -2,7 +2,8 @@
 
 #include "Components/ActorComponent.h"
 #include "Core/RealmTypes.h"
-#include "Network/RealmSeatView.h"
+#include "AI/RealmScoutPlanner.h"
+#include "AI/RealmTacticsPlanner.h"
 #include "RealmAIStrategyComponent.generated.h"
 
 UCLASS()
@@ -16,6 +17,8 @@ public:
 	uint32 OrdersIssued() const { return Sequence; }
 
 private:
+	FRealmScoutPlanner Scouting;
+	FRealmTacticsPlanner Tactics;
 	TWeakObjectPtr<URealmHarvestComponent> Economy;
 	TWeakObjectPtr<URealmProductionComponent> Lines;
 	uint8 SeatId = MAX_uint8;
