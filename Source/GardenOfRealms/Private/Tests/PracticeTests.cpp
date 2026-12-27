@@ -32,6 +32,11 @@ bool FCheckPracticeSelection::Update()
 	Test->TestEqual(TEXT("Ground clears selection"), Player->GetSelectionCount(), 0);
 	Player->UseGroup(1, false, 2.);
 	Test->TestEqual(TEXT("Recall"), Player->GetSelectionCount(), 20);
+	const FVector2D First(W * .47, H * .84);
+	const FVector2D Second(W * .68, H * .79);
+	Test->TestTrue(TEXT("Move"), Player->CommandAt(First, false, false) == ERealmOrderResult::Accepted);
+	Test->TestTrue(TEXT("Shift attack move"), Player->CommandAt(Second, true, true) == ERealmOrderResult::Accepted);
+	Test->TestEqual(TEXT("Two pending destinations"), Player->GetWaypoints().Num(), 3);
 	FString Screenshot;
 	if (FParse::Value(FCommandLine::Get(), TEXT("RealmPracticeShot="), Screenshot))
 	{

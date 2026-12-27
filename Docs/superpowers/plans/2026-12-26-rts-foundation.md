@@ -76,11 +76,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Order)`。
 
-- [ ] 1. 设置测试场景。相同席位重复序号 17、另一席位同序号、跨席位目标和 Shift 路点。关键断言为 `TestEqual(TEXT("AcceptedOnce"), Queue.Num(), 1)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Orders.RejectReplay`，确认用例已注册，在实现前复现风险。重复提交或他方控制权导致单位多次执行。
-- [ ] 3. 按席位去重、验证所有权和存活状态，普通订单替换旧队列，Shift 追加。实现右键交互、攻击移动、停止、警戒与原因回执。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Orders.RejectReplay`，确认用例通过并核对以下结果。单机和测试 AI 复用同一入口，非法命令不消耗费用。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Route validated group orders`。
+- [x] 1. 设置测试场景。相同席位重复序号 17、另一席位同序号、跨席位目标和 Shift 路点。关键断言为 `TestEqual(TEXT("AcceptedOnce"), Queue.Num(), 1)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Orders.RejectReplay`，确认用例已注册，在实现前复现风险。重复提交或他方控制权导致单位多次执行。
+- [x] 3. 按席位去重、验证所有权和存活状态，普通订单替换旧队列，Shift 追加。实现右键交互、攻击移动、停止、警戒与原因回执。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Orders.RejectReplay`，确认用例通过并核对以下结果。单机和测试 AI 复用同一入口，非法命令不消耗费用。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Route validated group orders`。
 
 ### R04　队形、窄桥与局部移动
 

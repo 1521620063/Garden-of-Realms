@@ -49,7 +49,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(TEXT("WASD 或移至屏幕边缘平移　·　滚轮缩放　·　点击小地图定位")))
+					.Text(FText::FromString(TEXT("方向键平移　·　滚轮缩放　·　右键下令　·　A 攻击移动　S 停止　H 警戒")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 36, 0)
 				[

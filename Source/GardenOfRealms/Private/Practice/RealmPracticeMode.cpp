@@ -3,6 +3,7 @@
 #include "Buildings/RealmBuilding.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Commands/RealmPlayerController.h"
+#include "Commands/RealmOrderRouter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
@@ -94,6 +95,7 @@ void ARealmPracticeMode::StartPlay()
 	{
 		Player->AssignSeat(0);
 		PopulateRange(GetWorld());
+	GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
 		EnableInput(Player);
 		InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARealmPracticeMode::ReturnToMenu);
 		URealmPracticeBar* Bar = CreateWidget<URealmPracticeBar>(Player);

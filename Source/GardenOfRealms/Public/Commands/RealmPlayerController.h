@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Commands/RealmOrder.h"
 #include "Commands/RealmSelection.h"
 #include "GameFramework/PlayerController.h"
 #include "RealmPlayerController.generated.h"
@@ -26,7 +27,15 @@ public:
 	int32 GetSelectionCount() const { return GetSelectedIds().Num(); }
 	FString GetSelectionMessage() const;
 
+	UFUNCTION(BlueprintCallable, Category = Commands)
+	ERealmOrderResult CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove);
+	ERealmOrderResult Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend);
+	TArray<FVector> GetWaypoints() const;
+
 private:
+	const ARealmEntity* Pick(FVector2D Pixel, bool bOwnedOnly) const;
+	uint32 NextSequence = 1;
+	bool bAttackPending = false;
 	uint8 Seat = MAX_uint8;
 	FRealmSelection Selection;
 	TOptional<FVector2D> Press;

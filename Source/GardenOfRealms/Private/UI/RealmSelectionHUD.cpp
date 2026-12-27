@@ -22,6 +22,18 @@ void ARealmSelectionHUD::DrawHUD()
 		DrawLine(B.X, B.Y, A.X, B.Y, Mint, 2);
 		DrawLine(A.X, B.Y, A.X, A.Y, Mint, 2);
 	}
+	const TArray<FVector> Path = Player->GetWaypoints();
+	for (int32 Index = 1; Index < Path.Num(); ++Index)
+	{
+		FVector2D A, B;
+		if (Player->ProjectWorldLocationToScreen(Path[Index - 1], A) && Player->ProjectWorldLocationToScreen(Path[Index], B))
+		{
+			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor::Black, 3.f);
+			DrawLine(A.X, A.Y, B.X, B.Y, Mint, 1.5f);
+			DrawRect(FLinearColor::Black, B.X - 6, B.Y - 6, 12, 12);
+			DrawRect(Mint, B.X - 4, B.Y - 4, 8, 8);
+		}
+	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint32 Id : Player->GetSelectedIds())
 	{

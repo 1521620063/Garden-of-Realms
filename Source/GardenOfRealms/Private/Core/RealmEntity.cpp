@@ -1,6 +1,7 @@
 #include "Core/RealmEntity.h"
 
 #include "Core/RealmTypes.h"
+#include "Commands/RealmOrderRouter.h"
 
 ARealmEntity::ARealmEntity()
 {
@@ -28,6 +29,10 @@ void ARealmEntity::EndPlay(const EEndPlayReason::Type Reason)
 	if (auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>())
 	{
 		Registry->Entities.Remove(EntityId);
+	}
+	if (auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>())
+	{
+		Router->Retire(EntityId);
 	}
 	Super::EndPlay(Reason);
 }

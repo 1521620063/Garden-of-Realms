@@ -43,6 +43,9 @@ def check():
     expect(0)
     player.select_screen(target, target, False, False)
     expect(1)
+    assert player.command_at(enemy, False, False) == ue.RealmOrderResult.ACCEPTED
+    assert player.command_at(barracks, False, False) == ue.RealmOrderResult.ACCEPTED
+    assert player.command_at(ue.Vector2D(width * .65, height * .72), True, True) == ue.RealmOrderResult.ACCEPTED
     player.select_screen(target, target, False, True)
     expect(15)
     player.select_screen(barracks, barracks, True, False)

@@ -1,6 +1,7 @@
 #include "Camera/RealmCameraPawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Commands/RealmPlayerController.h"
 #include "Engine/GameViewportClient.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -159,6 +160,16 @@ bool ARealmCameraPawn::HasViewportFocus() const
 
 void ARealmCameraPawn::MoveView(FVector2D Direction)
 {
+	const auto* Player = Cast<ARealmPlayerController>(GetController());
+	if (Player && Player->GetSelectionCount() > 0 && (Direction.X < 0. || Direction.Y < 0.))
+	{
+		// A and S issue orders while selected. The arrow keys remain available.
+		const FKey Key = Direction.X < 0. ? EKeys::Down : EKeys::Left;
+		if (!Player->IsInputKeyDown(Key))
+		{
+			return;
+		}
+	}
 	Keyboard += Direction;
 }
 

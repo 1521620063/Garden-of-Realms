@@ -1,6 +1,9 @@
 #include "Commands/RealmPlayerController.h"
 
+#include "Buildings/RealmBuilding.h"
+#include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
+#include "Units/RealmUnit.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Core/RealmTypes.h"
 #include "Framework/Application/SlateApplication.h"
@@ -26,6 +29,7 @@ void ARealmPlayerController::AssignSeat(uint8 InSeat)
 void ARealmPlayerController::FlushPressedKeys()
 {
 	Press.Reset();
+	bAttackPending = false;
 	LastClickTime = LastGroupTime = -1.;
 	GroupMessage.Reset();
 	Super::FlushPressedKeys();
@@ -41,6 +45,32 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	const auto Modifiers = FSlateApplication::Get().GetModifierKeys();
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	const bool bDown = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
+	if (bDown && (Params.Key == EKeys::RightMouseButton || (bAttackPending && Params.Key == EKeys::LeftMouseButton)))
+	{
+		FVector2D Mouse;
+		if (GetMousePosition(Mouse.X, Mouse.Y))
+		{
+			CommandAt(Mouse, Modifiers.IsShiftDown(), bAttackPending);
+		}
+		Press.Reset();
+		bAttackPending = false;
+		return true;
+	}
+	if (bDown && (Params.Key == EKeys::A || Params.Key == EKeys::S || Params.Key == EKeys::H)
+		&& GetSelectionCount() > 0)
+	{
+		bAttackPending = Params.Key == EKeys::A;
+		if (bAttackPending)
+		{
+			GroupMessage = TEXT("点选攻击移动位置");
+		}
+		else
+		{
+			Issue(Params.Key == EKeys::S ? ERealmOrderKind::Stop : ERealmOrderKind::Guard,
+				FVector::ZeroVector, 0, false);
+		}
+		return true;
+	}
 	if (Params.Key == EKeys::LeftMouseButton)
 	{
 		FVector2D Mouse;
@@ -89,54 +119,58 @@ TOptional<FBox2D> ARealmPlayerController::GetDragRect() const
 	return FBox2D(Press->ComponentMin(Mouse), Press->ComponentMax(Mouse));
 }
 
-void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool bToggle, bool bSameType)
+const ARealmEntity* ARealmPlayerController::Pick(FVector2D Cursor, bool bOwnedOnly) const
 {
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
-	const FBox2D Bounds(Start.ComponentMin(End), Start.ComponentMax(End));
-	const bool bBox = (End - Start).SizeSquared() > 25.;
-	TArray<uint32> Candidates;
-	TMultiMap<FName, uint32> OnScreen;
 	const ARealmEntity* Closest = nullptr;
 	double Best = TNumericLimits<double>::Max();
-	int32 Width, Height;
-	GetViewportSize(Width, Height);
 	for (uint32 Id : Registry->VisibleIds(Seat))
 	{
 		const ARealmEntity* Entity = Registry->Find(Id);
 		FVector2D Pixel;
-		if (!Entity || Entity->GetOwnerSeat() != Seat ||
-			!ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel)
-			|| Pixel.X < 0 || Pixel.Y < 0 || Pixel.X >= Width || Pixel.Y >= Height)
+		if (!Entity || (bOwnedOnly && Entity->GetOwnerSeat() != Seat)
+			|| !ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel))
 		{
 			continue;
-		}
-		if (bBox)
-		{
-			if (Bounds.IsInsideOrOn(Pixel))
-			{
-				Candidates.Add(Id);
-			}
-			continue;
-		}
-		if (bSameType)
-		{
-			OnScreen.Add(Entity->GetDefinitionId(), Id);
 		}
 		FVector2D Top;
 		ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(0., 0., Entity->GetPickHeight()), Top);
 		FVector2D Side;
 		ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(0., Entity->GetPickRadius(), 0.), Side);
 		const double Radius = FMath::Max(8., (Pixel - Side).Size());
-		const double Distance = FMath::PointDistToSegment(FVector(End, 0.), FVector(Pixel, 0.), FVector(Top, 0.));
+		const double Distance = FMath::PointDistToSegment(FVector(Cursor, 0.), FVector(Pixel, 0.), FVector(Top, 0.));
 		if (Distance <= Radius && Distance < Best)
 		{
 			Closest = Entity;
 			Best = Distance;
 		}
 	}
-	if (Closest && bSameType)
+	return Closest;
+}
+
+void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool bToggle, bool bSameType)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const bool bBox = (End - Start).SizeSquared() > 25.;
+	const auto* Closest = bBox ? nullptr : Pick(End, true);
+	TArray<uint32> Candidates;
+	if (bBox || (Closest && bSameType))
 	{
-		OnScreen.MultiFind(Closest->GetDefinitionId(), Candidates);
+		int32 Width, Height;
+		GetViewportSize(Width, Height);
+		const FBox2D Bounds = bBox ? FBox2D(Start.ComponentMin(End), Start.ComponentMax(End))
+			: FBox2D(FVector2D::ZeroVector, FVector2D(Width, Height));
+		for (uint32 Id : Registry->VisibleIds(Seat))
+		{
+			const ARealmEntity* Entity = Registry->Find(Id);
+			FVector2D Pixel;
+			if (Entity && Entity->GetOwnerSeat() == Seat
+				&& (!Closest || Entity->GetDefinitionId() == Closest->GetDefinitionId())
+				&& ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel) && Bounds.IsInsideOrOn(Pixel))
+			{
+				Candidates.Add(Id);
+			}
+		}
 	}
 	else if (Closest)
 	{
@@ -150,12 +184,14 @@ void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool b
 	{
 		Selection.Replace(Seat, Candidates);
 	}
+	bAttackPending = false;
 	GroupMessage.Reset();
 	LastGroupTime = -1.;
 }
 
 void ARealmPlayerController::UseGroup(uint8 Index, bool bStore, double Time)
 {
+	bAttackPending = false;
 	if (bStore)
 	{
 		Selection.StoreGroup(Index);
@@ -192,4 +228,85 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		return TEXT("左键点选或框选　·　双击同类　·　Shift 增减");
 	}
 	return FString::Printf(TEXT("%s　已选 %d　·　Ctrl + 数字编组　·　双按数字定位"), *GroupMessage, Count);
+}
+
+ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove)
+{
+	using K = ERealmOrderKind;
+	const ARealmEntity* Target = Pick(Pixel, false);
+	if (Target && !bAttackMove)
+	{
+		if (Target->GetOwnerSeat() != Seat)
+		{
+			return Issue(K::Attack, Target->GetActorLocation(), Target->GetEntityId(), bAppend);
+		}
+		if (Target->IsA<ARealmBuilding>())
+		{
+			return Issue(K::Interact, Target->GetActorLocation(), Target->GetEntityId(), bAppend);
+		}
+	}
+	FVector Origin, Direction;
+	if (!DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Direction) || FMath::IsNearlyZero(Direction.Z))
+	{
+		GroupMessage = RealmOrderMessage(ERealmOrderResult::InvalidDestination, K::Move);
+		return ERealmOrderResult::InvalidDestination;
+	}
+	const FVector Point = Origin - Direction * (Origin.Z / Direction.Z);
+	return Issue(bAttackMove ? K::AttackMove : K::Move, Point, 0, bAppend);
+}
+
+ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	FRealmOrder Order;
+	Order.Sequence = NextSequence++;
+	Order.Kind = Kind;
+	Order.Destination = Point;
+	Order.TargetEntityId = Target;
+	Order.bAppend = bAppend;
+	const TArray<uint32> Ids = GetSelectedIds();
+	for (uint32 Id : Ids)
+	{
+		if (Registry->Find(Id)->IsA<ARealmUnit>())
+		{
+			Order.UnitIds.Add(Id);
+		}
+	}
+	if (Order.UnitIds.IsEmpty() && Kind == ERealmOrderKind::Move)
+	{
+		Order.Kind = ERealmOrderKind::Rally;
+		Order.UnitIds = Ids;
+	}
+	const auto Result = GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+	GroupMessage = RealmOrderMessage(Result, Order.Kind);
+	if (Result == ERealmOrderResult::Accepted && Order.Kind != ERealmOrderKind::Stop)
+	{
+		GroupMessage = (bAppend ? TEXT("已追加 · ") : TEXT("已下令 · ")) + GroupMessage;
+	}
+	return Result;
+}
+
+TArray<FVector> ARealmPlayerController::GetWaypoints() const
+{
+	TArray<FVector> Points;
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
+	for (uint32 Id : GetSelectedIds())
+	{
+		const auto& Queue = Router->GetQueue(Id);
+		if (Queue.IsEmpty())
+		{
+			continue;
+		}
+		Points.Add(Registry->Find(Id)->GetActorLocation());
+		for (const auto& Order : Queue)
+		{
+			if (Order.Kind != ERealmOrderKind::Guard)
+			{
+				Points.Add(Order.Destination);
+			}
+		}
+		break;
+	}
+	return Points;
 }
