@@ -50,11 +50,11 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)`，输出传入 R03 的 `FRealmOrder`。
 
-- [ ] 1. 设置测试场景。摧毁所有采集者、处理站，余晶为 0，核心存活并关闭其他收入。关键断言为 `TestTrue(TEXT("Recovery"), Earned == 2 * ElapsedSeconds && ActiveHarvesters >= 1)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.AI.RecoverHarvesters`，确认用例已注册，在实现前复现风险。AI 全部采集者被消灭后永久停摆，或暗中获得额外收入。
-- [ ] 3. 先在模块的 `Public/Network/RealmSeatView.h` 定义共享席位视图，L05 直接复用。按可用余额优先恢复 B02、U01，再补兵营、供能、经济和防御。选择合法落点，资金紧张时暂停非必需订单。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.RecoverHarvesters`，确认用例通过并核对以下结果。从零庭晶在 400 秒内利用保底收入重新启动采集，核心被毁后停止发令。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Recover AI production without resource bonuses`。
+- [x] 1. 设置测试场景。摧毁所有采集者、处理站，余晶为 0，核心存活并关闭其他收入。关键断言为 `TestTrue(TEXT("Recovery"), Earned == 2 * ElapsedSeconds && ActiveHarvesters >= 1)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.AI.RecoverHarvesters`，确认用例已注册，在实现前复现风险。AI 全部采集者被消灭后永久停摆，或暗中获得额外收入。
+- [x] 3. 先在模块的 `Public/Network/RealmSeatView.h` 定义共享席位视图，L05 直接复用。按可用余额优先恢复 B02、U01，再补兵营、供能、经济和防御。选择合法落点，资金紧张时暂停非必需订单。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.RecoverHarvesters`，确认用例通过并核对以下结果。从零庭晶在 400 秒内利用保底收入重新启动采集，核心被毁后停止发令。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Recover AI production without resource bonuses`。
 
 ### A02　侦察、进攻与撤退
 

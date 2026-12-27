@@ -47,6 +47,7 @@ public:
 	FAfterMovement ProductionPhase;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FCombatPhase, int64);
 	FCombatPhase CombatPhase;
+	FCombatPhase AfterVision;
 	void Freeze() { bFrozen = true; }
 	void Step();
 	const TMap<uint32, uint8>& RoadLayers() const { return Layers; }

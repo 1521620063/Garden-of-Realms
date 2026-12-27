@@ -256,6 +256,10 @@ void URealmNavigationSubsystem::Step()
 	ProductionPhase.Broadcast();
 	CombatPhase.Broadcast(++CurrentStep);
 	GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	if (!bFrozen)
+	{
+		AfterVision.Broadcast(CurrentStep);
+	}
 }
 
 void URealmNavigationSubsystem::Tick(float DeltaTime)

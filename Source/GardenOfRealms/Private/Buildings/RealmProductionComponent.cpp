@@ -17,6 +17,7 @@ void URealmProductionComponent::Configure(const URealmCatalogAsset* Data, URealm
 	{
 		return;
 	}
+	GetWorld()->GetSubsystem<URealmOrderRouter>()->Production = this;
 	Catalog = Data;
 	Harvest = Seats;
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
@@ -177,6 +178,17 @@ uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Defin
 	return Job.Id;
 }
 
+bool URealmProductionComponent::SetPaused(uint8 Seat, uint32 Facility, bool bPause)
+{
+	auto* Line = Lines.Find(Facility);
+	if (!Line || Line->IsEmpty() || (*Line)[0].Seat != Seat || (*Line)[0].bPaused == bPause)
+	{
+		return false;
+	}
+	(*Line)[0].bPaused = bPause;
+	return true;
+}
+
 bool URealmProductionComponent::Cancel(uint32 JobId)
 {
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
@@ -269,7 +281,7 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 		return;
 	}
 	const int32 Rate = Civilization.IsValid() ? Civilization->Power.ProductionRate(FacilityId, Job.Definition) : 1000;
-	if (Rate == 0)
+	if (Job.bPaused || Rate == 0)
 	{
 		return;
 	}

@@ -13,7 +13,12 @@ enum class ERealmOrderKind : uint8
 	Stop,
 	Rally,
 	Interact,
-	Ability
+	Ability,
+	Build,
+	Produce,
+	PauseProduction,
+	ResumeProduction,
+	CancelConstruction
 };
 
 UENUM()

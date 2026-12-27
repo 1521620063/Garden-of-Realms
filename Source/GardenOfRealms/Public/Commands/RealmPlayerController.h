@@ -56,6 +56,8 @@ public:
 	TOptional<FIntPoint> BuildCellAt(FVector2D Pixel) const;
 
 private:
+	ERealmOrderResult SubmitFacilityOrder(ERealmOrderKind Kind, uint32 Facility, FName Definition, FVector Point = FVector::ZeroVector);
+	uint32 CoreId() const;
 	UPROPERTY()
 	TSubclassOf<class URealmResult> ResultClass;
 	const ARealmEntity* Pick(FVector2D Pixel, bool bOwnedOnly) const;

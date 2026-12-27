@@ -46,11 +46,16 @@ bool ARealmPlayerController::Surrender()
 	return Combat && Combat->Surrender(Seat);
 }
 
-FString ARealmPlayerController::CivilizationCode() const
+uint32 ARealmPlayerController::CoreId() const
 {
 	auto* Mode = GetWorld()->GetAuthGameMode();
 	const auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
-	const auto* Core = Harvest ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Harvest->GetCore(Seat)) : nullptr;
+	return Harvest ? Harvest->GetCore(Seat) : 0;
+}
+
+FString ARealmPlayerController::CivilizationCode() const
+{
+	const auto* Core = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(CoreId());
 	return Core ? Core->GetDefinitionId().ToString().Left(3) : FString();
 }
 
@@ -61,12 +66,22 @@ ARealmBuilding* ARealmPlayerController::SelectedFacility() const
 	return Building && Building->GetOwnerSeat() == Seat ? Building : nullptr;
 }
 
+ERealmOrderResult ARealmPlayerController::SubmitFacilityOrder(ERealmOrderKind Kind, uint32 Facility, FName Definition, FVector Point)
+{
+	FRealmOrder Order;
+	Order.Kind = Kind;
+	Order.Sequence = NextSequence++;
+	Order.UnitIds = {Facility};
+	Order.DefinitionId = Definition;
+	Order.Destination = Point;
+	return GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+}
+
 bool ARealmPlayerController::OrderProduction(FName Id)
 {
 	const auto* Facility = SelectedFacility();
-	auto* Mode = GetWorld()->GetAuthGameMode();
-	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
-	const bool bQueued = Facility && Lines && Lines->Queue(Seat, Facility->GetEntityId(), Id);
+	const bool bQueued = Facility && SubmitFacilityOrder(ERealmOrderKind::Produce, Facility->GetEntityId(), Id)
+		== ERealmOrderResult::Accepted;
 	GroupMessage = bQueued ? TEXT("已加入队列") : TEXT("无法排产，请检查生产设施、前置条件与数量上限");
 	return bQueued;
 }
@@ -539,7 +554,8 @@ void ARealmPlayerController::ChooseBuilding(FName Id)
 	auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	if (Id == TEXT("Cancel"))
 	{
-		GroupMessage = Rules.Cancel(Seat) ? TEXT("施工已取消，已付费用退回") : TEXT("当前没有施工项目");
+		GroupMessage = SubmitFacilityOrder(ERealmOrderKind::CancelConstruction, CoreId(), NAME_None) == ERealmOrderResult::Accepted
+			? TEXT("施工已取消，已付费用退回") : TEXT("当前没有施工项目");
 	}
 	else if (Id == TEXT("Repair"))
 	{
@@ -582,14 +598,15 @@ bool ARealmPlayerController::ConfirmBuilding(FVector2D Pixel)
 	if (const auto Cell = BuildCellAt(Pixel))
 	{
 		auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
-		const auto Result = Rules.Begin(Seat, BlueprintId, *Cell);
-		if (Result == ERealmPlacementResult::Allowed)
+		const auto Result = Rules.Check(Seat, BlueprintId, *Cell);
+		if (SubmitFacilityOrder(ERealmOrderKind::Build, CoreId(), BlueprintId, FRealmPlacement::Center(*Cell))
+			== ERealmOrderResult::Accepted)
 		{
 			BlueprintId = NAME_None;
 			GroupMessage = TEXT("已开始施工");
 			return true;
 		}
-		GroupMessage = FRealmPlacement::Message(Result);
+		GroupMessage = FRealmPlacement::Message(Rules.Current(Seat) ? ERealmPlacementResult::Busy : Result);
 	}
 	return false;
 }

@@ -23,6 +23,7 @@ struct FRealmProductionJob
 	int32 Population = 0;
 	bool bReserved = false;
 	bool bNeedsFunds = false;
+	bool bPaused = false;
 };
 
 UCLASS()
@@ -35,6 +36,7 @@ public:
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats);
 	uint32 Queue(uint8 Seat, uint32 Facility, FName Definition);
 	bool Cancel(uint32 JobId);
+	bool SetPaused(uint8 Seat, uint32 Facility, bool bPause);
 	void LoseFacility(uint32 Id) { Lines.Remove(Id); }
 	void EndMatch() { Lines.Reset(); bClosed = true; }
 	void AdvanceOneStep();

@@ -1,0 +1,26 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "Core/RealmTypes.h"
+#include "Network/RealmSeatView.h"
+#include "RealmAIStrategyComponent.generated.h"
+
+UCLASS()
+class GARDENOFREALMS_API URealmAIStrategyComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	void Configure(const FRealmSeat& Seat, FVector NearMine, URealmHarvestComponent* Harvest, URealmProductionComponent* Production);
+	void Think(const FRealmSeatView& View, int64 Step);
+	uint32 OrdersIssued() const { return Sequence; }
+
+private:
+	TWeakObjectPtr<URealmHarvestComponent> Economy;
+	TWeakObjectPtr<URealmProductionComponent> Lines;
+	uint8 SeatId = MAX_uint8;
+	FVector LocalMine = FVector::ZeroVector;
+	uint32 Sequence = 0;
+	void Update(int64 Step);
+	bool Submit(struct FRealmOrder Order);
+};

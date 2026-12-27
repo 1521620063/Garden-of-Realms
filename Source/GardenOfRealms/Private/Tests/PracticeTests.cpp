@@ -896,6 +896,18 @@ bool FCheckBayLayout::Update()
 					Nav->Step();
 				}
 				Test->TestTrue(TEXT("Scout on bridge"), Unit->GetActorLocation().Z > 790.);
+				const auto* Economy = World->GetAuthGameMode()->FindComponentByClass<URealmHarvestComponent>();
+				const auto* Production = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
+				if (Economy && Production)
+				{
+					Test->TestEqual(TEXT("AI trained one worker"), Production->Population(1), 4);
+					Test->TestTrue(TEXT("AI completed workshop"), Registry->VisibleIds(1).ContainsByPredicate([&](uint32 Site)
+					{
+						return Registry->Find(Site)->GetDefinitionId() == TEXT("EMR_B03");
+					}));
+					Test->TestTrue(TEXT("AI delivered crystals"), Economy->GetEconomy(1)->GetBalance() > 1550);
+					Test->TestEqual(TEXT("No player automation"), Production->Population(0), 3);
+				}
 				Camera->FocusGround(FVector::ZeroVector);
 				break;
 			}

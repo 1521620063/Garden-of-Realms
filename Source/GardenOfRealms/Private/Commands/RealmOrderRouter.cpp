@@ -1,6 +1,8 @@
 #include "Commands/RealmOrderRouter.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmTypes.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -41,6 +43,48 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	}
 	// Consume a rejected sequence too. A retry must never become legal due to a visibility change.
 	LastSequence[SeatId] = Order.Sequence;
+	if (Order.Kind >= K::Build && Order.Kind <= K::CancelConstruction)
+	{
+		const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		const auto* Site = Order.UnitIds.Num() == 1 ? Cast<ARealmBuilding>(Registry->Find(Order.UnitIds[0])) : nullptr;
+		if (!Site || Site->GetOwnerSeat() != SeatId || !Site->IsVisibleTo(SeatId))
+		{
+			return R::InvalidSource;
+		}
+		if (Order.bAppend || Order.TargetEntityId || Order.bRepair || Order.RoadLayer != 0)
+		{
+			return R::InvalidKind;
+		}
+		if (Order.Kind == K::Build || Order.Kind == K::CancelConstruction)
+		{
+			if (!Site->GetDefinitionId().ToString().EndsWith(TEXT("_B01")))
+			{
+				return R::InvalidSource;
+			}
+			auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+			if (Order.Kind == K::CancelConstruction)
+			{
+				return Rules.Cancel(SeatId) ? R::Accepted : R::InvalidTarget;
+			}
+			if (Order.Destination.ContainsNaN() || !FMath::IsNearlyZero(Order.Destination.Z, .01)
+				|| FMath::Abs(Order.Destination.X) > HalfMap || FMath::Abs(Order.Destination.Y) > HalfMap)
+			{
+				return R::InvalidDestination;
+			}
+			return Rules.Begin(SeatId, Order.DefinitionId, FRealmPlacement::Snap(Order.Destination))
+				== ERealmPlacementResult::Allowed ? R::Accepted : R::InvalidDestination;
+		}
+		if (!Production.IsValid())
+		{
+			return R::Inactive;
+		}
+		if (Order.Kind == K::Produce)
+		{
+			return Production->Queue(SeatId, Site->GetEntityId(), Order.DefinitionId) ? R::Accepted : R::InvalidTarget;
+		}
+		return Production->SetPaused(SeatId, Site->GetEntityId(), Order.Kind == K::PauseProduction)
+			? R::Accepted : R::InvalidTarget;
+	}
 	if (Order.Kind == K::Ability)
 	{
 		const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();

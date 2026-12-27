@@ -11,6 +11,7 @@ class GARDENOFREALMS_API URealmOrderRouter : public UWorldSubsystem
 
 public:
 	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;
+	TWeakObjectPtr<class URealmProductionComponent> Production;
 	void Start(uint8 SeatCount, double MapHalfExtent);
 	TArray<uint32> ActiveIds() const;
 	void Complete(uint32 Id);

@@ -1,5 +1,6 @@
 #include "Core/RealmGameMode.h"
 
+#include "AI/RealmAIStrategyComponent.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmLayout.h"
 #include "Core/RealmBlockout.h"
@@ -201,6 +202,19 @@ void ARealmGameMode::StartPlay()
 		Civilization->Configure(Harvest, Production);
 		Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
 		Nav->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
+		if (Layout && !bWorkshopPreview)
+		{
+			for (const auto& Seat : Match->Seats)
+			{
+				if (Seat.ControllerKind == ERealmControllerKind::AI
+					&& (Seat.CivilizationId == TEXT("FED") || Seat.CivilizationId == TEXT("EMR")))
+				{
+					auto* Strategy = NewObject<URealmAIStrategyComponent>(this);
+					Strategy->RegisterComponent();
+					Strategy->Configure(Seat, Layout->NearMines[Seat.SpawnIndex], Harvest, Production);
+				}
+			}
+		}
 		auto* Controller = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
 		if (Layout && Controller && Controller->IsLocalController())
 		{
