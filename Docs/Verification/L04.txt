@@ -1,0 +1,58 @@
+L04-red
+[2026.12.27-10.42.46:347][326]LogAutomationController: Error: Test Completed. Result={Fail} Name={FreezeMatch} Path={GardenOfRealms.Lobby.FreezeMatch}
+[2026.12.27-10.42.46:382][329]LogAutomationController: Error: Test Completed. Result={Fail} Name={BayLayouts} Path={GardenOfRealms.Map.BayLayouts}
+[2026.12.27-10.42.46:384][330]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 2 tests performed.
+L04-ring-red
+[2026.12.27-10.55.55:114][706]LogAutomationController: Error: Test Completed. Result={Fail} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-10.55.55:114][707]LogAutomationController: Error: Expected 'Three-seat ring has four visible sides' to be 4, but it was 0.
+[2026.12.27-10.55.55:115][707]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L04-green
+[2026.12.27-10.45.51:495][328]LogAutomationController: Display: Test Completed. Result={Success} Name={FreezeMatch} Path={GardenOfRealms.Lobby.FreezeMatch}
+[2026.12.27-10.45.51:542][331]LogAutomationController: Display: Test Completed. Result={Success} Name={BayLayouts} Path={GardenOfRealms.Map.BayLayouts}
+[2026.12.27-10.45.51:544][332]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 2 tests performed.
+L04-final
+[2026.12.27-10.58.13:499][380]LogAutomationController: Display: Test Completed. Result={Success} Name={FreezeMatch} Path={GardenOfRealms.Lobby.FreezeMatch}
+[2026.12.27-10.58.13:594][386]LogAutomationController: Display: Test Completed. Result={Success} Name={BayLayouts} Path={GardenOfRealms.Map.BayLayouts}
+[2026.12.27-10.58.14:968][427]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 38 tests performed.
+L04-client
+[2026.12.27-10.59.09:465][184]LogAutomationController: Display: Test Completed. Result={Success} Name={FreezeMatch} Path={GardenOfRealms.Lobby.FreezeMatch}
+[2026.12.27-10.59.13:513][460]LogAutomationController: Display: Test Completed. Result={Success} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-10.59.13:524][464]LogAutomationController: Display: Test Completed. Result={Success} Name={BayLayouts} Path={GardenOfRealms.Map.BayLayouts}
+[2026.12.27-10.59.27:894][448]LogAutomationController: Display: Test Completed. Result={Success} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-10.59.56:913][654]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 48 tests performed.
+L04-verify
+[2026.12.27-11.01.18:210][537]LogAutomationController: Display: Test Completed. Result={Success} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-11.01.18:210][537]LogAutomationController: Late PreLogin returned 房间已锁定
+[2026.12.27-11.01.32:708][950]LogAutomationController: Display: Test Completed. Result={Success} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-11.01.32:713][951]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 2 tests performed.
+L04-pie2
+[2026.12.27-10.48.46:992][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-10.48.47:759][179]LogTemp: Display: Realm loaded seat=0 round=1 valid=1
+[2026.12.27-10.48.47:992][180]LogGameMode: Display: Realm travel BAY_5 countdown=-1
+[2026.12.27-10.48.48:063][181]LogTemp: Display: Realm loaded seat=1 round=1 valid=1
+[2026.12.27-10.48.48:126][182]LogGameMode: Display: Realm travel BAY_5 countdown=3
+[2026.12.27-10.48.49:072][238]LogGameMode: Display: Realm travel BAY_5 countdown=2
+[2026.12.27-10.48.50:078][312]LogGameMode: Display: Realm travel BAY_5 countdown=1
+[2026.12.27-10.48.51:068][423]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-10.48.51:087][423]LogPython: GARDEN PIE seat 0 /Game/Maps/UEDPIE_0_L_BAY.L_BAY:PersistentLevel.RealmPlayerController_0 camera <Struct 'Vector' {x: 11000.000000, y: 32000.000000, z: 0.000000}>
+[2026.12.27-10.48.51:087][423]LogPython: GARDEN PIE seat 1 /Game/Maps/UEDPIE_1_L_BAY.L_BAY:PersistentLevel.RealmPlayerController_0 camera <Struct 'Vector' {x: -28500.000000, y: 21000.000000, z: 0.000000}>
+[2026.12.27-10.48.51:087][423]LogPython: GARDEN PIE passed, countdown [{0, 1, 2, 3}, {0, 1, 2, 3}] server units 15
+L04-retry3
+[2026.12.27-11.00.41:074][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-11.00.41:348][174]LogTemp: Display: Realm loaded seat=0 round=1 valid=1
+[2026.12.27-11.00.41:449][175]LogGameMode: Display: Realm travel BAY_5 countdown=-1
+[2026.12.27-11.00.41:699][179]LogTemp: Display: Realm loaded seat=1 round=1 valid=0
+[2026.12.27-11.00.41:885][183]LogGameMode: Display: Realm return seat=0 revision=14 seats=5
+[2026.12.27-11.00.42:047][185]LogGameMode: Display: Realm return seat=1 revision=14 seats=5
+[2026.12.27-11.00.42:112][191]LogPython: GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready
+[2026.12.27-11.00.42:115][191]LogPython: GARDEN PIE two lobby panels and failure notices
+[2026.12.27-11.00.42:836][235]LogTemp: Display: Realm loaded seat=0 round=2 valid=1
+[2026.12.27-11.00.42:971][236]LogGameMode: Display: Realm travel BAY_5 countdown=-1
+[2026.12.27-11.00.42:994][237]LogTemp: Display: Realm loaded seat=1 round=2 valid=1
+[2026.12.27-11.00.43:017][238]LogGameMode: Display: Realm travel BAY_5 countdown=3
+[2026.12.27-11.00.44:006][323]LogGameMode: Display: Realm travel BAY_5 countdown=2
+[2026.12.27-11.00.44:997][409]LogGameMode: Display: Realm travel BAY_5 countdown=1
+[2026.12.27-11.00.45:996][497]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-11.00.46:022][497]LogPython: GARDEN PIE seat 0 /Game/Maps/UEDPIE_0_L_BAY.L_BAY:PersistentLevel.RealmPlayerController_0 camera <Struct 'Vector' {x: -28500.000000, y: 21000.000000, z: 0.000000}>
+[2026.12.27-11.00.46:022][497]LogPython: GARDEN PIE seat 1 /Game/Maps/UEDPIE_1_L_BAY.L_BAY:PersistentLevel.RealmPlayerController_0 camera <Struct 'Vector' {x: -28500.000000, y: -21000.000000, z: 0.000000}>
+[2026.12.27-11.00.46:022][497]LogPython: GARDEN PIE passed, countdown [{0, 1, 2, 3}, {0, 1, 2, 3}] server units 15

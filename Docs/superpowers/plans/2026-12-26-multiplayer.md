@@ -94,11 +94,11 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 
 **接口**　`bool FRealmLobbyState::Freeze(FRealmMatchConfig& OutConfig)`。
 
-- [ ] 1. 设置测试场景。未准备、空席、缺失地图、内容版本失配和加载超时。关键断言为 `TestFalse(TEXT("Unready"), Lobby.Freeze(Config))`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Lobby.FreezeMatch`，确认用例已注册，在实现前复现风险。房主用旧快照开局或掉线后锁在加载页面。
-- [ ] 3. 按地图设计准备白鹭湾的三席、四席内部测试布局。要求所有启用席位有效，至少一名真人，AI 视作就绪，所有真人准备。改配置清准备，封存种子与出生，加载收到全部确认后倒计时 3 秒。失败回房。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Lobby.FreezeMatch`，确认用例通过并核对以下结果。不同人数选取正确布局，锁定后改选或迟到连接被拒绝。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Freeze validated lobby configuration`。
+- [x] 1. 设置测试场景。未准备、空席、缺失地图、内容版本失配和加载超时。关键断言为 `TestFalse(TEXT("Unready"), Lobby.Freeze(Config))`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Lobby.FreezeMatch`，确认用例已注册，在实现前复现风险。房主用旧快照开局或掉线后锁在加载页面。
+- [x] 3. 按地图设计准备白鹭湾的三席、四席内部测试布局。要求所有启用席位有效，至少一名真人，AI 视作就绪，所有真人准备。改配置清准备，封存种子与出生，加载收到全部确认后倒计时 3 秒。失败回房。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Lobby.FreezeMatch`，确认用例通过并核对以下结果。不同人数选取正确布局，锁定后改选或迟到连接被拒绝。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Freeze validated lobby configuration`。
 
 ### L05　私有状态与命令校验
 

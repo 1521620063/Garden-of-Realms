@@ -23,7 +23,12 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	void SetOldRoad(bool bOpen) { bOldRoad = bOpen; }
 	bool IsOldRoadOpen() const { return bOldRoad; }
 	static bool CanStrike(uint8 From, uint8 To) { return From == To; }
-	void SetOuterLoop(bool bEnabled) { bOuterLoop = bEnabled; }
+	static constexpr double ShortRingRadius = 27000.;
+	void ConfigureLayout(int32 Count)
+	{
+		HalfExtent = 26000. + 6000. * (Count - 2);
+		Ring = Count == 2 ? 0. : Count == 3 ? ShortRingRadius : 34000.;
+	}
 	static constexpr double Bank = 2800.;
 	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
 	static double SurfaceZ(double Y);
@@ -33,5 +38,6 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 
 private:
 	bool bOldRoad = false;
-	bool bOuterLoop = false;
+	double HalfExtent = 26000.;
+	double Ring = 0.;
 };

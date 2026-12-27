@@ -1,0 +1,133 @@
+"""Run on a clean Development Editor instance with -ExecutePythonScript and D3D12."""
+import time
+import traceback
+
+import unreal as ue
+
+levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
+retry = '-RealmTestLoadFailure' in ue.SystemLibrary.get_command_line()
+assert levels.load_level("/Game/Maps/L_Boot")
+
+
+phase = 0
+last = 0
+seen = [set(), set()]
+
+
+def check():
+    global phase, last
+    if frames - last < 20:
+        return False
+    if phase < 5:
+        pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
+               if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_Boot')]
+        if len(pcs) != 2:
+            return False
+        host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
+        if phase == 0:
+            host.choose(0, 'FED')
+            for i, civ in enumerate(['ARC', 'TAI', 'NGT'], 2):
+                host.configure_ai(i, True)
+                host.choose(i, civ)
+        elif phase == 1:
+            assert str(guest.choice(4)) == 'NGT'
+            guest.choose(1, 'EMR')
+        elif phase == 2:
+            assert str(host.choice(1)) == 'EMR'
+            host.launch()
+            assert '准备' in host.notice()
+            guest.ready(True)
+        elif phase == 3:
+            assert host.is_seat_ready(1)
+            host.ready(True)
+        elif phase == 4:
+            assert guest.is_seat_ready(0)
+            ue.log("GARDEN PIE launching five seats")
+            host.launch()
+            host.choose(0, 'ARC')
+            assert '锁定' in host.notice() and str(host.choice(0)) == 'FED'
+        phase += 1
+        last = frames
+        return False
+    if not retry:
+        phase = 8
+    lobbies = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
+               if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_Boot')]
+    if len(lobbies) == 2 and phase in (5, 6, 7):
+        host, guest = sorted(lobbies, key=lambda pc: not pc.has_authority())
+        if phase == 5:
+            if str(guest.choice(1)) != 'EMR':
+                return False
+            assert not host.is_seat_ready(0) and not host.is_seat_ready(1)
+            assert not guest.is_seat_ready(0) and not guest.is_seat_ready(1)
+            assert str(host.choice(0)) == 'FED' and str(guest.choice(4)) == 'NGT'
+            ue.log('GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready')
+            assert all('加载失败' in pc.notice() for pc in lobbies)
+            panels = [p for p in ue.ObjectIterator(ue.RealmLobby) if p.is_in_viewport()]
+            assert len(panels) == 2
+            ue.log("GARDEN PIE two lobby panels and failure notices")
+            host.ready(True)
+        elif phase == 6:
+            assert guest.is_seat_ready(0)
+            guest.ready(True)
+        elif phase == 7:
+            assert host.is_seat_ready(1)
+            host.launch()
+        phase += 1
+        last = frames
+        return False
+    if phase < 8:
+        return False
+    pcs = [p for p in ue.ObjectIterator(ue.RealmPlayerController)
+           if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_BAY')]
+    if len(pcs) != 2:
+        return False
+    host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
+    if host.battle_seat() != 0 or guest.battle_seat() != 1:
+        return False
+    for i, pc in enumerate([host, guest]):
+        seen[i].add(pc.countdown())
+    units = ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+    if host.countdown() > 0:
+        assert len(units) == 0
+    if len(units) < 15 or guest.countdown() != 0:
+        return False
+    assert all({3, 2, 1, 0}.issubset(view) for view in seen), seen
+    cameras = []
+    for pc in (host, guest):
+        assert ue.GameplayStatics.get_player_pawn(pc.get_world(), 0), pc
+        cameras.append(ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).get_actor_location())
+        ue.log(f"GARDEN PIE seat {pc.battle_seat()} {pc.get_path_name()} camera {cameras[-1]}")
+    assert cameras[0] != cameras[1]
+    ue.log("GARDEN PIE passed, countdown " + str(seen) + " server units " + str(len(units)))
+    return True
+
+
+def tick(_dt):
+    global done, frames
+    try:
+        if done:
+            if not levels.is_in_play_in_editor():
+                ue.unregister_slate_post_tick_callback(handle)
+                ue.EditorPythonScripting.set_keep_python_script_alive(False)
+            return
+        if time.monotonic() - started > 45:
+            raise RuntimeError("PIE startup timeout")
+        if levels.is_in_play_in_editor():
+            frames += 1
+            if frames >= 90 and check():
+                done = True
+                levels.editor_request_end_play()
+    except Exception:
+        ue.log_error(traceback.format_exc())
+        done = True
+        if levels.is_in_play_in_editor():
+            levels.editor_request_end_play()
+
+
+started = time.monotonic()
+frames = 0
+done = False
+ue.EditorPythonScripting.set_keep_python_script_alive(True)
+handle = ue.register_slate_post_tick_callback(tick)
+levels.editor_request_begin_play()

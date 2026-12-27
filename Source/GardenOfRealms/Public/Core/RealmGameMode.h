@@ -18,6 +18,8 @@ public:
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
 		FString& ErrorMessage) override;
 	virtual void StartPlay() override;
+	virtual void HandleSeamlessTravelPlayer(AController*& Controller) override;
+	bool LaunchLobby(uint32 Revision);
 	virtual APlayerController* Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal,
 		const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
@@ -32,6 +34,10 @@ public:
 
 private:
 	void OpenLobby(int32 Count);
+	class URealmLayout* BayLayout(int32 Count) const;
+	void CheckLoading();
+	FTimerHandle LoadTimer;
+	int32 LastSeconds = -2;
 	void StartRealmMatch(const FRealmMatchConfig& Config);
 	bool bDuel = false;
 	UPROPERTY()
@@ -53,9 +59,14 @@ private:
 	UPROPERTY()
 	TObjectPtr<class URealmLayout> BayFive;
 	UPROPERTY()
+	TObjectPtr<class URealmLayout> BayThree;
+	UPROPERTY()
+	TObjectPtr<class URealmLayout> BayFour;
+	UPROPERTY()
 	TSubclassOf<class URealmBuildPreview> PreviewClass;
 	UPROPERTY()
 	TSubclassOf<class URealmProductionBar> ProductionClass;
+	bool bLoadRecovery = false;
 	bool bEntry = false;
 	bool bWorkshopPreview = false;
 	TOptional<FRealmMatchConfig> Match;

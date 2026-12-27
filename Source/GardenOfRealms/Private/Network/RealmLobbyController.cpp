@@ -34,6 +34,44 @@ void ARealmLobbyController::Choose(uint8 Target, FName Civilization)
 	ServerChoose(Target, Civilization, LocalView.Revision);
 }
 
+void ARealmLobbyController::Ready(bool bReady)
+{
+	ServerReady(bReady, LocalView.Revision);
+}
+
+bool ARealmLobbyController::IsSeatReady(uint8 Target) const
+{
+	return LocalView.Seats.IsValidIndex(Target) && LocalView.Seats[Target].bReady;
+}
+
+void ARealmLobbyController::Launch()
+{
+	ServerLaunch(LocalView.Revision);
+}
+
+void ARealmLobbyController::ServerReady_Implementation(bool bReady, uint32 Revision)
+{
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		Mode->PublishLobby(this, Mode->Lobby.SetReady(AssignedSeat, bReady, Revision));
+	}
+}
+
+void ARealmLobbyController::ServerLaunch_Implementation(uint32 Revision)
+{
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		if (AssignedSeat != 0)
+		{
+			Mode->PublishLobby(this, ERealmLobbyResult::Denied);
+		}
+		else if (!Mode->LaunchLobby(Revision))
+		{
+			Mode->PublishLobby(this, ERealmLobbyResult::NotReady);
+		}
+	}
+}
+
 void ARealmLobbyController::ConfigureAI(uint8 Target, bool bEnabled)
 {
 	ServerAI(Target, bEnabled, LocalView.Revision);
@@ -106,7 +144,9 @@ FString ARealmLobbyController::Notice() const
 	case ERealmLobbyResult::Occupied: return TEXT("该文明已有归属，原选择已保留");
 	case ERealmLobbyResult::Stale: return TEXT("房间配置已更新，请重新选择");
 	case ERealmLobbyResult::Denied: return TEXT("无法更改该席位");
-	case ERealmLobbyResult::Invalid: return TEXT("无法识别该文明");
+	case ERealmLobbyResult::Invalid: return TEXT("请先选择有效文明");
+	case ERealmLobbyResult::NotReady: return TEXT("请确认布局可用、席位已满、交换已结束且所有玩家已准备");
+	case ERealmLobbyResult::LoadFailed: return TEXT("战场加载失败或超时，请检查连接与地图后重新准备");
 	case ERealmLobbyResult::Locked: return TEXT("房间已锁定");
 	case ERealmLobbyResult::Busy: return TEXT("已有交换申请，请等待处理");
 	case ERealmLobbyResult::Expired: return TEXT("申请超时，双方保留原文明");

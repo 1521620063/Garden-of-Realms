@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
+#include "Navigation/RealmRoadGraph.h"
 #include "Units/RealmUnit.h"
 
 void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URealmProductionComponent* Production)
@@ -20,6 +21,56 @@ void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URe
 	auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	Rules.OnBuilt.AddWeakLambda(Production, [Data](ARealmBuilding* Site) { Dress(Site, Data); });
 	Production->OnProduced.AddWeakLambda(Production, [Data](ARealmUnit* Recruit) { Dress(Recruit, Data); });
+}
+
+void FRealmBlockout::ShortRing(UWorld* World)
+{
+	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	auto* Road = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Road.MI_Road"));
+	const double Radius = FRealmRoadGraph::ShortRingRadius;
+	auto* Curb = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Iron.MI_Iron"));
+	auto* Marker = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Gold.MI_Gold"));
+	auto Segment = [World, Box, Road, Curb, Marker](FVector Center, FVector Scale)
+	{
+		auto* Actor = World->SpawnActor<AActor>();
+		Actor->Tags.Add(TEXT("BayShortRing"));
+		auto* Mesh = NewObject<UStaticMeshComponent>(Actor);
+		Actor->SetRootComponent(Mesh);
+		Mesh->SetStaticMesh(Box);
+		Mesh->SetMaterial(0, Road);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetWorldLocation(Center);
+		Mesh->SetWorldScale3D(Scale);
+		Mesh->RegisterComponent();
+		if (Center.X == 0.)
+		{
+			return;
+		}
+		auto Trim = [Actor, Mesh, Box](FVector Location, FVector Size, UMaterialInterface* Material)
+		{
+			auto* Part = NewObject<UStaticMeshComponent>(Actor);
+			Part->SetupAttachment(Mesh);
+			Part->SetStaticMesh(Box);
+			Part->SetMaterial(0, Material);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->RegisterComponent();
+			Part->SetWorldLocation(Location);
+			Part->SetWorldScale3D(Size);
+		};
+		for (double Edge : {-770., 770.})
+		{
+			Trim({Center.X + Edge, 0., 28.}, {.6, 56., .5}, Curb);
+			for (int32 Index = -5; Index <= 5; ++Index)
+			{
+				Trim({Center.X + Edge, Index * 500., 82.}, {1., .9, .9}, Marker);
+			}
+		}
+	};
+	for (double Sign : {-1., 1.})
+	{
+		Segment({Sign * Radius, 0., -12.}, {16., Radius / 50. + 16., .3});
+		Segment({0., Sign * Radius, -12.}, {Radius / 50. - 16., 16., .3});
+	}
 }
 
 void FRealmBlockout::Woodland(UWorld* World, FVector Center, FVector Direction)

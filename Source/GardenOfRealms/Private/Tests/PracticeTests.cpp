@@ -804,7 +804,7 @@ bool FLaunchBay::Update()
 {
 	auto* World = AutomationCommon::GetAnyGameWorld();
 	auto* Gate = World->GetGameInstance()->GetSubsystem<URealmMatchTravel>();
-	Test->TestFalse(TEXT("Preview excludes unavailable layouts"), Gate->LaunchBayPreview(3));
+	Test->TestFalse(TEXT("Preview excludes unavailable layouts"), Gate->LaunchBayPreview(6));
 	Test->TestTrue(TEXT("Request bay"), Gate->LaunchBayPreview(Count));
 	return true;
 }
@@ -823,6 +823,21 @@ bool FCheckBayLayout::Update()
 		return true;
 	}
 	Test->TestEqual(TEXT("All starting cores"), State->AliveCount(), Count);
+	if (Count == 3)
+	{
+		TArray<AActor*> Roads;
+		UGameplayStatics::GetAllActorsWithTag(World, TEXT("BayShortRing"), Roads);
+		Test->TestEqual(TEXT("Three-seat ring has four visible sides"), Roads.Num(), 4);
+		for (int32 Side : {-1, 1})
+		{
+			Test->TestTrue(TEXT("Visible crossing matches navigation"), Roads.ContainsByPredicate([Side](AActor* Road)
+			{
+				const auto Bounds = Road->GetComponentsBoundingBox(true);
+				return Bounds.IsInsideOrOn(FVector(Side * 27000., -2800., 0.))
+					&& Bounds.IsInsideOrOn(FVector(Side * 27000., 2800., 0.));
+			}));
+		}
+	}
 	const auto* Civ = World->GetAuthGameMode()->FindComponentByClass<URealmCivilizationComponent>();
 	const auto* Harvest = World->GetAuthGameMode()->FindComponentByClass<URealmHarvestComponent>();
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
@@ -866,17 +881,29 @@ bool FCheckBayLayout::Update()
 	Test->TestEqual(TEXT("Buildings"), Bases, Count * 2);
 	Test->TestEqual(TEXT("Near mines"), Near, Count);
 	Test->TestEqual(TEXT("Expansion mines"), Expansion, Count);
-	Test->TestEqual(TEXT("Rich mines"), Rich, Count == 2 ? 1 : 2);
+	Test->TestEqual(TEXT("Rich mines"), Rich, Count <= 3 ? 1 : 2);
 	auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn());
 	if (!Test->TestNotNull(TEXT("Camera"), Camera))
 	{
 		return true;
 	}
-	const double Half = Count == 2 ? 26000. : 44000.;
+	const double Half = 26000. + 6000. * (Count - 2);
 	Test->TestTrue(TEXT("Minimap scaled"), Camera->MapToGround({0,0}).Equals({Half,-Half,0}, .1));
-	if (Count == 5)
+	if (Count >= 3)
 	{
-		Test->TestTrue(TEXT("Full ring"), Nav->Bay()->TraceLayer(FRay(FVector(34000,0,4000), -FVector::UpVector), 0).Route == ERealmBayRoute::Outer);
+		const FVector Crossing(Count == 3 ? 27000 : 34000, 0, 0);
+		Camera->FocusGround(Crossing);
+		for (uint32 Id : Registry->VisibleIds(0))
+		{
+			auto* Scout = Registry->Find(Id);
+			if (Scout->GetDefinitionId() == TEXT("FED_U02"))
+			{
+				Scout->SetActorLocation(Crossing);
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+				break;
+			}
+		}
+		Test->TestTrue(TEXT("Full ring"), Nav->Bay()->TraceLayer(FRay(Crossing + FVector(0,0,4000), -FVector::UpVector), 0).Route == ERealmBayRoute::Outer);
 	}
 	else
 	{
@@ -964,7 +991,7 @@ bool FCaptureBay::Update()
 	FString Screenshot;
 	if (FParse::Value(FCommandLine::Get(), TEXT("RealmBayShot="), Screenshot))
 	{
-		FScreenshotRequest::RequestScreenshot(Screenshot + (Count == 2 ? TEXT("-deck.png") : TEXT("-ring.png")), true, false);
+		FScreenshotRequest::RequestScreenshot(Screenshot + (Count == 2 ? TEXT("-deck.png") : Count == 5 ? TEXT("-ring.png") : FString::Printf(TEXT("-ring%d.png"), Count)), true, false);
 	}
 	return true;
 }
@@ -975,7 +1002,7 @@ bool FRealmBayWorldTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 Count : {2, 5})
+	for (int32 Count : {2, 3, 4, 5})
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
 		ADD_LATENT_AUTOMATION_COMMAND(FLaunchBay(this, Count));

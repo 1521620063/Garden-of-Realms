@@ -1,4 +1,5 @@
 #include "Network/RealmLobbyState.h"
+#include "Core/RealmMatchRules.h"
 
 using ELobby = ERealmLobbyResult;
 using EKind = ERealmControllerKind;
@@ -29,11 +30,15 @@ void FRealmLobbyState::Changed()
 
 bool FRealmLobbyState::HasVacancy() const
 {
-	return View.Seats.ContainsByPredicate([](const FRealmSeat& Seat) { return Seat.ControllerKind == EKind::Empty; });
+	return !View.bLocked && View.Seats.ContainsByPredicate([](const FRealmSeat& Seat) { return Seat.ControllerKind == EKind::Empty; });
 }
 
 uint8 FRealmLobbyState::JoinHuman()
 {
+	if (View.bLocked)
+	{
+		return MAX_uint8;
+	}
 	for (auto& Seat : View.Seats)
 	{
 		if (Seat.ControllerKind == EKind::Empty)
@@ -58,6 +63,10 @@ void FRealmLobbyState::Leave(uint8 SeatId)
 
 ELobby FRealmLobbyState::SetAI(uint8 Sender, uint8 SeatId, bool bEnabled, uint32 Revision)
 {
+	if (View.bLocked)
+	{
+		return ELobby::Locked;
+	}
 	if (Sender != 0 || !View.Seats.IsValidIndex(SeatId) || View.Seats[SeatId].ControllerKind == EKind::Human)
 	{
 		return ELobby::Denied;
@@ -84,6 +93,10 @@ ELobby FRealmLobbyState::TryChoose(uint8 SeatId, FName CivilizationId, uint32 Re
 
 ELobby FRealmLobbyState::ChooseFor(uint8 Sender, uint8 SeatId, FName CivilizationId, uint32 Revision)
 {
+	if (View.bLocked)
+	{
+		return ELobby::Locked;
+	}
 	if (!Represents(Sender, SeatId))
 	{
 		return ELobby::Denied;
@@ -130,6 +143,10 @@ bool FRealmLobbyState::Represents(uint8 Sender, uint8 Target) const
 
 ELobby FRealmLobbyState::RequestSwap(uint8 Sender, uint8 From, uint8 To, uint32 Revision)
 {
+	if (View.bLocked)
+	{
+		return ELobby::Locked;
+	}
 	if (!Represents(Sender, From) || !View.Seats.IsValidIndex(To) || From == To)
 	{
 		return ELobby::Denied;
@@ -161,6 +178,10 @@ ELobby FRealmLobbyState::RequestSwap(uint8 Sender, uint8 From, uint8 To, uint32 
 
 ELobby FRealmLobbyState::ConfirmSwap(uint32 RequestId, uint8 ResponderId, uint32 Revision)
 {
+	if (View.bLocked)
+	{
+		return ELobby::Locked;
+	}
 	const auto& Request = View.Swap;
 	if (!RequestId || Request.Id != RequestId || Revision != View.Revision || Request.Revision != Revision)
 	{
@@ -207,4 +228,72 @@ bool FRealmLobbyState::ExpireSwap(double Now)
 		return true;
 	}
 	return false;
+}
+
+ELobby FRealmLobbyState::SetReady(uint8 Sender, bool bReady, uint32 Revision)
+{
+	if (View.bLocked)
+	{
+		return ELobby::Locked;
+	}
+	if (!Represents(Sender, Sender))
+	{
+		return ELobby::Denied;
+	}
+	if (Revision != View.Revision || View.Swap.Id)
+	{
+		return ELobby::Stale;
+	}
+	auto& Seat = View.Seats[Sender];
+	if (Seat.CivilizationId.IsNone())
+	{
+		return ELobby::Invalid;
+	}
+	if (Seat.bReady != bReady)
+	{
+		Seat.bReady = bReady;
+		++View.Revision;
+	}
+	return ELobby::Accepted;
+}
+
+bool FRealmLobbyState::FreezeAt(FRealmMatchConfig& OutConfig, uint32 Revision)
+{
+	if (View.bLocked || View.Swap.Id || Revision != View.Revision || View.Seats.IsEmpty()
+		|| View.Seats[0].ControllerKind != EKind::Human)
+	{
+		return false;
+	}
+	FRealmMatchConfig Config;
+	Config.Seats = View.Seats;
+	Config.MapId = TEXT("BAY");
+	Config.LayoutId = FName(*FString::Printf(TEXT("BAY_%d"), Config.Seats.Num()));
+	for (const auto& Seat : Config.Seats)
+	{
+		if (!Seat.bReady)
+		{
+			return false;
+		}
+	}
+	if (FRealmMatchRules::Validate(Config) != ERealmConfigResult::Valid)
+	{
+		return false;
+	}
+	Config.Seed = int32(Random.GetUnsignedInt() & MAX_int32);
+	FRandomStream Shuffle(Config.Seed);
+	for (int32 I = Config.Seats.Num() - 1; I > 0; --I)
+	{
+		Swap(Config.Seats[I].SpawnIndex, Config.Seats[Shuffle.RandRange(0, I)].SpawnIndex);
+	}
+	View.Seats = Config.Seats;
+	View.bLocked = true;
+	++View.Revision;
+	OutConfig = MoveTemp(Config);
+	return true;
+}
+
+void FRealmLobbyState::Unlock()
+{
+	View.bLocked = false;
+	Changed();
 }

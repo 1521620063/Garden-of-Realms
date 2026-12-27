@@ -74,7 +74,7 @@ bool FRealmBayRoadsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Open exit"), Fog->CanObserve(0, Id));
 	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
 	Nav->Configure(Catalog, false);
-	Nav->ConfigureBay(false);
+	Nav->ConfigureBay(2);
 	Nav->Bay()->SetOldRoad(true);
 	auto* Router = World->GetSubsystem<URealmOrderRouter>();
 	Router->Start(2, 26000.);
@@ -112,7 +112,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayLayoutTest, "GardenOfRealms.Map.BayLay
 
 bool FRealmBayLayoutTest::RunTest(const FString& Parameters)
 {
-	for (int32 Count : {2, 5})
+	for (int32 Count : {2, 3, 4, 5})
 	{
 		const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
 		const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path);
@@ -123,12 +123,20 @@ bool FRealmBayLayoutTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Starts"), Layout->Starts.Num(), Count);
 		TestEqual(TEXT("Near"), Layout->NearMines.Num(), Count);
 		TestEqual(TEXT("Expansion"), Layout->Expansions.Num(), Count);
-		TestEqual(TEXT("Center"), Layout->RichMines.Num(), Count == 2 ? 1 : 2);
-		TestEqual(TEXT("Width"), Layout->HalfExtent, Count == 2 ? 26000. : 44000.);
+		TestEqual(TEXT("Center"), Layout->RichMines.Num(), Count <= 3 ? 1 : 2);
+		TestEqual(TEXT("Width"), Layout->HalfExtent, 26000. + 6000. * (Count - 2));
 		for (int32 I = 0; I < Count && Layout->Starts.IsValidIndex(I) && Layout->NearMines.IsValidIndex(I); ++I)
 		{
 			FRealmRoadGraph Graph;
-			Graph.SetOuterLoop(Count == 5);
+			Graph.ConfigureLayout(Count);
+			if (Count > 2)
+			{
+				const double Crossing = Count == 3 ? 27000. : 34000.;
+				TestTrue(TEXT("Outer ring between shores"), Graph.TraceLayer(
+					FRay(FVector(Crossing,0,2500), -FVector::UpVector), 0).Route == ERealmBayRoute::Outer);
+			}
+			TestFalse(TEXT("Reject outside layout"), Graph.TraceLayer(
+				FRay(FVector(Layout->HalfExtent + 1.,6000.,2500), -FVector::UpVector), 0).bHit);
 			const FVector ScoutStart = Layout->Starts[I] + FVector(1050,0,0);
 			TestTrue(TEXT("All opening scouts start on land"), Graph.TraceLayer(
 				FRay(ScoutStart + FVector(0,0,2500), -FVector::UpVector), 0).bHit);

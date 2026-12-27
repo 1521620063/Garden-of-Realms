@@ -226,6 +226,11 @@ void URealmLobby::ShowRoom()
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
 		[SNew(SBox).WidthOverride(240)[Label(Name, 16, Id == Editing ? Gold : Muted)]];
 		Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Label(bEmpty ? TEXT("等待加入") : Title(Seat.CivilizationId))];
+		if (!bEmpty)
+		{
+			Row->AddSlot().AutoWidth().Padding(0,0,12,0).VAlign(VAlign_Center)
+			[Label(Seat.bReady ? TEXT("已准备") : TEXT("未准备"), 14, Seat.bReady ? Gold : Muted)];
+		}
 		if (Id == Self || (bHost && bAI))
 		{
 			Row->AddSlot().AutoWidth().Padding(6,0)
@@ -287,6 +292,22 @@ void URealmLobby::ShowRoom()
 	const FString Help = bFull ? TEXT("点击其他席位的文明发起交换，双方确认后生效。")
 		: TEXT("每个文明限选一次。随机只会从空闲文明中抽取。");
 	Content->AddSlot().AutoHeight().Padding(0,12,0,20)[Label(Controller->Notice().IsEmpty() ? Help : Controller->Notice(), 15, Gold)];
-	Content->AddSlot().AutoHeight().HAlign(HAlign_Left)
-	[Button(bHost ? TEXT("解散房间　Esc") : TEXT("退出房间　Esc"), [this]() { Back(); })];
+	const auto Footer = SNew(SHorizontalBox);
+	Footer->AddSlot().AutoWidth()[Button(bHost ? TEXT("解散房间　Esc") : TEXT("退出房间　Esc"), [this]() { Back(); })];
+	Footer->AddSlot().FillWidth(1.f)[SNullWidget::NullWidget];
+	if (View.bLocked)
+	{
+		Footer->AddSlot().AutoWidth()[Label(TEXT("正在载入战场…"), 16, Gold)];
+	}
+	else if (View.Seats.IsValidIndex(Self))
+	{
+		const bool bReady = View.Seats[Self].bReady;
+		Footer->AddSlot().AutoWidth()
+		[Button(bReady ? TEXT("取消准备") : TEXT("准备"), [this,bReady]() { Controller->Ready(!bReady); }, !bReady)];
+		if (bHost)
+		{
+			Footer->AddSlot().AutoWidth().Padding(8,0,0,0)[Button(TEXT("开始会战"), [this]() { Controller->Launch(); }, true)];
+		}
+	}
+	Content->AddSlot().AutoHeight()[Footer];
 }

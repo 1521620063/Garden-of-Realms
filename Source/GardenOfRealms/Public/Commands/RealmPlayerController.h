@@ -22,6 +22,16 @@ public:
 	virtual void FlushPressedKeys() override;
 	uint8 GetSeatId() const { return Seat; }
 	void AssignSeat(uint8 InSeat);
+	UFUNCTION(Client, Reliable)
+	void ClientPrepareBattle(uint8 SeatId, int32 Count, uint8 Spawn, uint32 Round);
+	UFUNCTION(Server, Reliable)
+	void ServerLoaded(uint32 Round, bool bValid);
+	UFUNCTION(Client, Reliable)
+	void ClientCountdown(int32 Seconds);
+	UFUNCTION(BlueprintPure, Category = Match)
+	int32 Countdown() const { return Remaining; }
+	UFUNCTION(BlueprintPure, Category = Match)
+	uint8 BattleSeat() const { return Seat; }
 	TArray<uint32> GetSelectedIds() const { return Selection.GetLiveIds(); }
 	TOptional<FBox2D> GetDragRect() const;
 	UFUNCTION(BlueprintCallable, Category = Selection)
@@ -64,6 +74,11 @@ private:
 	uint32 NextSequence = 1;
 	bool bAttackPending = false;
 	uint8 Seat = MAX_uint8;
+	int32 Remaining = 0;
+	FVector InitialFocus = FVector::ZeroVector;
+	double InitialExtent = 0.;
+	virtual void OnRep_Pawn() override;
+	void ApplyInitialFocus();
 	FRealmSelection Selection;
 	TOptional<FVector2D> Press;
 	FVector2D PreviousClick = FVector2D::ZeroVector;

@@ -247,7 +247,7 @@ bool FRealmBayFormationTest::RunTest(const FString& Parameters)
 			auto* Router = World->GetSubsystem<URealmOrderRouter>();
 			const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 			Nav->Configure(Catalog, false);
-			Nav->ConfigureBay(false);
+			Nav->ConfigureBay(2);
 			Nav->Bay()->SetOldRoad(true);
 			Router->Start(2, 26000.);
 			FRealmOrder Order;

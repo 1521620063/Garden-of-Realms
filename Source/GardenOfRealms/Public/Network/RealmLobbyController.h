@@ -20,6 +20,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Lobby)
 	void Choose(uint8 Target, FName Civilization);
 	UFUNCTION(BlueprintCallable, Category = Lobby)
+	void Ready(bool bReady);
+	UFUNCTION(BlueprintCallable, Category = Lobby)
+	void Launch();
+	UFUNCTION(BlueprintPure, Category = Lobby)
+	bool IsSeatReady(uint8 Target) const;
+	UFUNCTION(BlueprintCallable, Category = Lobby)
 	void ConfigureAI(uint8 Target, bool bEnabled);
 	UFUNCTION(BlueprintPure, Category = Lobby)
 	FName Choice(uint8 Target) const;
@@ -42,6 +48,10 @@ public:
 private:
 	UFUNCTION(Server, Reliable)
 	void ServerChoose(uint8 Target, FName Civilization, uint32 Revision);
+	UFUNCTION(Server, Reliable)
+	void ServerReady(bool bReady, uint32 Revision);
+	UFUNCTION(Server, Reliable)
+	void ServerLaunch(uint32 Revision);
 	UFUNCTION(Server, Reliable)
 	void ServerAI(uint8 Target, bool bEnabled, uint32 Revision);
 	UFUNCTION(Server, Reliable)

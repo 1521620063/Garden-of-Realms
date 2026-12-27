@@ -48,12 +48,12 @@ bool URealmMatchTravel::LaunchDuel(bool bEmerald, int32 Spawn)
 bool URealmMatchTravel::LaunchBayPreview(int32 Count, bool bWorkshop)
 {
 #if !UE_BUILD_SHIPPING
-	if ((Count == 2 || Count == 5) && GetWorld() && GetWorld()->GetNetMode() == NM_Standalone
+	if ((Count >= 2 && Count <= MaxRealmSeats) && GetWorld() && GetWorld()->GetNetMode() == NM_Standalone
 		&& UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_Boot"))
 	{
 		FRealmMatchConfig Config;
 		Config.MapId = TEXT("BAY");
-		Config.LayoutId = Count == 2 ? TEXT("BAY_2") : TEXT("BAY_5");
+		Config.LayoutId = FName(*FString::Printf(TEXT("BAY_%d"), Count));
 		Config.Seats.SetNum(Count);
 		const FName Civs[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
 		for (auto& Seat : Config.Seats)

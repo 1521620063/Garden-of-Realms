@@ -35,7 +35,7 @@ class GARDENOFREALMS_API URealmNavigationSubsystem : public UTickableWorldSubsys
 
 public:
 	void Configure(const URealmCatalogAsset* Data, bool bUseBridge);
-	void ConfigureBay(bool bFiveSeats);
+	void ConfigureBay(int32 SeatCount);
 	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
 	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
 	bool IsAir(uint32 Id) const;

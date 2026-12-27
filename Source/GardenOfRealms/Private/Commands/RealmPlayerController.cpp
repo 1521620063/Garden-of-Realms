@@ -9,10 +9,15 @@
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmPlayerState.h"
+#include "Camera/RealmCameraPawn.h"
+#include "Core/RealmLayout.h"
+#include "Core/RealmBlockout.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Network/RealmTravelCoordinator.h"
+#include "Engine/GameInstance.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
 #include "Navigation/RealmNavigationSubsystem.h"
-#include "Camera/RealmCameraPawn.h"
 #include "Core/RealmTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
@@ -108,6 +113,73 @@ void ARealmPlayerController::BeginPlay()
 	Super::BeginPlay();
 	Selection = FRealmSelection(GetWorld()->GetSubsystem<URealmEntityRegistry>());
 	Selection.Replace(Seat, {});
+}
+
+void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, int32 Count, uint8 Spawn, uint32 Round)
+{
+	Remaining = -1;
+	Seat = SeatId;
+	Selection.Replace(Seat, {});
+	const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
+	const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path);
+	TArray<FString> Errors;
+	bool bValid = Layout && Layout->LayoutId == FName(*FString::Printf(TEXT("BAY_%d"), Count))
+		&& Layout->Starts.Num() == Count && Layout->Starts.IsValidIndex(Spawn)
+		&& Layout->NearMines.Num() == Count && Layout->Expansions.Num() == Count
+		&& Layout->RichMines.Num() == (Count < 4 ? 1 : 2)
+		&& URealmCatalogAsset::LoadValidated(Errors) != nullptr;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (SeatId == 1 && Round == 1 && FParse::Param(FCommandLine::Get(), TEXT("RealmTestLoadFailure")))
+	{
+		bValid = false;
+	}
+#endif
+	if (bValid)
+	{
+		if (!HasAuthority() && Count == 3)
+		{
+			FRealmBlockout::ShortRing(GetWorld());
+		}
+		InitialFocus = Layout->Starts[Spawn];
+		InitialExtent = Layout->HalfExtent;
+		ApplyInitialFocus();
+	}
+	ServerLoaded(Round, bValid);
+}
+
+void ARealmPlayerController::OnRep_Pawn()
+{
+	Super::OnRep_Pawn();
+	ApplyInitialFocus();
+}
+
+void ARealmPlayerController::ApplyInitialFocus()
+{
+	if (InitialExtent > 0. && IsLocalController())
+	{
+		if (auto* Camera = Cast<ARealmCameraPawn>(GetPawn()))
+		{
+			Camera->SetHalfMap(InitialExtent);
+			Camera->FocusGround(InitialFocus);
+			InitialExtent = 0.;
+		}
+	}
+}
+
+void ARealmPlayerController::ServerLoaded_Implementation(uint32 Round, bool bValid)
+{
+	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+	const double Now = FPlatformTime::Seconds();
+	if (Round == Session->Round && Session->Gate.Acknowledge(Seat, Now))
+	{
+		Session->bLoadFailed |= !bValid;
+		UE_LOG(LogTemp, Display, TEXT("Realm loaded seat=%d round=%u valid=%d"), Seat, Round, bValid);
+	}
+}
+
+void ARealmPlayerController::ClientCountdown_Implementation(int32 Seconds)
+{
+	Remaining = Seconds;
 }
 
 void ARealmPlayerController::AssignSeat(uint8 InSeat)

@@ -33,6 +33,8 @@
 #include "Network/RealmLanSessionService.h"
 #include "Network/RealmLobbyController.h"
 #include "TimerManager.h"
+#include "Network/RealmTravelCoordinator.h"
+#include "Misc/PackageName.h"
 
 ARealmGameMode::ARealmGameMode()
 {
@@ -40,6 +42,10 @@ ARealmGameMode::ARealmGameMode()
 	static ConstructorHelpers::FObjectFinder<URealmLayout> Five(TEXT("/Game/Data/Maps/DA_BAY_5.DA_BAY_5"));
 	static ConstructorHelpers::FClassFinder<URealmBuildPreview> Preview(TEXT("/Game/UI/WBP_BuildPreview"));
 	static ConstructorHelpers::FClassFinder<URealmProductionBar> Bar(TEXT("/Game/UI/WBP_ProductionBar"));
+	static ConstructorHelpers::FObjectFinder<URealmLayout> Three(TEXT("/Game/Data/Maps/DA_BAY_3.DA_BAY_3"));
+	static ConstructorHelpers::FObjectFinder<URealmLayout> Four(TEXT("/Game/Data/Maps/DA_BAY_4.DA_BAY_4"));
+	BayThree = Three.Object;
+	BayFour = Four.Object;
 	BayTwo = Two.Object;
 	BayFive = Five.Object;
 	PreviewClass = Preview.Class;
@@ -60,6 +66,14 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	if (bEntry)
 	{
 		PlayerControllerClass = ARealmLobbyController::StaticClass();
+		// Seamless controller replacement may publish before StartPlay opens the menu.
+		auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+		if (Session->bReturning)
+		{
+			Lobby = Session->Saved;
+			Session->bReturning = false;
+			bLoadRecovery = true;
+		}
 	}
 	TArray<FString> Errors;
 	Catalog = URealmCatalogAsset::LoadValidated(Errors);
@@ -91,6 +105,11 @@ void ARealmGameMode::PreLogin(const FString& Options, const FString& Address, co
 {
 	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
 	const auto* Service = GetGameInstance()->GetSubsystem<URealmLanSessionService>();
+	if (GetNetMode() == NM_ListenServer && (!bEntry || Lobby.Snapshot().bLocked))
+	{
+		ErrorMessage = TEXT("房间已锁定");
+		return;
+	}
 	if (Service->Capacity() > 0)
 	{
 		if (!FRealmSessionFlow::Accepts(Options))
@@ -106,7 +125,10 @@ void ARealmGameMode::PreLogin(const FString& Options, const FString& Address, co
 
 void ARealmGameMode::OpenLobby(int32 Count)
 {
-	Lobby.Open(Count, FMath::Rand());
+	if (!Lobby.Revision())
+	{
+		Lobby.Open(Count, FMath::Rand());
+	}
 	FTimerHandle Poll;
 	GetWorldTimerManager().SetTimer(Poll, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
@@ -126,7 +148,7 @@ APlayerController* ARealmGameMode::Login(UPlayer* NewPlayer, ENetRole InRemoteRo
 	const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
 {
 	// Multiple connections can pass PreLogin before the first one finishes joining.
-	if (bEntry && Lobby.Revision() && !Lobby.HasVacancy())
+	if ((!bEntry && Match && GetNetMode() == NM_ListenServer) || (bEntry && Lobby.Revision() && !Lobby.HasVacancy()))
 	{
 		ErrorMessage = TEXT("房间已满或已锁定");
 		return nullptr;
@@ -146,6 +168,19 @@ void ARealmGameMode::PostLogin(APlayerController* NewPlayer)
 
 void ARealmGameMode::Logout(AController* Exiting)
 {
+	if ((Match || Lobby.Snapshot().bLocked) && GetNetMode() == NM_ListenServer)
+	{
+		auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+		auto* Battle = Cast<ARealmPlayerController>(Exiting);
+		auto* Joining = Cast<ARealmLobbyController>(Exiting);
+		const uint8 Seat = Battle ? Battle->GetSeatId() : Joining ? Joining->Seat() : MAX_uint8;
+		if (Seat > 0 && Seat < MaxRealmSeats && LastSeconds != 0)
+		{
+			// A player may leave after the freeze but before the battle world exists.
+			Session->Saved.Leave(Seat);
+			Session->bLoadFailed = true;
+		}
+	}
 	if (auto* Guest = Cast<ARealmLobbyController>(Exiting); Guest && Guest->Seat() != MAX_uint8)
 	{
 		Lobby.Leave(Guest->Seat());
@@ -157,13 +192,18 @@ void ARealmGameMode::Logout(AController* Exiting)
 
 void ARealmGameMode::PublishLobby(ARealmLobbyController* Requester, ERealmLobbyResult Result)
 {
+	if (Requester)
+	{
+		bLoadRecovery = false;
+	}
 	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		auto* Player = Cast<ARealmLobbyController>(It->Get());
 		if (Player && Player->Seat() != MAX_uint8
 			&& (Result == ERealmLobbyResult::Accepted || Result == ERealmLobbyResult::Expired || Player == Requester))
 		{
-			Player->ClientLobby(Lobby.Snapshot(), Player->Seat(), Result);
+			Player->ClientLobby(Lobby.Snapshot(), Player->Seat(),
+				bLoadRecovery && Result == ERealmLobbyResult::Accepted ? ERealmLobbyResult::LoadFailed : Result);
 		}
 	}
 }
@@ -181,7 +221,7 @@ void ARealmGameMode::ResolveStep(int64 Step)
 	Combat->ResolveStep(Step);
 	if (GetGameState<ARealmGameState>()->IsFinished())
 	{
-		if (auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController()))
+		if (auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))
 		{
 			Local->ShowResult();
 		}
@@ -199,10 +239,17 @@ void ARealmGameMode::StartPlay()
 	Super::StartPlay();
 	if (Match)
 	{
-		StartRealmMatch(*Match);
+		if (GetNetMode() == NM_ListenServer)
+		{
+			GetWorldTimerManager().SetTimer(LoadTimer, this, &ThisClass::CheckLoading, .1f, true);
+		}
+		else
+		{
+			StartRealmMatch(*Match);
+		}
 		return;
 	}
-	APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	APlayerController* Player = GetGameInstance()->GetFirstLocalPlayerController();
 	if (Player && Player->IsLocalController())
 	{
 		URealmBootMenu* Menu = CreateWidget<URealmBootMenu>(Player);
@@ -220,6 +267,7 @@ void ARealmGameMode::StartPlay()
 			.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
 		if (GetNetMode() == NM_ListenServer)
 		{
+			UE_LOG(LogGameMode, Display, TEXT("Realm open room restored=%d"), bLoadRecovery);
 			OpenLobby(MaxRealmSeats);
 			Menu->OpenLan();
 		}
@@ -227,6 +275,108 @@ void ARealmGameMode::StartPlay()
 		{
 			Menu->OpenLan();
 		}
+	}
+}
+
+bool ARealmGameMode::LaunchLobby(uint32 Revision)
+{
+	FRealmMatchConfig Config;
+	if (!bEntry || GetNetMode() != NM_ListenServer || !Catalog || !Lobby.FreezeAt(Config, Revision))
+	{
+		return false;
+	}
+	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+	const auto* Layout = BayLayout(Config.Seats.Num());
+	if (!Layout || Layout->LayoutId != Config.LayoutId || !FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BAY"))
+		|| !Session->Gate.Begin(Config, FPlatformTime::Seconds()))
+	{
+		Lobby.Unlock();
+		PublishLobby();
+		return false;
+	}
+	Session->Saved = Lobby;
+	Session->bReturning = false;
+	Session->bLoadFailed = false;
+	++Session->Round;
+	PublishLobby();
+	GetGameInstance()->GetSubsystem<URealmMatchTravel>()->Prepare(Config);
+	bUseSeamlessTravel = true;
+	if (!GetWorld()->ServerTravel(TEXT("/Game/Maps/L_BAY")))
+	{
+		GetGameInstance()->GetSubsystem<URealmMatchTravel>()->Consume(TEXT(""), false);
+		Lobby.Unlock();
+		PublishLobby();
+		return false;
+	}
+	return true;
+}
+
+URealmLayout* ARealmGameMode::BayLayout(int32 Count) const
+{
+	switch (Count)
+	{
+	case 2: return BayTwo;
+	case 3: return BayThree;
+	case 4: return BayFour;
+	case 5: return BayFive;
+	default: return nullptr;
+	}
+}
+
+void ARealmGameMode::HandleSeamlessTravelPlayer(AController*& Controller)
+{
+	auto* OldLobby = Cast<ARealmLobbyController>(Controller);
+	auto* OldBattle = Cast<ARealmPlayerController>(Controller);
+	const uint8 Seat = OldLobby ? OldLobby->Seat() : OldBattle ? OldBattle->GetSeatId() : MAX_uint8;
+	Super::HandleSeamlessTravelPlayer(Controller);
+	if (auto* Player = Cast<ARealmPlayerController>(Controller); Player && Match && Match->Seats.IsValidIndex(Seat))
+	{
+		Player->AssignSeat(Seat);
+		auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+		Player->ClientPrepareBattle(Seat, Match->Seats.Num(), Match->Seats[Seat].SpawnIndex, Session->Round);
+	}
+	else if (auto* Guest = Cast<ARealmLobbyController>(Controller); Guest && bEntry)
+	{
+		Guest->Assign(Seat);
+		UE_LOG(LogGameMode, Display, TEXT("Realm return seat=%d revision=%u seats=%d"), Seat, Lobby.Revision(), Lobby.Seats().Num());
+		PublishLobby();
+	}
+}
+
+void ARealmGameMode::CheckLoading()
+{
+	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+	if (Session->bReturning || !Match)
+	{
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	const auto Phase = Session->Gate.Phase(Now);
+	if (Phase == ERealmLoadPhase::Failed || Session->bLoadFailed)
+	{
+		Session->bReturning = true;
+		Session->Saved.Unlock();
+		bUseSeamlessTravel = true;
+		GetWorld()->ServerTravel(TEXT("/Game/Maps/L_Boot"));
+		return;
+	}
+	const int32 Seconds = Phase == ERealmLoadPhase::Loading ? -1 : Session->Gate.SecondsLeft(Now);
+	if (LastSeconds != Seconds)
+	{
+		LastSeconds = Seconds;
+		for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (auto* Player = Cast<ARealmPlayerController>(It->Get()))
+			{
+				Player->ClientCountdown(Seconds);
+			}
+		}
+		UE_LOG(LogGameMode, Display, TEXT("Realm travel %s countdown=%d"), *Match->LayoutId.ToString(), Seconds);
+	}
+	if (Phase == ERealmLoadPhase::Playing)
+	{
+		GetWorldTimerManager().ClearTimer(LoadTimer);
+		StartRealmMatch(*Match);
 	}
 }
 
@@ -253,7 +403,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	}
 	const int32 Count = Config.Seats.Num();
 	const bool bBay = Config.MapId == TEXT("BAY");
-	const URealmLayout* Layout = bBay ? (Count == 2 ? BayTwo.Get() : BayFive.Get()) : nullptr;
+	const URealmLayout* Layout = bBay ? BayLayout(Count) : nullptr;
 	if (bBay && (!Layout || Layout->LayoutId != Config.LayoutId || Layout->Starts.Num() != Count
 		|| Layout->NearMines.Num() != Count || Layout->HalfExtent <= 0.))
 	{
@@ -266,9 +416,13 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	Nav->Configure(Catalog, false);
 	if (Layout)
 	{
-		Nav->ConfigureBay(Count == 5);
+		Nav->ConfigureBay(Count);
+		if (Count == 3)
+		{
+			FRealmBlockout::ShortRing(GetWorld());
+		}
 	}
-	auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+	auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
 	for (const FRealmSeat& Seat : Config.Seats)
 	{
 		const FName Tag(*FString::Printf(TEXT("Spawn_%d"), Seat.SpawnIndex));
@@ -350,7 +504,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 			}
 		}
 	}
-	auto* Controller = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+	auto* Controller = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
 	if (Layout && Controller && Controller->IsLocalController())
 	{
 		auto* Bar = CreateWidget<URealmPracticeBar>(Controller);

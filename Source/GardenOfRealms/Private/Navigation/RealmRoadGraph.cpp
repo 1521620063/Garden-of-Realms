@@ -7,16 +7,15 @@ namespace
 {
 constexpr double Salt = 12500.;
 constexpr double Hall = -10500.;
-constexpr double Ring = 34000.;
 
 double OldRoadX(double Y)
 {
 	return -920. * FMath::Clamp((FMath::Abs(Y) - 500.) / 900., 0., 1.);
 }
 
-double Crossing(double X, bool bOuter, bool bHeavy)
+double Crossing(double X, double Ring, bool bHeavy)
 {
-	if (bOuter && FMath::Abs(X) >= 29000.)
+	if (Ring > 0. && FMath::Abs(X) >= Ring - 5000.)
 	{
 		return X > 0. ? Ring : -Ring;
 	}
@@ -49,7 +48,7 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 		return {};
 	}
 	const FVector Ground = Ray.Origin - Ray.Direction * (Ray.Origin.Z / Ray.Direction.Z);
-	const double Half = bOuterLoop ? 44000. : 26000.;
+	const double Half = HalfExtent;
 	if (Ray.Origin.Z < 0. || FMath::Abs(Ground.X) > Half || FMath::Abs(Ground.Y) > Half)
 	{
 		return {};
@@ -99,7 +98,7 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 	{
 		return {true, ERealmBayRoute::Hall, Ground, 0};
 	}
-	if (bOuterLoop && FMath::Abs(FMath::Abs(Ground.X) - Ring) <= 800.)
+	if (Ring > 0. && FMath::Abs(FMath::Abs(Ground.X) - Ring) <= 800.)
 	{
 		return {true, ERealmBayRoute::Outer, Ground, 0};
 	}
@@ -120,7 +119,7 @@ FVector FRealmRoadGraph::FormationSlot(FVector Goal, uint8 Preferred, bool bHeav
 		return FRealmFormation::Slot(Goal, Index, Count, HalfMap);
 	}
 	// The narrowest road fits two columns. Follow its bend at each row, not just at the click.
-	const double X = Crossing(Goal.X, bOuterLoop, bHeavy);
+	const double X = Crossing(Goal.X, Ring, bHeavy);
 	const bool bLow = X == 0. && Preferred == 1 && bOldRoad && !bHeavy;
 	const double Depth = ((Count - 1) / 2) * Pitch * .5;
 	const double Limit = FMath::Max(0., Bank - Depth - Pitch * .5);
@@ -142,7 +141,7 @@ FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint
 		return Path;
 	}
 	// A reroute while crossing retains the physical corridor until the next bank.
-	const double X = bInside ? Crossing(Start.X, bOuterLoop, false) : Crossing(Goal.X, bOuterLoop, bHeavy);
+	const double X = bInside ? Crossing(Start.X, Ring, false) : Crossing(Goal.X, Ring, bHeavy);
 	const bool bLow = X == 0. && (bInside ? Layer == 1 : Preferred == 1 && bOldRoad && !bHeavy);
 	const uint8 Transit = bLow ? 1 : 0;
 	Path.bUsedAlternate = (Preferred == 1 && !bLow) || (bHeavy && FMath::Abs(Goal.X - Hall) < 3600.);
@@ -150,7 +149,7 @@ FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint
 	{
 		return FVector((bLow ? OldRoadX(Y) : X) + 170. * D, Y, X == 0. && !bLow ? SurfaceZ(Y) : 0.);
 	};
-	if (bToRoad && (Crossing(Goal.X, bOuterLoop, false) != X || (bInside && Preferred != Transit)))
+	if (bToRoad && (Crossing(Goal.X, Ring, false) != X || (bInside && Preferred != Transit)))
 	{
 		// No lateral connections over water. Issue a fresh order from the bank.
 		Goal = Point(D * Bank);

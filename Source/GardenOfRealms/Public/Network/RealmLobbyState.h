@@ -6,7 +6,7 @@
 UENUM()
 enum class ERealmLobbyResult : uint8
 {
-	Accepted, Occupied, Stale, Denied, Invalid, Locked, Busy, Expired
+	Accepted, Occupied, Stale, Denied, Invalid, Locked, Busy, Expired, NotReady, LoadFailed
 };
 
 USTRUCT()
@@ -48,6 +48,9 @@ struct GARDENOFREALMS_API FRealmLobbySnapshot
 	FRealmSwapRequest Swap;
 
 	UPROPERTY()
+	bool bLocked = false;
+
+	UPROPERTY()
 	uint32 Revision = 0;
 };
 
@@ -56,6 +59,10 @@ class GARDENOFREALMS_API FRealmLobbyState
 public:
 	void Open(int32 Count, int32 Seed);
 	bool HasVacancy() const;
+	ERealmLobbyResult SetReady(uint8 Sender, bool bReady, uint32 Revision);
+	bool FreezeAt(FRealmMatchConfig& OutConfig, uint32 Revision);
+	bool Freeze(FRealmMatchConfig& OutConfig) { return FreezeAt(OutConfig, View.Revision); }
+	void Unlock();
 	uint8 JoinHuman();
 	void Leave(uint8 SeatId);
 	ERealmLobbyResult SetAI(uint8 Sender, uint8 SeatId, bool bEnabled, uint32 Revision);

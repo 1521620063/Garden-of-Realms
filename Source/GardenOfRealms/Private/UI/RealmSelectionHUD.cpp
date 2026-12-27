@@ -1,4 +1,5 @@
 #include "UI/RealmSelectionHUD.h"
+#include "Engine/Canvas.h"
 
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmEntity.h"
@@ -19,6 +20,14 @@ void ARealmSelectionHUD::DrawHUD()
 	auto* Player = Cast<ARealmPlayerController>(GetOwningPlayerController());
 	if (!Player)
 	{
+		return;
+	}
+	if (Player->Countdown() != 0 && Canvas)
+	{
+		const FString Message = Player->Countdown() < 0 ? TEXT("等待所有玩家载入战场")
+			: FString::Printf(TEXT("会战即将开始    %d"), Player->Countdown());
+		DrawRect({.008f,.022f,.034f,.95f}, 0, 0, Canvas->SizeX, Canvas->SizeY);
+		DrawText(Message, FLinearColor(1.f,.78f,.45f), Canvas->SizeX * .4f, Canvas->SizeY * .48f, nullptr, 2.f);
 		return;
 	}
 	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();

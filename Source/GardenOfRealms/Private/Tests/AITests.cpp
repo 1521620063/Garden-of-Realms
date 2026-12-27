@@ -208,7 +208,7 @@ bool FRealmScoutFirstTest::RunTest(const FString& Parameters)
 		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
 		Router->Start(2, 26000.);
 		Nav->Configure(Data, false);
-		Nav->ConfigureBay(false);
+		Nav->ConfigureBay(2);
 		FRealmSeat Seat;
 		Seat.CivilizationId = TEXT("EMR");
 		Seat.ControllerKind = ERealmControllerKind::AI;
@@ -302,7 +302,7 @@ bool FRealmAISiegeTest::RunTest(const FString& Parameters)
 		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
 		Router->Start(2, 26000.);
 		Nav->Configure(Data, false);
-		Nav->ConfigureBay(false);
+		Nav->ConfigureBay(2);
 		Nav->AfterMovement.AddUObject(Harvest, &URealmHarvestComponent::AdvanceOneStep);
 		FRealmSeat Seat;
 		Seat.CivilizationId = Pass ? TEXT("FED") : TEXT("EMR");

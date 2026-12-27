@@ -20,6 +20,8 @@ constexpr double Tilt = 55.;
 ARealmCameraPawn::ARealmCameraPawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	bOnlyRelevantToOwner = true;
+	SetReplicateMovement(false);
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Ground")));
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(GetRootComponent());

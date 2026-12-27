@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Core/RealmGameMode.h"
 #include "Engine/GameInstance.h"
 #include "Misc/AutomationTest.h"
 #include "Network/RealmLanSessionService.h"
@@ -86,6 +87,17 @@ bool FRealmCheckLobby::Update()
 	{
 		Player->AnswerSwap(Player->PendingSwap(), true);
 		Test->TestTrue(TEXT("AI confirmed"), Player->Choice(1) == TEXT("FED"));
+		Player->Ready(true);
+		FRealmMatchConfig Locked;
+		auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
+		if (Test->TestTrue(TEXT("Freeze with four automatic seats"), Mode && Mode->Lobby.Freeze(Locked)))
+		{
+			FString Rejection;
+			const FString Options = FString::Printf(TEXT("?GORRules=%d?GORContent=%d"), RealmRulesVersion, RealmContentRevision);
+			Mode->PreLogin(Options, TEXT("127.0.0.1"), FUniqueNetIdRepl(), Rejection);
+			Test->TestEqual(TEXT("Reject compatible late login before travel"), Rejection, FString(TEXT("房间已锁定")));
+			Test->AddInfo(FString::Printf(TEXT("Late PreLogin returned %s"), *Rejection));
+		}
 		Service->Leave();
 	}
 	return true;

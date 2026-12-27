@@ -2,6 +2,8 @@
 
 #include "Network/RealmLobbyState.h"
 #include "Misc/AutomationTest.h"
+#include "Network/RealmTravelCoordinator.h"
+#include "Core/RealmMatchRules.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmUniqueLobbyTest, "GardenOfRealms.Lobby.ChooseUniqueCivilization",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -111,6 +113,64 @@ bool FRealmLobbySwapTest::RunTest(const FString& Parameters)
 	Lobby.TryChoose(1, Ids[4], Lobby.Revision());
 	TestTrue(TEXT("New occupant cannot inherit request"), Lobby.ConfirmSwap(Gone, 0, Lobby.Revision()) != R::Accepted
 		&& Lobby.Seats()[1].CivilizationId == Ids[4]);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmLobbyFreezeTest, "GardenOfRealms.Lobby.FreezeMatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmLobbyFreezeTest::RunTest(const FString& Parameters)
+{
+	using R = ERealmLobbyResult;
+	for (int32 Count = 2; Count <= 5; ++Count)
+	{
+		FRealmLobbyState Lobby;
+		FRealmMatchConfig Config;
+		Lobby.Open(Count, 1227);
+		Lobby.TryChoose(0, TEXT("FED"), Lobby.Revision());
+		Lobby.SetReady(0, true, Lobby.Revision());
+		TestFalse(TEXT("Vacant"), Lobby.Freeze(Config));
+		Lobby.JoinHuman();
+		Lobby.TryChoose(1, TEXT("EMR"), Lobby.Revision());
+		for (int32 Index = 2; Index < Count; ++Index)
+		{
+			Lobby.SetAI(0, Index, true, Lobby.Revision());
+			Lobby.ChooseFor(0, Index, NAME_None, Lobby.Revision());
+		}
+		TestFalse(TEXT("Unready"), Lobby.Freeze(Config));
+		const uint32 Old = Lobby.Revision();
+		Lobby.SetReady(0, true, Lobby.Revision());
+		Lobby.SetReady(1, true, Lobby.Revision());
+		TestFalse(TEXT("Stale host start"), Lobby.FreezeAt(Config, Old));
+		Lobby.RequestSwap(1, 1, 0, Lobby.Revision());
+		TestFalse(TEXT("Unresolved swap"), Lobby.Freeze(Config));
+		Lobby.ConfirmSwap(Lobby.Snapshot().Swap.Id, 0, Lobby.Revision());
+		TestFalse(TEXT("Ready reset"), Lobby.Seats()[0].bReady || Lobby.Seats()[1].bReady);
+		Lobby.SetReady(0, true, Lobby.Revision());
+		Lobby.SetReady(1, true, Lobby.Revision());
+		TestTrue(TEXT("All ready"), Lobby.Freeze(Config));
+		TestTrue(TEXT("Layout and distinct spawns"), Config.LayoutId.ToString() == FString::Printf(TEXT("BAY_%d"), Count)
+			&& FRealmMatchRules::Validate(Config) == ERealmConfigResult::Valid);
+		TestTrue(TEXT("Locked"), Lobby.TryChoose(0, NAME_None, Lobby.Revision()) == R::Locked
+			&& Lobby.RequestSwap(1, 1, 0, Lobby.Revision()) == R::Locked
+			&& Lobby.JoinHuman() == MAX_uint8 && !Lobby.Freeze(Config));
+		FRealmLoadGate Gate;
+		auto Wrong = Config;
+		++Wrong.ContentRevision;
+		TestFalse(TEXT("Revision mismatch"), Gate.Begin(Wrong, 10.));
+		Wrong = Config;
+		Wrong.MapId = TEXT("MISSING");
+		TestFalse(TEXT("Unknown map"), Gate.Begin(Wrong, 10.));
+		TestTrue(TEXT("Loading"), Gate.Begin(Config, 10.));
+		TestTrue(TEXT("Host loaded"), Gate.Acknowledge(0, 11.));
+		TestFalse(TEXT("Duplicate"), Gate.Acknowledge(0, 12.));
+		TestTrue(TEXT("Timeout"), Gate.Phase(70.) == ERealmLoadPhase::Failed && !Gate.Acknowledge(1, 71.));
+		Lobby.Unlock();
+		TestFalse(TEXT("Retry clears ready"), Lobby.Freeze(Config));
+		TestTrue(TEXT("Retry"), Gate.Begin(Config, 75.) && Gate.Acknowledge(1, 76.) && Gate.Acknowledge(0, 77.));
+		TestTrue(TEXT("Three second countdown"), Gate.Phase(79.99) == ERealmLoadPhase::Countdown
+			&& Gate.Phase(80.) == ERealmLoadPhase::Playing);
+	}
 	return true;
 }
 

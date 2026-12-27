@@ -240,7 +240,7 @@ bool FRealmLoadTest::RunTest(const FString& Parameters)
 	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 	Router->Start(5, Layout->HalfExtent);
 	Nav->Configure(Data, false);
-	Nav->ConfigureBay(true);
+	Nav->ConfigureBay(5);
 	Nav->AfterMovement.AddUObject(Harvest, &URealmHarvestComponent::AdvanceOneStep);
 	// The 3 opening units stay at home. Send 77 infantry per seat toward a shared shore.
 	const FVector Beach(0, 8800, 0);

@@ -37,12 +37,12 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 	Marches.Reset();
 }
 
-void URealmNavigationSubsystem::ConfigureBay(bool bFiveSeats)
+void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 {
 	bBay = true;
 	bBridge = false;
 	Graph = FRealmRoadGraph();
-	Graph.SetOuterLoop(bFiveSeats);
+	Graph.ConfigureLayout(SeatCount);
 }
 
 const FRealmUnitDefinition* URealmNavigationSubsystem::UnitSpec(uint32 Id) const
