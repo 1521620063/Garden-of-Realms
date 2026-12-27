@@ -1,0 +1,32 @@
+L01-red.log
+[2026.12.27-10.08.28:964][325]LogAutomationController: Error: Test Completed. Result={Fail} Name={DiscoveryAndRetry} Path={GardenOfRealms.Session.DiscoveryAndRetry}
+[2026.12.27-10.08.28:967][326]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L01-final.log
+[2026.12.27-10.16.51:011][679]LogAutomationController: Display: Test Completed. Result={Success} Name={DiscoveryAndRetry} Path={GardenOfRealms.Session.DiscoveryAndRetry}
+[2026.12.27-10.16.51:037][683]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 35 tests performed.
+L01-client.log
+[2026.12.27-10.18.16:651][366]LogAutomationController: Display: Test Completed. Result={Success} Name={DiscoveryAndRetry} Path={GardenOfRealms.Session.DiscoveryAndRetry}
+[2026.12.27-10.18.19:898][899]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 44 tests performed.
+L01-peer2-host.log
+[2026.12.27-10.15.35:234][  3]LogTemp: Display: RealmLAN action=1 success=0 rooms=0 请选择 2 至 5 席，或先退出已有房间
+[2026.12.27-10.15.35:236][  3]LogTemp: Display: RealmLAN action=1 success=1 rooms=0 host:7777
+[2026.12.27-10.15.35:346][  8]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-10.15.35:459][ 13]LogTemp: Display: RealmLAN action=1 success=1 rooms=0 host:7777
+[2026.12.27-10.15.43:232][362]LogNet: PreLogin failure: 规则或内容版本不一致
+[2026.12.27-10.15.51:456][732]LogTemp: Display: RealmPeer player arrived phase=3
+[2026.12.27-10.15.53:678][833]LogTemp: Display: RealmPeer player arrived phase=5
+[2026.12.27-10.15.54:899][887]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-10.15.55:013][892]LogTemp: Display: RealmPeer done=1 phase=8
+L01-peer2-client.log
+[2026.12.27-10.15.43:235][  8]LogTemp: Display: RealmLAN action=3 success=0 rooms=0 加入失败  规则或内容版本不一致
+[2026.12.27-10.15.46:239][142]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-10.15.51:236][367]LogTemp: Display: RealmLAN action=2 success=1 rooms=1 请选择房间
+[2026.12.27-10.15.51:416][375]LogTemp: Display: RealmLAN action=3 success=1 rooms=1 已加入房间
+[2026.12.27-10.15.52:458][422]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-10.15.53:637][475]LogTemp: Display: RealmLAN action=3 success=1 rooms=0 已加入房间
+[2026.12.27-10.15.54:682][522]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-10.15.55:684][567]LogTemp: Display: RealmPeer done=1 phase=8
+L01-pie.log
+[2026.12.27-10.16.11:353][ 91]LogPython: GARDEN PIE local /Game/Maps/UEDPIE_1_L_Boot.L_Boot:PersistentLevel.RealmLobbyController_0 authority=False
+[2026.12.27-10.16.11:353][ 91]LogPython: GARDEN PIE local /Game/Maps/UEDPIE_0_L_Boot.L_Boot:PersistentLevel.RealmLobbyController_0 authority=True
+[2026.12.27-10.16.11:353][ 91]LogPython: GARDEN PIE passed, listen and client each see two players

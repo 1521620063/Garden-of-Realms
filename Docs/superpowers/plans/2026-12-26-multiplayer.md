@@ -47,10 +47,10 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 **接口**　`IRealmSessionService` 提供 `void Host(int32 MaxSeats)`、`void Find()`、`void Join(const FString& Address)`、`void Leave()`。完成时以 `FRealmSessionResult` 回调。
 
 - [ ] 1. 设置测试场景。两台同网段设备、一间五席房和一次故意版本不匹配。关键断言为 `TestTrue(TEXT("Retry"), bJoinedAfterRetry && !bJoinedIncompatible)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Session.DiscoveryAndRetry`，确认用例已注册，在实现前复现风险。广播没有结果、加入不兼容版本或创建失败后不能重试。
-- [ ] 3. 启用 LAN 会话插件和依赖，使用局域网发现、地址直连、版本校验、取消与销毁回调。失败返回原因。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Session.DiscoveryAndRetry`，确认用例已注册，在实现前复现风险。广播没有结果、加入不兼容版本或创建失败后不能重试。
+- [x] 3. 启用 LAN 会话插件和依赖，使用局域网发现、地址直连、版本校验、取消与销毁回调。失败返回原因。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Session.DiscoveryAndRetry`，确认用例通过并核对以下结果。未登录外部平台时仍能搜索、直连和退出，再次建房仅出现一个有效条目。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add LAN session discovery and retry`。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add LAN session discovery and retry`。
 
 ### L02　抢选、随机与席位释放
 

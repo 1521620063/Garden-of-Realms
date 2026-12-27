@@ -30,6 +30,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/RealmBootMenu.h"
+#include "Network/RealmLanSessionService.h"
+#include "Network/RealmLobbyController.h"
 
 ARealmGameMode::ARealmGameMode()
 {
@@ -54,6 +56,10 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString Level = UGameplayStatics::GetCurrentLevelName(this, true);
 	bEntry = Level == TEXT("L_Boot");
+	if (bEntry)
+	{
+		PlayerControllerClass = ARealmLobbyController::StaticClass();
+	}
 	TArray<FString> Errors;
 	Catalog = URealmCatalogAsset::LoadValidated(Errors);
 	if (URealmMatchTravel* Travel = GetGameInstance()->GetSubsystem<URealmMatchTravel>())
@@ -76,6 +82,24 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	{
 		ErrorMessage = Catalog ? TEXT("Missing or invalid match configuration") : FString::Join(Errors, TEXT("\n"));
 		UE_LOG(LogGameMode, Warning, TEXT("Rejected match on %s: %s"), *Level, *ErrorMessage);
+	}
+}
+
+void ARealmGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
+	FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	const auto* Service = GetGameInstance()->GetSubsystem<URealmLanSessionService>();
+	if (Service->Capacity() > 0)
+	{
+		if (!FRealmSessionFlow::Accepts(Options))
+		{
+			ErrorMessage = TEXT("规则或内容版本不一致");
+		}
+		else if (!bEntry || Service->State() != ERealmSessionAction::Room || GetNumPlayers() >= Service->Capacity())
+		{
+			ErrorMessage = TEXT("房间已满或已锁定");
+		}
 	}
 }
 
