@@ -189,6 +189,18 @@ void ARealmGameMode::Logout(AController* Exiting)
 			}
 		}
 	}
+	if (auto* Battle = Cast<ARealmPlayerController>(Exiting))
+	{
+		const uint8 Leaving = Battle->GetSeatId();
+		Battle->ReleaseSeat();
+		WaitingForResults.Remove(Leaving);
+		// During the return trip the lobby may be live before the guest replaces its controller.
+		if (!Match && Lobby.Revision() && !Lobby.Snapshot().bLocked && Leaving < MaxRealmSeats)
+		{
+			Lobby.Leave(Leaving);
+			PublishLobby();
+		}
+	}
 	if (auto* Guest = Cast<ARealmLobbyController>(Exiting); Guest && Guest->Seat() != MAX_uint8)
 	{
 		Lobby.Leave(Guest->Seat());
@@ -293,6 +305,7 @@ void ARealmGameMode::ResolveStep(int64 Step)
 				{
 					if (const auto* Report = Combat->Report(Player->GetSeatId()))
 					{
+						WaitingForResults.Add(Player->GetSeatId());
 						Player->ClientReport(Session->Round, *Report);
 					}
 				}
@@ -381,8 +394,10 @@ bool ARealmGameMode::LaunchLobby(uint32 Revision)
 	if (!GetWorld()->ServerTravel(TEXT("/Game/Maps/L_BAY")))
 	{
 		GetGameInstance()->GetSubsystem<URealmMatchTravel>()->Consume(TEXT(""), false);
-		Lobby.Unlock();
-		PublishLobby();
+		Session->ReturnToLobby();
+		Session->bReturning = false;
+		Lobby = Session->Saved;
+		PublishLobby(nullptr, ERealmLobbyResult::LoadFailed);
 		return false;
 	}
 	return true;
@@ -432,9 +447,7 @@ void ARealmGameMode::CheckLoading()
 	if (Phase == ERealmLoadPhase::Failed || Session->bLoadFailed)
 	{
 		Session->bLoadFailed = true;
-		Session->ReturnToLobby();
-		bUseSeamlessTravel = true;
-		GetWorld()->ServerTravel(TEXT("/Game/Maps/L_Boot"));
+		BeginReturn(true);
 		return;
 	}
 	const int32 Seconds = Phase == ERealmLoadPhase::Loading ? -1 : Session->Gate.SecondsLeft(Now);
@@ -635,11 +648,50 @@ bool ARealmGameMode::ReturnAfterResult()
 	{
 		return false;
 	}
-	bUseSeamlessTravel = true;
-	if (!GetWorld()->ServerTravel(TEXT("/Game/Maps/L_Boot")))
+	if (WaitingForResults.IsEmpty())
+	{
+		return BeginReturn(false);
+	}
+	if (!GetWorldTimerManager().IsTimerActive(ReturnTimer))
+	{
+		ReturnDeadline = FPlatformTime::Seconds() + 5.;
+		GetWorldTimerManager().SetTimer(ReturnTimer, this, &ThisClass::CheckReturn, .05f, true);
+	}
+	return true;
+}
+
+void ARealmGameMode::ConfirmResult(uint32 Round, uint8 Seat)
+{
+	if (Round == GetGameInstance()->GetSubsystem<URealmTravelCoordinator>()->Round)
+	{
+		WaitingForResults.Remove(Seat);
+	}
+}
+
+void ARealmGameMode::CheckReturn()
+{
+	if (WaitingForResults.IsEmpty() || FPlatformTime::Seconds() >= ReturnDeadline)
+	{
+		BeginReturn(false);
+	}
+}
+
+bool ARealmGameMode::BeginReturn(bool bFailure)
+{
+	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+	if (Session->bReturning || bAborting)
 	{
 		return false;
 	}
+	bUseSeamlessTravel = true;
+	GetWorldTimerManager().ClearTimer(ReturnTimer);
+	GetWorldTimerManager().ClearTimer(LoadTimer);
+	if (!GetWorld()->ServerTravel(TEXT("/Game/Maps/L_Boot")))
+	{
+		GetGameInstance()->GetSubsystem<URealmLanSessionService>()->HostTravelFailed();
+		return false;
+	}
+	Session->bLoadFailed = bFailure;
 	Session->ReturnToLobby();
 	return true;
 }

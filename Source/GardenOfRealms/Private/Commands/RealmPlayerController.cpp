@@ -48,6 +48,10 @@ void ARealmPlayerController::ShowResult()
 		Panel->SetIsFocusable(true);
 		Panel->AddToViewport(10);
 		SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Panel->TakeWidget()));
+		if (!HasAuthority())
+		{
+			ServerResultShown(BattleRound);
+		}
 	}
 }
 
@@ -162,8 +166,14 @@ ERealmOrderResult ARealmPlayerController::SubmitFacilityOrder(ERealmOrderKind Ki
 bool ARealmPlayerController::OrderProduction(FName Id)
 {
 	const auto* Facility = SelectedFacility();
-	const bool bQueued = Facility && SubmitFacilityOrder(ERealmOrderKind::Produce, Facility->GetEntityId(), Id)
-		== ERealmOrderResult::Accepted;
+	const auto Result = Facility ? SubmitFacilityOrder(ERealmOrderKind::Produce, Facility->GetEntityId(), Id)
+		: ERealmOrderResult::InvalidSource;
+	if (Result == ERealmOrderResult::Pending)
+	{
+		GroupMessage = RealmOrderMessage(Result, ERealmOrderKind::Produce);
+		return true;
+	}
+	const bool bQueued = Result == ERealmOrderResult::Accepted;
 	GroupMessage = bQueued ? TEXT("已加入队列") : TEXT("无法排产，请检查生产设施、前置条件与数量上限");
 	return bQueued;
 }
@@ -182,7 +192,13 @@ bool ARealmPlayerController::CancelProduction()
 			Order.Sequence = NextSequence++;
 			Order.UnitIds = {Facility->GetEntityId()};
 			Order.JobId = Jobs[0].Id;
-			if (SubmitLocal(Order) != ERealmOrderResult::Accepted)
+			const auto Result = SubmitLocal(Order);
+			if (Result == ERealmOrderResult::Pending)
+			{
+				GroupMessage = RealmOrderMessage(Result, Order.Kind);
+				return true;
+			}
+			if (Result != ERealmOrderResult::Accepted)
 			{
 				return false;
 			}
@@ -308,6 +324,7 @@ void ARealmPlayerController::FlushPressedKeys()
 	Press.Reset();
 	bAttackPending = false;
 	BlueprintId = NAME_None;
+	PendingBuild = 0;
 	LastClickTime = LastGroupTime = -1.;
 	GroupMessage.Reset();
 	Super::FlushPressedKeys();
@@ -337,6 +354,7 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		if (bDown && Params.Key == EKeys::RightMouseButton)
 		{
 			BlueprintId = NAME_None;
+			PendingBuild = 0;
 			GroupMessage.Reset();
 		}
 		else if (bDown)
@@ -535,6 +553,10 @@ void ARealmPlayerController::UseGroup(uint8 Index, bool bStore, double Time)
 
 FString ARealmPlayerController::GetSelectionMessage() const
 {
+	if (!bEliminated && !Rejection.IsEmpty() && GetWorld()->GetRealTimeSeconds() < RejectionUntil)
+	{
+		return Rejection;
+	}
 	const auto Ids = GetSelectedIds();
 	const int32 Count = Ids.Num();
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
@@ -572,7 +594,11 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.bRepair = bRepair;
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Ability == TEXT("EMR_A09"))
+	if (Result == ERealmOrderResult::Pending)
+	{
+		GroupMessage = RealmOrderMessage(Result, Order.Kind);
+	}
+	else if (Ability == TEXT("EMR_A09"))
 	{
 		GroupMessage = Result == ERealmOrderResult::Accepted ? TEXT("") : Target ? TEXT("无法装载") : TEXT("扎营位置无效");
 	}
@@ -604,7 +630,9 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 	{
 		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())
 		{
-			return DeployWorkshop(Pixel) ? ERealmOrderResult::Accepted : ERealmOrderResult::InvalidDestination;
+			const auto Cell = BuildCellAt(Pixel);
+			return Cell ? UseAbility(TEXT("EMR_A09"), 0, false, FRealmPlacement::Center(*Cell))
+				: ERealmOrderResult::InvalidDestination;
 		}
 		if (Target && Target->GetOwnerSeat() == Seat && Target->GetDefinitionId() == TEXT("EMR_B03"))
 		{
@@ -744,23 +772,28 @@ TArray<FVector> ARealmPlayerController::GetWaypoints() const
 
 void ARealmPlayerController::ChooseBuilding(FName Id)
 {
+	PendingBuild = 0;
 	BlueprintId = NAME_None;
 	bAttackPending = false;
 	Press.Reset();
 	auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	if (Id == TEXT("Cancel"))
 	{
-		GroupMessage = SubmitFacilityOrder(ERealmOrderKind::CancelConstruction, CoreId(), NAME_None) == ERealmOrderResult::Accepted
-			? TEXT("施工已取消，已付费用退回") : TEXT("当前没有施工项目");
+		const auto Result = SubmitFacilityOrder(ERealmOrderKind::CancelConstruction, CoreId(), NAME_None);
+		GroupMessage = Result == ERealmOrderResult::Pending ? RealmOrderMessage(Result, ERealmOrderKind::CancelConstruction)
+			: Result == ERealmOrderResult::Accepted ? TEXT("施工已取消，已付费用退回") : TEXT("当前没有施工项目");
 	}
 	else if (Id == TEXT("Repair"))
 	{
 		bool bChanged = false;
+		bool bPending = false;
 		for (uint32 EntityId : GetSelectedIds())
 		{
-			bChanged |= SubmitFacilityOrder(ERealmOrderKind::ToggleRepair, EntityId, NAME_None) == ERealmOrderResult::Accepted;
+			const auto Result = SubmitFacilityOrder(ERealmOrderKind::ToggleRepair, EntityId, NAME_None);
+			bChanged |= Result == ERealmOrderResult::Accepted;
+			bPending |= Result == ERealmOrderResult::Pending;
 		}
-		GroupMessage = bChanged ? TEXT("维修状态已切换") : TEXT("请先选中己方建筑");
+		GroupMessage = bPending ? TEXT("等待房主确认") : bChanged ? TEXT("维修状态已切换") : TEXT("请先选中己方建筑");
 	}
 	else if (Rules.Current(Seat))
 	{
@@ -795,8 +828,14 @@ bool ARealmPlayerController::ConfirmBuilding(FVector2D Pixel)
 	{
 		auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 		const auto Result = Rules.Check(Seat, BlueprintId, *Cell);
-		if (SubmitFacilityOrder(ERealmOrderKind::Build, CoreId(), BlueprintId, FRealmPlacement::Center(*Cell))
-			== ERealmOrderResult::Accepted)
+		const auto Reply = PendingBuild ? ERealmOrderResult::Pending
+			: SubmitFacilityOrder(ERealmOrderKind::Build, CoreId(), BlueprintId, FRealmPlacement::Center(*Cell));
+		if (Reply == ERealmOrderResult::Pending)
+		{
+			GroupMessage = RealmOrderMessage(Reply, ERealmOrderKind::Build);
+			return true;
+		}
+		if (Reply == ERealmOrderResult::Accepted)
 		{
 			BlueprintId = NAME_None;
 			GroupMessage = TEXT("已开始施工");
@@ -818,6 +857,14 @@ void ARealmPlayerController::ClientReport_Implementation(uint32 Round, const FRe
 	if (State && State->IsFinished())
 	{
 		ShowResult();
+	}
+}
+
+void ARealmPlayerController::ServerResultShown_Implementation(uint32 Round)
+{
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		Mode->ConfirmResult(Round, Seat);
 	}
 }
 

@@ -32,7 +32,8 @@ enum class ERealmOrderResult : uint8
 	InvalidSource,
 	InvalidTarget,
 	InvalidDestination,
-	InvalidKind
+	InvalidKind,
+	Pending
 };
 
 USTRUCT()

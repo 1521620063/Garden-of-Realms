@@ -15,7 +15,23 @@ last = 0
 
 def check():
     global phase, last
-    if frames - last < 20:
+    if phase not in (6, 11) and frames - last < 20:
+        return False
+    if phase == 11:
+        live = [p for p in ue.ObjectIterator(ue.RealmPlayerController)
+                if p.get_world() and p.is_local_controller() and not p.has_authority()
+                and p.get_world().get_name().endswith('L_BAY')]
+        if not live:
+            raise AssertionError("Guest travelled before receiving its report")
+        if live[0].has_result():
+            assert ue.GameplayStatics.get_game_state(live[0].get_world()).winner() == 4
+            ue.log('GARDEN PIE guest received report after immediate R')
+            phase = 7
+            last = frames
+        else:
+            assert any(p.get_world() and p.is_local_controller() and p.has_authority()
+                       and p.get_world().get_name().endswith('L_BAY')
+                       for p in ue.ObjectIterator(ue.RealmPlayerController)), 'Host travelled before guest had a report'
         return False
     if phase in (7, 8, 9):
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
@@ -34,12 +50,15 @@ def check():
                 assert not pc.is_seat_ready(0) and not pc.is_seat_ready(1)
                 assert '失败' not in pc.notice()
             ue.log('GARDEN PIE returned with choices, no ready flags')
+            ue.SystemLibrary.execute_console_command(host.get_world(), 'Net PktLag=0', host)
             guest.ready(True)
         if phase == 8:
-            assert host.is_seat_ready(1)
+            if not host.is_seat_ready(1):
+                return False
             host.ready(True)
         if phase == 9:
-            assert guest.is_seat_ready(0)
+            if not guest.is_seat_ready(0):
+                return False
             host.launch()
         phase += 1
         last = frames
@@ -96,13 +115,16 @@ def check():
             assert len(units) == 15
             ue.log('GARDEN PIE passed, fresh five-seat rematch with both clients and 15 units')
             return True
+        ue.SystemLibrary.execute_console_command(host.get_world(), 'Net PktLag=400', host)
         ue.SystemLibrary.execute_console_command(host.get_world(), 'Realm.TestFinish', host)
     elif phase == 6:
-        if not host.has_result() or not guest.has_result():
+        if not host.has_result():
             return False
-        assert state.winner() == 4 and ue.GameplayStatics.get_game_state(host.get_world()).winner() == 4
-        ue.log('GARDEN PIE both results agree on winner=4')
+        assert ue.GameplayStatics.get_game_state(host.get_world()).winner() == 4
+        ue.log(f'GARDEN PIE early return, guest ready={guest.has_result()}')
         assert host.return_after_result()
+        phase = 11
+        return False
     phase += 1
     last = frames
     return False

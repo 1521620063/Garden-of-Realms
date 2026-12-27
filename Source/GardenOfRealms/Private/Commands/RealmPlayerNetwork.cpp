@@ -45,8 +45,12 @@ ERealmOrderResult ARealmPlayerController::SubmitLocal(const FRealmOrder& Order)
 	{
 		return ERealmOrderResult::Inactive;
 	}
+	if (Order.Kind == ERealmOrderKind::Build)
+	{
+		PendingBuild = Order.Sequence;
+	}
 	ServerSubmitOrder(Order);
-	return ERealmOrderResult::Accepted;
+	return ERealmOrderResult::Pending;
 }
 
 void ARealmPlayerController::ServerSubmitOrder_Implementation(const FRealmOrder& Order)
@@ -63,7 +67,26 @@ void ARealmPlayerController::ServerSubmitOrder_Implementation(const FRealmOrder&
 
 void ARealmPlayerController::ClientOrderReceipt_Implementation(uint32 Sequence, ERealmOrderKind Kind, ERealmOrderResult Result)
 {
-	if (!bEliminated && Sequence == NextSequence - 1)
+	if (bEliminated || Sequence <= LastReceipt)
+	{
+		return;
+	}
+	LastReceipt = Sequence;
+	if (Kind == ERealmOrderKind::Build && PendingBuild == Sequence)
+	{
+		PendingBuild = 0;
+		if (Result == ERealmOrderResult::Accepted)
+		{
+			BlueprintId = NAME_None;
+			Rejection.Reset();
+		}
+	}
+	if (Result != ERealmOrderResult::Accepted)
+	{
+		Rejection = RealmOrderMessage(Result, Kind);
+		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+	}
+	if (Sequence == NextSequence - 1)
 	{
 		GroupMessage = RealmOrderMessage(Result, Kind);
 	}

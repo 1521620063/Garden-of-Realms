@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Network/RealmSessionService.h"
+#include "Commands/RealmPlayerController.h"
+#include "Core/RealmGameMode.h"
+#include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Engine/GameInstance.h"
 #include "Network/RealmTravelCoordinator.h"
@@ -94,6 +97,43 @@ bool FRealmRematchTest::RunTest(const FString& Parameters)
 		++RoundCount;
 	}
 	TestTrue(TEXT("Twenty clean returns"), RoundCount == 20 && Seeds.Num() == 20);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReturnTest, "GardenOfRealms.Session.ReturnDuringTravel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmReturnTest::RunTest(const FString& Parameters)
+{
+	const auto* Confirm = ARealmPlayerController::StaticClass()->FindFunctionByName(TEXT("ServerResultShown"));
+	TestTrue(TEXT("Guests acknowledge displayed results"), Confirm && Confirm->HasAllFunctionFlags(FUNC_NetServer | FUNC_NetReliable));
+
+	// The host has arrived at L_Boot but the guest still owns its battle controller.
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Mode = World->SpawnActor<ARealmGameMode>();
+	auto* Guest = World->SpawnActor<ARealmPlayerController>();
+	auto& Room = Mode->Lobby;
+	Room.Open(2, 123);
+	Room.TryChoose(0, TEXT("FED"), Room.Revision());
+	Guest->AssignSeat(Room.JoinHuman());
+	Room.TryChoose(1, TEXT("ARC"), Room.Revision());
+	const auto Previous = Room.Revision();
+	Mode->Logout(Guest);
+	TestTrue(TEXT("Release returning guest and its choice"), Room.HasVacancy() && Room.Revision() == Previous + 1
+		&& Room.Seats()[1].CivilizationId.IsNone() && Room.Seats()[0].CivilizationId == TEXT("FED"));
+	TestEqual(TEXT("Reuse the vacated seat"), Room.JoinHuman(), uint8(1));
+	Room.TryChoose(1, TEXT("EMR"), Room.Revision());
+	Mode->Logout(Guest);
+	TestTrue(TEXT("Late logout cannot evict replacement"), Room.Seats()[1].CivilizationId == TEXT("EMR")
+		&& Room.Seats()[1].ControllerKind == ERealmControllerKind::Human);
+	Guest->BlueprintId = TEXT("ARC_B04");
+	Guest->ClientOrderReceipt_Implementation(1, ERealmOrderKind::Build, ERealmOrderResult::InvalidDestination);
+	TestTrue(TEXT("Rejected placement remains visible with feedback"), Guest->BlueprintId == TEXT("ARC_B04")
+		&& Guest->GetSelectionMessage().Contains(TEXT("目的地不可用")));
+	Guest->ClientOrderReceipt_Implementation(2, ERealmOrderKind::Move, ERealmOrderResult::Accepted);
+	TestTrue(TEXT("Later success preserves recent rejection"), Guest->GetSelectionMessage().Contains(TEXT("目的地不可用")));
+	TestTrue(TEXT("Waiting is distinct from acceptance"), StaticEnum<ERealmOrderResult>()->GetIndexByNameString(TEXT("Pending")) != INDEX_NONE);
+	World->DestroyWorld(false);
 	return true;
 }
 

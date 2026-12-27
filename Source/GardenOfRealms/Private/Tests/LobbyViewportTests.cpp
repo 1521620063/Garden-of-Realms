@@ -2,6 +2,9 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Core/RealmGameMode.h"
+#include "Core/RealmMatchTravel.h"
+#include "Network/RealmTravelCoordinator.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Misc/AutomationTest.h"
 #include "Network/RealmLanSessionService.h"
@@ -27,6 +30,14 @@ bool FRealmCheckLobby::Update()
 	}
 	auto* Service = World->GetGameInstance()->GetSubsystem<URealmLanSessionService>();
 	TArray<UUserWidget*> Widgets;
+	if (Phase == 8)
+	{
+		Test->TestTrue(TEXT("Room closed after re-host"), World->GetNetMode() == NM_Standalone
+			&& Service->State() == ERealmSessionAction::Idle && !Service->ShouldReopenBrowser());
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, URealmLobby::StaticClass(), true);
+		Test->TestEqual(TEXT("Back to main menu"), Widgets.Num(), 0);
+		return true;
+	}
 	if (Phase == 0)
 	{
 		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, URealmBootMenu::StaticClass(), true);
@@ -45,6 +56,16 @@ bool FRealmCheckLobby::Update()
 	if ((Phase == 1 || Phase == 3 || Phase == 5) && FParse::Value(FCommandLine::Get(), TEXT("RealmLobbyShot="), Prefix))
 	{
 		FScreenshotRequest::RequestScreenshot(Prefix + (Phase == 1 ? TEXT("-browser.png") : Phase == 3 ? TEXT("-room.png") : TEXT("-swap.png")), true, false);
+	}
+	if (Phase == 7)
+	{
+		Test->TestTrue(TEXT("Recovery browser"), Service->ShouldReopenBrowser()
+			&& Service->Status().Contains(TEXT("地图加载失败")) && Service->State() == ERealmSessionAction::Idle);
+		Service->Host(2);
+		Test->TestTrue(TEXT("Re-host with new capacity"), Player->Snapshot().Seats.Num() == 2
+			&& Player->Choice(0).IsNone() && Service->State() == ERealmSessionAction::Room);
+		Service->Leave();
+		return true;
 	}
 	if (Phase == 2)
 	{
@@ -97,8 +118,21 @@ bool FRealmCheckLobby::Update()
 			Mode->PreLogin(Options, TEXT("127.0.0.1"), FUniqueNetIdRepl(), Rejection);
 			Test->TestEqual(TEXT("Reject compatible late login before travel"), Rejection, FString(TEXT("房间已锁定")));
 			Test->AddInfo(FString::Printf(TEXT("Late PreLogin returned %s"), *Rejection));
+			auto* Travel = World->GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+			auto* Match = World->GetGameInstance()->GetSubsystem<URealmMatchTravel>();
+			Travel->Saved = Mode->Lobby;
+			Travel->Gate.Begin(Locked, FPlatformTime::Seconds());
+			Match->Prepare(Locked);
+			GEngine->BroadcastTravelFailure(World, ETravelFailure::LoadMapFailure, TEXT("Test host load failure"));
+			Test->TestFalse(TEXT("Discard failed map handoff"), Match->Consume(TEXT("L_BAY"), true).IsSet());
+			Test->TestTrue(TEXT("Clear load gate and ready flags"), !Travel->Saved.Snapshot().bLocked
+				&& !Travel->Saved.Seats()[0].bReady && Travel->Gate.Phase(FPlatformTime::Seconds()) == ERealmLoadPhase::Idle);
+			Test->TestTrue(TEXT("Host can retry after failed travel"), Service->State() != ERealmSessionAction::Room);
 		}
-		Service->Leave();
+		if (Service->State() == ERealmSessionAction::Room)
+		{
+			Service->Leave();
+		}
 	}
 	return true;
 }
@@ -109,7 +143,7 @@ bool FRealmRoomMenuTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 Phase = 0; Phase <= 6; ++Phase)
+	for (int32 Phase = 0; Phase <= 8; ++Phase)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 		ADD_LATENT_AUTOMATION_COMMAND(FRealmCheckLobby(this, Phase));

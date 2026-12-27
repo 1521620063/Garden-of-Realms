@@ -10,6 +10,7 @@ FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind)
 	case ERealmOrderResult::InvalidTarget: return TEXT("目标不可用");
 	case ERealmOrderResult::InvalidDestination: return TEXT("目的地不可用");
 	case ERealmOrderResult::InvalidKind: return TEXT("暂不支持此指令");
+	case ERealmOrderResult::Pending: return TEXT("等待房主确认");
 	case ERealmOrderResult::Accepted: break;
 	default: return TEXT("指令未执行");
 	}

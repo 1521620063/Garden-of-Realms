@@ -1,6 +1,8 @@
 #include "Network/RealmLanSessionService.h"
 
 #include "Engine/Engine.h"
+#include "Core/RealmMatchTravel.h"
+#include "Network/RealmTravelCoordinator.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -34,6 +36,11 @@ void URealmLanSessionService::Initialize(FSubsystemCollectionBase& Collection)
 	TravelHandle = GEngine->OnTravelFailure().AddWeakLambda(this,
 		[this](UWorld* World, ETravelFailure::Type, const FString& Error)
 		{
+			if (World && World == GetWorld() && State() == EAction::Room && Seats > 0)
+			{
+				HostTravelFailed();
+				return;
+			}
 			Failed(World, Error);
 		});
 }
@@ -250,6 +257,27 @@ void URealmLanSessionService::Failed(UWorld* World, const FString& Reason)
 	}
 }
 
+void URealmLanSessionService::HostTravelFailed()
+{
+	// Engine travel failure tears down the listen driver. Do not restore disconnected seats.
+	auto* Instance = GetGameInstance();
+	Instance->GetSubsystem<URealmMatchTravel>()->Consume(TEXT(""), false);
+	auto* Travel = Instance->GetSubsystem<URealmTravelCoordinator>();
+	Travel->ReturnToLobby();
+	Travel->Gate = FRealmLoadGate();
+	Travel->bReturning = false;
+	Travel->bLoadFailed = false;
+	if (State() == EAction::Room && Seats > 0)
+	{
+		bFailedTravel = true;
+		Leave();
+	}
+	else if (GetWorld()->GetNetMode() == NM_ListenServer)
+	{
+		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"), true);
+	}
+}
+
 void URealmLanSessionService::HostAborted()
 {
 	if (State() == EAction::Room && !Seats && Flow.Begin(EAction::Leave))
@@ -295,6 +323,12 @@ void URealmLanSessionService::OnDestroyed(FName Name, bool bSuccess)
 	if (GetWorld()->GetNetMode() != NM_Standalone)
 	{
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"), true);
+	}
+	if (bFailedTravel)
+	{
+		bFailedTravel = false;
+		Finish(EAction::Leave, false, TEXT("地图加载失败，请检查地图后重新建房"));
+		return;
 	}
 	Finish(EAction::Leave, bSuccess, bSuccess ? TEXT("已退出") : TEXT("销毁房间失败"));
 }

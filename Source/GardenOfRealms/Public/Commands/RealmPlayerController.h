@@ -20,6 +20,8 @@ public:
 	void ShowResult();
 	UFUNCTION(Client, Reliable)
 	void ClientReport(uint32 Round, const FRealmBattleReport& Report);
+	UFUNCTION(Server, Reliable)
+	void ServerResultShown(uint32 Round);
 	const FRealmBattleReport* GetPrivateReport() const { return PrivateReport ? &PrivateReport.GetValue() : nullptr; }
 	UFUNCTION(BlueprintPure, Category = Match)
 	bool HasResult() const { return bHasResult; }
@@ -53,6 +55,7 @@ public:
 	virtual void FlushPressedKeys() override;
 	uint8 GetSeatId() const { return Seat; }
 	void AssignSeat(uint8 InSeat);
+	void ReleaseSeat() { Seat = MAX_uint8; }
 	UFUNCTION(Client, Reliable)
 	void ClientPrepareBattle(uint8 SeatId, int32 Count, uint8 Spawn, uint32 Round);
 	UFUNCTION(Server, Reliable)
@@ -117,6 +120,10 @@ private:
 	TSubclassOf<class URealmResult> ResultClass;
 	const ARealmEntity* Pick(FVector2D Pixel, bool bOwnedOnly) const;
 	uint32 NextSequence = 1;
+	uint32 PendingBuild = 0;
+	uint32 LastReceipt = 0;
+	double RejectionUntil = 0.;
+	FString Rejection;
 	bool bAttackPending = false;
 	uint8 Seat = MAX_uint8;
 	int32 Remaining = 0;

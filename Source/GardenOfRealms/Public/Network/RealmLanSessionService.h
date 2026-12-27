@@ -18,11 +18,13 @@ public:
 	virtual void Leave() override;
 	void Arrived();
 	void HostAborted();
+	void HostTravelFailed();
 #if WITH_DEV_AUTOMATION_TESTS
 	void TestIncompatibleJoin(const FString& Address) { Connect(Address, 0, 0); }
 #endif
 	ERealmSessionAction State() const { return Flow.State(); }
 	bool ShouldReopenBrowser() const { return bRetry; }
+	void DismissRetry() { bRetry = false; }
 	int32 Capacity() const { return Seats; }
 	const FString& Status() const { return Message; }
 	const TArray<FRealmSessionRoom>& GetRooms() const { return Rooms; }
@@ -40,6 +42,7 @@ private:
 	FRealmSessionFlow Flow;
 	int32 Seats = 0;
 	bool bRetry = false;
+	bool bFailedTravel = false;
 	FString Message;
 	TArray<FRealmSessionRoom> Rooms;
 	TSharedPtr<class IOnlineSession, ESPMode::ThreadSafe> Sessions;

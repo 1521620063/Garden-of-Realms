@@ -1,0 +1,127 @@
+P3 LAN review | UE 5.9 Development | 2eda846 + review fixes | 2026-12-27
+
+[LAN-review-red]
+[2026.12.27-12.15.15:397][322]LogAutomationController: Error: Test Completed. Result={Fail} Name={ReturnDuringTravel} Path={GardenOfRealms.Session.ReturnDuringTravel}
+[2026.12.27-12.15.15:397][322]LogAutomationController: Error: Expected 'Guests acknowledge displayed results' to be true.
+[2026.12.27-12.15.15:397][322]LogAutomationController: Error: Expected 'Release returning guest and its choice' to be true.
+[2026.12.27-12.15.15:397][322]LogAutomationController: Error: Reuse the vacated seat: The two values are not equal.
+[2026.12.27-12.15.15:399][323]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[LAN-extra-red]
+[2026.12.27-12.17.47:295][776]LogAutomationController: Error: Test Completed. Result={Fail} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-12.17.47:295][776]LogAutomationController: Error: Expected 'Discard failed map handoff' to be false.
+[2026.12.27-12.17.47:295][776]LogAutomationController: Error: Expected 'Clear load gate and ready flags' to be true.
+[2026.12.27-12.17.47:295][776]LogAutomationController: Error: Expected 'Host can retry after failed travel' to be true.
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Test Completed. Result={Fail} Name={ReturnDuringTravel} Path={GardenOfRealms.Session.ReturnDuringTravel}
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Expected 'Guests acknowledge displayed results' to be true.
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Expected 'Release returning guest and its choice' to be true.
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Reuse the vacated seat: The two values are not equal.
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Expected 'Rejected placement remains visible with feedback' to be true.
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Expected 'Later success preserves recent rejection' to be true.
+[2026.12.27-12.17.47:313][779]LogAutomationController: Error: Expected 'Waiting is distinct from acceptance' to be true.
+[2026.12.27-12.17.47:319][780]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 2 tests performed.
+
+[LAN-review-green]
+2/2 success
+[2026.12.27-12.21.59:675][632]LogTemp: Display: RealmLAN action=4 success=0 rooms=0 地图加载失败，请检查地图后重新建房
+[2026.12.27-12.22.00:185][758]LogAutomationController: Display: Test Completed. Result={Success} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-12.22.00:194][760]LogAutomationController: Display: Test Completed. Result={Success} Name={ReturnDuringTravel} Path={GardenOfRealms.Session.ReturnDuringTravel}
+[2026.12.27-12.22.00:194][761]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 2 tests performed.
+
+[LAN-review-editor2]
+42/42 success
+[2026.12.27-12.33.27:621][438]LogAutomationController: Display: Test Completed. Result={Success} Name={ReturnDuringTravel} Path={GardenOfRealms.Session.ReturnDuringTravel}
+[2026.12.27-12.33.27:673][444]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 42 tests performed.
+
+[LAN-review-client2]
+52/52 success
+[2026.12.27-12.31.48:389][221]LogTemp: Display: RealmLAN action=4 success=0 rooms=0 地图加载失败，请检查地图后重新建房
+[2026.12.27-12.31.49:906][633]LogAutomationController: Display: Test Completed. Result={Success} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-12.32.35:275][845]LogAutomationController: Display: Test Completed. Result={Success} Name={ReturnDuringTravel} Path={GardenOfRealms.Session.ReturnDuringTravel}
+[2026.12.27-12.32.38:527][370]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 52 tests performed.
+
+[L07-fast]
+[2026.12.27-12.13.38:589][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.13.43:124][372]LogNet: PktLag set to 400
+[2026.12.27-12.13.43:154][373]LogPython: GARDEN PIE early return, guest ready=False
+[2026.12.27-12.13.43:155][373]LogWorld: SeamlessTravel to: /Game/Maps/L_Boot
+[2026.12.27-12.13.43:556][381]LogPython: GARDEN PIE guest received report after immediate R
+[2026.12.27-12.13.43:745][400]LogWorld: SeamlessTravel to: /Game/Maps/L_Boot
+[2026.12.27-12.13.44:560][439]LogPython: GARDEN PIE returned with choices, no ready flags
+assert guest.is_seat_ready(0)
+AssertionError
+
+[LAN-review-pie]
+[2026.12.27-12.22.37:918][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.22.42:250][383]LogNet: PktLag set to 400
+[2026.12.27-12.22.42:280][384]LogPython: GARDEN PIE early return, guest ready=False
+[2026.12.27-12.22.42:698][402]LogPython: GARDEN PIE guest received report after immediate R
+[2026.12.27-12.22.42:712][404]LogWorld: SeamlessTravel to: /Game/Maps/L_Boot
+[2026.12.27-12.22.43:120][415]LogWorld: SeamlessTravel to: /Game/Maps/L_Boot
+[2026.12.27-12.22.44:011][460]LogPython: GARDEN PIE returned with choices, no ready flags
+[2026.12.27-12.22.44:011][460]LogNet: PktLag set to 0
+[2026.12.27-12.22.48:557][718]LogPython: GARDEN PIE passed, fresh five-seat rematch with both clients and 15 units
+
+[LAN-review-retry]
+[2026.12.27-12.23.21:919][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.23.22:485][178]LogWorld: SeamlessTravel to: /Game/Maps/L_Boot
+[2026.12.27-12.23.22:489][178]LogWorld: SeamlessTravel to: /Game/Maps/L_Boot
+[2026.12.27-12.23.22:895][191]LogPython: GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready
+[2026.12.27-12.23.22:895][191]LogPython: GARDEN PIE two lobby panels and failure notices
+[2026.12.27-12.23.26:787][543]LogPython: GARDEN PIE passed, countdown [{0, 1, 2, 3}, {0, 1, 2, 3}] server units 15
+
+[LAN-review-package]
+LogInit: Display: Success - 0 error(s), 0 warning(s)
+BUILD SUCCESSFUL
+AutomationTool exiting with ExitCode=0 (Success)
+
+[LAN-review-duo-host]
+[2026.12.27-12.37.52:007][320]LogTemp: Display: BattlePeer started seat=0 own=5 wallet=2000 visible=6 alive=2
+[2026.12.27-12.37.52:094][324]LogTemp: Display: BattlePeer order seat=1 seq=1 result=0
+[2026.12.27-12.37.52:760][354]LogTemp: Display: BattlePeer order seat=1 seq=2 result=5
+[2026.12.27-12.37.54:672][440]LogTemp: Display: BattlePeer order seat=1 seq=3 result=3
+[2026.12.27-12.37.54:672][440]LogTemp: Display: BattlePeer order seat=1 seq=3 result=2
+[2026.12.27-12.37.56:452][520]LogTemp: Display: BattlePeer contact enemy=11 visible=10 wallet=2008
+[2026.12.27-12.37.57:896][582]LogTemp: Display: BattlePeer hidden enemy=11 visible=8 wallet=2010
+[2026.12.27-12.37.58:168][591]LogTemp: Display: BattlePeer order seat=1 seq=4 result=0
+[2026.12.27-12.38.02:903][804]LogTemp: Display: BattlePeer passed seat=0
+
+[LAN-review-duo-client]
+[2026.12.27-12.37.52:064][182]LogTemp: Display: BattlePeer started seat=1 own=11 wallet=2000 visible=6 alive=2
+[2026.12.27-12.37.52:730][212]LogTemp: Display: BattlePeer private production=EMR_U01 wallet=1989
+[2026.12.27-12.37.53:088][224]LogTemp: Display: BattlePeer rejected occupied core, preview retained
+[2026.12.27-12.37.54:643][294]LogTemp: Display: BattlePeer contact enemy=5 visible=7 wallet=1959
+[2026.12.27-12.37.57:118][401]LogTemp: Display: BattlePeer hidden enemy=5 visible=6 wallet=1920
+[2026.12.27-12.37.58:695][468]LogTemp: Display: BattlePeer passed seat=1
+
+[LAN-review-client | test process stopped after PlayAndRestart stalled with recovery browser open]
+32 completed before interruption
+[2026.12.27-12.26.53:137][204]LogLoad: LoadMap: /Game/Maps/L_Boot?closed
+[2026.12.27-12.27.09:701][100]LogAutomationController: Display: Test Started. Name={PlayAndRestart} Path={GardenOfRealms.Match.PlayAndRestart}
+
+[LAN-review-client2 | after re-hosting and leaving]
+[2026.12.27-12.32.25:010][354]LogAutomationController: Display: Test Completed. Result={Success} Name={PlayAndRestart} Path={GardenOfRealms.Match.PlayAndRestart}
+
+[5 processes | 100 ms + 2% loss | 105 accepted seq=1 orders | 105 reports | 105 returns]
+round,winner,step,revision
+1,4,9,22
+2,4,9,29
+3,4,9,36
+4,4,9,43
+5,4,9,50
+6,4,9,57
+7,4,9,64
+8,4,9,71
+9,4,9,78
+10,4,9,85
+11,4,14,92
+12,4,9,99
+13,4,9,106
+14,4,9,113
+15,4,9,120
+16,4,9,127
+17,4,14,134
+18,4,10,141
+19,4,14,148
+20,4,10,155
+21,4,10,162

@@ -93,6 +93,7 @@ FReply URealmLobby::Back()
 	}
 	else if (Menu.IsValid())
 	{
+		Service->DismissRetry();
 		Service->Completed.RemoveAll(this);
 		Controller->Refresh.RemoveAll(this);
 		Menu->CloseSetup();

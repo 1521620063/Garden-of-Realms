@@ -29,6 +29,7 @@ public:
 	void ResolveStep(int64 Step);
 	void AbortBattle();
 	bool ReturnAfterResult();
+	void ConfirmResult(uint32 Round, uint8 Seat);
 	bool IsAborting() const { return bAborting; }
 	struct FRealmSeatView BuildSeatView(uint8 SeatId) const;
 	void PublishViews(int64 Step);
@@ -41,6 +42,11 @@ private:
 	void OpenLobby(int32 Count);
 	class URealmLayout* BayLayout(int32 Count) const;
 	void CheckLoading();
+	void CheckReturn();
+	bool BeginReturn(bool bFailure);
+	TSet<uint8> WaitingForResults;
+	double ReturnDeadline = 0.;
+	FTimerHandle ReturnTimer;
 	void StartStrategy(const FRealmSeat& Seat, const URealmLayout& Layout);
 	TSet<uint8> Disconnected;
 	bool bAborting = false;

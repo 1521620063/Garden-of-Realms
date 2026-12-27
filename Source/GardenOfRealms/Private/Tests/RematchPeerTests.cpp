@@ -88,7 +88,7 @@ void RunRematchPeer(const TArray<FString>& Args, UWorld* World)
 				{
 					return true;
 				}
-				if (Phase == 4)
+				if (Phase == 4 || Phase == 5)
 				{
 					if (Room->Seat() != Seat || Room->IsSeatReady(Seat) || Room->Notice().Contains(TEXT("失败")))
 					{
@@ -190,7 +190,7 @@ void RunRematchPeer(const TArray<FString>& Args, UWorld* World)
 					}
 				}
 				FinishFixture(Level);
-				Next = Now + .3;
+				Next = Now + .05;
 				return true;
 			}
 			if (Phase == 3 && State->IsFinished() && PC->HasResult())
@@ -202,7 +202,7 @@ void RunRematchPeer(const TArray<FString>& Args, UWorld* World)
 				++Played;
 				UE_LOG(LogTemp, Display, TEXT("RematchPeer round=%d seat=%d winner=%d step=%lld"), Played, Seat, State->Winner(), State->Step());
 				Phase = 4;
-				Next = Now + .85;
+				Next = Now;
 				return true;
 			}
 			if (Phase == 4 && bHost && !PC->ReturnAfterResult())
@@ -211,7 +211,7 @@ void RunRematchPeer(const TArray<FString>& Args, UWorld* World)
 			}
 			if (Phase == 4 && bHost)
 			{
-				Next = Now + .5;
+				Phase = 5;
 			}
 			return true;
 		}), .05f);

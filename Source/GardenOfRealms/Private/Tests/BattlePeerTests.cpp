@@ -138,8 +138,32 @@ void RunBattlePeer(const TArray<FString>& Args, UWorld* World)
 			{
 				UE_LOG(LogTemp, Display, TEXT("BattlePeer private production=%s wallet=%d"), *Refinery->Jobs[0].Definition.ToString(), View.Balance);
 				Capture(TEXT("production"));
-				++Phase;
+				const auto* Core = View.Own(TEXT("EMR_B01"));
+				FVector2D Pixel;
+				if (!Core || !PC->ProjectWorldLocationToScreen(Core->Location, Pixel))
+				{
+					return true;
+				}
+				PC->ChooseBuilding(TEXT("EMR_B04"));
+				PC->ConfirmBuilding(Pixel);
+				if (PC->BlueprintId.IsNone() || !PC->GetSelectionMessage().Contains(TEXT("等待房主确认")))
+				{
+					UE_LOG(LogTemp, Error, TEXT("BattlePeer unexpected early build confirmation"));
+					FPlatformMisc::RequestExit(false);
+					return false;
+				}
+				Next = Now + .25;
+				Phase = 10;
 				return true;
+			}
+			if (Phase == 10)
+			{
+				if (PC->BlueprintId != TEXT("EMR_B04") || !PC->GetSelectionMessage().Contains(TEXT("目的地不可用")))
+				{
+					return true;
+				}
+				UE_LOG(LogTemp, Display, TEXT("BattlePeer rejected occupied core, preview retained"));
+				Phase = 4;
 			}
 			if (Phase == 4)
 			{
@@ -165,7 +189,7 @@ void RunBattlePeer(const TArray<FString>& Args, UWorld* World)
 				if (!bHost)
 				{
 					FRealmOrder Order;
-					Order.Sequence = 2;
+					Order.Sequence = 3;
 					Order.Kind = ERealmOrderKind::Stop;
 					Order.UnitIds = {Enemy};
 					PC->ServerSubmitOrder(Order);
@@ -204,9 +228,9 @@ void RunBattlePeer(const TArray<FString>& Args, UWorld* World)
 			}
 			if (Phase == 7 && !bHost)
 			{
-				// Sequence 2 was consumed by the deliberate replay. A fresh request must still work.
+				// Sequence 3 was consumed by the deliberate replay. A fresh request must still work.
 				FRealmOrder Order;
-				Order.Sequence = 3;
+				Order.Sequence = 4;
 				Order.Kind = ERealmOrderKind::Move;
 				Order.UnitIds = {Own};
 				Order.Destination = Home + FVector(0,-1200.,0);
