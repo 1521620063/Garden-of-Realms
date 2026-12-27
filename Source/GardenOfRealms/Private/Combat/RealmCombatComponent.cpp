@@ -1,6 +1,7 @@
 #include "Combat/RealmCombatComponent.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmDamage.h"
@@ -208,7 +209,9 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const int32 Damage = FRealmDamage::Resolve({Weapon.Damage, Weapon.Kind, Armor});
 	if (ScheduleImpact(Seat, Best->GetEntityId(), Damage, Step))
 	{
-		ReadyAt.Add(Id, Step + Weapon.Cooldown);
+		const auto* Civ = Production->Civilization.Get();
+		const int32 Interval = Civ && Source->IsA<ARealmBuilding>() ? Civ->Power.ShotInterval(Id, Weapon.Cooldown) : Weapon.Cooldown;
+		ReadyAt.Add(Id, Step + Interval);
 		Shots.Add({Id, Best->GetEntityId(), Step});
 	}
 }
@@ -219,6 +222,10 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 	ReadyAt.Remove(Id);
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
 	Production->LoseFacility(Id);
+	if (auto* Civ = Production->Civilization.Get())
+	{
+		Civ->Power.Remove(Id);
+	}
 	Entity->Destroy();
 }
 

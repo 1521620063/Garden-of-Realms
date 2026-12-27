@@ -336,6 +336,29 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	return FString::Printf(TEXT("%s　已选 %d　·　Ctrl + 数字编组　·　双按数字定位"), *GroupMessage, Count);
 }
 
+ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Target, bool bRepair, FVector Point)
+{
+	FRealmOrder Order;
+	Order.UnitIds = GetSelectedIds();
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.DefinitionId = Ability;
+	Order.TargetEntityId = Target;
+	Order.Sequence = NextSequence++;
+	Order.bRepair = bRepair;
+	Order.Destination = Point;
+	const auto Result = GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
+	if (Result == ERealmOrderResult::Accepted)
+	{
+		GroupMessage = Ability == TEXT("FED_A18") ? TEXT("生产线切换中") :
+			bRepair ? TEXT("已接入维修回路") : TEXT("供电目标已更新");
+	}
+	else
+	{
+		GroupMessage = TEXT("无法执行，请检查冷却和目标");
+	}
+	return Result;
+}
+
 ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove)
 {
 	using K = ERealmOrderKind;
@@ -352,6 +375,12 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		}
 		if (Target->IsA<ARealmBuilding>())
 		{
+			const auto* Facility = SelectedFacility();
+			if (Facility && Facility->GetDefinitionId() == TEXT("FED_B04"))
+			{
+				const bool bRepair = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+				return UseAbility(TEXT("FED_A16"), Target->GetEntityId(), bRepair);
+			}
 			return Issue(K::Interact, Target->GetActorLocation(), Target->GetEntityId(), bAppend);
 		}
 	}

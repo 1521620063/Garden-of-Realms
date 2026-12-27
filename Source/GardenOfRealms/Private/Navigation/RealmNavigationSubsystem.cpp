@@ -248,6 +248,8 @@ void URealmNavigationSubsystem::Step()
 		}
 	}
 	AfterMovement.Broadcast();
+	BeforeProduction.Broadcast();
+	ProductionPhase.Broadcast();
 	CombatPhase.Broadcast(++CurrentStep);
 	GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
 }

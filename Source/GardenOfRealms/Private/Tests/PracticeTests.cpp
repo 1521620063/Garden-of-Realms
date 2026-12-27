@@ -485,6 +485,78 @@ bool FRealmRecruitMapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPowerMapTest, "GardenOfRealms.Federation.PowerRange",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FRoutePower, FAutomationTestBase*, Test);
+
+bool FRoutePower::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* Production = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
+	if (!Test->TestNotNull(TEXT("Power controller"), Player) || !Test->TestNotNull(TEXT("Production"), Production))
+	{
+		return true;
+	}
+	auto Step = [Nav = World->GetSubsystem<URealmNavigationSubsystem>()](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			Nav->Step();
+		}
+	};
+	FVector2D Pixel;
+	Player->ChooseBuilding(TEXT("FED_B04"));
+	Player->ProjectWorldLocationToScreen(FRealmPlacement::Center({6,-9}), Pixel);
+	Test->TestTrue(TEXT("Place station"), Player->ConfirmBuilding(Pixel));
+	Step(365);
+	Player->ProjectWorldLocationToScreen(FRealmPlacement::FootprintCenter({6,-9}, {3,3}), Pixel);
+	Player->SelectScreen(Pixel, Pixel, false, false);
+	Player->ProjectWorldLocationToScreen(FRealmPlacement::FootprintCenter({-6,-8}, {4,3}), Pixel);
+	Test->TestTrue(TEXT("Connect barracks"), Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted);
+	Player->SelectScreen(Pixel, Pixel, false, false);
+	if (!Test->TestTrue(TEXT("Recruit rifle"), Player->OrderProduction(TEXT("FED_U03"))))
+	{
+		return true;
+	}
+	const uint32 Id = Player->SelectedFacility()->GetEntityId();
+	Step(48);
+	const auto& Jobs = Production->GetJobs(Id);
+	Test->TestTrue(TEXT("Halfway in 2.4 seconds"), Jobs.Num() == 1 && Jobs[0].Steps == 60);
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FCapturePower);
+
+bool FCapturePower::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmPowerShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
+	}
+	return true;
+}
+
+bool FRealmPowerMapTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_BuildTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FBuildRangeOrder(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckBuilt(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FRoutePower(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCapturePower());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCombatRangeTest, "GardenOfRealms.Combat.ScoutForSiege",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

@@ -44,11 +44,11 @@
 
 **接口**　`ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Order)`。`bool FRealmPowerGrid::Assign(uint32 StationId, uint32 TargetId)`。
 
-- [ ] 1. 设置测试场景。一座电站强化工厂再切至炮塔，删除电站并切换 B07 生产线。关键断言为 `TestTrue(TEXT("Basic"), BaseRate == 1.f && ActiveBoosts == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Federation.DisconnectGrid`，确认用例已注册，在实现前复现风险。电站摧毁后强化重复叠加或基础生产永久停机。
-- [ ] 3. 一个电站仅接一目标，按表强化生产、维修或防御。切换有冷却，断电恢复基础值，生产线切换保留进度。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Federation.DisconnectGrid`，确认用例通过并核对以下结果。5 秒切换停产不重复扣款，电网灯带反映实际目标，联邦能在无电时自救。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Implement federation power routing`。
+- [x] 1. 设置测试场景。一座电站强化工厂再切至炮塔，删除电站并切换 B07 生产线。关键断言为 `TestTrue(TEXT("Basic"), BaseRate == 1.f && ActiveBoosts == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Federation.DisconnectGrid`，确认用例已注册，在实现前复现风险。电站摧毁后强化重复叠加或基础生产永久停机。
+- [x] 3. 一个电站仅接一目标，按表强化生产、维修或防御。切换有冷却，断电恢复基础值，生产线切换保留进度。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Federation.DisconnectGrid`，确认用例通过并核对以下结果。5 秒切换停产不重复扣款，电网灯带反映实际目标，联邦能在无电时自救。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Implement federation power routing`。
 
 ### C02　议会元素反应
 

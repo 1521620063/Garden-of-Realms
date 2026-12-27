@@ -37,6 +37,7 @@ public:
 	ERealmOrderResult Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend, TOptional<uint8> Layer = {});
 	UFUNCTION(BlueprintCallable, Category = Navigation)
 	bool ToggleOldRoad();
+	ERealmOrderResult UseAbility(FName Ability, uint32 Target = 0, bool bRepair = false, FVector Point = FVector::ZeroVector);
 	TArray<FVector> GetWaypoints() const;
 	FName BlueprintId;
 	UFUNCTION(BlueprintCallable, Category = Construction)

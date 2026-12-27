@@ -11,6 +11,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Core/RealmGameState.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
 #include "Core/RealmPlayerState.h"
@@ -42,6 +43,7 @@ ARealmGameMode::ARealmGameMode()
 	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
 	Combat = CreateDefaultSubobject<URealmCombatComponent>(TEXT("Combat"));
 	GameStateClass = ARealmGameState::StaticClass();
+	Civilization = CreateDefaultSubobject<URealmCivilizationComponent>(TEXT("Civilization"));
 }
 
 void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -176,6 +178,7 @@ void ARealmGameMode::StartPlay()
 		Fog->Configure(Catalog, Count);
 		Fog->Advance();
 		Production->Configure(Catalog, Harvest);
+		Civilization->Configure(Harvest, Production);
 		Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
 		Nav->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
 		auto* Controller = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());

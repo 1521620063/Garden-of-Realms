@@ -12,7 +12,8 @@ enum class ERealmOrderKind : uint8
 	Guard,
 	Stop,
 	Rally,
-	Interact
+	Interact,
+	Ability
 };
 
 UENUM()
@@ -55,6 +56,9 @@ struct GARDENOFREALMS_API FRealmOrder
 
 	UPROPERTY()
 	bool bAppend = false;
+
+	UPROPERTY()
+	bool bRepair = false;
 };
 
 GARDENOFREALMS_API FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind);

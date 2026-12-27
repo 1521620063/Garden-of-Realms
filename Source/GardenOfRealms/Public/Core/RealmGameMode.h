@@ -27,6 +27,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<class URealmCombatComponent> Combat;
+	UPROPERTY()
+	TObjectPtr<class URealmCivilizationComponent> Civilization;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;

@@ -18,6 +18,7 @@ struct FRealmProductionJob
 	int32 Cost = 0;
 	int32 Duration = 0;
 	int32 Steps = 0;
+	int32 Fraction = 0;
 	int32 Paid = 0;
 	int32 Population = 0;
 	bool bReserved = false;
@@ -30,6 +31,7 @@ class GARDENOFREALMS_API URealmProductionComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
+	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats);
 	uint32 Queue(uint8 Seat, uint32 Facility, FName Definition);
 	bool Cancel(uint32 JobId);

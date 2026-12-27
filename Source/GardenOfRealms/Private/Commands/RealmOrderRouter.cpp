@@ -1,6 +1,7 @@
 #include "Commands/RealmOrderRouter.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmTypes.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
@@ -40,7 +41,17 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	}
 	// Consume a rejected sequence too. A retry must never become legal due to a visibility change.
 	LastSequence[SeatId] = Order.Sequence;
-	if (Order.Kind > K::Interact || !Order.DefinitionId.IsNone())
+	if (Order.Kind == K::Ability)
+	{
+		const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		const auto* Source = Order.UnitIds.Num() == 1 ? Registry->Find(Order.UnitIds[0]) : nullptr;
+		if (!Source || Source->GetOwnerSeat() != SeatId || !Source->IsVisibleTo(SeatId))
+		{
+			return R::InvalidSource;
+		}
+		return Civilization.IsValid() ? Civilization->ApplyOrder(Order) : R::Inactive;
+	}
+	if (Order.Kind > K::Interact || !Order.DefinitionId.IsNone() || Order.bRepair)
 	{
 		return R::InvalidKind;
 	}

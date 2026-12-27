@@ -22,6 +22,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<class URealmCombatComponent> Combat;
+	UPROPERTY()
+	TObjectPtr<class URealmCivilizationComponent> Civilization;
 
 	UPROPERTY()
 	TSubclassOf<class URealmBuildPreview> PreviewClass;

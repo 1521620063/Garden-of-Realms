@@ -5,6 +5,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Core/RealmGameState.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "UI/RealmBuildPreview.h"
 #include "UI/RealmProductionBar.h"
 #include "UObject/ConstructorHelpers.h"
@@ -261,6 +262,7 @@ ARealmPracticeMode::ARealmPracticeMode()
 	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
 	Combat = CreateDefaultSubobject<URealmCombatComponent>(TEXT("Combat"));
 	GameStateClass = ARealmGameState::StaticClass();
+	Civilization = CreateDefaultSubobject<URealmCivilizationComponent>(TEXT("Civilization"));
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	DefaultPawnClass = ARealmCameraPawn::StaticClass();
 	PlayerControllerClass = ARealmPlayerController::StaticClass();
@@ -310,6 +312,7 @@ void ARealmPracticeMode::StartPlay()
 		{
 			GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
 			Production->Configure(Data, Harvest);
+			Civilization->Configure(Harvest, Production);
 			Combat->Configure(Data, Harvest, Production, GetGameState<ARealmGameState>());
 			GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->CombatPhase.AddWeakLambda(this, [this](int64 Step)
 			{
@@ -353,6 +356,7 @@ void ARealmPracticeMode::StartPlay()
 				Part(Building, Cube, Iron, {0,0,357}, {X * .5,Y * .5,.78});
 			});
 			Production->Configure(Data, Harvest);
+			Civilization->Configure(Harvest, Production);
 			Production->OnProduced.AddWeakLambda(this, [Data](ARealmUnit* Unit)
 			{
 				auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));

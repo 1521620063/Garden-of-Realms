@@ -1,6 +1,7 @@
 #include "Buildings/RealmPlacement.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -305,7 +306,7 @@ void FRealmPlacement::UpdateRepairs()
 			It.RemoveCurrent();
 			continue;
 		}
-		if (Building->RepairLocked())
+		if (Building->RepairLocked() || (Civilization.IsValid() && Civilization->Power.IsRepairing(It.Key())))
 		{
 			It.Value() = 0;
 			continue;

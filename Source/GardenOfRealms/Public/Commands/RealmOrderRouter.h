@@ -10,6 +10,7 @@ class GARDENOFREALMS_API URealmOrderRouter : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;
 	void Start(uint8 SeatCount, double MapHalfExtent);
 	TArray<uint32> ActiveIds() const;
 	void Complete(uint32 Id);

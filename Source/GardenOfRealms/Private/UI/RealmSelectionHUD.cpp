@@ -6,6 +6,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmBuilding.h"
 #include "Combat/RealmCombatComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "Units/RealmUnit.h"
 #include "Camera/RealmCameraPawn.h"
@@ -79,6 +80,28 @@ void ARealmSelectionHUD::DrawHUD()
 	{
 		const uint8 Seat = Player->GetSeatId();
 		const auto* Entities = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		if (const auto* Civ = Mode->FindComponentByClass<URealmCivilizationComponent>())
+		{
+			for (const auto& Link : Civ->Power.Links())
+			{
+				const auto From = Fog->CuePosition(Seat, Link.Key);
+				const auto To = Fog->CuePosition(Seat, Link.Value);
+				FVector2D A, B;
+				if (From && To && Player->ProjectWorldLocationToScreen(*From + FVector(0,0,420), A)
+					&& Player->ProjectWorldLocationToScreen(*To + FVector(0,0,420), B))
+				{
+					const FLinearColor Light = Civ->Power.IsRepairing(Link.Value) ? Mint : FLinearColor(.13f,.85f,1.f);
+					DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(.01f,.1f,.16f,.8f), 6.f);
+					DrawLine(A.X, A.Y, B.X, B.Y, Light, 2.f);
+					for (int32 I = 0; I < 3; ++I)
+					{
+						const double Alpha = FMath::Frac(GetWorld()->GetTimeSeconds() * .72 + I / 3.);
+						const FVector2D P = FMath::Lerp(A, B, Alpha);
+						DrawRect(Light, P.X - 4, P.Y - 4, 8, 8);
+					}
+				}
+			}
+		}
 		for (const auto& Shot : Combat->RecentShots())
 		{
 			const auto Start = Fog->CuePosition(Seat, Shot.Source);

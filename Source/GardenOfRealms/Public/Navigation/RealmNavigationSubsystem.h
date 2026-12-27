@@ -43,6 +43,8 @@ public:
 	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;
 	DECLARE_MULTICAST_DELEGATE(FAfterMovement);
 	FAfterMovement AfterMovement;
+	FAfterMovement BeforeProduction;
+	FAfterMovement ProductionPhase;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FCombatPhase, int64);
 	FCombatPhase CombatPhase;
 	void Freeze() { bFrozen = true; }

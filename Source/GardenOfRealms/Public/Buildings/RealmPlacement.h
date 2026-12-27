@@ -35,6 +35,7 @@ struct GARDENOFREALMS_API FRealmPlacement
 	bool ToggleRepair(uint8 Seat, uint32 Id);
 	void AdvanceOneStep();
 	const FRealmConstruction* Current(uint8 Seat) const { return Pending.Find(Seat); }
+	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;
 	void LoseSeat(uint8 Seat) { Pending.Remove(Seat); }
 	void EndMatch() { Pending.Reset(); Repairs.Reset(); bClosed = true; }
 	void BlockSurface(FIntPoint Cell) { Blocked.Add(Cell); }

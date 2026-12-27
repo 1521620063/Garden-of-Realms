@@ -4,6 +4,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -34,6 +35,10 @@ bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
 	}
 	const uint8 Seat = Building->GetOwnerSeat();
 	const int32 Age = Production->Age(Seat);
+	if (Id == TEXT("FED_A18"))
+	{
+		return Production->Civilization.IsValid() && !Production->Civilization->Power.Switching(Building->GetEntityId());
+	}
 	if (const auto* Unit = Catalog->GetCatalog().GetUnits().Find(Id))
 	{
 		return Unit->Tier <= Age;
@@ -58,6 +63,36 @@ FString URealmProductionBar::Status() const
 	const uint8 Seat = Building->GetOwnerSeat();
 	FString Info = FString::Printf(TEXT("%s　时代 %d\n人口 %d + %d / %d"), Spec ? *Spec->NameZh : TEXT(""),
 		Production->Age(Seat), Production->Population(Seat), Production->Reserved(Seat), Production->Capacity(Seat));
+	if (const auto* Civ = Production->Civilization.Get())
+	{
+		const auto& Grid = Civ->Power;
+		const uint32 Facility = Building->GetEntityId();
+		if (Building->GetDefinitionId() == TEXT("FED_B04"))
+		{
+			const auto* Target = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Grid.Links().FindRef(Facility));
+			const auto* Item = Target ? Data.GetBuildings().Find(Target->GetDefinitionId()) : nullptr;
+			Info += Item ? FString::Printf(TEXT("\n%s · %s"), Grid.IsRepairing(Target->GetEntityId()) ? TEXT("维修") : TEXT("供电"), *Item->NameZh)
+				: TEXT("\n未接入回路");
+			const int32 Steps = Grid.Cooldown(Facility);
+			if (Steps)
+			{
+				Info += FString::Printf(TEXT("\n调度冷却 %.1f 秒"), Steps * .05);
+			}
+			return Info + TEXT("\n\n右键生产设施或炮塔供电\nCtrl + 右键维修受损建筑");
+		}
+		if (Building->GetDefinitionId() == TEXT("FED_B07"))
+		{
+			Info += Grid.IsHeavy(Facility) ? TEXT("\n重装线 · 炮车与无人机 +10%") : TEXT("\n常规线 · 战车与护卫车 +10%");
+			if (const int32 Time = Grid.Switching(Facility))
+			{
+				Info += FString::Printf(TEXT("\n切换停产 %.1f 秒"), Time * .05);
+			}
+		}
+		if (Grid.Rate(Facility) > 1.f)
+		{
+			Info += TEXT("\n已供电 · 生产速率 +25%");
+		}
+	}
 	const auto& Jobs = Production->GetJobs(Building->GetEntityId());
 	if (Jobs.IsEmpty())
 	{
@@ -110,7 +145,14 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			{
 				if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 				{
-					Id.IsNone() ? Player->CancelProduction() : Player->OrderProduction(Id);
+					if (Id == TEXT("FED_A18"))
+					{
+						Player->UseAbility(Id);
+					}
+					else
+					{
+						Id.IsNone() ? Player->CancelProduction() : Player->OrderProduction(Id);
+					}
 				}
 				return FReply::Handled();
 			})
@@ -140,6 +182,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			const auto& Tech = Data.GetTechnologies().FindChecked(FName(*FString::Printf(TEXT("FED_T%02d"), I)));
 			Add(Tech.LabId, Tech.Id, Title(Tech));
 		}
+		Add(TEXT("FED_B07"), TEXT("FED_A18"), TEXT("切换生产线"));
 		Add(NAME_None, NAME_None, TEXT("取消首项并退款"));
 	}
 	return SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
@@ -153,7 +196,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				{
 					const FName Id = Building->GetDefinitionId();
 					if (Id == TEXT("FED_B01") || Id == TEXT("FED_B02") || Id == TEXT("FED_B03")
-						|| Id == TEXT("FED_B06") || Id == TEXT("FED_B07"))
+						|| Id == TEXT("FED_B04") || Id == TEXT("FED_B06") || Id == TEXT("FED_B07"))
 					{
 						return EVisibility::Visible;
 					}

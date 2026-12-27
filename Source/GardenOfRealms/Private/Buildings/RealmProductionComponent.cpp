@@ -1,6 +1,7 @@
 #include "Buildings/RealmProductionComponent.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Buildings/RealmPlacement.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
@@ -25,7 +26,7 @@ void URealmProductionComponent::Configure(const URealmCatalogAsset* Data, URealm
 			Research.Add(Seat);
 		}
 	}
-	GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AfterMovement.AddUObject(this, &URealmProductionComponent::AdvanceOneStep);
+	GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->ProductionPhase.AddUObject(this, &URealmProductionComponent::AdvanceOneStep);
 }
 
 int32 URealmProductionComponent::Capacity(uint8 Seat) const
@@ -258,6 +259,11 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 		Lines.Remove(FacilityId);
 		return;
 	}
+	const int32 Rate = Civilization.IsValid() ? Civilization->Power.ProductionRate(FacilityId, Job.Definition) : 1000;
+	if (Rate == 0)
+	{
+		return;
+	}
 	if (Job.Population && !Job.bReserved)
 	{
 		if (Population(Job.Seat) + Reserved(Job.Seat) + Job.Population > Capacity(Job.Seat))
@@ -268,14 +274,17 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 	}
 	if (Job.Steps < Job.Duration)
 	{
-		const int32 Due = int64(Job.Cost) * (Job.Steps + 1) / Job.Duration;
+		const int32 Work = Job.Fraction + Rate;
+		const int32 Next = FMath::Min(Job.Duration, Job.Steps + Work / 1000);
+		const int32 Due = int64(Job.Cost) * Next / Job.Duration;
 		Job.bNeedsFunds = !Harvest->GetEconomy(Job.Seat)->Spend(Due - Job.Paid);
 		if (Job.bNeedsFunds)
 		{
 			return;
 		}
 		Job.Paid = Due;
-		++Job.Steps;
+		Job.Fraction = Work % 1000;
+		Job.Steps = Next;
 	}
 	if (Job.Steps < Job.Duration)
 	{
