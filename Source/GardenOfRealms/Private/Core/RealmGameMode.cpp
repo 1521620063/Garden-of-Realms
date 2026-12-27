@@ -3,6 +3,8 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmLayout.h"
 #include "Core/RealmBlockout.h"
+#include "Buildings/RealmBuilding.h"
+#include "Units/RealmUnit.h"
 #include "Practice/RealmPracticeBar.h"
 #include "UI/RealmBuildPreview.h"
 #include "UI/RealmProductionBar.h"
@@ -55,6 +57,7 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	Catalog = URealmCatalogAsset::LoadValidated(Errors);
 	if (URealmMatchTravel* Travel = GetGameInstance()->GetSubsystem<URealmMatchTravel>())
 	{
+		bWorkshopPreview = Travel->IsWorkshopPreview();
 		Match = Travel->Consume(Level, Catalog != nullptr);
 	}
 	if (!Match)
@@ -152,10 +155,27 @@ void ARealmGameMode::StartPlay()
 				Local = nullptr;
 			}
 		}
+#if !UE_BUILD_SHIPPING
+		if (Layout && bWorkshopPreview)
+		{
+			const FVector Start = Layout->Starts[0];
+			auto* Site = GetWorld()->SpawnActor<ARealmBuilding>(Start + FVector(1700,1100,0), FRotator::ZeroRotator);
+			Site->Initialize(0, TEXT("EMR_B03"));
+			auto* Beast = GetWorld()->SpawnActor<ARealmUnit>(Start + FVector(2400,1100,0), FRotator::ZeroRotator);
+			Beast->Initialize(0, TEXT("EMR_U09"));
+		}
+#endif
 		auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
 		Construction->Start(Catalog, Harvest, Boundary);
 		if (Layout)
 		{
+			for (int32 Index = 0; Index < Count && Index < Layout->Expansions.Num(); ++Index)
+			{
+				const FVector Direction = (Layout->Expansions[Index] - Layout->Starts[Index]).GetSafeNormal2D();
+				const FVector Center = Layout->Starts[Index] + Direction * 6600.;
+				Civilization->AddWoodland(Center, Direction);
+				FRealmBlockout::Woodland(GetWorld(), Center, Direction);
+			}
 			for (const FVector& Location : Layout->Expansions)
 			{
 				Harvest->AddDeposit(Location, 9000, MAX_uint8);

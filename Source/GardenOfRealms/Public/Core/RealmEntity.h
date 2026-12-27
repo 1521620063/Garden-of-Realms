@@ -46,6 +46,7 @@ private:
 	friend class ARealmEntity;
 	friend class URealmFogOfWarSubsystem;
 	friend class URealmProductionComponent;
+	friend struct FRealmMobileWorkshop;
 	uint32 NextId = 1;
 	TMap<uint32, TWeakObjectPtr<ARealmEntity>> Entities;
 };

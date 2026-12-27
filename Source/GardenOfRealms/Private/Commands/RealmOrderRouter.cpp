@@ -65,6 +65,7 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	{
 		const ARealmEntity* Source = Registry->Find(Id);
 		if (!Source || Source->GetOwnerSeat() != SeatId || !Source->IsVisibleTo(SeatId)
+			|| (Civilization.IsValid() && Civilization->Workshops.Busy(Id))
 			|| (Order.Kind == K::Rally ? !Source->IsA<ARealmBuilding>() : !Source->IsA<ARealmUnit>()))
 		{
 			return R::InvalidSource;

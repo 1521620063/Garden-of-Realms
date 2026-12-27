@@ -99,7 +99,8 @@ uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Defin
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto* Producer = Cast<ARealmBuilding>(Registry->Find(Facility));
 	const auto* State = Research.Find(Seat);
-	if (bClosed || !State || !NextId || !Producer || Producer->GetOwnerSeat() != Seat || !Registry->Find(Harvest->GetCore(Seat)))
+	if ((Civilization.IsValid() && Civilization->Workshops.Paused(Facility))
+		|| bClosed || !State || !NextId || !Producer || Producer->GetOwnerSeat() != Seat || !Registry->Find(Harvest->GetCore(Seat)))
 	{
 		return 0;
 	}
@@ -187,6 +188,10 @@ bool URealmProductionComponent::Cancel(uint32 JobId)
 		{
 			continue;
 		}
+		if (Civilization.IsValid() && Civilization->Workshops.Paused(It.Key()))
+		{
+			return false;
+		}
 		const auto Job = Line[Index];
 		if (!Registry->Find(It.Key()) || !Registry->Find(Harvest->GetCore(Job.Seat)))
 		{
@@ -250,6 +255,10 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 
 void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 {
+	if (Civilization.IsValid() && Civilization->Workshops.Paused(FacilityId))
+	{
+		return;
+	}
 	auto& Line = Lines.FindChecked(FacilityId);
 	auto& Job = Line[0];
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();

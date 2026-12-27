@@ -42,5 +42,6 @@ private:
 	UPROPERTY()
 	TSubclassOf<class URealmProductionBar> ProductionClass;
 	bool bEntry = false;
+	bool bWorkshopPreview = false;
 	TOptional<FRealmMatchConfig> Match;
 };

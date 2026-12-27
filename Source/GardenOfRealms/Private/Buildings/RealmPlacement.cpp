@@ -99,6 +99,11 @@ void FRealmPlacement::SetTier(uint8 Seat, int32 Age)
 
 ERealmPlacementResult FRealmPlacement::Check(uint8 Seat, FName Id, FIntPoint Cell) const
 {
+	return CheckSite(Seat, Id, Cell, false);
+}
+
+ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint Cell, bool bDeploy) const
+{
 	using R = ERealmPlacementResult;
 	if (!World.IsValid() || !Catalog.IsValid() || !Harvest.IsValid() || !Harvest->GetEconomy(Seat))
 	{
@@ -188,7 +193,7 @@ ERealmPlacementResult FRealmPlacement::Check(uint8 Seat, FName Id, FIntPoint Cel
 			for (int32 Y : {-1, 1})
 			{
 				const FVector Corner = P + FVector(X * Pitch * .5, Y * Pitch * .5, 0.);
-				if (!bForward && !Inside(Core->GetActorLocation(), Corner, 3600.)
+				if (!bForward && !bDeploy && !Inside(Core->GetActorLocation(), Corner, 3600.)
 					&& !Outposts.ContainsByPredicate([&](FVector Hub) { return Inside(Hub, Corner, 2400.); }))
 				{
 					return R::OutOfRange;
@@ -239,7 +244,7 @@ ERealmPlacementResult FRealmPlacement::Check(uint8 Seat, FName Id, FIntPoint Cel
 	}
 	for (const auto& Pair : Pending)
 	{
-		if (Pair.Key != Seat)
+		if (bDeploy || Pair.Key != Seat)
 		{
 			const auto OtherGrid = Data.GetBuildings().FindChecked(Pair.Value.Definition).Grid;
 			if (Overlap(Site, Grid, FootprintCenter(Pair.Value.Cell, OtherGrid), FVector2D(OtherGrid) * (Pitch * .5)))

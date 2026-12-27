@@ -92,11 +92,11 @@
 
 **接口**　`bool FRealmMobileWorkshop::Pack(uint32 BeastId, uint32 WorkshopId)`、`bool Deploy(FIntPoint Cell)`。
 
-- [ ] 1. 设置测试场景。半完成队列、巨兽 U09、一座 B03、非法落点、移动中阵亡和装载 B01 请求。关键断言为 `TestTrue(TEXT("Paused"), Paid == Before && Spawned == 0 && !bCorePacked)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Emerald.MoveWorkshop`，确认用例已注册，在实现前复现风险。迁营时生产继续、工坊复制、已付金额消失或固定核心可装载。
-- [ ] 3. 仅可装载一座同席位 B03。装载与展开各 6 秒。暂停队列、保留付款和人口，拒绝无空间落点，运输阵亡统一结清，允许重造巨兽。
+- [x] 1. 设置测试场景。半完成队列、巨兽 U09、一座 B03、非法落点、移动中阵亡和装载 B01 请求。关键断言为 `TestTrue(TEXT("Paused"), Paid == Before && Spawned == 0 && !bCorePacked)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Emerald.MoveWorkshop`，确认用例已注册，在实现前复现风险。迁营时生产继续、工坊复制、已付金额消失或固定核心可装载。
+- [x] 3. 仅可装载一座同席位 B03。装载与展开各 6 秒。暂停队列、保留付款和人口，拒绝无空间落点，运输阵亡统一结清，允许重造巨兽。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Emerald.MoveWorkshop`，确认用例通过并核对以下结果。换矿后续造一次、巨兽销毁释放在造预留，U01 和 U12 能使用每图林地。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Move one emerald workshop safely`。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Move one emerald workshop safely`。
 
 ### C05　帝国回收和重塑
 

@@ -48,6 +48,8 @@ struct GARDENOFREALMS_API FRealmPlacement
 	FOnBuilt OnBuilt;
 
 private:
+	friend struct FRealmMobileWorkshop;
+	ERealmPlacementResult CheckSite(uint8 Seat, FName Id, FIntPoint Cell, bool bDeploy) const;
 	TWeakObjectPtr<UWorld> World;
 	TWeakObjectPtr<const URealmCatalogAsset> Catalog;
 	TWeakObjectPtr<URealmHarvestComponent> Harvest;

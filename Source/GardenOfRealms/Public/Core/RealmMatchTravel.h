@@ -12,10 +12,12 @@ class GARDENOFREALMS_API URealmMatchTravel : public UGameInstanceSubsystem
 
 public:
 	UFUNCTION(BlueprintCallable, Category = Match)
-	bool LaunchBayPreview(int32 Count);
-	void Prepare(const FRealmMatchConfig& Config) { Pending = Config; }
+	bool LaunchBayPreview(int32 Count, bool bWorkshop = false);
+	bool IsWorkshopPreview() const { return bWorkshopPreview; }
+	void Prepare(const FRealmMatchConfig& Config) { Pending = Config; bWorkshopPreview = false; }
 	TOptional<FRealmMatchConfig> Consume(const FString& LevelName, bool bCatalogValid);
 
 private:
+	bool bWorkshopPreview = false;
 	TOptional<FRealmMatchConfig> Pending;
 };

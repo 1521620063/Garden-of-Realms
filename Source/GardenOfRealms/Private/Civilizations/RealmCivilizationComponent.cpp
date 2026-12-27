@@ -8,11 +8,15 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Units/RealmUnit.h"
 
 URealmCivilizationComponent::URealmCivilizationComponent()
 {
 	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Profile(TEXT("/Game/Civilizations/Federation/DA_FED.DA_FED"));
 	Federation = Profile.Object;
+	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Court(TEXT("/Game/Civilizations/Emerald/DA_EMR.DA_EMR"));
+	Emerald = Court.Object;
 }
 
 void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URealmProductionComponent* Lines)
@@ -22,7 +26,18 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 		return;
 	}
 	bConfigured = true;
+	Production = Lines;
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		for (uint32 Id : Registry->VisibleIds(Seat))
+		{
+			WatchHunter(Cast<ARealmUnit>(Registry->Find(Id)));
+		}
+	}
+	Lines->OnProduced.AddUObject(this, &URealmCivilizationComponent::WatchHunter);
 	Power.Configure(Economy, Lines);
+	Workshops.Configure(Economy, Lines);
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization = this;
 	GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->BeforeProduction.AddUObject(this, &URealmCivilizationComponent::AdvanceOneStep);
 	Lines->Civilization = this;
@@ -32,6 +47,81 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 void URealmCivilizationComponent::AdvanceOneStep()
 {
 	Power.AdvanceOneStep();
+	Workshops.AdvanceOneStep();
+	UpdateAmbushes();
+}
+
+void URealmCivilizationComponent::AddWoodland(FVector Center, FVector Direction)
+{
+	if (!Direction.IsNearlyZero() && !Center.ContainsNaN() && !Direction.ContainsNaN())
+	{
+		Woods.Add({Center, Direction.GetSafeNormal2D()});
+	}
+}
+
+double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
+{
+	if (Workshops.Find(Unit.GetEntityId()))
+	{
+		return .8;
+	}
+	if (Unit.GetDefinitionId() == TEXT("EMR_U01"))
+	{
+		for (const auto& Zone : Woods)
+		{
+			const FVector D = Unit.GetActorLocation() - Zone.Center;
+			if (FMath::Abs(D.Z) < 1. && FMath::Abs(D | Zone.Direction) <= 2000.
+				&& FMath::Abs((D ^ Zone.Direction).Z) <= 400.)
+			{
+				return Production->HasTechnology(Unit.GetOwnerSeat(), TEXT("EMR_T01")) ? 1.25 : 1.15;
+			}
+		}
+	}
+	return 1.;
+}
+
+void URealmCivilizationComponent::WatchHunter(ARealmUnit* Unit)
+{
+	if (Unit && Unit->GetDefinitionId() == TEXT("EMR_U12"))
+	{
+		Hunters.Add(Unit->GetEntityId(), FAmbush{Unit->GetActorLocation()});
+	}
+}
+
+void URealmCivilizationComponent::OnFire(uint32 Id)
+{
+	if (auto* Hunter = Hunters.Find(Id))
+	{
+		Hunter->Cooldown = 160;
+		Hunter->Still = 0;
+		GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->SetConcealed(Id, false);
+	}
+}
+
+void URealmCivilizationComponent::UpdateAmbushes()
+{
+	auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (auto It = Hunters.CreateIterator(); It; ++It)
+	{
+		const auto* Unit = Registry->Find(It.Key());
+		if (!Unit)
+		{
+			Fog->SetConcealed(It.Key(), false);
+			It.RemoveCurrent();
+			continue;
+		}
+		auto& Hunter = It.Value();
+		const FVector Point = Unit->GetActorLocation();
+		const bool bStill = Point.Equals(Hunter.Previous, .01) && Woods.ContainsByPredicate([Point](const FWoodland& Zone)
+		{
+			return FMath::Abs(Point.Z - Zone.Center.Z) < 1. && FVector::DistSquared2D(Point, Zone.Center) <= FMath::Square(750.);
+		});
+		Hunter.Previous = Point;
+		Hunter.Cooldown = FMath::Max(0, Hunter.Cooldown - 1);
+		Hunter.Still = bStill ? FMath::Min(60, Hunter.Still + 1) : 0;
+		Fog->SetConcealed(It.Key(), Hunter.Still == 60 && Hunter.Cooldown == 0);
+	}
 }
 
 ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Order)
@@ -43,6 +133,20 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	}
 	const uint32 Id = Order.UnitIds[0];
 	const auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	if (Source && Emerald && Emerald->Orders.Contains(Order.DefinitionId) && Order.DefinitionId == TEXT("EMR_A09")
+		&& !Order.bRepair && Order.RoadLayer == 0)
+	{
+		if (Order.TargetEntityId)
+		{
+			return Workshops.Pack(Id, Order.TargetEntityId) ? R::Accepted : R::InvalidTarget;
+		}
+		if (Order.Destination.ContainsNaN() || !FMath::IsNearlyZero(Order.Destination.Z, .01)
+			|| FVector::DistSquared2D(Source->GetActorLocation(), Order.Destination) > FMath::Square(1200.))
+		{
+			return R::InvalidDestination;
+		}
+		return Workshops.Deploy(Id, FRealmPlacement::Snap(Order.Destination)) ? R::Accepted : R::InvalidDestination;
+	}
 	if (!Source || !Federation || !Federation->Orders.Contains(Order.DefinitionId))
 	{
 		return R::InvalidSource;

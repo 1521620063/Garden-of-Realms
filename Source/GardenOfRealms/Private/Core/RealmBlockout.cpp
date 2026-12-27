@@ -22,6 +22,42 @@ void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URe
 	Production->OnProduced.AddWeakLambda(Production, [Data](ARealmUnit* Recruit) { Dress(Recruit, Data); });
 }
 
+void FRealmBlockout::Woodland(UWorld* World, FVector Center, FVector Direction)
+{
+	auto* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	auto* Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	auto* Moss = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Moss.MI_Moss"));
+	auto* Fern = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Fern.MI_Fern"));
+	auto* Jade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Jade.MI_Jade"));
+	auto* Grove = World->SpawnActor<AActor>();
+	auto* Root = NewObject<USceneComponent>(Grove);
+	Grove->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Grove->SetActorLocationAndRotation(Center, Direction.Rotation());
+	auto Part = [Grove](UStaticMesh* Shape, UMaterialInterface* Color, FVector Offset, FVector Scale)
+	{
+		auto* Mesh = NewObject<UStaticMeshComponent>(Grove);
+		Mesh->SetupAttachment(Grove->GetRootComponent());
+		Mesh->SetStaticMesh(Shape);
+		Mesh->SetMaterial(0, Color);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetRelativeLocation(Offset);
+		Mesh->SetRelativeScale3D(Scale);
+		Mesh->RegisterComponent();
+	};
+	Part(Box, Moss, {0,0,4}, {40.,8.,.05});
+	Part(Round, Fern, {0,0,8}, {15.,15.,.05});
+	for (int32 Side : {-1,1})
+	{
+		for (int32 I = -4; I <= 4; ++I)
+		{
+			const double Height = I % 2 ? 3.2 : 4.2;
+			Part(Cone, I % 2 ? Fern : Jade, {I * 475., Side * (I == 0 ? 735. : 470.), Height * 50.}, {2.8,2.8,Height});
+		}
+	}
+}
+
 void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 {
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -89,6 +125,25 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			Part(Round, Color, {0,0,75}, {1.1,1.1,1.5});
 			Part(bCourt ? Cone : Round, Ivory, {0,0,178}, {1.1,1.1,.65});
 			Part(Box, Iron, {43,53,107}, {.29,1.46,.29});
+			return;
+		}
+		if (Id == TEXT("EMR_U09"))
+		{
+			for (double X : {-87.,87.})
+			{
+				for (double Y : {-121.,121.})
+				{
+					Part(Round, Iron, {X,Y,71}, {.82,.82,1.42});
+				}
+			}
+			Part(Round, Jade, {0,0,178}, {3.2,4.2,1.7});
+			Part(Box, Color, {0,0,263}, {3.65,3.8,.46});
+			Part(Round, Jade, {0,203,186}, {1.9,1.8,1.45});
+			for (double X : {-61.,61.})
+			{
+				Part(Cone, Ivory, {X,255,259}, {.51,.51,1.63});
+			}
+			Part(Cone, Gold, {0,0,318}, {2.8,3.2,.75});
 			return;
 		}
 		const bool bWorker = URealmHarvestComponent::CanHarvest(Id);

@@ -169,18 +169,27 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			return FString::Printf(TEXT("%s　%d　%d 秒"), *Item.NameZh, Item.Cost, Item.Seconds);
 		};
-		// The base practice range offers the first skirmish roster.
+		const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+		const FString Code = Player ? Player->CivilizationCode() : FString();
+		auto Definition = [&Code](const TCHAR* Type, int32 Index)
+		{
+			return FName(*FString::Printf(TEXT("%s_%s%02d"), *Code, Type, Index));
+		};
 		for (int32 I = 1; I <= 9; ++I)
 		{
-			const auto& Unit = Data.GetUnits().FindChecked(FName(*FString::Printf(TEXT("FED_U%02d"), I)));
-			Add(Unit.ProducerId, Unit.Id, Title(Unit));
+			if (const auto* Unit = Data.GetUnits().Find(Definition(TEXT("U"), I)))
+			{
+				Add(Unit->ProducerId, Unit->Id, Title(*Unit));
+			}
 		}
-		Add(TEXT("FED_B06"), TEXT("Age2"), TEXT("第二时代　900　60 秒"));
-		Add(TEXT("FED_B06"), TEXT("Age3"), TEXT("第三时代　1800　90 秒\n需建成模块工厂"));
+		Add(Definition(TEXT("B"), 6), TEXT("Age2"), TEXT("第二时代　900　60 秒"));
+		Add(Definition(TEXT("B"), 6), TEXT("Age3"), TEXT("第三时代　1800　90 秒\n需建成重型生产设施"));
 		for (int32 I = 1; I <= 12; ++I)
 		{
-			const auto& Tech = Data.GetTechnologies().FindChecked(FName(*FString::Printf(TEXT("FED_T%02d"), I)));
-			Add(Tech.LabId, Tech.Id, Title(Tech));
+			if (const auto* Tech = Data.GetTechnologies().Find(Definition(TEXT("T"), I)))
+			{
+				Add(Tech->LabId, Tech->Id, Title(*Tech));
+			}
 		}
 		Add(TEXT("FED_B07"), TEXT("FED_A18"), TEXT("切换生产线"));
 		Add(NAME_None, NAME_None, TEXT("取消首项并退款"));
@@ -194,9 +203,9 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				const auto* Building = Selected();
 				if (Building)
 				{
-					const FName Id = Building->GetDefinitionId();
-					if (Id == TEXT("FED_B01") || Id == TEXT("FED_B02") || Id == TEXT("FED_B03")
-						|| Id == TEXT("FED_B04") || Id == TEXT("FED_B06") || Id == TEXT("FED_B07"))
+					const FString Id = Building->GetDefinitionId().ToString();
+					if (Id.EndsWith(TEXT("_B01")) || Id.EndsWith(TEXT("_B02")) || Id.EndsWith(TEXT("_B03"))
+						|| Id == TEXT("FED_B04") || Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07")))
 					{
 						return EVisibility::Visible;
 					}

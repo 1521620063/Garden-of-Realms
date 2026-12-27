@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Civilizations/RealmPowerGrid.h"
+#include "Civilizations/RealmMobileWorkshop.h"
 #include "Commands/RealmOrder.h"
 #include "Components/ActorComponent.h"
 #include "RealmCivilizationComponent.generated.h"
@@ -19,10 +20,32 @@ public:
 	void Configure(URealmHarvestComponent* Economy, URealmProductionComponent* Lines);
 	void AdvanceOneStep();
 	ERealmOrderResult ApplyOrder(const FRealmOrder& Order);
+	void AddWoodland(FVector Center, FVector Direction);
+	double MovementRate(const class ARealmEntity& Unit) const;
+	void OnFire(uint32 Id);
 	FRealmPowerGrid Power;
+	FRealmMobileWorkshop Workshops;
 
 private:
 	UPROPERTY()
 	TObjectPtr<URealmFactionProfile> Federation;
+	UPROPERTY()
+	TObjectPtr<URealmFactionProfile> Emerald;
+	struct FWoodland
+	{
+		FVector Center;
+		FVector Direction;
+	};
+	struct FAmbush
+	{
+		FVector Previous;
+		int32 Still = 0;
+		int32 Cooldown = 0;
+	};
+	TArray<FWoodland> Woods;
+	TMap<uint32, FAmbush> Hunters;
+	TWeakObjectPtr<URealmProductionComponent> Production;
+	void WatchHunter(class ARealmUnit* Unit);
+	void UpdateAmbushes();
 	bool bConfigured = false;
 };

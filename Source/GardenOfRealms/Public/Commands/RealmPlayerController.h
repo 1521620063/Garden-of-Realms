@@ -47,6 +47,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Production)
 	bool CancelProduction();
 	class ARealmBuilding* SelectedFacility() const;
+	FString CivilizationCode() const;
+	UFUNCTION(BlueprintCallable, Category = Commands)
+	bool DeployWorkshop(FVector2D Pixel);
 	UFUNCTION(BlueprintCallable, Category = Construction)
 	bool ConfirmBuilding(FVector2D Pixel);
 	TOptional<FIntPoint> BuildCell() const;

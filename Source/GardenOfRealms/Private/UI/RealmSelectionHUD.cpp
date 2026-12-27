@@ -8,6 +8,7 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "GameFramework/GameModeBase.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Units/RealmUnit.h"
 #include "Camera/RealmCameraPawn.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
@@ -164,20 +165,29 @@ void ARealmSelectionHUD::DrawHUD()
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	const auto* Job = Rules.Current(Player->GetSeatId());
-	if (Rules.GetData() && (Job || !Player->BlueprintId.IsNone()))
+	const auto Selected = Player->GetSelectedIds();
+	const auto* Civ = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr;
+	const auto* Camp = Civ && Selected.Num() == 1 ? Civ->Workshops.Find(Selected[0]) : nullptr;
+	const bool bCampPreview = Camp && Player->BlueprintId.IsNone() && (Camp->Phase == ERealmCampPhase::Deploying
+		|| (Camp->Phase == ERealmCampPhase::Travelling && FSlateApplication::IsInitialized()
+			&& FSlateApplication::Get().GetModifierKeys().IsControlDown()));
+	if (Rules.GetData() && (Job || bCampPreview || !Player->BlueprintId.IsNone()))
 	{
-		const FName Building = Job ? Job->Definition : Player->BlueprintId;
+		const FName Building = bCampPreview ? FName(TEXT("EMR_B03")) : Job ? Job->Definition : Player->BlueprintId;
 		const auto* Spec = Rules.GetData()->GetCatalog().GetBuildings().Find(Building);
-		const auto Picked = Job ? TOptional<FIntPoint>(Job->Cell) : Player->BuildCell();
+		const auto Picked = bCampPreview ? (Camp->Phase == ERealmCampPhase::Deploying ? TOptional<FIntPoint>(Camp->Cell) : Player->BuildCell())
+			: Job ? TOptional<FIntPoint>(Job->Cell) : Player->BuildCell();
 		for (uint32 Id : Registry->VisibleIds(Player->GetSeatId()))
 		{
 			const auto* Entity = Registry->Find(Id);
 			const auto Name = Entity->GetDefinitionId().ToString();
-			if (Entity->GetOwnerSeat() != Player->GetSeatId() || (!Name.EndsWith(TEXT("_B01")) && !Name.EndsWith(TEXT("_B10"))))
+			const bool bHub = Entity->GetOwnerSeat() == Player->GetSeatId()
+				&& (Name.EndsWith(TEXT("_B01")) || Name.EndsWith(TEXT("_B10")));
+			if (bCampPreview ? Id != Selected[0] : !bHub)
 			{
 				continue;
 			}
-			const double Range = Name.EndsWith(TEXT("_B01")) ? 3600. : 2400.;
+			const double Range = bCampPreview ? FRealmMobileWorkshop::ReachCm : Name.EndsWith(TEXT("_B01")) ? 3600. : 2400.;
 			TOptional<FVector2D> Previous;
 			for (int32 I = 0; I <= 96; ++I)
 			{
@@ -197,8 +207,9 @@ void ARealmSelectionHUD::DrawHUD()
 		}
 		if (Spec && Picked)
 		{
-			const bool bLegal = Rules.Check(Player->GetSeatId(), Building, *Picked) == ERealmPlacementResult::Allowed;
-			const FLinearColor Shade = Job ? FLinearColor(1.f,.69f,.17f,.6f) :
+			const bool bLegal = bCampPreview ? Civ->Workshops.CanDeploy(Selected[0], *Picked)
+				: Rules.Check(Player->GetSeatId(), Building, *Picked) == ERealmPlacementResult::Allowed;
+			const FLinearColor Shade = Job && !bCampPreview ? FLinearColor(1.f,.69f,.17f,.6f) :
 				bLegal ? FLinearColor(.16f,1.f,.61f,.57f) : FLinearColor(.96f,.18f,.11f,.64f);
 			for (int32 X = 0; X < Spec->Grid.X; ++X)
 			{
@@ -213,11 +224,11 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 		}
 	}
-	for (uint32 Id : Player->GetSelectedIds())
+	for (uint32 Id : Selected)
 	{
 		const ARealmEntity* Entity = Registry->Find(Id);
 		const FVector Center = Entity->GetActorLocation();
-		const double Radius = Entity->GetPickRadius() + 35.;
+		const double Radius = Entity->GetDefinitionId() == TEXT("EMR_U09") ? 260. : Entity->GetPickRadius() + 35.;
 		FVector2D Origin, AxisX, AxisY;
 		if (!Player->ProjectWorldLocationToScreen(Center, Origin)
 			|| !Player->ProjectWorldLocationToScreen(Center + FVector(Radius, 0., 0.), AxisX)

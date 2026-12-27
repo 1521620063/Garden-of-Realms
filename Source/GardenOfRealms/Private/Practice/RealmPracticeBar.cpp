@@ -20,6 +20,8 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 	const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
 	const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
 	const bool bBay = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BAY");
+	const auto* Controller = Cast<ARealmPlayerController>(GetOwningPlayer());
+	const bool bCamp = bBay && Controller && Controller->CivilizationCode() == TEXT("EMR");
 	const bool bCombat = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_CombatTest");
 	const bool bBuild = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BuildTest");
 	const bool bQuarry = bBay || bBuild || UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
@@ -64,7 +66,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(bBay ? TEXT("右键过桥　·　Alt + 右键走旧路") : bCombat ? TEXT("派侦察车向东探路　·　为攻城炮车照亮敌方核心") : bBuild ? TEXT("右栏施工　·　点选建筑生产　·　右键设集结点") :
+					.Text(FText::FromString(bCamp ? TEXT("选择金顶巨兽，右键兽背工坊装载") : bBay ? TEXT("右键过桥　·　Alt + 右键走旧路") : bCombat ? TEXT("派侦察车向东探路　·　为攻城炮车照亮敌方核心") : bBuild ? TEXT("右栏施工　·　点选建筑生产　·　右键设集结点") :
 						bRecon ? TEXT("侦察车向东移动　·　视野 24 米　·　探隐 8 米　·　灰框为旧影") :
 						bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
 						bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :
@@ -79,18 +81,20 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 						{
 							const auto* Mode = GetWorld()->GetAuthGameMode();
 							const auto* Mine = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
-							if (Mine && Mine->GetEconomy(0))
+							const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+							const uint8 Seat = Player ? Player->GetSeatId() : MAX_uint8;
+							if (Mine && Mine->GetEconomy(Seat))
 							{
-								if (Mine->NeedsStation(0))
+								if (Mine->NeedsStation(Seat))
 								{
 									return FText::FromString(TEXT("请重建处理站"));
 								}
 								int32 Cargo = 0;
-								for (uint32 Worker : Mine->GetWorkers(0))
+								for (uint32 Worker : Mine->GetWorkers(Seat))
 								{
 									Cargo += Mine->Cargo(Worker);
 								}
-								return FText::FromString(FString::Printf(TEXT("庭晶 %d　·　在途 %d"), Mine->GetEconomy(0)->GetBalance(), Cargo));
+								return FText::FromString(FString::Printf(TEXT("庭晶 %d　·　在途 %d"), Mine->GetEconomy(Seat)->GetBalance(), Cargo));
 							}
 						}
 						const auto* Camera = Cast<ARealmCameraPawn>(GetOwningPlayerPawn());

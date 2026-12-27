@@ -116,6 +116,11 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 			GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchBayPreview(2);
 			return FReply::Handled();
 		}))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("王庭迁营训练"), FOnClicked::CreateLambda([this]()
+		{
+			GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchBayPreview(2, true);
+			return FReply::Handled();
+		}))];
 		Main->AddSlot().AutoHeight()[Action(TEXT("操作训练场"), FOnClicked::CreateUObject(this, &URealmBootMenu::Practice))];
 		Main->AddSlot().AutoHeight()[Action(TEXT("采集训练场"), FOnClicked::CreateLambda([this]()
 		{

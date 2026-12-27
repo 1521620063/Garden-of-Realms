@@ -27,7 +27,7 @@ TSharedRef<SWidget> URealmBuildPreview::Button(const FString& Title, FName Id)
 		.ContentPadding(FMargin(8, 9))
 		.Visibility_Lambda([this, Id]()
 		{
-			if (Id == TEXT("FED_B07"))
+			if (Id.ToString().EndsWith(TEXT("_B07")))
 			{
 				const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 				auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
@@ -92,8 +92,11 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 	];
 	if (Catalog)
 	{
-		for (const FName Id : TArray<FName>{TEXT("FED_B02"), TEXT("FED_B03"), TEXT("FED_B04"), TEXT("FED_B05"), TEXT("FED_B06"), TEXT("FED_B07")})
+		const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+		const FString Code = Player ? Player->CivilizationCode() : FString();
+		for (int32 Index = 2; Index <= 7; ++Index)
 		{
+			const FName Id(*FString::Printf(TEXT("%s_B%02d"), *Code, Index));
 			const auto* Spec = Catalog->GetCatalog().GetBuildings().Find(Id);
 			if (Spec)
 			{

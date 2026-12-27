@@ -3,7 +3,7 @@
 
 #include "Kismet/GameplayStatics.h"
 
-bool URealmMatchTravel::LaunchBayPreview(int32 Count)
+bool URealmMatchTravel::LaunchBayPreview(int32 Count, bool bWorkshop)
 {
 #if !UE_BUILD_SHIPPING
 	if ((Count == 2 || Count == 5) && GetWorld() && GetWorld()->GetNetMode() == NM_Standalone
@@ -20,7 +20,12 @@ bool URealmMatchTravel::LaunchBayPreview(int32 Count)
 			Seat.ControllerKind = Seat.SeatId == 0 ? ERealmControllerKind::Human : ERealmControllerKind::AI;
 			Seat.bReady = true;
 		}
+		if (bWorkshop)
+		{
+			Swap(Config.Seats[0].CivilizationId, Config.Seats[1].CivilizationId);
+		}
 		Prepare(Config);
+		bWorkshopPreview = bWorkshop;
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_BAY"));
 		return true;
 	}
@@ -32,6 +37,7 @@ TOptional<FRealmMatchConfig> URealmMatchTravel::Consume(const FString& LevelName
 {
 	TOptional<FRealmMatchConfig> Candidate = MoveTemp(Pending);
 	Pending.Reset();
+	bWorkshopPreview = false;
 	if (!bCatalogValid || !Candidate || FRealmMatchRules::Validate(*Candidate) != ERealmConfigResult::Valid
 		|| !LevelName.Equals(TEXT("L_") + Candidate->MapId.ToString(), ESearchCase::IgnoreCase))
 	{

@@ -209,7 +209,11 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const int32 Damage = FRealmDamage::Resolve({Weapon.Damage, Weapon.Kind, Armor});
 	if (ScheduleImpact(Seat, Best->GetEntityId(), Damage, Step))
 	{
-		const auto* Civ = Production->Civilization.Get();
+		auto* Civ = Production->Civilization.Get();
+		if (Civ)
+		{
+			Civ->OnFire(Id);
+		}
 		const int32 Interval = Civ && Source->IsA<ARealmBuilding>() ? Civ->Power.ShotInterval(Id, Weapon.Cooldown) : Weapon.Cooldown;
 		ReadyAt.Add(Id, Step + Interval);
 		Shots.Add({Id, Best->GetEntityId(), Step});
@@ -225,6 +229,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 	if (auto* Civ = Production->Civilization.Get())
 	{
 		Civ->Power.Remove(Id);
+		Civ->Workshops.Remove(Id);
 	}
 	Entity->Destroy();
 }

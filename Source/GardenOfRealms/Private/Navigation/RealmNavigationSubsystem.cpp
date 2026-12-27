@@ -1,5 +1,7 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 
+#include "Civilizations/RealmCivilizationComponent.h"
+
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmEntity.h"
@@ -200,7 +202,9 @@ void URealmNavigationSubsystem::Step()
 		const FVector From = Entity->GetActorLocation();
 		const auto& Target = March.Path.Points[March.Next];
 		const FVector Delta = Target.Location - From;
-		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * StepSeconds);
+		const auto* Civ = Router->Civilization.Get();
+		const double Rate = Civ ? Civ->MovementRate(*Entity) : 1.;
+		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * Rate * StepSeconds);
 		if (March.Direction != 0 && March.Next < March.Path.Points.Num() - 1)
 		{
 			// Independent crossings at the same Y do not share a traffic queue.

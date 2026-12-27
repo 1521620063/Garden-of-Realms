@@ -4,6 +4,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmCombatComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameState.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
@@ -43,6 +44,14 @@ bool ARealmPlayerController::Surrender()
 	auto* Mode = GetWorld()->GetAuthGameMode();
 	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
 	return Combat && Combat->Surrender(Seat);
+}
+
+FString ARealmPlayerController::CivilizationCode() const
+{
+	auto* Mode = GetWorld()->GetAuthGameMode();
+	const auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	const auto* Core = Harvest ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Harvest->GetCore(Seat)) : nullptr;
+	return Core ? Core->GetDefinitionId().ToString().Left(3) : FString();
 }
 
 ARealmBuilding* ARealmPlayerController::SelectedFacility() const
@@ -328,7 +337,25 @@ void ARealmPlayerController::UseGroup(uint8 Index, bool bStore, double Time)
 
 FString ARealmPlayerController::GetSelectionMessage() const
 {
-	const int32 Count = GetSelectedIds().Num();
+	const auto Ids = GetSelectedIds();
+	const int32 Count = Ids.Num();
+	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
+	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	if (Civ && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
+	{
+		if (const auto* Camp = Civ->Workshops.Find(Ids[0]))
+		{
+			if (Camp->Phase == ERealmCampPhase::Travelling)
+			{
+				return GroupMessage == TEXT("扎营位置无效") ? TEXT("扎营位置无效　·　在巨兽 9 米内选可见空地，避开出口")
+					: TEXT("已装载工坊　·　右键移动　·　Ctrl + 右键在 9 米内空地扎营");
+			}
+			return FString::Printf(TEXT("%s　%.1f 秒　·　工坊已停产"),
+				Camp->Phase == ERealmCampPhase::Packing ? TEXT("装载中") : TEXT("扎营中"), Camp->Remaining * .05);
+		}
+		return GroupMessage == TEXT("无法装载") ? TEXT("无法装载　·　请接近己方兽背工坊")
+			: TEXT("驮城巨兽　·　在 9 米内右键己方兽背工坊装载");
+	}
 	if (Count == 0 && GroupMessage.IsEmpty())
 	{
 		return TEXT("左键点选或框选　·　双击同类　·　Shift 增减");
@@ -347,7 +374,11 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.bRepair = bRepair;
 	Order.Destination = Point;
 	const auto Result = GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
-	if (Result == ERealmOrderResult::Accepted)
+	if (Ability == TEXT("EMR_A09"))
+	{
+		GroupMessage = Result == ERealmOrderResult::Accepted ? TEXT("") : Target ? TEXT("无法装载") : TEXT("扎营位置无效");
+	}
+	else if (Result == ERealmOrderResult::Accepted)
 	{
 		GroupMessage = Ability == TEXT("FED_A18") ? TEXT("生产线切换中") :
 			bRepair ? TEXT("已接入维修回路") : TEXT("供电目标已更新");
@@ -359,10 +390,29 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	return Result;
 }
 
+bool ARealmPlayerController::DeployWorkshop(FVector2D Pixel)
+{
+	const auto Cell = BuildCellAt(Pixel);
+	return Cell && UseAbility(TEXT("EMR_A09"), 0, false, FRealmPlacement::Center(*Cell)) == ERealmOrderResult::Accepted;
+}
+
 ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove)
 {
 	using K = ERealmOrderKind;
 	const ARealmEntity* Target = Pick(Pixel, false);
+	const auto Ids = GetSelectedIds();
+	const auto* Unit = Ids.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
+	if (!bAttackMove && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
+	{
+		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())
+		{
+			return DeployWorkshop(Pixel) ? ERealmOrderResult::Accepted : ERealmOrderResult::InvalidDestination;
+		}
+		if (Target && Target->GetOwnerSeat() == Seat && Target->GetDefinitionId() == TEXT("EMR_B03"))
+		{
+			return UseAbility(TEXT("EMR_A09"), Target->GetEntityId());
+		}
+	}
 	if (Target && !bAttackMove)
 	{
 		if (Target->IsA<ARealmDeposit>())

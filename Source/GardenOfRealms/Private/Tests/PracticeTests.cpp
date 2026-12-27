@@ -5,6 +5,8 @@
 #include "Buildings/RealmBuilding.h"
 #include "Core/RealmGameState.h"
 #include "Core/RealmMatchTravel.h"
+#include "Core/RealmLayout.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "Camera/RealmCameraPawn.h"
@@ -682,6 +684,117 @@ bool FRealmSurrenderRangeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCampRangeTest, "GardenOfRealms.Emerald.WorkshopRange",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FLaunchCamp);
+
+bool FLaunchCamp::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	World->GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchBayPreview(2, true);
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCampLeg, FAutomationTestBase*, Test, int32, Phase);
+
+bool FCampLeg::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* Lines = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
+	if (!Test->TestNotNull(TEXT("Controller"), Player) || !Test->TestNotNull(TEXT("Production"), Lines))
+	{
+		return true;
+	}
+	auto* Camera = CastChecked<ARealmCameraPawn>(Player->GetPawn());
+	auto Pixel = [Player](double X)
+	{
+		FVector2D P;
+		Player->ProjectWorldLocationToScreen({X,-17400,0}, P);
+		return P;
+	};
+	auto Step = [Nav = World->GetSubsystem<URealmNavigationSubsystem>()](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			Nav->Step();
+		}
+	};
+	if (Phase == 0)
+	{
+		Test->TestEqual(TEXT("Royal roster"), Player->CivilizationCode(), FString(TEXT("EMR")));
+		Camera->FocusGround({2300,-17400,0});
+	}
+	else if (Phase == 1)
+	{
+		Player->SelectScreen(Pixel(1700), Pixel(1700), false, false);
+		Test->TestTrue(TEXT("Start archer"), Player->OrderProduction(TEXT("EMR_U03")));
+		Step(60);
+		Player->SelectScreen(Pixel(2400), Pixel(2400), false, false);
+		Test->TestTrue(TEXT("Load"), Player->CommandAt(Pixel(1700), false, false) == ERealmOrderResult::Accepted);
+		Step(120);
+		Test->TestTrue(TEXT("Carried"), Player->GetSelectionMessage().Contains(TEXT("已装载")));
+		Test->TestTrue(TEXT("March"), Player->CommandAt(Pixel(4800), false, false) == ERealmOrderResult::Accepted);
+		Step(140);
+		Test->TestEqual(TEXT("Still four"), Lines->Population(0), 4);
+		Camera->FocusGround({5100,-17400,0});
+	}
+	else if (Phase == 2)
+	{
+		Test->TestFalse(TEXT("Carrier in the way"), Player->DeployWorkshop(Pixel(4800)));
+		Test->TestTrue(TEXT("Set down"), Player->DeployWorkshop(Pixel(5600)));
+		Step(121);
+		Player->SelectScreen(Pixel(5500), Pixel(5500), false, false);
+		Test->TestNotNull(TEXT("Selectable again"), Player->SelectedFacility());
+	}
+	else
+	{
+		Step(65);
+		Test->TestEqual(TEXT("Archer spawned"), Lines->Population(0), 5);
+		Test->TestEqual(TEXT("Reservation used"), Lines->Reserved(0), 0);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCaptureCamp, bool, bTravelling);
+
+bool FCaptureCamp::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmCampShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot + (bTravelling ? TEXT("-carry.png") : TEXT("-deploy.png")), true, false);
+	}
+	return true;
+}
+
+bool FRealmCampRangeTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FLaunchCamp());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCampLeg(this, 0));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCampLeg(this, 1));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureCamp(true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCampLeg(this, 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureCamp(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCampLeg(this, 3));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayWorldTest, "GardenOfRealms.Map.BayTravel",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -710,6 +823,29 @@ bool FCheckBayLayout::Update()
 		return true;
 	}
 	Test->TestEqual(TEXT("All starting cores"), State->AliveCount(), Count);
+	const auto* Civ = World->GetAuthGameMode()->FindComponentByClass<URealmCivilizationComponent>();
+	const auto* Harvest = World->GetAuthGameMode()->FindComponentByClass<URealmHarvestComponent>();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
+	const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path);
+	if (Civ && Harvest && Layout && Layout->Expansions.Num() == Count && !Harvest->GetWorkers(1).IsEmpty())
+	{
+		auto* Hauler = Registry->Find(Harvest->GetWorkers(1)[0]);
+		const FVector Home = Hauler->GetActorLocation();
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const FVector Direction = (Layout->Expansions[I] - Layout->Starts[I]).GetSafeNormal2D();
+			Hauler->SetActorLocation(Layout->Starts[I] + Direction * 6600.);
+			Test->TestEqual(TEXT("Woodland toward expansion"), Civ->MovementRate(*Hauler), 1.15);
+			Hauler->SetActorLocation(Layout->NearMines[I]);
+			Test->TestEqual(TEXT("Near mine off trail"), Civ->MovementRate(*Hauler), 1.);
+		}
+		Hauler->SetActorLocation(Home);
+	}
+	else
+	{
+		Test->AddError(TEXT("Missing woodland test inputs"));
+	}
 	int32 Units = 0;
 	int32 Bases = 0;
 	int32 Near = 0;
@@ -746,7 +882,6 @@ bool FCheckBayLayout::Update()
 	{
 		Test->TestTrue(TEXT("Open"), Player->ToggleOldRoad());
 		Test->TestFalse(TEXT("Close"), Player->ToggleOldRoad());
-		const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 		for (uint32 Id : Registry->VisibleIds(0))
 		{
 			auto* Unit = Registry->Find(Id);
