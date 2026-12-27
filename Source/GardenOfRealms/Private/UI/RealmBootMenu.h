@@ -17,6 +17,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Match)
 	void OpenSetup();
 	void CloseSetup();
+	UFUNCTION(BlueprintCallable, Category = Match)
+	void OpenLan();
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

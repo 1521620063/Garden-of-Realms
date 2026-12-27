@@ -2,6 +2,7 @@
 
 #include "GameFramework/GameModeBase.h"
 #include "Core/RealmTypes.h"
+#include "Network/RealmLobbyState.h"
 #include "RealmGameMode.generated.h"
 
 class URealmCatalogAsset;
@@ -17,6 +18,12 @@ public:
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
 		FString& ErrorMessage) override;
 	virtual void StartPlay() override;
+	virtual APlayerController* Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal,
+		const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
+	FRealmLobbyState Lobby;
+	void PublishLobby(class ARealmLobbyController* Requester = nullptr, ERealmLobbyResult Result = ERealmLobbyResult::Accepted);
 	void ResolveStep(int64 Step);
 	bool IsDuel() const { return bDuel; }
 	bool RestartDuel();
@@ -24,6 +31,7 @@ public:
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 
 private:
+	void OpenLobby(int32 Count);
 	void StartRealmMatch(const FRealmMatchConfig& Config);
 	bool bDuel = false;
 	UPROPERTY()

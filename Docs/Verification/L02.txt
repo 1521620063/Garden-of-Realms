@@ -1,0 +1,25 @@
+L02-red2
+[2026.12.27-10.23.38:924][328]LogAutomationController: Error: Test Completed. Result={Fail} Name={ChooseUniqueCivilization} Path={GardenOfRealms.Lobby.ChooseUniqueCivilization}
+[2026.12.27-10.23.38:927][329]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L02-ui-red
+[2026.12.27-10.27.58:510][386]LogAutomationController: Error: Test Completed. Result={Fail} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-10.27.58:510][387]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L02-final
+[2026.12.27-10.30.36:859][647]LogAutomationController: Display: Test Completed. Result={Success} Name={ChooseUniqueCivilization} Path={GardenOfRealms.Lobby.ChooseUniqueCivilization}
+[2026.12.27-10.30.37:712][687]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 36 tests performed.
+L02-client
+[2026.12.27-10.31.21:213][705]LogAutomationController: Display: Test Completed. Result={Success} Name={ChooseUniqueCivilization} Path={GardenOfRealms.Lobby.ChooseUniqueCivilization}
+[2026.12.27-10.31.24:237][718]LogAutomationController: Display: Test Completed. Result={Success} Name={RoomMenu} Path={GardenOfRealms.Lobby.RoomMenu}
+[2026.12.27-10.32.02:723][186]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 46 tests performed.
+L02-peer-host
+[2026.12.27-10.29.53:042][692]LogTemp: Display: RealmPeer player arrived phase=3
+[2026.12.27-10.29.55:375][797]LogTemp: Display: RealmPeer player arrived phase=5
+[2026.12.27-10.29.56:709][857]LogTemp: Display: RealmPeer done=1 phase=8
+L02-peer-client
+[2026.12.27-10.29.54:122][422]LogTemp: Display: RealmPeer guest confirmed ARC phase=4
+[2026.12.27-10.29.56:460][527]LogTemp: Display: RealmPeer guest confirmed ARC phase=7
+[2026.12.27-10.29.57:462][572]LogTemp: Display: RealmPeer done=1 phase=8
+L02-pie-final
+[2026.12.27-10.30.12:500][131]LogPython: GARDEN PIE conflict ['FED', 'ARC', 'None', 'None', 'None'] 该文明已有归属，原选择已保留
+[2026.12.27-10.30.12:834][171]LogPython: GARDEN PIE full ['FED', 'ARC', 'TAI', 'EMR', 'NGT']
+[2026.12.27-10.30.13:168][211]LogPython: GARDEN PIE passed, release and reclaim ['FED', 'NGT', 'TAI', 'EMR', 'None']

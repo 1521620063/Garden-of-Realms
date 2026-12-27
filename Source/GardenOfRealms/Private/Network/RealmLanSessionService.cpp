@@ -94,6 +94,7 @@ void URealmLanSessionService::Finish(EAction Action, bool bSuccess, const FStrin
 		return;
 	}
 	Unbind();
+	bRetry = !bSuccess && (Action == EAction::Join || Action == EAction::Leave || Action == EAction::Host);
 	Message = Reason;
 	UE_LOG(LogTemp, Display, TEXT("RealmLAN action=%d success=%d rooms=%d %s"),
 		int32(Action), bSuccess, Rooms.Num(), *Message);

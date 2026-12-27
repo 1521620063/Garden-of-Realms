@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Network/RealmLanSessionService.h"
+#include "Network/RealmLobbyController.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -36,6 +37,7 @@ void RunRealmPeer(const TArray<FString>& Args, UWorld* World)
 			}
 			using E = ERealmSessionAction;
 			bool bDone = false;
+			auto* Player = Cast<ARealmLobbyController>(Level->GetFirstPlayerController());
 			if (bHost)
 			{
 				switch (Phase)
@@ -64,7 +66,7 @@ void RunRealmPeer(const TArray<FString>& Args, UWorld* World)
 					break;
 				case 3:
 				case 5:
-					if (Level->GetNumPlayerControllers() == 2)
+					if (Level->GetNumPlayerControllers() == 2 && Player && Player->Choice(1) == TEXT("ARC"))
 					{
 						UE_LOG(LogTemp, Display, TEXT("RealmPeer player arrived phase=%d"), Phase);
 						++Phase;
@@ -72,7 +74,7 @@ void RunRealmPeer(const TArray<FString>& Args, UWorld* World)
 					break;
 				case 4:
 				case 6:
-					if (Level->GetNumPlayerControllers() == 1)
+					if (Level->GetNumPlayerControllers() == 1 && Player && Player->Choice(1).IsNone())
 					{
 						++Phase;
 					}
@@ -118,14 +120,20 @@ void RunRealmPeer(const TArray<FString>& Args, UWorld* World)
 					break;
 				case 3:
 				case 6:
-					if (Level->GetNetMode() == NM_Client && Service->State() == E::Room)
+					if (Level->GetNetMode() == NM_Client && Service->State() == E::Room && Player && Player->Seat() == 1)
 					{
+						Player->Choose(1, TEXT("ARC"));
 						Next = Now + 1.;
 						++Phase;
 					}
 					break;
 				case 4:
 				case 7:
+					if (!Player || Player->Choice(1) != TEXT("ARC"))
+					{
+						break;
+					}
+					UE_LOG(LogTemp, Display, TEXT("RealmPeer guest confirmed ARC phase=%d"), Phase);
 					Service->Leave();
 					Next = Now + 1.;
 					++Phase;

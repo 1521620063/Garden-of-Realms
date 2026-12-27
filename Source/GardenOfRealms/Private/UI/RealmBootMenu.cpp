@@ -2,6 +2,7 @@
 
 #include "Core/RealmCatalogAsset.h"
 #include "UI/RealmMatchSetup.h"
+#include "Network/RealmLobbyController.h"
 #include "GameFramework/PlayerController.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
@@ -79,6 +80,15 @@ void URealmBootMenu::OpenSetup()
 	}
 }
 
+void URealmBootMenu::OpenLan()
+{
+	if (!bInSetup)
+	{
+		bInSetup = true;
+		CastChecked<ARealmLobbyController>(GetOwningPlayer())->DisplayLobby(this);
+	}
+}
+
 void URealmBootMenu::CloseSetup()
 {
 	bInSetup = false;
@@ -135,6 +145,11 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 		Main->AddSlot().AutoHeight()[Action(TEXT("单机对战"), FOnClicked::CreateLambda([this]()
 		{
 			OpenSetup();
+			return FReply::Handled();
+		}))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("局域网对战"), FOnClicked::CreateLambda([this]()
+		{
+			OpenLan();
 			return FReply::Handled();
 		}))];
 #if !UE_BUILD_SHIPPING

@@ -21,6 +21,7 @@ public:
 	void TestIncompatibleJoin(const FString& Address) { Connect(Address, 0, 0); }
 #endif
 	ERealmSessionAction State() const { return Flow.State(); }
+	bool ShouldReopenBrowser() const { return bRetry; }
 	int32 Capacity() const { return Seats; }
 	const FString& Status() const { return Message; }
 	const TArray<FRealmSessionRoom>& GetRooms() const { return Rooms; }
@@ -37,6 +38,7 @@ private:
 
 	FRealmSessionFlow Flow;
 	int32 Seats = 0;
+	bool bRetry = false;
 	FString Message;
 	TArray<FRealmSessionRoom> Rooms;
 	TSharedPtr<class IOnlineSession, ESPMode::ThreadSafe> Sessions;

@@ -62,11 +62,11 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 
 **接口**　`ERealmLobbyResult FRealmLobbyState::TryChoose(uint8 SeatId, FName CivilizationId, uint32 Revision)`。
 
-- [ ] 1. 设置测试场景。两名真人同一修订抢选 FED，另设四个已占文明且末席为随机 AI。关键断言为 `TestTrue(TEXT("Unique"), Accepted == 1 && UniqueCount == SeatCount)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Lobby.ChooseUniqueCivilization`，确认用例已注册，在实现前复现风险。真人和 AI 在同一房间获得相同文明，失败后旧选择丢失。
-- [ ] 3. 仅房主串行处理请求。先判断占用、修订和权限，成功后统一替换并广播。随机从剩余集合抽取，离房或转为空位释放旧文明。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Lobby.ChooseUniqueCivilization`，确认用例通过并核对以下结果。2–5 席都不重复，满五席必为五文明，客户端能看到占用人和失败原因。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Reserve unique civilizations for all seats`。
+- [x] 1. 设置测试场景。两名真人同一修订抢选 FED，另设四个已占文明且末席为随机 AI。关键断言为 `TestTrue(TEXT("Unique"), Accepted == 1 && UniqueCount == SeatCount)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Lobby.ChooseUniqueCivilization`，确认用例已注册，在实现前复现风险。真人和 AI 在同一房间获得相同文明，失败后旧选择丢失。
+- [x] 3. 仅房主串行处理请求。先判断占用、修订和权限，成功后统一替换并广播。随机从剩余集合抽取，离房或转为空位释放旧文明。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Lobby.ChooseUniqueCivilization`，确认用例通过并核对以下结果。2–5 席都不重复，满五席必为五文明，客户端能看到占用人和失败原因。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Reserve unique civilizations for all seats`。
 
 ### L03　满房原子交换
 

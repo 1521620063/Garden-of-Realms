@@ -96,9 +96,64 @@ void ARealmGameMode::PreLogin(const FString& Options, const FString& Address, co
 		{
 			ErrorMessage = TEXT("规则或内容版本不一致");
 		}
-		else if (!bEntry || Service->State() != ERealmSessionAction::Room || GetNumPlayers() >= Service->Capacity())
+		else if (!bEntry || Service->State() != ERealmSessionAction::Room || !Lobby.HasVacancy())
 		{
 			ErrorMessage = TEXT("房间已满或已锁定");
+		}
+	}
+}
+
+void ARealmGameMode::OpenLobby(int32 Count)
+{
+	Lobby.Open(Count, FMath::Rand());
+	if (auto* Host = Cast<ARealmLobbyController>(GetGameInstance()->GetFirstLocalPlayerController()))
+	{
+		Host->Assign(0);
+	}
+	PublishLobby();
+}
+
+APlayerController* ARealmGameMode::Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal,
+	const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	// Multiple connections can pass PreLogin before the first one finishes joining.
+	if (bEntry && Lobby.Revision() && !Lobby.HasVacancy())
+	{
+		ErrorMessage = TEXT("房间已满或已锁定");
+		return nullptr;
+	}
+	return Super::Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage);
+}
+
+void ARealmGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	if (auto* Guest = Cast<ARealmLobbyController>(NewPlayer); Guest && !Guest->IsLocalController() && Lobby.Revision())
+	{
+		Guest->Assign(Lobby.JoinHuman());
+		PublishLobby();
+	}
+}
+
+void ARealmGameMode::Logout(AController* Exiting)
+{
+	if (auto* Guest = Cast<ARealmLobbyController>(Exiting); Guest && Guest->Seat() != MAX_uint8)
+	{
+		Lobby.Leave(Guest->Seat());
+		Guest->Assign(MAX_uint8);
+		PublishLobby();
+	}
+	Super::Logout(Exiting);
+}
+
+void ARealmGameMode::PublishLobby(ARealmLobbyController* Requester, ERealmLobbyResult Result)
+{
+	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		auto* Player = Cast<ARealmLobbyController>(It->Get());
+		if (Player && Player->Seat() != MAX_uint8 && (Result == ERealmLobbyResult::Accepted || Player == Requester))
+		{
+			Player->ClientLobby(Lobby.Snapshot(), Player->Seat(), Result);
 		}
 	}
 }
@@ -142,9 +197,26 @@ void ARealmGameMode::StartPlay()
 	{
 		URealmBootMenu* Menu = CreateWidget<URealmBootMenu>(Player);
 		Menu->Open(Catalog);
+		auto* Service = GetGameInstance()->GetSubsystem<URealmLanSessionService>();
+		Service->Completed.AddWeakLambda(this, [this, Service](const FRealmSessionResult& Result)
+		{
+			if (Result.Action == ERealmSessionAction::Host && Result.bSuccess)
+			{
+				OpenLobby(Service->Capacity());
+			}
+		});
 		Player->SetShowMouseCursor(true);
 		Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Menu->TakeWidget())
 			.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
+		if (GetNetMode() == NM_ListenServer)
+		{
+			OpenLobby(MaxRealmSeats);
+			Menu->OpenLan();
+		}
+		else if (Service->ShouldReopenBrowser())
+		{
+			Menu->OpenLan();
+		}
 	}
 }
 
