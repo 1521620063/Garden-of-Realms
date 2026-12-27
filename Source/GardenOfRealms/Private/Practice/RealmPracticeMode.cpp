@@ -7,6 +7,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmPlayerState.h"
+#include "Economy/RealmHarvestComponent.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -30,7 +32,7 @@ void Part(ARealmEntity* Entity, UStaticMesh* Shape, UMaterialInterface* Material
 	Mesh->RegisterComponent();
 }
 
-void PopulateRange(UWorld* World, bool bBridge)
+void PopulateRange(UWorld* World, bool bBridge, URealmHarvestComponent* Quarry)
 {
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	auto* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -46,6 +48,63 @@ void PopulateRange(UWorld* World, bool bBridge)
 	auto* Red = UMaterialInstanceDynamic::Create(Base, World);
 	Blue->SetVectorParameterValue(TEXT("Tint"), FLinearColor::FromSRGBColor(FColor(87, 185, 255)));
 	Red->SetVectorParameterValue(TEXT("Tint"), FLinearColor::FromSRGBColor(FColor(255, 130, 122)));
+	if (Quarry)
+	{
+		FRealmSeat Seat;
+		Seat.CivilizationId = TEXT("FED");
+		Seat.ControllerKind = ERealmControllerKind::Human;
+		if (!Quarry->OpenSeat(Seat, FVector(0., -3300., 0.)))
+		{
+			return;
+		}
+		Quarry->AddDeposit({0,500,0}, 12000, 0);
+		Quarry->AddDeposit({1100,3100,0}, 9000, 0);
+		const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Jade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Jade.MI_Jade"));
+		auto* Gold = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Gold.MI_Gold"));
+		auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
+		for (uint32 Id : Registry->VisibleIds(0))
+		{
+			auto* Actor = Registry->Find(Id);
+			if (Actor->IsA<ARealmDeposit>())
+			{
+				Part(Actor, Cylinder, Jade, {0,0,21}, {7,7,.4});
+				for (int32 I = -1; I <= 1; ++I)
+				{
+					const double Height = I == 0 ? 395. : 235.;
+					Part(Actor, Cylinder, Aqua, {I * 95.,I * 170.,Height * .5}, {1.95,1.95,Height / 100.});
+					Part(Actor, Cone, Tile, {I * 95.,I * 170.,Height + 55.}, {1.95,1.95,1.1});
+				}
+			}
+			else if (Actor->IsA<ARealmBuilding>())
+			{
+				const bool bCore = Id == Quarry->GetCore(0);
+				const double Side = bCore ? 11. : 7.5;
+				Part(Actor, Cube, Iron, {0,0,95}, {Side,Side,1.9});
+				Part(Actor, Cube, Blue, {0,0,206}, {Side,Side,.45});
+				Part(Actor, Cube, Tile, {0,0,292}, {Side - 1.,Side - 1.,1.3});
+				Part(Actor, Cylinder, Iron, {0,0,390}, {4,4,.86});
+				if (bCore)
+				{
+					Part(Actor, Cylinder, Gold, {0,0,560}, {2,2,3});
+					Part(Actor, Cone, Aqua, {0,0,785}, {2,2,1.5});
+				}
+				else
+				{
+					Part(Actor, Cylinder, Jade, {0,0,434}, {3.2,3.2,.2});
+					Part(Actor, Cube, Gold, {0,396,34}, {4.3,1.6,.65});
+				}
+			}
+			else
+			{
+				const bool bCollector = URealmHarvestComponent::CanHarvest(Actor->GetDefinitionId());
+				Part(Actor, Cube, Iron, {0,0,55}, {2.28,2.55,1.1});
+				Part(Actor, Cube, Blue, {0,0,125}, {2.16,2.48,.55});
+				Part(Actor, Cube, bCollector ? Gold : Tile, {0,0,176}, {1.6,1.8,.55});
+			}
+		}
+		return;
+	}
 	for (int32 I = 0; I < (bBridge ? 20 : 21); ++I)
 	{
 		const bool bEnemy = !bBridge && I >= 19;
@@ -99,6 +158,8 @@ void PopulateRange(UWorld* World, bool bBridge)
 
 ARealmPracticeMode::ARealmPracticeMode()
 {
+	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
+	PlayerStateClass = ARealmPlayerState::StaticClass();
 	DefaultPawnClass = ARealmCameraPawn::StaticClass();
 	PlayerControllerClass = ARealmPlayerController::StaticClass();
 	HUDClass = ARealmSelectionHUD::StaticClass();
@@ -119,7 +180,8 @@ void ARealmPracticeMode::StartPlay()
 			return;
 		}
 		const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
-		PopulateRange(GetWorld(), bBridge);
+		const bool bQuarry = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
+		PopulateRange(GetWorld(), bBridge, bQuarry ? Harvest.Get() : nullptr);
 		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
 		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, bBridge);
 		if (auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn()))

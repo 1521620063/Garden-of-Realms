@@ -1,6 +1,9 @@
 #include "Practice/RealmPracticeBar.h"
 
 #include "Camera/RealmCameraPawn.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "Commands/RealmPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Styling/CoreStyle.h"
@@ -13,6 +16,7 @@
 TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 {
 	const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
+	const bool bQuarry = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
 	const FLinearColor Gold(.97f, .73f, .37f);
 	const FLinearColor Ink(.012f, .03f, .032f, .92f);
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", 17);
@@ -45,19 +49,38 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
-					.Text(FText::FromString(bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
+					.Text(FText::FromString(bQuarry ? TEXT("采集训练场") : bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :
+					.Text(FText::FromString(bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
+						bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :
 						TEXT("方向键平移　·　滚轮缩放　·　右键下令　·　A 攻击移动　S 停止　H 警戒")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 36, 0)
 				[
 					SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
-					.Text_Lambda([this]()
+					.Text_Lambda([this, bQuarry]()
 					{
+						if (bQuarry)
+						{
+							const auto* Mode = GetWorld()->GetAuthGameMode();
+							const auto* Mine = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+							if (Mine && Mine->GetEconomy(0))
+							{
+								if (Mine->NeedsStation(0))
+								{
+									return FText::FromString(TEXT("请重建处理站"));
+								}
+								int32 Cargo = 0;
+								for (uint32 Worker : Mine->GetWorkers(0))
+								{
+									Cargo += Mine->Cargo(Worker);
+								}
+								return FText::FromString(FString::Printf(TEXT("庭晶 %d　·　在途 %d"), Mine->GetEconomy(0)->GetBalance(), Cargo));
+							}
+						}
 						const auto* Camera = Cast<ARealmCameraPawn>(GetOwningPlayerPawn());
 						const double Width = Camera ? Camera->GetViewExtent().Y / 50. : 0.;
 						return FText::FromString(FString::Printf(TEXT("%.0f 米"), Width));

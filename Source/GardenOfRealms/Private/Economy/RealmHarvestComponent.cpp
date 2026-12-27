@@ -1,0 +1,318 @@
+#include "Economy/RealmHarvestComponent.h"
+
+#include "Buildings/RealmBuilding.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "Engine/World.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "Units/RealmUnit.h"
+
+namespace
+{
+FName Definition(FName Civilization, const TCHAR* Suffix)
+{
+	return FName(*(Civilization.ToString() + Suffix));
+}
+}
+
+uint32 ARealmDeposit::Open(int32 Amount)
+{
+	if (Amount <= 0 || !RegisterEntity(MAX_uint8, TEXT("CrystalDeposit")))
+	{
+		return 0;
+	}
+	Remaining = Amount;
+	PickHeight = 365.;
+	PickRadius = 340.;
+	return GetEntityId();
+}
+
+void URealmHarvestComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetOwner()->HasAuthority())
+	{
+		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AfterMovement.AddUObject(this, &URealmHarvestComponent::AdvanceOneStep);
+	}
+}
+
+bool URealmHarvestComponent::CanHarvest(FName Id)
+{
+	static const TSet<FName> Collectors{TEXT("FED_U01"), TEXT("ARC_U01"), TEXT("TAI_U01"), TEXT("EMR_U01"), TEXT("NGT_U01")};
+	return Collectors.Contains(Id);
+}
+
+bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Seat.SeatId >= MaxRealmSeats || Fleets.Contains(Seat.SeatId)
+		|| !IsRealmCivilization(Seat.CivilizationId) || Seat.ControllerKind == ERealmControllerKind::Empty || Origin.ContainsNaN())
+	{
+		return false;
+	}
+	TArray<ARealmEntity*> Roster;
+	auto Spawn = [&](UClass* Class, const TCHAR* Suffix, FVector Offset)
+	{
+		auto* Entity = GetWorld()->SpawnActor<ARealmEntity>(Class, Origin + Offset, FRotator::ZeroRotator);
+		if (!Entity)
+		{
+			return false;
+		}
+		Roster.Add(Entity);
+		return Entity->Initialize(Seat.SeatId, Definition(Seat.CivilizationId, Suffix)) != 0;
+	};
+	if (!Spawn(ARealmBuilding::StaticClass(), TEXT("_B01"), {0,0,0})
+		|| !Spawn(ARealmBuilding::StaticClass(), TEXT("_B02"), {0,1300,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300,1950,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300,1950,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {1050,0,0}))
+	{
+		for (auto* Entity : Roster)
+		{
+			Entity->Destroy();
+		}
+		return false;
+	}
+	FRealmConvoy& Fleet = Fleets.Add(Seat.SeatId);
+	Fleet.Civilization = Seat.CivilizationId;
+	Fleet.Core = Roster[0]->GetEntityId();
+	Fleet.Stations.Add(Roster[1]->GetEntityId());
+	Fleet.Workers = {Roster[2]->GetEntityId(), Roster[3]->GetEntityId()};
+	Wallets.Add(Seat.SeatId, NewObject<URealmEconomyComponent>(GetOwner()));
+	return true;
+}
+
+URealmEconomyComponent* URealmHarvestComponent::GetEconomy(uint8 Seat) const
+{
+	return Wallets.FindRef(Seat);
+}
+
+uint32 URealmHarvestComponent::GetCore(uint8 Seat) const
+{
+	const auto* Fleet = Fleets.Find(Seat);
+	return Fleet ? Fleet->Core : 0;
+}
+
+uint32 URealmHarvestComponent::GetStation(uint8 Seat) const
+{
+	if (const auto* Fleet = Fleets.Find(Seat))
+	{
+		for (uint32 Id : Fleet->Stations)
+		{
+			if (GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id))
+			{
+				return Id;
+			}
+		}
+	}
+	return 0;
+}
+
+TArray<uint32> URealmHarvestComponent::GetWorkers(uint8 Seat) const
+{
+	const auto* Fleet = Fleets.Find(Seat);
+	return Fleet ? Fleet->Workers : TArray<uint32>{};
+}
+
+uint32 URealmHarvestComponent::AddDeposit(FVector Position, int32 Amount, uint8 KnownTo)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Amount <= 0 || Position.ContainsNaN())
+	{
+		return 0;
+	}
+	auto* Deposit = GetWorld()->SpawnActor<ARealmDeposit>(Position, FRotator::ZeroRotator);
+	if (!Deposit || !Deposit->Open(Amount))
+	{
+		if (Deposit)
+		{
+			Deposit->Destroy();
+		}
+		return 0;
+	}
+	Deposits.Add(Deposit->GetEntityId());
+	Deposit->SetVisibleTo(KnownTo, true);
+	return Deposit->GetEntityId();
+}
+
+void URealmHarvestComponent::RegisterStation(uint32 Id)
+{
+	const auto* Station = Cast<ARealmBuilding>(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id));
+	auto* Fleet = Station ? Fleets.Find(Station->GetOwnerSeat()) : nullptr;
+	if (Fleet && Station->GetDefinitionId() == Definition(Fleet->Civilization, TEXT("_B02")))
+	{
+		Fleet->Stations.AddUnique(Id);
+	}
+}
+
+int32 URealmHarvestComponent::Cargo(uint32 Worker) const
+{
+	const auto* Job = Jobs.Find(Worker);
+	return Job ? Job->Amount : 0;
+}
+
+int32 URealmHarvestComponent::Stock(uint32 Mine) const
+{
+	const auto* Deposit = Cast<ARealmDeposit>(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Mine));
+	return Deposit ? Deposit->Remaining : 0;
+}
+
+bool URealmHarvestComponent::NeedsStation(uint8 Seat) const
+{
+	return Fleets.Contains(Seat) && GetStation(Seat) == 0;
+}
+
+uint32 URealmHarvestComponent::Nearest(uint32 Worker, const TArray<uint32>& Choices, bool bMine) const
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Unit = Registry->Find(Worker);
+	double Best = TNumericLimits<double>::Max();
+	uint32 Result = 0;
+	for (uint32 Id : Choices)
+	{
+		const auto* Target = Registry->Find(Id);
+		if (!Target || !Target->IsVisibleTo(Unit->GetOwnerSeat()) || (bMine && Stock(Id) == 0))
+		{
+			continue;
+		}
+		const double Distance = FVector::DistSquared2D(Target->GetActorLocation(), Unit->GetActorLocation());
+		if (Distance < Best)
+		{
+			Best = Distance;
+			Result = Id;
+		}
+	}
+	return Result;
+}
+
+void URealmHarvestComponent::Release(uint32 Worker, FRealmHaul& Job)
+{
+	if (auto* Line = Lines.Find(Job.Target))
+	{
+		Line->Remove(Worker);
+		if (Line->IsEmpty())
+		{
+			Lines.Remove(Job.Target);
+		}
+	}
+	Job.Target = 0;
+	Job.Elapsed = 0;
+	GetWorld()->GetSubsystem<URealmOrderRouter>()->ClearApproach(Worker);
+}
+
+void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
+{
+	auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Unit = Registry->Find(Worker);
+	auto& Job = Jobs.FindOrAdd(Worker);
+	const auto& Queue = Router->GetQueue(Worker);
+	if (!Unit || Queue.IsEmpty() || Queue[0].Kind != ERealmOrderKind::Interact)
+	{
+		if (Job.Target)
+		{
+			Release(Worker, Job);
+		}
+		if (!Unit)
+		{
+			Jobs.Remove(Worker);
+		}
+		return;
+	}
+	const auto& Order = Queue[0];
+	const bool bLoading = Job.Amount == 0;
+	const bool bGather = Deposits.Contains(Order.TargetEntityId);
+	if (Job.Sequence != Order.Sequence)
+	{
+		Release(Worker, Job);
+		Job.Sequence = Order.Sequence;
+		if (!bGather && (!Fleet.Stations.Contains(Order.TargetEntityId) || bLoading))
+		{
+			Router->Complete(Worker);
+			return;
+		}
+	}
+	const auto* Target = Registry->Find(Job.Target);
+	if (!Target || !Target->IsVisibleTo(Unit->GetOwnerSeat()) || (bLoading && !Stock(Job.Target)))
+	{
+		Release(Worker, Job);
+		const auto* Requested = Registry->Find(Order.TargetEntityId);
+		const bool bUseRequested = Requested && Requested->IsVisibleTo(Unit->GetOwnerSeat())
+			&& (bLoading ? Stock(Order.TargetEntityId) > 0 : Fleet.Stations.Contains(Order.TargetEntityId));
+		Job.Target = bUseRequested ? Order.TargetEntityId : Nearest(Worker, bLoading ? Deposits : Fleet.Stations, bLoading);
+		Target = Registry->Find(Job.Target);
+		if (!Target)
+		{
+			if (bLoading)
+			{
+				Router->Complete(Worker);
+			}
+			return; // Keep a loaded trip intact until a station is rebuilt.
+		}
+		Lines.FindOrAdd(Job.Target).Add(Worker);
+	}
+
+	const int32 Position = Lines.FindChecked(Job.Target).IndexOfByKey(Worker);
+	const int32 Bays = bLoading ? 3 : 1;
+	const double X = bLoading ? (Position % Bays - 1) * 300. : 0.;
+	const double Y = (bLoading ? -1. : 1.) * (550. + 300. * (Position / Bays));
+	const FVector Dock = Target->GetActorLocation() + FVector(X, Y, 0.);
+	Router->SetApproach(Worker, Dock);
+	if (Position >= Bays || !Unit->GetActorLocation().Equals(Dock, 1.))
+	{
+		return;
+	}
+	if (++Job.Elapsed < (bLoading ? 120 : 40))
+	{
+		return;
+	}
+	if (bLoading)
+	{
+		auto* Deposit = CastChecked<ARealmDeposit>(Registry->Find(Job.Target));
+		Job.Amount = FMath::Min(100, Deposit->Remaining);
+		Deposit->Remaining -= Job.Amount;
+		Job.Trip = Fleet.NextTrip++;
+	}
+	else
+	{
+		if (!GetEconomy(Unit->GetOwnerSeat())->Deliver(Job.Trip, Job.Amount))
+		{
+			return;
+		}
+		Job.Trip = 0;
+		Job.Amount = 0;
+		if (!bGather || Queue.Num() > 1)
+		{
+			Router->Complete(Worker);
+		}
+	}
+	Release(Worker, Job);
+}
+
+void URealmHarvestComponent::AdvanceOneStep()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		auto* Fleet = Fleets.Find(Seat);
+		if (!Fleet)
+		{
+			continue;
+		}
+		const bool bAlive = Registry->Find(Fleet->Core) != nullptr;
+		GetEconomy(Seat)->AdvanceOneStep(bAlive);
+		for (uint32 Worker : Fleet->Workers)
+		{
+			if (bAlive)
+			{
+				AdvanceWorker(Worker, *Fleet);
+			}
+			else if (auto* Job = Jobs.Find(Worker))
+			{
+				Release(Worker, *Job);
+			}
+		}
+	}
+}

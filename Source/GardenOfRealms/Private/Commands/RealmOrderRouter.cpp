@@ -2,6 +2,7 @@
 
 #include "Buildings/RealmBuilding.h"
 #include "Core/RealmTypes.h"
+#include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
 #include "Navigation/RealmFormation.h"
 #include "Navigation/RealmNavigationSubsystem.h"
@@ -9,6 +10,7 @@
 void URealmOrderRouter::Start(uint8 SeatCount, double MapHalfExtent)
 {
 	Queues.Reset();
+	Approaches.Reset();
 	LastSequence.Reset();
 	if (SeatCount >= 2 && SeatCount <= MaxRealmSeats && FMath::IsFinite(MapHalfExtent) && MapHalfExtent > 0.)
 	{
@@ -61,7 +63,21 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 			return R::InvalidTarget;
 		}
 		const bool bOwned = Target->GetOwnerSeat() == SeatId;
-		if (Order.Kind == K::Attack ? bOwned : (!bOwned || !Target->IsA<ARealmBuilding>()))
+		if (Target->IsA<ARealmDeposit>())
+		{
+			if (Order.Kind != K::Interact || CastChecked<ARealmDeposit>(Target)->Remaining <= 0)
+			{
+				return R::InvalidTarget;
+			}
+			for (uint32 Id : Sources)
+			{
+				if (!URealmHarvestComponent::CanHarvest(Registry->Find(Id)->GetDefinitionId()))
+				{
+					return R::InvalidSource;
+				}
+			}
+		}
+		else if (Order.Kind == K::Attack ? bOwned : (!bOwned || !Target->IsA<ARealmBuilding>()))
 		{
 			return R::InvalidTarget;
 		}
@@ -89,13 +105,14 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		const uint32 Id = Sources[Index];
 		if (Order.Kind == K::Stop)
 		{
-			Queues.Remove(Id);
+			Retire(Id);
 			continue;
 		}
 		auto& Queue = Queues.FindOrAdd(Id);
 		if (!Order.bAppend)
 		{
 			Queue.Reset();
+			Approaches.Remove(Id);
 		}
 		if (Order.Kind == K::Move || Order.Kind == K::AttackMove)
 		{
@@ -123,8 +140,19 @@ TArray<uint32> URealmOrderRouter::ActiveIds() const
 	return Ids;
 }
 
+void URealmOrderRouter::SetApproach(uint32 Id, FVector Location)
+{
+	const auto& Queue = GetQueue(Id);
+	if (!Queue.IsEmpty() && Queue[0].Kind == ERealmOrderKind::Interact && !Location.ContainsNaN()
+		&& FMath::Abs(Location.X) <= HalfMap && FMath::Abs(Location.Y) <= HalfMap)
+	{
+		Approaches.Add(Id, Location);
+	}
+}
+
 void URealmOrderRouter::Complete(uint32 Id)
 {
+	Approaches.Remove(Id);
 	if (auto* Queue = Queues.Find(Id))
 	{
 		Queue->RemoveAt(0);

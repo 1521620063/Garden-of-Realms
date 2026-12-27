@@ -110,6 +110,11 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	{
 #if !UE_BUILD_SHIPPING
 		Main->AddSlot().AutoHeight()[Action(TEXT("操作训练场"), FOnClicked::CreateUObject(this, &URealmBootMenu::Practice))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("采集训练场"), FOnClicked::CreateLambda([this]()
+		{
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_HarvestTest"));
+			return FReply::Handled();
+		}))];
 #endif
 		Main->AddSlot().AutoHeight()[Action(TEXT("文明图鉴"), FOnClicked::CreateUObject(this, &URealmBootMenu::Browse, 1))];
 	}

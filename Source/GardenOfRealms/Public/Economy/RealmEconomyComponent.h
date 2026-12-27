@@ -1,0 +1,23 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "RealmEconomyComponent.generated.h"
+
+// One authoritative ledger per seat. It survives player controller replacement.
+UCLASS()
+class GARDENOFREALMS_API URealmEconomyComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	bool Deliver(uint32 TripId, int32 Amount);
+	bool Spend(int32 Amount);
+	void AdvanceOneStep(bool bCoreAlive);
+	UFUNCTION(BlueprintPure, Category = Economy)
+	int32 GetBalance() const { return Balance; }
+
+private:
+	int32 Balance = 2000;
+	int32 IncomeSteps = 0;
+	TSet<uint32> Delivered;
+};

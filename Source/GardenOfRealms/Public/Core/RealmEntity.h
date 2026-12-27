@@ -22,6 +22,7 @@ public:
 	double GetPickRadius() const { return PickRadius; }
 
 protected:
+	uint32 RegisterEntity(uint8 Seat, FName Definition);
 	double PickHeight = 0.;
 	double PickRadius = 0.;
 

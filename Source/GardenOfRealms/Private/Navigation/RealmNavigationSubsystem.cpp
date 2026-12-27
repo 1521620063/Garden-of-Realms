@@ -121,7 +121,9 @@ void URealmNavigationSubsystem::Step()
 	for (auto It = Marches.CreateIterator(); It; ++It)
 	{
 		const auto& Queue = Router->GetQueue(It.Key());
-		if (Queue.IsEmpty() || Queue[0].Sequence != It.Value().Sequence)
+		const FVector* Approach = Router->GetApproach(It.Key());
+		if (Queue.IsEmpty() || Queue[0].Sequence != It.Value().Sequence
+			|| (Queue[0].Kind == ERealmOrderKind::Interact && (!Approach || !Approach->Equals(It.Value().Path.Points.Last().Location))))
 		{
 			It.RemoveCurrent();
 		}
@@ -139,14 +141,19 @@ void URealmNavigationSubsystem::Step()
 	for (uint32 Id : Router->ActiveIds())
 	{
 		const auto& Queue = Router->GetQueue(Id);
-		if (Queue.IsEmpty() || (Queue[0].Kind != ERealmOrderKind::Move && Queue[0].Kind != ERealmOrderKind::AttackMove))
+		const FVector* Approach = Router->GetApproach(Id);
+		if (Queue.IsEmpty() || (!Approach && Queue[0].Kind != ERealmOrderKind::Move && Queue[0].Kind != ERealmOrderKind::AttackMove))
 		{
 			continue;
 		}
 		const auto& Order = Queue[0];
 		if (!Marches.Contains(Id))
 		{
-			FRealmPath Path = Plan(Id, Order.Destination, Order.RoadLayer);
+			if (Approach && Registry->Find(Id)->GetActorLocation().Equals(*Approach, .01))
+			{
+				continue;
+			}
+			FRealmPath Path = Plan(Id, Approach ? *Approach : Order.Destination, Order.RoadLayer);
 			if (Path.Points.IsEmpty())
 			{
 				Router->Complete(Id);
@@ -198,9 +205,13 @@ void URealmNavigationSubsystem::Step()
 		if (Next.Equals(Target.Location, .01) && ++March.Next == March.Path.Points.Num())
 		{
 			Marches.Remove(Id);
-			Router->Complete(Id);
+			if (!Router->GetApproach(Id))
+			{
+				Router->Complete(Id);
+			}
 		}
 	}
+	AfterMovement.Broadcast();
 }
 
 void URealmNavigationSubsystem::Tick(float DeltaTime)

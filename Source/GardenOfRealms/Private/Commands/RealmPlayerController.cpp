@@ -3,6 +3,8 @@
 #include "Buildings/RealmBuilding.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
+#include "Core/RealmPlayerState.h"
+#include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Camera/RealmCameraPawn.h"
@@ -22,6 +24,10 @@ void ARealmPlayerController::AssignSeat(uint8 InSeat)
 	if (HasAuthority() && InSeat < MaxRealmSeats)
 	{
 		Seat = InSeat;
+		if (auto* State = GetPlayerState<ARealmPlayerState>())
+		{
+			State->BindSeat(Seat);
+		}
 		Selection.Replace(Seat, {});
 		FlushPressedKeys();
 	}
@@ -237,6 +243,10 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 	const ARealmEntity* Target = Pick(Pixel, false);
 	if (Target && !bAttackMove)
 	{
+		if (Target->IsA<ARealmDeposit>())
+		{
+			return Issue(K::Interact, Target->GetActorLocation(), Target->GetEntityId(), bAppend);
+		}
 		if (Target->GetOwnerSeat() != Seat)
 		{
 			return Issue(K::Attack, Target->GetActorLocation(), Target->GetEntityId(), bAppend);
@@ -267,9 +277,10 @@ ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Po
 	Order.TargetEntityId = Target;
 	Order.bAppend = bAppend;
 	const TArray<uint32> Ids = GetSelectedIds();
+	const bool bMine = Kind == ERealmOrderKind::Interact && Cast<ARealmDeposit>(Registry->Find(Target)) != nullptr;
 	for (uint32 Id : Ids)
 	{
-		if (Registry->Find(Id)->IsA<ARealmUnit>())
+		if (Registry->Find(Id)->IsA<ARealmUnit>() && (!bMine || URealmHarvestComponent::CanHarvest(Registry->Find(Id)->GetDefinitionId())))
 		{
 			Order.UnitIds.Add(Id);
 		}
@@ -280,7 +291,7 @@ ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Po
 		Order.UnitIds = Ids;
 	}
 	const auto Result = GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(Seat, Order);
-	GroupMessage = RealmOrderMessage(Result, Order.Kind);
+	GroupMessage = Result == ERealmOrderResult::Accepted && bMine ? TEXT("采集庭晶") : RealmOrderMessage(Result, Order.Kind);
 	if (Result == ERealmOrderResult::Accepted && Order.Kind != ERealmOrderKind::Stop)
 	{
 		GroupMessage = (bAppend ? TEXT("已追加 · ") : TEXT("已下令 · ")) + GroupMessage;
@@ -306,7 +317,8 @@ TArray<FVector> ARealmPlayerController::GetWaypoints() const
 		{
 			if (Order.Kind != ERealmOrderKind::Guard)
 			{
-				Points.Add(Order.Destination);
+				const auto* Dock = &Order == &Queue[0] ? Router->GetApproach(Id) : nullptr;
+				Points.Add(Dock ? *Dock : Order.Destination);
 			}
 		}
 		break;

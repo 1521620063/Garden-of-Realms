@@ -10,9 +10,14 @@ ARealmEntity::ARealmEntity()
 
 uint32 ARealmEntity::Initialize(uint8 Seat, FName Definition)
 {
+	return Seat < MaxRealmSeats ? RegisterEntity(Seat, Definition) : 0;
+}
+
+uint32 ARealmEntity::RegisterEntity(uint8 Seat, FName Definition)
+{
 	auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	if (!Registry || !HasAuthority() || IsActorBeingDestroyed() || EntityId != 0
-		|| Seat >= MaxRealmSeats || Definition.IsNone() || Registry->NextId == 0)
+		|| Definition.IsNone() || Registry->NextId == 0)
 	{
 		return 0;
 	}

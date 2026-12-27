@@ -108,11 +108,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`bool URealmEconomyComponent::Deliver(uint32 TripId, int32 Amount)`、`int32 GetBalance() const`。
 
-- [ ] 1. 设置测试场景。开局余额 2,000，冻结保底计时，同一 100 庭晶车次交付两次。关键断言为 `TestEqual(TEXT("OneTrip"), Balance, 2100)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Economy.DeliverOnce`，确认用例已注册，在实现前复现风险。重复交货或矿空时资金异常，丢失处理站后无法恢复。
-- [ ] 3. 按出生配置生成核心、处理站、两名采集者和一名侦察者。车次按席位唯一。处理装载、满载、半载返程、目标丢失和卸货排队。核心每 20 步补 2 庭晶。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Economy.DeliverOnce`，确认用例通过并核对以下结果。单独推进 60 秒得到 120 保底资金，无矿时亦可积攒 400 重建处理站。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add harvesting and fallback income`。
+- [x] 1. 设置测试场景。开局余额 2,000，冻结保底计时，同一 100 庭晶车次交付两次。关键断言为 `TestEqual(TEXT("OneTrip"), Balance, 2100)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Economy.DeliverOnce`，确认用例已注册，在实现前复现风险。重复交货或矿空时资金异常，丢失处理站后无法恢复。
+- [x] 3. 按出生配置生成核心、处理站、两名采集者和一名侦察者。车次按席位唯一。处理装载、满载、半载返程、目标丢失和卸货排队。核心每 20 步补 2 庭晶。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Economy.DeliverOnce`，确认用例通过并核对以下结果。单独推进 60 秒得到 120 保底资金，无矿时亦可积攒 400 重建处理站。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add harvesting and fallback income`。
 
 ### R06　施工放置与扩张
 

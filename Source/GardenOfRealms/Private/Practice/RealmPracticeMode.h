@@ -14,5 +14,8 @@ public:
 	virtual void StartPlay() override;
 
 private:
+	UPROPERTY()
+	TObjectPtr<class URealmHarvestComponent> Harvest;
+
 	void ReturnToMenu();
 };

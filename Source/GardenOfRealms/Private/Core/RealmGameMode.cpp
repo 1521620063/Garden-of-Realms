@@ -3,9 +3,24 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
+#include "Core/RealmPlayerState.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "Commands/RealmPlayerController.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Camera/RealmCameraPawn.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "UI/RealmSelectionHUD.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/RealmBootMenu.h"
+
+ARealmGameMode::ARealmGameMode()
+{
+	PlayerStateClass = ARealmPlayerState::StaticClass();
+	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
+}
 
 void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
@@ -21,6 +36,12 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	if (!Match)
 	{
 		DefaultPawnClass = nullptr;
+	}
+	else
+	{
+		DefaultPawnClass = ARealmCameraPawn::StaticClass();
+		PlayerControllerClass = ARealmPlayerController::StaticClass();
+		HUDClass = ARealmSelectionHUD::StaticClass();
 	}
 	if (!bEntry && !Match)
 	{
@@ -46,8 +67,40 @@ void ARealmGameMode::StartPlay()
 		return;
 	}
 	Super::StartPlay();
-	if (!bEntry)
+	if (Match)
 	{
+		// Layout starts are keyed by SpawnIndex, independent of the controlling seat.
+		TMap<FName, FVector> Starts;
+		for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+		{
+			const FVector Point = It->GetActorLocation();
+			Starts.Add(It->PlayerStartTag, FVector(Point.X, Point.Y, 0.));
+		}
+		const int32 Count = Match->Seats.Num();
+		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, 26000. + 6000. * (Count - 2));
+		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Configure(Catalog, false);
+		auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+		for (const FRealmSeat& Seat : Match->Seats)
+		{
+			const FName Tag(*FString::Printf(TEXT("Spawn_%d"), Seat.SpawnIndex));
+			const FVector* Origin = Starts.Find(Tag);
+			if (!Origin || !Harvest->OpenSeat(Seat, *Origin)
+				|| !Harvest->AddDeposit(*Origin + FVector(0, 3800, 0), 12000, Seat.SeatId))
+			{
+				UE_LOG(LogGameMode, Error, TEXT("Invalid starting site %s"), *Tag.ToString());
+				UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+				return;
+			}
+			if (Local && Local->IsLocalController() && Seat.ControllerKind == ERealmControllerKind::Human)
+			{
+				Local->AssignSeat(Seat.SeatId);
+				if (auto* Camera = Cast<ARealmCameraPawn>(Local->GetPawn()))
+				{
+					Camera->FocusGround(*Origin);
+				}
+				Local = nullptr;
+			}
+		}
 		return;
 	}
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();

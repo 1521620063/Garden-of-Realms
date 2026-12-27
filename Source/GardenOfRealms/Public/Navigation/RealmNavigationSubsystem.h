@@ -37,6 +37,8 @@ public:
 	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
 	void AppendRoute(uint32 Id, uint32 Sequence, TArray<FVector>& Points) const;
 	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;
+	DECLARE_MULTICAST_DELEGATE(FAfterMovement);
+	FAfterMovement AfterMovement;
 	void Step();
 	uint8 PreferredLayer() const { return bBridge ? 1 : 0; }
 	uint8 GetLayer(uint32 Id) const;

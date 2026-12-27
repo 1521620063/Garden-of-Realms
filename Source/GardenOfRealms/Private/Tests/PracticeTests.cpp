@@ -5,6 +5,9 @@
 #include "Commands/RealmOrderRouter.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Kismet/GameplayStatics.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
@@ -152,6 +155,75 @@ bool FRealmNavigationMapTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRealmBridge());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmArrival(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHarvestMapTest, "GardenOfRealms.Economy.PracticeQuarry",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FDispatchRealmTrucks, FAutomationTestBase*, Test);
+
+bool FDispatchRealmTrucks::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Test->TestNotNull(TEXT("Quarry controller"), Player))
+	{
+		return true;
+	}
+	const auto* Harvest = World->GetAuthGameMode()->FindComponentByClass<URealmHarvestComponent>();
+	if (!Test->TestNotNull(TEXT("Seat"), Harvest) || !Test->TestNotNull(TEXT("Wallet"), Harvest->GetEconomy(0)))
+	{
+		return true;
+	}
+	int32 Width, Height;
+	Player->GetViewportSize(Width, Height);
+	Player->SelectScreen({0.,0.}, FVector2D(Width, Height), false, false);
+	Test->TestEqual(TEXT("Five owned actors"), Player->GetSelectionCount(), 5);
+	FVector2D Pixel;
+	Player->ProjectWorldLocationToScreen(FVector(0., 500., 0.), Pixel);
+	Test->TestTrue(TEXT("Mixed selection dispatch"), Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted);
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int32 Before = Harvest->GetEconomy(0)->GetBalance();
+	for (int32 I = 0; I < 200; ++I)
+	{
+		Nav->Step();
+	}
+	Test->TestEqual(TEXT("Income only while hauling"), Harvest->GetEconomy(0)->GetBalance(), Before + 20);
+	int32 Cargo = 0;
+	for (uint32 Id : Harvest->GetWorkers(0))
+	{
+		Cargo += Harvest->Cargo(Id);
+	}
+	Test->TestEqual(TEXT("Two full loads"), Cargo, 200);
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FCaptureRealmHarvest);
+
+bool FCaptureRealmHarvest::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmHarvestShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
+	}
+	return true;
+}
+
+bool FRealmHarvestMapTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_HarvestTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FDispatchRealmTrucks(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRealmHarvest());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;
