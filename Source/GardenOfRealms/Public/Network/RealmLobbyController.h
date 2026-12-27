@@ -26,6 +26,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = Lobby)
 	FString Notice() const;
 
+	UFUNCTION(BlueprintCallable, Category = Lobby)
+	void AskSwap(uint8 From, uint8 To);
+	UFUNCTION(BlueprintCallable, Category = Lobby)
+	void AnswerSwap(int64 RequestId, bool bConfirm);
+	UFUNCTION(BlueprintPure, Category = Lobby)
+	int64 PendingSwap() const { return LocalView.Swap.Id; }
+
 	UFUNCTION(Client, Reliable)
 	void ClientLobby(const FRealmLobbySnapshot& View, uint8 SeatId, ERealmLobbyResult Result);
 
@@ -37,6 +44,10 @@ private:
 	void ServerChoose(uint8 Target, FName Civilization, uint32 Revision);
 	UFUNCTION(Server, Reliable)
 	void ServerAI(uint8 Target, bool bEnabled, uint32 Revision);
+	UFUNCTION(Server, Reliable)
+	void ServerRequestSwap(uint8 From, uint8 To, uint32 Revision);
+	UFUNCTION(Server, Reliable)
+	void ServerAnswerSwap(uint32 RequestId, bool bConfirm, uint32 Revision);
 
 	UPROPERTY()
 	TSubclassOf<class URealmLobby> LobbyClass;

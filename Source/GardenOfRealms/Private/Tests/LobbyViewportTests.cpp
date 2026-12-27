@@ -8,6 +8,7 @@
 #include "Tests/AutomationCommon.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmLobby.h"
+#include "UI/RealmSwapPanel.h"
 #include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRoomMenuTest, "GardenOfRealms.Lobby.RoomMenu",
@@ -40,9 +41,9 @@ bool FRealmCheckLobby::Update()
 		Test->TestEqual(TEXT("Lobby blueprint"), Widgets[0]->GetClass()->GetName(), FString(TEXT("WBP_Lobby_C")));
 	}
 	FString Prefix;
-	if ((Phase == 1 || Phase == 3) && FParse::Value(FCommandLine::Get(), TEXT("RealmLobbyShot="), Prefix))
+	if ((Phase == 1 || Phase == 3 || Phase == 5) && FParse::Value(FCommandLine::Get(), TEXT("RealmLobbyShot="), Prefix))
 	{
-		FScreenshotRequest::RequestScreenshot(Prefix + (Phase == 1 ? TEXT("-browser.png") : TEXT("-room.png")), true, false);
+		FScreenshotRequest::RequestScreenshot(Prefix + (Phase == 1 ? TEXT("-browser.png") : Phase == 3 ? TEXT("-room.png") : TEXT("-swap.png")), true, false);
 	}
 	if (Phase == 2)
 	{
@@ -66,6 +67,25 @@ bool FRealmCheckLobby::Update()
 	}
 	if (Phase == 4)
 	{
+		Player->AskSwap(0, 1);
+	}
+	if (Phase == 5)
+	{
+		Test->TestTrue(TEXT("Pending"), Player->PendingSwap() != 0);
+		bool bFound = false;
+		for (TObjectIterator<URealmSwapPanel> It; It; ++It)
+		{
+			if (It->GetWorld() == World && It->GetCachedWidget().IsValid() && It->GetClass()->GetName() == TEXT("WBP_SwapRequest_C"))
+			{
+				bFound = true;
+			}
+		}
+		Test->TestTrue(TEXT("Swap blueprint"), bFound);
+	}
+	if (Phase == 6)
+	{
+		Player->AnswerSwap(Player->PendingSwap(), true);
+		Test->TestTrue(TEXT("AI confirmed"), Player->Choice(1) == TEXT("FED"));
 		Service->Leave();
 	}
 	return true;
@@ -77,7 +97,7 @@ bool FRealmRoomMenuTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 Phase = 0; Phase <= 4; ++Phase)
+	for (int32 Phase = 0; Phase <= 6; ++Phase)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 		ADD_LATENT_AUTOMATION_COMMAND(FRealmCheckLobby(this, Phase));

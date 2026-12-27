@@ -4,6 +4,8 @@
 #include "Network/RealmLanSessionService.h"
 #include "Network/RealmLobbyController.h"
 #include "UI/RealmBootMenu.h"
+#include "UI/RealmSwapPanel.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -54,6 +56,13 @@ FString Title(FName Id)
 	}
 	return TEXT("待选择");
 }
+}
+
+URealmLobby::URealmLobby(const FObjectInitializer& Initializer)
+	: Super(Initializer)
+{
+	static ConstructorHelpers::FClassFinder<URealmSwapPanel> Panel(TEXT("/Game/UI/WBP_SwapRequest"));
+	SwapClass = Panel.Class;
 }
 
 void URealmLobby::Open(URealmBootMenu* Parent)
@@ -193,6 +202,8 @@ void URealmLobby::ShowRoom()
 	const auto& View = Controller->Snapshot();
 	const uint8 Self = Controller->Seat();
 	const bool bHost = Self == 0;
+	const bool bFull = !View.Seats.IsEmpty() && !View.Seats.ContainsByPredicate(
+		[](const auto& Seat) { return Seat.CivilizationId.IsNone(); });
 	if (!View.Seats.IsValidIndex(Editing) || (Self != Editing && (!bHost || View.Seats[Editing].ControllerKind != Kind::AI)))
 	{
 		Editing = Self;
@@ -245,11 +256,37 @@ void URealmLobby::ShowRoom()
 			const FString Text = Id.IsNone() ? TEXT("随机") : Title(Id);
 			const FString Detail = Owner ? FString::Printf(TEXT("第 %d 席"), Owner->SeatId + 1) : Id.IsNone() ? TEXT("剩余文明") : TEXT("可选");
 			Row->AddSlot().FillWidth(1).Padding(0,0,4,0)
-			[Button(Text + TEXT("\n") + Detail, [this,Id]() { Controller->Choose(Editing, Id); }, Owner && Owner->SeatId == Editing)];
+			[Button(Text + TEXT("\n") + Detail, [this,Id,bFull,Target = Owner ? Owner->SeatId : MAX_uint8]()
+			{
+				if (bFull && Target != MAX_uint8 && Target != Editing)
+				{
+					Controller->AskSwap(Editing, Target);
+				}
+				else
+				{
+					Controller->Choose(Editing, Id);
+				}
+			}, Owner && Owner->SeatId == Editing)];
 		}
 		Content->AddSlot().AutoHeight()[Row];
 	}
-	Content->AddSlot().AutoHeight().Padding(0,12,0,20)[Label(Controller->Notice().IsEmpty() ? TEXT("每个文明限选一次。随机只会从空闲文明中抽取。") : Controller->Notice(), 15, Gold)];
+	const auto& Request = View.Swap;
+	ActiveSwap = nullptr;
+	if (Request.Id && SwapClass && View.Seats.IsValidIndex(Request.From) && View.Seats.IsValidIndex(Request.To))
+	{
+		ActiveSwap = CreateWidget<URealmSwapPanel>(GetOwningPlayer(), SwapClass);
+		auto MayAct = [&](uint8 Id)
+		{
+			return Id == Self || (bHost && View.Seats[Id].ControllerKind == Kind::AI);
+		};
+		const FString Prompt = FString::Printf(TEXT("第 %d 席 %s  ⇄  第 %d 席 %s　·　20 秒内确认"),
+			Request.From + 1, *Title(Request.Previous), Request.To + 1, *Title(Request.Desired));
+		ActiveSwap->SetRequest(Prompt, MayAct(Request.To), MayAct(Request.From), Request.Id);
+		Content->AddSlot().AutoHeight().Padding(0,10,0,0)[ActiveSwap->TakeWidget()];
+	}
+	const FString Help = bFull ? TEXT("点击其他席位的文明发起交换，双方确认后生效。")
+		: TEXT("每个文明限选一次。随机只会从空闲文明中抽取。");
+	Content->AddSlot().AutoHeight().Padding(0,12,0,20)[Label(Controller->Notice().IsEmpty() ? Help : Controller->Notice(), 15, Gold)];
 	Content->AddSlot().AutoHeight().HAlign(HAlign_Left)
 	[Button(bHost ? TEXT("解散房间　Esc") : TEXT("退出房间　Esc"), [this]() { Back(); })];
 }

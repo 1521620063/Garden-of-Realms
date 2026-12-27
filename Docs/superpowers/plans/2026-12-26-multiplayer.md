@@ -78,11 +78,11 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 
 **接口**　`ERealmLobbyResult FRealmLobbyState::ConfirmSwap(uint32 RequestId, uint8 ResponderId, uint32 Revision)`。
 
-- [ ] 1. 设置测试场景。满房两名真人互换、AI 由房主代确认、拒绝、超时、离房和重放确认。关键断言为 `TestTrue(TEXT("Atomic"), UniqueCount == 5 && ChangedSeats == 2)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Lobby.SwapAtCapacity`，确认用例已注册，在实现前复现风险。交换期间一方离开仍执行旧申请，造成重复或丢失。
-- [ ] 3. 申请时保留原选择，确认时再核对双方、文明、过期时间、修订及未锁局。成功一次替换两席，清除真人准备。失败不部分写入。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Lobby.SwapAtCapacity`，确认用例通过并核对以下结果。取消流程未换位，交换成功时所有客户端只看到完整新旧两种快照。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Swap civilizations atomically`。
+- [x] 1. 设置测试场景。满房两名真人互换、AI 由房主代确认、拒绝、超时、离房和重放确认。关键断言为 `TestTrue(TEXT("Atomic"), UniqueCount == 5 && ChangedSeats == 2)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Lobby.SwapAtCapacity`，确认用例已注册，在实现前复现风险。交换期间一方离开仍执行旧申请，造成重复或丢失。
+- [x] 3. 申请时保留原选择，确认时再核对双方、文明、过期时间、修订及未锁局。成功一次替换两席，清除真人准备。失败不部分写入。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Lobby.SwapAtCapacity`，确认用例通过并核对以下结果。取消流程未换位，交换成功时所有客户端只看到完整新旧两种快照。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Swap civilizations atomically`。
 
 ### L04　房间准备与跨图加载
 

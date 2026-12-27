@@ -19,6 +19,7 @@ void FRealmLobbyState::Open(int32 Count, int32 Seed)
 
 void FRealmLobbyState::Changed()
 {
+	View.Swap = {};
 	++View.Revision;
 	for (auto& Seat : View.Seats)
 	{
@@ -83,9 +84,7 @@ ELobby FRealmLobbyState::TryChoose(uint8 SeatId, FName CivilizationId, uint32 Re
 
 ELobby FRealmLobbyState::ChooseFor(uint8 Sender, uint8 SeatId, FName CivilizationId, uint32 Revision)
 {
-	if (!View.Seats.IsValidIndex(Sender) || !View.Seats.IsValidIndex(SeatId)
-		|| View.Seats[Sender].ControllerKind != EKind::Human
-		|| (SeatId != Sender && (Sender != 0 || View.Seats[SeatId].ControllerKind != EKind::AI)))
+	if (!Represents(Sender, SeatId))
 	{
 		return ELobby::Denied;
 	}
@@ -120,4 +119,92 @@ ELobby FRealmLobbyState::ChooseFor(uint8 Sender, uint8 SeatId, FName Civilizatio
 		Changed();
 	}
 	return ELobby::Accepted;
+}
+
+bool FRealmLobbyState::Represents(uint8 Sender, uint8 Target) const
+{
+	return View.Seats.IsValidIndex(Sender) && View.Seats.IsValidIndex(Target)
+		&& View.Seats[Sender].ControllerKind == EKind::Human
+		&& (Sender == Target || (Sender == 0 && View.Seats[Target].ControllerKind == EKind::AI));
+}
+
+ELobby FRealmLobbyState::RequestSwap(uint8 Sender, uint8 From, uint8 To, uint32 Revision)
+{
+	if (!Represents(Sender, From) || !View.Seats.IsValidIndex(To) || From == To)
+	{
+		return ELobby::Denied;
+	}
+	if (View.Revision != Revision)
+	{
+		return ELobby::Stale;
+	}
+	if (View.Seats.ContainsByPredicate([](const FRealmSeat& Seat) { return Seat.CivilizationId.IsNone(); }))
+	{
+		return ELobby::Invalid;
+	}
+	const double Now = FPlatformTime::Seconds();
+	ExpireSwap(Now);
+	auto& Request = View.Swap;
+	if (Request.Id)
+	{
+		return ELobby::Busy;
+	}
+	Request.Id = ++LastRequest;
+	Request.From = From;
+	Request.To = To;
+	Request.Previous = View.Seats[From].CivilizationId;
+	Request.Desired = View.Seats[To].CivilizationId;
+	Request.Revision = Revision;
+	Request.Deadline = Now + 20.;
+	return ELobby::Accepted;
+}
+
+ELobby FRealmLobbyState::ConfirmSwap(uint32 RequestId, uint8 ResponderId, uint32 Revision)
+{
+	const auto& Request = View.Swap;
+	if (!RequestId || Request.Id != RequestId || Revision != View.Revision || Request.Revision != Revision)
+	{
+		return ELobby::Stale;
+	}
+	if (!Represents(ResponderId, Request.To))
+	{
+		return ELobby::Denied;
+	}
+	if (ExpireSwap(FPlatformTime::Seconds()))
+	{
+		return ELobby::Expired;
+	}
+	auto& From = View.Seats[Request.From];
+	auto& To = View.Seats[Request.To];
+	if (From.CivilizationId != Request.Previous || To.CivilizationId != Request.Desired)
+	{
+		return ELobby::Stale;
+	}
+	Swap(From.CivilizationId, To.CivilizationId);
+	Changed();
+	return ELobby::Accepted;
+}
+
+ELobby FRealmLobbyState::DeclineSwap(uint32 RequestId, uint8 Sender)
+{
+	if (!RequestId || View.Swap.Id != RequestId)
+	{
+		return ELobby::Stale;
+	}
+	if (!Represents(Sender, View.Swap.From) && !Represents(Sender, View.Swap.To))
+	{
+		return ELobby::Denied;
+	}
+	View.Swap = {};
+	return ELobby::Accepted;
+}
+
+bool FRealmLobbyState::ExpireSwap(double Now)
+{
+	if (View.Swap.Id && Now >= View.Swap.Deadline)
+	{
+		View.Swap = {};
+		return true;
+	}
+	return false;
 }

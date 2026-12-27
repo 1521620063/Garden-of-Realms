@@ -55,6 +55,37 @@ void ARealmLobbyController::ServerAI_Implementation(uint8 Target, bool bEnabled,
 	}
 }
 
+void ARealmLobbyController::AskSwap(uint8 From, uint8 To)
+{
+	ServerRequestSwap(From, To, LocalView.Revision);
+}
+
+void ARealmLobbyController::AnswerSwap(int64 RequestId, bool bConfirm)
+{
+	if (RequestId > 0 && RequestId <= MAX_uint32)
+	{
+		ServerAnswerSwap(uint32(RequestId), bConfirm, LocalView.Revision);
+	}
+}
+
+void ARealmLobbyController::ServerRequestSwap_Implementation(uint8 From, uint8 To, uint32 Revision)
+{
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		Mode->PublishLobby(this, Mode->Lobby.RequestSwap(AssignedSeat, From, To, Revision));
+	}
+}
+
+void ARealmLobbyController::ServerAnswerSwap_Implementation(uint32 RequestId, bool bConfirm, uint32 Revision)
+{
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		const auto Result = bConfirm ? Mode->Lobby.ConfirmSwap(RequestId, AssignedSeat, Revision)
+			: Mode->Lobby.DeclineSwap(RequestId, AssignedSeat);
+		Mode->PublishLobby(this, Result);
+	}
+}
+
 void ARealmLobbyController::ClientLobby_Implementation(const FRealmLobbySnapshot& View, uint8 SeatId, ERealmLobbyResult Result)
 {
 	AssignedSeat = SeatId;
@@ -77,6 +108,8 @@ FString ARealmLobbyController::Notice() const
 	case ERealmLobbyResult::Denied: return TEXT("无法更改该席位");
 	case ERealmLobbyResult::Invalid: return TEXT("无法识别该文明");
 	case ERealmLobbyResult::Locked: return TEXT("房间已锁定");
+	case ERealmLobbyResult::Busy: return TEXT("已有交换申请，请等待处理");
+	case ERealmLobbyResult::Expired: return TEXT("申请超时，双方保留原文明");
 	default: return {};
 	}
 }

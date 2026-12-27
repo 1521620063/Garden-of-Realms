@@ -32,6 +32,7 @@
 #include "UI/RealmBootMenu.h"
 #include "Network/RealmLanSessionService.h"
 #include "Network/RealmLobbyController.h"
+#include "TimerManager.h"
 
 ARealmGameMode::ARealmGameMode()
 {
@@ -106,6 +107,14 @@ void ARealmGameMode::PreLogin(const FString& Options, const FString& Address, co
 void ARealmGameMode::OpenLobby(int32 Count)
 {
 	Lobby.Open(Count, FMath::Rand());
+	FTimerHandle Poll;
+	GetWorldTimerManager().SetTimer(Poll, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (Lobby.ExpireSwap(FPlatformTime::Seconds()))
+		{
+			PublishLobby(nullptr, ERealmLobbyResult::Expired);
+		}
+	}), .2f, true);
 	if (auto* Host = Cast<ARealmLobbyController>(GetGameInstance()->GetFirstLocalPlayerController()))
 	{
 		Host->Assign(0);
@@ -151,7 +160,8 @@ void ARealmGameMode::PublishLobby(ARealmLobbyController* Requester, ERealmLobbyR
 	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		auto* Player = Cast<ARealmLobbyController>(It->Get());
-		if (Player && Player->Seat() != MAX_uint8 && (Result == ERealmLobbyResult::Accepted || Player == Requester))
+		if (Player && Player->Seat() != MAX_uint8
+			&& (Result == ERealmLobbyResult::Accepted || Result == ERealmLobbyResult::Expired || Player == Requester))
 		{
 			Player->ClientLobby(Lobby.Snapshot(), Player->Seat(), Result);
 		}
