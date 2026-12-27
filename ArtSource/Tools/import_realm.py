@@ -1,0 +1,116 @@
+"""UE editor Python. Import the five project FBXs with the native FBX factory."""
+import json
+from pathlib import Path
+import unreal as ue
+
+base = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))/'ArtSource'/'Samples'
+data = json.loads((base/'Samples.json').read_text(encoding='utf-8'))
+tools = ue.AssetToolsHelpers.get_asset_tools()
+assets = ue.get_editor_subsystem(ue.EditorAssetSubsystem)
+static = ue.get_editor_subsystem(ue.StaticMeshEditorSubsystem)
+skin = ue.get_editor_subsystem(ue.SkeletalMeshEditorSubsystem)
+
+
+def put(obj, **props):
+    for key,value in props.items():
+        obj.set_editor_property(key,value)
+    return obj
+
+
+palette = {}
+lib = ue.MaterialEditingLibrary
+root = '/Game/Environment/RealmPalette'
+
+
+def swatch(name):
+    if name in palette:
+        return palette[name]
+    master = 'M_RealmSample'
+    if not assets.does_asset_exist(root+'/'+master):
+        mat = tools.create_asset(master,root,ue.Material,ue.MaterialFactoryNew())
+        put(mat,used_with_skeletal_mesh=True)
+        for param,kind,prop,y in [
+            ('Tint',ue.MaterialExpressionVectorParameter,ue.MaterialProperty.MP_BASE_COLOR,-360),
+            ('Glow',ue.MaterialExpressionVectorParameter,ue.MaterialProperty.MP_EMISSIVE_COLOR,-160),
+            ('Metal',ue.MaterialExpressionScalarParameter,ue.MaterialProperty.MP_METALLIC,40),
+            ('Finish',ue.MaterialExpressionScalarParameter,ue.MaterialProperty.MP_ROUGHNESS,240)]:
+            node = lib.create_material_expression(mat,kind,-420,y)
+            put(node,parameter_name=param)
+            assert lib.connect_material_property(node,'',prop)
+        lib.recompile_material(mat)
+        assert assets.save_loaded_asset(mat,False)
+    mat = assets.load_asset(root+'/'+master)
+    instance_name = 'MI_Realm_'+name
+    if assets.does_asset_exist(root+'/'+instance_name):
+        inst = assets.load_asset(root+'/'+instance_name)
+    else:
+        inst = tools.create_asset(instance_name,root,ue.MaterialInstanceConstant,
+                                  ue.MaterialInstanceConstantFactoryNew())
+    lib.set_material_instance_parent(inst,mat)
+    h = data['Palette'][name]
+    rgb = [((int(h[i:i+2],16)/255+.055)/1.055)**2.4 for i in (0,2,4)]
+    glow = .5 if name in ('lamp','amber') else 0.
+    lib.set_material_instance_vector_parameter_value(inst,'Tint',ue.LinearColor(*rgb,1.))
+    lib.set_material_instance_vector_parameter_value(inst,'Glow',ue.LinearColor(*(c*glow for c in rgb),1.))
+    lib.set_material_instance_scalar_parameter_value(inst,'Metal',.45 if name in ('steel','gold','track','graphite') else 0.)
+    lib.set_material_instance_scalar_parameter_value(inst,'Finish',.27 if name in ('glass','lamp','ceramic') else .65)
+    lib.update_material_instance(inst)
+    assert assets.save_loaded_asset(inst,False)
+    palette[name] = inst
+    return inst
+
+
+def import_sample(entry):
+    key = entry['MeshKey']
+    folder = '/Game/'+entry['Folder']
+    skeletal = bool(entry['Bones'])
+    kind = ue.FBXImportType.FBXIT_SKELETAL_MESH if skeletal else ue.FBXImportType.FBXIT_STATIC_MESH
+    options = put(ue.FbxImportUI(), automated_import_should_detect_type=False, mesh_type_to_import=kind,
+                  import_mesh=True, import_as_skeletal=skeletal, import_animations=False, create_physics_asset=skeletal,
+                  import_materials=False, import_textures=False, override_full_name=True)
+    if skeletal and assets.does_asset_exist(folder+'/'+key+'_Skeleton'):
+        put(options, skeleton=assets.load_asset(folder+'/'+key+'_Skeleton'),
+            physics_asset=assets.load_asset(folder+'/'+key+'_PhysicsAsset'),create_physics_asset=False)
+    settings = options.skeletal_mesh_import_data if skeletal else options.static_mesh_import_data
+    put(settings, convert_scene=True, force_front_x_axis=False, convert_scene_unit=True,
+        import_uniform_scale=1., normal_import_method=ue.FBXNormalImportMethod.FBXNIM_COMPUTE_NORMALS)
+    if not skeletal:
+        put(settings, combine_meshes=True, auto_generate_collision=False, generate_lightmap_u_vs=False)
+    task = put(ue.AssetImportTask(), filename=str(base/(key+'.fbx')), destination_path=folder, destination_name=key,
+               automated=True, replace_existing=True, replace_existing_settings=True, save=True, options=options,
+               factory=ue.FbxFactory())
+    tools.import_asset_tasks([task])
+    ue.log('GARDEN import '+str(task.imported_object_paths))
+    mesh = assets.load_asset(folder+'/'+key)
+    assert mesh, key
+    if skeletal:
+        for name in ('skeleton','physics_asset'):
+            dependency = mesh.get_editor_property(name)
+            ue.log('GARDEN dependency '+str(dependency))
+            assert dependency and assets.save_loaded_asset(dependency,False)
+        ue.log('GARDEN rig '+str([str(x.material_slot_name) for x in mesh.materials]))
+        if skin.get_lod_count(mesh)<3:
+            assert skin.regenerate_lod(mesh,3)
+    else:
+        ue.log('GARDEN static '+str(mesh.get_bounding_box())+' '+str([str(x.material_slot_name) for x in mesh.static_materials]))
+        settings = [put(ue.StaticMeshReductionSettings(),percent_triangles=p,screen_size=s)
+                    for p,s in zip(entry['LOD'],(1.,.22,.08))]
+        config = put(ue.StaticMeshReductionOptions(),auto_compute_lod_screen_size=False,reduction_settings=settings)
+        static.set_lods(mesh,config)
+    slots = list(mesh.materials if skeletal else mesh.static_materials)
+    for i,slot in enumerate(slots):
+        inst = swatch(str(slot.material_slot_name))
+        if skeletal:
+            slots[i] = put(slot,material_interface=inst)
+        else:
+            mesh.set_material(i,inst)
+    if skeletal:
+        put(mesh,materials=slots)
+        assert all(s.material_interface and s.material_interface.get_name().startswith('MI_Realm_') for s in mesh.materials)
+    assert assets.save_loaded_asset(mesh,False)
+    return mesh
+
+
+for entry in data['Meshes']:
+    import_sample(entry)
+ue.log('GARDEN imported five samples')

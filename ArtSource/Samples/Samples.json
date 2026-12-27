@@ -1,0 +1,371 @@
+{
+  "Palette": {
+    "ceramic": "DCE5E8",
+    "steel": "42596B",
+    "graphite": "222D39",
+    "orange": "F48B35",
+    "glass": "18536C",
+    "lamp": "64EBED",
+    "mint": "52CAAE",
+    "white": "F5F5E9",
+    "bark": "8A5937",
+    "wood": "B87C41",
+    "leaf": "477548",
+    "bud": "84A64D",
+    "moss": "305543",
+    "gold": "E8B451",
+    "amber": "FFDE8C",
+    "hide": "795342",
+    "earth": "503B32",
+    "horn": "D8BB89",
+    "stone": "D7C6A7",
+    "slate": "526170",
+    "track": "73868C",
+    "signal": "DC5240"
+  },
+  "Meshes": [
+    {
+      "MeshKey": "FED_U01_Mesh",
+      "Source": "FED_U01_Mesh.blend",
+      "Folder": "Civilizations/Federation",
+      "Scale": 100,
+      "Forward": "+X",
+      "Up": "+Z",
+      "Pivot": "ground center",
+      "Socket": {
+        "Cargo": [
+          -0.78,
+          0,
+          1.44
+        ]
+      },
+      "Collision": [
+        [
+          [
+            0,
+            0,
+            1.05
+          ],
+          [
+            4.34,
+            2.4,
+            2.1
+          ]
+        ]
+      ],
+      "Bones": [],
+      "SizeCm": [
+        445.25,
+        274.0,
+        300.07
+      ],
+      "Triangles": 8908,
+      "LOD": [
+        1.0,
+        0.52,
+        0.23
+      ],
+      "License": "Original Garden of Realms project geometry"
+    },
+    {
+      "MeshKey": "FED_B07_Mesh",
+      "Source": "FED_B07_Mesh.blend",
+      "Folder": "Civilizations/Federation",
+      "Scale": 100,
+      "Forward": "+X",
+      "Up": "+Z",
+      "Pivot": "ground center",
+      "Socket": {
+        "Exit": [
+          5.2,
+          0,
+          0.2
+        ],
+        "AirExit": [
+          -2.87,
+          0,
+          4.52
+        ],
+        "Crane": [
+          1.55,
+          0,
+          5.51
+        ],
+        "Relay": [
+          -3.0,
+          3.1,
+          4.7
+        ]
+      },
+      "Collision": [
+        [
+          [
+            0,
+            0,
+            0.12
+          ],
+          [
+            10,
+            8,
+            0.24
+          ]
+        ],
+        [
+          [
+            -3.0,
+            0,
+            1.98
+          ],
+          [
+            3.8,
+            4,
+            3.8
+          ]
+        ],
+        [
+          [
+            0,
+            -3,
+            2.1
+          ],
+          [
+            9.8,
+            2,
+            4.2
+          ]
+        ],
+        [
+          [
+            0,
+            3,
+            2.1
+          ],
+          [
+            9.8,
+            2,
+            4.2
+          ]
+        ]
+      ],
+      "Bones": [],
+      "SizeCm": [
+        1000.0,
+        824.0,
+        595.0
+      ],
+      "Triangles": 8748,
+      "LOD": [
+        1.0,
+        0.52,
+        0.23
+      ],
+      "License": "Original Garden of Realms project geometry"
+    },
+    {
+      "MeshKey": "EMR_U09_Mesh",
+      "Source": "EMR_U09_Mesh.blend",
+      "Folder": "Civilizations/Emerald",
+      "Scale": 100,
+      "Forward": "+X",
+      "Up": "+Z",
+      "Pivot": "ground center",
+      "Socket": {
+        "Workshop": [
+          -0.56,
+          0,
+          4.87
+        ],
+        "Winch_L": [
+          -0.48,
+          1.98,
+          5.1
+        ],
+        "Winch_R": [
+          -0.48,
+          -1.98,
+          5.1
+        ]
+      },
+      "Collision": [],
+      "Bones": [
+        "Root",
+        "Body",
+        "Neck",
+        "Head",
+        "Tail",
+        "Saddle",
+        "Workshop",
+        "Winch_L",
+        "Winch_R",
+        "Hind_R",
+        "Hind_RShin",
+        "Hind_RFoot",
+        "Hind_L",
+        "Hind_LShin",
+        "Hind_LFoot",
+        "Fore_R",
+        "Fore_RShin",
+        "Fore_RFoot",
+        "Fore_L",
+        "Fore_LShin",
+        "Fore_LFoot"
+      ],
+      "SizeCm": [
+        887.16,
+        476.04,
+        539.58
+      ],
+      "Triangles": 8512,
+      "LOD": [
+        1.0,
+        0.52,
+        0.23
+      ],
+      "License": "Original Garden of Realms project geometry"
+    },
+    {
+      "MeshKey": "EMR_B01_Mesh",
+      "Source": "EMR_B01_Mesh.blend",
+      "Folder": "Civilizations/Emerald",
+      "Scale": 100,
+      "Forward": "+X",
+      "Up": "+Z",
+      "Pivot": "ground center",
+      "Socket": {
+        "Exit": [
+          6.2,
+          0,
+          0
+        ],
+        "Beacon": [
+          1.34,
+          0,
+          1.98
+        ]
+      },
+      "Collision": [
+        [
+          [
+            0,
+            0,
+            1.1
+          ],
+          [
+            8.64,
+            8.64,
+            2.2
+          ]
+        ],
+        [
+          [
+            -2.0,
+            0,
+            4.0
+          ],
+          [
+            3.21,
+            6.0,
+            4.0
+          ]
+        ]
+      ],
+      "Bones": [],
+      "SizeCm": [
+        1206.27,
+        1213.12,
+        1071.08
+      ],
+      "Triangles": 12796,
+      "LOD": [
+        1.0,
+        0.52,
+        0.23
+      ],
+      "License": "Original Garden of Realms project geometry"
+    },
+    {
+      "MeshKey": "BAY_BridgeSpan",
+      "Source": "BAY_BridgeSpan.blend",
+      "Folder": "Environment/Bay",
+      "Scale": 100,
+      "Forward": "+X",
+      "Up": "+Z",
+      "Pivot": "ground center",
+      "Socket": {
+        "Deck": [
+          0,
+          0,
+          8.0
+        ],
+        "Underpass": [
+          0,
+          0,
+          0
+        ]
+      },
+      "Collision": [
+        [
+          [
+            0,
+            0,
+            7.67
+          ],
+          [
+            9.6,
+            16,
+            0.66
+          ]
+        ],
+        [
+          [
+            0,
+            0,
+            0.065
+          ],
+          [
+            10.4,
+            6.6,
+            0.13
+          ]
+        ],
+        [
+          [
+            0,
+            -6.5,
+            3.8
+          ],
+          [
+            9.6,
+            3.0,
+            7.4
+          ]
+        ],
+        [
+          [
+            0,
+            6.5,
+            3.8
+          ],
+          [
+            9.6,
+            3.0,
+            7.4
+          ]
+        ]
+      ],
+      "Bones": [],
+      "SizeCm": [
+        1040.0,
+        1600.0,
+        1067.0
+      ],
+      "Triangles": 7080,
+      "LOD": [
+        1.0,
+        0.52,
+        0.23
+      ],
+      "License": "Original Garden of Realms project geometry"
+    }
+  ]
+}

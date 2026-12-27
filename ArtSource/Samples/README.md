@@ -1,0 +1,30 @@
+# M06 样板来源
+
+[造型参考](Garden-M06-Studies.png) 于 2026 年 12 月 27 日用 PixelWeave 的 codex-images、gpt-image-2.5 生成。输入仅为下方文字。图中车轮数量和部分建筑比例与设定有差异，三维样板以六轮、2 米施工格和动作表为准。图稿只作内部造型参考，未用作游戏贴图。发布前按 Q08 复核使用范围。
+
+## 输入
+
+Original production concept sheet for the tactical game Garden of Realms. One coherent landscape page with exactly FIVE separate full-body subjects arranged with generous air on a warm bone-white background. 3/4 elevated isometric view, tactile sculpted miniature style, crisp beveled forms, controlled tiny hand-painted details, unified upper-left sunlight, light grey grounding shadows. No writing or labels, no UI, no characters or people. Left column upper: short wide six-wheel crystal mining truck, cool porcelain white faceted cab, dark titanium underframe, orange structural rails, broad tilting square hopper of mint crystals, one claw. Left lower: matching rectangular two-rail orbital modular factory, parallel white blade-like side housings, dark vents, orange overhead travelling gantry carrying white hook, separate raised drone skylight and relay strip. Right upper: original friendly but immense brown quadruped pack beast, thick articulated legs, bony forehead shield, moss fur mane, high broad wooden cargo saddle with paired winches, rolled leaf-green awning and gold ritual knotwork, a dangling wooden bowl. Right lower: ancient fixed council tree rooted around a circular stone council platform, seven amber seats, huge flared roots, asymmetric separated lobed green crowns, small wooden gable-roofed branch houses. Across central gap a single monumental arch span with dark blue stone voussoirs, cream parapets with brass lamps, railway bridge deck running away from viewer and a marked lower path under its arch. Each can be identified at a thumbnail by striking species-specific silhouette and mechanical logic. All designs completely original.
+
+## 三维源文件
+
+项目内原创试制，作者为《万象之庭》项目组与 Codex。五件网格、骨架、代理、材质和动作均由同目录上一级的 Tools 脚本生成。未使用第三方模型。Blender 单位比例 0.01，脚本输入为米，构造时乘 100。源坐标 +X 朝前、+Z 朝上。FBX 使用 Y Forward、Z Up 并保留厘米比例，UE 导入时转换场景坐标。静态样板在 blend 内按运动件分开，FBX 合并为一个网格并带 UCX 选择代理和 SOCKET 标记。巨兽使用 21 骨刚性分区蒙皮，三个挂点作为骨骼保留。UV 采用每面独立分格，适合验证纯色材质。正式纹理仍需重排 UV。
+
+[清单](Samples.json)给出 Blender 源文件、导入目录、输出尺寸和调色板。静态三级 LOD 的简化比例为 1、0.52、0.23，屏幕尺寸阈值为 1、0.22、0.08。巨兽用 UE 的骨骼网格简化器生成三级，表中比例为初始目标。简化品质与跳变仍待正式资产实测。
+
+## 复现
+
+以下命令在工程根目录执行，重新生成会覆盖同名样板。UE 使用独立编辑器进程，先关闭同一工作目录的编辑器。需要 Blender 5.3 和 UE 5.9。短片编码工具使用带 Pillow 与 imageio-ffmpeg 的 Python 环境和本机微软雅黑。视频无声。
+
+```powershell
+$blender = 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe'
+$editor = 'D:/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
+$project = (Resolve-Path GardenOfRealms.uproject).Path
+$out = (New-Item -ItemType Directory -Force Saved/ArtSamples).FullName
+& $blender --background --factory-startup --python-exit-code 1 --python ArtSource/Tools/export_realm.py
+& $editor $project "-ExecutePythonScript=$PWD/ArtSource/Tools/import_realm.py" -unattended -d3d12 -RenderOffscreen -nosound -nop4 -NoLiveCoding "-ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False"
+& $blender --background --factory-startup --python-exit-code 1 --python ArtSource/Tools/sample_studio.py -- $out
+& $blender --background --factory-startup --python-exit-code 1 --python ArtSource/Tools/sample_motion.py -- $out
+python ArtSource/Tools/studio_grayscale.py $out
+python ArtSource/Tools/encode_motion.py $out
+```

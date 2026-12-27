@@ -1,0 +1,64 @@
+[M06-red]
+[2026.12.27-09.30.41:937][592]LogAutomationController: Error: Test Completed. Result={Fail} Name={FiveSamples} Path={GardenOfRealms.Art.FiveSamples}
+[2026.12.27-09.30.41:941][593]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[M06-geometry]
+[2026.12.27-09.50.17:460][599]LogAutomationController: Error: Test Completed. Result={Fail} Name={FiveSamples} Path={GardenOfRealms.Art.FiveSamples}
+[2026.12.27-09.50.17:460][599]LogAutomationController: FED_U01_Mesh bounds X=445.250 Y=274.000 Z=300.067, base 0.15 cm
+[2026.12.27-09.50.17:460][599]LogAutomationController: FED_B07_Mesh bounds X=1000.000 Y=824.000 Z=595.000, base 0.00 cm
+[2026.12.27-09.50.17:460][599]LogAutomationController: EMR_U09_Mesh bounds X=887.157 Y=476.042 Z=539.581, base 0.00 cm
+[2026.12.27-09.50.17:460][599]LogAutomationController: EMR_B01_Mesh bounds X=1206.265 Y=1213.120 Z=1071.080, base 0.00 cm
+[2026.12.27-09.50.17:460][599]LogAutomationController: BAY_BridgeSpan bounds X=1040.000 Y=1600.000 Z=1067.000, base 0.00 cm
+[2026.12.27-09.50.17:462][600]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[M06-check]
+[2026.12.27-09.55.47:064][600]LogAutomationController: Display: Test Completed. Result={Success} Name={FiveSamples} Path={GardenOfRealms.Art.FiveSamples}
+[2026.12.27-09.55.47:064][600]LogAutomationController: FED_U01_Mesh bounds X=445.250 Y=274.000 Z=300.067, base 0.15 cm
+[2026.12.27-09.55.47:064][600]LogAutomationController: FED_U01_Mesh LODs 3 slots 6
+[2026.12.27-09.55.47:064][600]LogAutomationController: FED_B07_Mesh bounds X=1000.000 Y=824.000 Z=595.000, base 0.00 cm
+[2026.12.27-09.55.47:064][600]LogAutomationController: FED_B07_Mesh LODs 3 slots 7
+[2026.12.27-09.55.47:064][600]LogAutomationController: EMR_U09_Mesh bounds X=887.157 Y=476.042 Z=539.581, base 0.00 cm
+[2026.12.27-09.55.47:064][600]LogAutomationController: EMR_U09_Mesh LODs 3 slots 11
+[2026.12.27-09.55.47:064][600]LogAutomationController: EMR_B01_Mesh bounds X=1206.265 Y=1213.120 Z=1071.080, base 0.00 cm
+[2026.12.27-09.55.47:064][600]LogAutomationController: EMR_B01_Mesh LODs 3 slots 9
+[2026.12.27-09.55.47:064][600]LogAutomationController: BAY_BridgeSpan bounds X=1040.000 Y=1600.000 Z=1067.000, base 0.00 cm
+[2026.12.27-09.55.47:064][600]LogAutomationController: BAY_BridgeSpan LODs 3 slots 6
+[2026.12.27-09.55.47:064][601]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[M06-recheck]
+[2026.12.27-09.56.40:418][600]LogAutomationController: Display: Test Completed. Result={Success} Name={FiveSamples} Path={GardenOfRealms.Art.FiveSamples}
+[2026.12.27-09.56.40:418][600]LogAutomationController: FED_U01_Mesh bounds X=445.250 Y=274.000 Z=300.067, base 0.15 cm
+[2026.12.27-09.56.40:418][600]LogAutomationController: FED_U01_Mesh LODs 3 slots 6
+[2026.12.27-09.56.40:418][600]LogAutomationController: FED_B07_Mesh bounds X=1000.000 Y=824.000 Z=595.000, base 0.00 cm
+[2026.12.27-09.56.40:418][600]LogAutomationController: FED_B07_Mesh LODs 3 slots 7
+[2026.12.27-09.56.40:418][600]LogAutomationController: EMR_U09_Mesh bounds X=887.157 Y=476.042 Z=539.581, base 0.00 cm
+[2026.12.27-09.56.40:418][600]LogAutomationController: EMR_U09_Mesh LODs 3 slots 11
+[2026.12.27-09.56.40:418][600]LogAutomationController: EMR_B01_Mesh bounds X=1206.265 Y=1213.120 Z=1071.080, base 0.00 cm
+[2026.12.27-09.56.40:418][600]LogAutomationController: EMR_B01_Mesh LODs 3 slots 9
+[2026.12.27-09.56.40:418][600]LogAutomationController: BAY_BridgeSpan bounds X=1040.000 Y=1600.000 Z=1067.000, base 0.00 cm
+[2026.12.27-09.56.40:418][600]LogAutomationController: BAY_BridgeSpan LODs 3 slots 6
+[2026.12.27-09.56.40:419][601]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[M06-studioUE]
+[2026.12.27-10.02.48:565][886]LogCore: Display: Tracing Screenshot "M06-UE-45" taken with size: 1920 x 1080
+[2026.12.27-10.02.50:014][224]LogCore: Display: Tracing Screenshot "M06-UE-100" taken with size: 1920 x 1080
+[2026.12.27-10.02.51:616][602]LogCore: Display: Tracing Screenshot "M06-UE-180" taken with size: 1920 x 1080
+[2026.12.27-10.02.51:983][648]LogAutomationController: Display: Test Completed. Result={Success} Name={SampleViewport} Path={GardenOfRealms.Art.SampleViewport}
+[2026.12.27-10.02.51:987][649]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[M06-final]
+[2026.12.27-10.03.43:008][336]LogAutomationController: Display: Test Completed. Result={Success} Name={FiveSamples} Path={GardenOfRealms.Art.FiveSamples}
+[2026.12.27-10.03.43:008][336]LogAutomationController: FED_U01_Mesh bounds X=445.250 Y=274.000 Z=300.067, base 0.15 cm
+[2026.12.27-10.03.43:008][336]LogAutomationController: FED_U01_Mesh LODs 3 slots 6
+[2026.12.27-10.03.43:008][336]LogAutomationController: FED_B07_Mesh bounds X=1000.000 Y=824.000 Z=595.000, base 0.00 cm
+[2026.12.27-10.03.43:008][336]LogAutomationController: FED_B07_Mesh LODs 3 slots 7
+[2026.12.27-10.03.43:008][336]LogAutomationController: EMR_U09_Mesh bounds X=887.157 Y=476.042 Z=539.581, base 0.00 cm
+[2026.12.27-10.03.43:008][336]LogAutomationController: EMR_U09_Mesh LODs 3 slots 11
+[2026.12.27-10.03.43:008][336]LogAutomationController: EMR_B01_Mesh bounds X=1206.265 Y=1213.120 Z=1071.080, base 0.00 cm
+[2026.12.27-10.03.43:008][336]LogAutomationController: EMR_B01_Mesh LODs 3 slots 9
+[2026.12.27-10.03.43:008][336]LogAutomationController: BAY_BridgeSpan bounds X=1040.000 Y=1600.000 Z=1067.000, base 0.00 cm
+[2026.12.27-10.03.43:008][336]LogAutomationController: BAY_BridgeSpan LODs 3 slots 6
+[2026.12.27-10.03.45:271][412]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 34 tests performed.
+Successful tests = 34
+[M06-client]
+[2026.12.27-10.04.20:653][470]LogCore: Display: Tracing Screenshot "M06-UE-45" taken with size: 1920 x 1080
+[2026.12.27-10.04.22:217][661]LogCore: Display: Tracing Screenshot "M06-UE-100" taken with size: 1920 x 1080
+[2026.12.27-10.04.23:824][844]LogCore: Display: Tracing Screenshot "M06-UE-180" taken with size: 1920 x 1080
+[2026.12.27-10.04.24:209][860]LogAutomationController: Display: Test Completed. Result={Success} Name={SampleViewport} Path={GardenOfRealms.Art.SampleViewport}
+[2026.12.27-10.05.15:044][592]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 43 tests performed.
+Successful tests = 43
