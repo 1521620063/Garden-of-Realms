@@ -1,0 +1,66 @@
+#include "UI/RealmMinimap.h"
+
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/RealmCameraPawn.h"
+#include "Styling/CoreStyle.h"
+
+namespace
+{
+const FVector2D Inset(10., 10.);
+}
+
+int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Cull,
+	FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
+{
+	Layer = Super::NativePaint(Args, Geometry, Cull, Elements, Layer, Style, bEnabled);
+	const ARealmCameraPawn* Camera = Cast<ARealmCameraPawn>(GetOwningPlayerPawn());
+	if (!Camera)
+	{
+		return Layer;
+	}
+	const FVector2D Size = Geometry.GetLocalSize();
+	const FVector2D Field = Size - Inset * 2.;
+	auto Box = [&](FVector2D P, FVector2D S, FLinearColor Color)
+	{
+		FSlateDrawElement::MakeBox(Elements, ++Layer, Geometry.ToPaintGeometry(FVector2f(S),
+			FSlateLayoutTransform(FVector2f(P))), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Color);
+	};
+	const FLinearColor Gold(.86f, .65f, .32f);
+	Box({}, Size, Gold);
+	Box({2,2}, Size - FVector2D(4,4), {.008f, .022f, .026f});
+	Box(Inset, Field, {.045f, .135f, .12f});
+	FPaintContext Paint(Geometry, Cull, Elements, Layer, Style, bEnabled);
+	auto Line = [&](FVector2D A, FVector2D B, FLinearColor Color, float Width)
+	{
+		UWidgetBlueprintLibrary::DrawLine(Paint, Inset + A * Field, Inset + B * Field, Color, true, Width);
+	};
+	const FLinearColor Grid(.5f, .76f, .67f, .2f);
+	for (int32 I = 1; I < 10; ++I)
+	{
+		const double T = I / 10.;
+		Line({T,0}, {T,1}, Grid, 1.f);
+		Line({0,T}, {1,T}, Grid, 1.f);
+	}
+	Line({.49,.5}, {.51,.5}, Gold, 3.f);
+	Line({.5,.49}, {.5,.51}, Gold, 3.f);
+	const FVector Center = Camera->GetActorLocation();
+	const FVector2D Half = Camera->GetViewExtent();
+	const FVector2D A = Camera->GroundToMap(Center + FVector(Half.X, -Half.Y, 0.));
+	const FVector2D B = Camera->GroundToMap(Center + FVector(-Half.X, Half.Y, 0.));
+	Line(A, {B.X,A.Y}, FLinearColor::White, 2.f);
+	Line({B.X,A.Y}, B, FLinearColor::White, 2.f);
+	Line(B, {A.X,B.Y}, FLinearColor::White, 2.f);
+	Line({A.X,B.Y}, A, FLinearColor::White, 2.f);
+	return Paint.MaxLayer;
+}
+
+FReply URealmMinimap::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	ARealmCameraPawn* Camera = Cast<ARealmCameraPawn>(GetOwningPlayerPawn());
+	if (Camera && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		Camera->FocusGround(Camera->MapToGround((Local - Inset) / (Geometry.GetLocalSize() - Inset * 2.)));
+	}
+	return FReply::Handled();
+}

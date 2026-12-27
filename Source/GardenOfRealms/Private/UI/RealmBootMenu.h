@@ -21,6 +21,7 @@ protected:
 
 private:
 	FReply Quit();
+	FReply Practice();
 	FReply Browse(int32 Direction);
 	FReply Home();
 

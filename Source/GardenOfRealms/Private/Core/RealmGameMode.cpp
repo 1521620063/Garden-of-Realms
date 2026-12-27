@@ -21,7 +21,6 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	if (!Match)
 	{
 		DefaultPawnClass = nullptr;
-		HUDClass = nullptr;
 	}
 	if (!bEntry && !Match)
 	{

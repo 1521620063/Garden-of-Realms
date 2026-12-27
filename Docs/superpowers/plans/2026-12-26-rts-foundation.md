@@ -44,11 +44,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`void ARealmCameraPawn::FocusGround(FVector WorldPoint)`、`void SetViewWidth(float Meters)`。
 
-- [ ] 1. 设置测试场景。地图四角与 10、100、250 米宽度输入。关键断言为 `TestTrue(TEXT("Width"), Width >= 45.f && Width <= 180.f)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Camera.ClampView`，确认用例已注册，在实现前复现风险。镜头贴边后越出战场，缩放后小地图定位偏移。
-- [ ] 3. 绑定移动、边缘滚动、滚轮与小地图定位，固定朝向和 55° 俯角，约束可视范围，打开输入框时停止边缘滚动。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Camera.ClampView`，确认用例通过并核对以下结果。1080p 与 1440p 下中心点投影和四角回投误差小于一个建造格。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add bounded strategy camera`。
+- [x] 1. 设置测试场景。地图四角与 10、100、250 米宽度输入。关键断言为 `TestTrue(TEXT("Width"), Width >= 45.f && Width <= 180.f)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Camera.ClampView`，确认用例已注册，在实现前复现风险。镜头贴边后越出战场，缩放后小地图定位偏移。
+- [x] 3. 绑定移动、边缘滚动、滚轮与小地图定位，固定朝向和 55° 俯角，约束可视范围，打开输入框时停止边缘滚动。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Camera.ClampView`，确认用例通过并核对以下结果。1080p 与 1440p 下中心点投影和四角回投误差小于一个建造格。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add bounded strategy camera`。
 
 ### R02　选择与控制组
 

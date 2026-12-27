@@ -2,6 +2,7 @@
 
 #include "Core/RealmCatalogAsset.h"
 #include "Engine/Texture2D.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -60,6 +61,12 @@ void URealmBootMenu::Open(const URealmCatalogAsset* InCatalog)
 	AddToViewport();
 }
 
+FReply URealmBootMenu::Practice()
+{
+	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Practice"));
+	return FReply::Handled();
+}
+
 FReply URealmBootMenu::Quit()
 {
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
@@ -101,6 +108,9 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	Main->AddSlot().AutoHeight().Padding(4, 4, 0, 60)[Label(TEXT("G A R D E N   O F   R E A L M S"), 14, Gold)];
 	if (Catalog)
 	{
+#if !UE_BUILD_SHIPPING
+		Main->AddSlot().AutoHeight()[Action(TEXT("操作训练场"), FOnClicked::CreateUObject(this, &URealmBootMenu::Practice))];
+#endif
 		Main->AddSlot().AutoHeight()[Action(TEXT("文明图鉴"), FOnClicked::CreateUObject(this, &URealmBootMenu::Browse, 1))];
 	}
 	else
