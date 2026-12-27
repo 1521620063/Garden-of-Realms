@@ -1,6 +1,12 @@
 #include "Core/RealmGameMode.h"
 
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmLayout.h"
+#include "Core/RealmBlockout.h"
+#include "Practice/RealmPracticeBar.h"
+#include "UI/RealmBuildPreview.h"
+#include "UI/RealmProductionBar.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmCombatComponent.h"
@@ -23,6 +29,14 @@
 
 ARealmGameMode::ARealmGameMode()
 {
+	static ConstructorHelpers::FObjectFinder<URealmLayout> Two(TEXT("/Game/Data/Maps/DA_BAY_2.DA_BAY_2"));
+	static ConstructorHelpers::FObjectFinder<URealmLayout> Five(TEXT("/Game/Data/Maps/DA_BAY_5.DA_BAY_5"));
+	static ConstructorHelpers::FClassFinder<URealmBuildPreview> Preview(TEXT("/Game/UI/WBP_BuildPreview"));
+	static ConstructorHelpers::FClassFinder<URealmProductionBar> Bar(TEXT("/Game/UI/WBP_ProductionBar"));
+	BayTwo = Two.Object;
+	BayFive = Five.Object;
+	PreviewClass = Preview.Class;
+	ProductionClass = Bar.Class;
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
 	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
@@ -97,15 +111,29 @@ void ARealmGameMode::StartPlay()
 			Starts.Add(It->PlayerStartTag, FVector(Point.X, Point.Y, 0.));
 		}
 		const int32 Count = Match->Seats.Num();
-		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, 26000. + 6000. * (Count - 2));
-		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Configure(Catalog, false);
+		const bool bBay = Match->MapId == TEXT("BAY");
+		const URealmLayout* Layout = bBay ? (Count == 2 ? BayTwo.Get() : BayFive.Get()) : nullptr;
+		if (bBay && (!Layout || Layout->LayoutId != Match->LayoutId || Layout->Starts.Num() != Count
+			|| Layout->NearMines.Num() != Count || Layout->HalfExtent <= 0.))
+		{
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+			return;
+		}
+		const double Boundary = Layout ? Layout->HalfExtent : 26000. + 6000. * (Count - 2);
+		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
+		auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+		Nav->Configure(Catalog, false);
+		if (Layout)
+		{
+			Nav->ConfigureBay(Count == 5);
+		}
 		auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
 		for (const FRealmSeat& Seat : Match->Seats)
 		{
 			const FName Tag(*FString::Printf(TEXT("Spawn_%d"), Seat.SpawnIndex));
-			const FVector* Origin = Starts.Find(Tag);
+			const FVector* Origin = Layout ? &Layout->Starts[Seat.SpawnIndex] : Starts.Find(Tag);
 			if (!Origin || !Harvest->OpenSeat(Seat, *Origin)
-				|| !Harvest->AddDeposit(*Origin + FVector(0, 3800, 0), 12000, Seat.SeatId))
+				|| !Harvest->AddDeposit(Layout ? Layout->NearMines[Seat.SpawnIndex] : *Origin + FVector(0, 3800, 0), 12000, Seat.SeatId))
 			{
 				UE_LOG(LogGameMode, Error, TEXT("Invalid starting site %s"), *Tag.ToString());
 				UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
@@ -116,18 +144,52 @@ void ARealmGameMode::StartPlay()
 				Local->AssignSeat(Seat.SeatId);
 				if (auto* Camera = Cast<ARealmCameraPawn>(Local->GetPawn()))
 				{
+					Camera->SetHalfMap(Boundary);
 					Camera->FocusGround(*Origin);
 				}
 				Local = nullptr;
 			}
 		}
+		auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
+		Construction->Start(Catalog, Harvest, Boundary);
+		if (Layout)
+		{
+			for (const FVector& Location : Layout->Expansions)
+			{
+				Harvest->AddDeposit(Location, 9000, MAX_uint8);
+				Construction->Rules.MarkExpansion(FRealmPlacement::Snap(Location + FVector(1200,0,0)), true);
+			}
+			for (const FVector& Location : Layout->RichMines)
+			{
+				Harvest->AddDeposit(Location, 18000, MAX_uint8);
+			}
+			for (int32 X = -int32(Boundary / 200.); X <= int32(Boundary / 200.); ++X)
+			{
+				for (int32 Y = -16; Y <= 16; ++Y)
+				{
+					Construction->Rules.ProtectRoad({X,Y});
+				}
+			}
+			FRealmBlockout::Populate(GetWorld(), Catalog, Production);
+		}
 		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 		Fog->Configure(Catalog, Count);
 		Fog->Advance();
-		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Start(Catalog, Harvest, 26000. + 6000. * (Count - 2));
 		Production->Configure(Catalog, Harvest);
 		Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
-		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
+		Nav->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
+		auto* Controller = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+		if (Layout && Controller && Controller->IsLocalController())
+		{
+			auto* Bar = CreateWidget<URealmPracticeBar>(Controller);
+			Bar->AddToViewport();
+			Bar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			if (PreviewClass && ProductionClass)
+			{
+				CreateWidget<URealmBuildPreview>(Controller, PreviewClass)->Open(Catalog);
+				CreateWidget<URealmProductionBar>(Controller, ProductionClass)->Open(Catalog, Production);
+			}
+		}
 		return;
 	}
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();

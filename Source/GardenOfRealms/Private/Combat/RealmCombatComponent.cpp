@@ -154,7 +154,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		const uint32 TargetId = Entity->GetEntityId();
 		const auto* Contact = Contacts.Find(TargetId);
 		if ((Fog->Active() && (!Origin || !Contact || Contact->bRemembered || Contact->Layer != Origin->Layer))
-			|| Nav->GetLayer(Id) != Nav->GetLayer(TargetId))
+			|| !FRealmRoadGraph::CanStrike(Nav->GetLayer(Id), Nav->GetLayer(TargetId)))
 		{
 			continue;
 		}

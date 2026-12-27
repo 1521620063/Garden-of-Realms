@@ -16,7 +16,9 @@ class GARDENOFREALMS_API ARealmCameraPawn : public APawn
 
 public:
 	ARealmCameraPawn();
+	UFUNCTION(BlueprintCallable, Category = Camera)
 	void FocusGround(FVector WorldPoint);
+	void SetHalfMap(double HalfExtent) { HalfMap = HalfExtent; SetViewWidth(RequestedWidth); }
 	void SetViewWidth(float Meters);
 	FVector2D GroundToMap(FVector Point) const;
 	FVector MapToGround(FVector2D UV) const;
@@ -33,7 +35,7 @@ private:
 	void Zoom(const FInputActionValue& Value);
 	bool HasViewportFocus() const;
 
-	// Two-seat range in centimeters, centered on the origin.
+	// Layout half extent in centimeters, centered on the origin.
 	double HalfMap = 26000.;
 	float RequestedWidth = 100.f;
 	FVector2D Keyboard = FVector2D::ZeroVector;

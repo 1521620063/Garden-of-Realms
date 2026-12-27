@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
+#include "Navigation/RealmRoadGraph.h"
 #include "RealmNavigationSubsystem.generated.h"
 
 class URealmCatalogAsset;
@@ -34,6 +35,9 @@ class GARDENOFREALMS_API URealmNavigationSubsystem : public UTickableWorldSubsys
 
 public:
 	void Configure(const URealmCatalogAsset* Data, bool bUseBridge);
+	void ConfigureBay(bool bFiveSeats);
+	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
+	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
 	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
 	void AppendRoute(uint32 Id, uint32 Sequence, TArray<FVector>& Points) const;
 	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;
@@ -54,6 +58,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	bool bBridge = false;
+	bool bBay = false;
+	FRealmRoadGraph Graph;
+	TMap<uint32, uint8> Corridors;
 	bool bFrozen = false;
 	int64 CurrentStep = 0;
 	double Elapsed = 0.;

@@ -1,0 +1,36 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Math/Ray.h"
+
+struct FRealmPath;
+
+enum class ERealmBayRoute : uint8
+{
+	Shore, Bridge, OldRoad, Hall, Salt, Outer
+};
+
+struct FRealmRoadHit
+{
+	bool bHit = false;
+	ERealmBayRoute Route = ERealmBayRoute::Shore;
+	FVector Position = FVector::ZeroVector;
+	uint8 Layer = 0;
+};
+
+struct GARDENOFREALMS_API FRealmRoadGraph
+{
+	void SetOldRoad(bool bOpen) { bOldRoad = bOpen; }
+	bool IsOldRoadOpen() const { return bOldRoad; }
+	static bool CanStrike(uint8 From, uint8 To) { return From == To; }
+	void SetOuterLoop(bool bEnabled) { bOuterLoop = bEnabled; }
+	static constexpr double Bank = 2800.;
+	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
+	static double SurfaceZ(double Y);
+	FRealmRoadHit TraceLayer(const FRay& Ray, uint8 PreferredLayer) const;
+	FRealmPath Route(FVector Start, FVector Goal, uint8 Layer, uint8 Preferred, bool bHeavy) const;
+
+private:
+	bool bOldRoad = false;
+	bool bOuterLoop = false;
+};

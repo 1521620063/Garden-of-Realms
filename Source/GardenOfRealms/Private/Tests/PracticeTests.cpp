@@ -4,6 +4,11 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmBuilding.h"
 #include "Core/RealmGameState.h"
+#include "Core/RealmMatchTravel.h"
+#include "Engine/GameInstance.h"
+#include "EngineUtils.h"
+#include "Camera/RealmCameraPawn.h"
+#include "Units/RealmUnit.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -602,6 +607,128 @@ bool FRealmSurrenderRangeTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayWorldTest, "GardenOfRealms.Map.BayTravel",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FLaunchBay, FAutomationTestBase*, Test, int32, Count);
+
+bool FLaunchBay::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Gate = World->GetGameInstance()->GetSubsystem<URealmMatchTravel>();
+	Test->TestFalse(TEXT("Preview excludes unavailable layouts"), Gate->LaunchBayPreview(3));
+	Test->TestTrue(TEXT("Request bay"), Gate->LaunchBayPreview(Count));
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckBayLayout, FAutomationTestBase*, Test, int32, Count);
+
+bool FCheckBayLayout::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* State = World->GetGameState<ARealmGameState>();
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	if (!Test->TestNotNull(TEXT("Player"), Player) || !Test->TestNotNull(TEXT("Road graph"), Nav->Bay())
+		|| !Test->TestNotNull(TEXT("Match state"), State))
+	{
+		return true;
+	}
+	Test->TestEqual(TEXT("All starting cores"), State->AliveCount(), Count);
+	int32 Units = 0;
+	int32 Bases = 0;
+	int32 Near = 0;
+	int32 Expansion = 0;
+	int32 Rich = 0;
+	for (TActorIterator<ARealmEntity> It(World); It; ++It)
+	{
+		Units += It->IsA<ARealmUnit>();
+		Bases += It->IsA<ARealmBuilding>();
+		if (auto* Mine = Cast<ARealmDeposit>(*It))
+		{
+			Near += Mine->Remaining == 12000;
+			Expansion += Mine->Remaining == 9000;
+			Rich += Mine->Remaining == 18000;
+		}
+	}
+	Test->TestEqual(TEXT("Units"), Units, Count * 3);
+	Test->TestEqual(TEXT("Buildings"), Bases, Count * 2);
+	Test->TestEqual(TEXT("Near mines"), Near, Count);
+	Test->TestEqual(TEXT("Expansion mines"), Expansion, Count);
+	Test->TestEqual(TEXT("Rich mines"), Rich, Count == 2 ? 1 : 2);
+	auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn());
+	if (!Test->TestNotNull(TEXT("Camera"), Camera))
+	{
+		return true;
+	}
+	const double Half = Count == 2 ? 26000. : 44000.;
+	Test->TestTrue(TEXT("Minimap scaled"), Camera->MapToGround({0,0}).Equals({Half,-Half,0}, .1));
+	if (Count == 5)
+	{
+		Test->TestTrue(TEXT("Full ring"), Nav->Bay()->TraceLayer(FRay(FVector(34000,0,4000), -FVector::UpVector), 0).Route == ERealmBayRoute::Outer);
+	}
+	else
+	{
+		Test->TestTrue(TEXT("Open"), Player->ToggleOldRoad());
+		Test->TestFalse(TEXT("Close"), Player->ToggleOldRoad());
+		const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		for (uint32 Id : Registry->VisibleIds(0))
+		{
+			auto* Unit = Registry->Find(Id);
+			if (Unit->GetDefinitionId() == TEXT("FED_U02"))
+			{
+				FVector2D Pixel;
+				Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel);
+				Player->SelectScreen(Pixel, Pixel, false, false);
+				Test->TestTrue(TEXT("Order across"), Player->Issue(ERealmOrderKind::Move, {0,5000,0}, 0, false) == ERealmOrderResult::Accepted);
+				for (int32 I = 0; I < 620 && Unit->GetActorLocation().Y < -900.; ++I)
+				{
+					Nav->Step();
+				}
+				Test->TestTrue(TEXT("Scout on bridge"), Unit->GetActorLocation().Z > 790.);
+				Camera->FocusGround(FVector::ZeroVector);
+				break;
+			}
+		}
+		Test->TestEqual(TEXT("Scout selected"), Player->GetSelectionCount(), 1);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCaptureBay, int32, Count);
+
+bool FCaptureBay::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmBayShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot + (Count == 2 ? TEXT("-deck.png") : TEXT("-ring.png")), true, false);
+	}
+	return true;
+}
+
+bool FRealmBayWorldTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	for (int32 Count : {2, 5})
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+		ADD_LATENT_AUTOMATION_COMMAND(FLaunchBay(this, Count));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckBayLayout(this, Count));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCaptureBay(Count));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
+		ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	}
 	return true;
 }
 

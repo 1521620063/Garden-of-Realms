@@ -34,7 +34,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = Commands)
 	ERealmOrderResult CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove);
-	ERealmOrderResult Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend);
+	ERealmOrderResult Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend, TOptional<uint8> Layer = {});
+	UFUNCTION(BlueprintCallable, Category = Navigation)
+	bool ToggleOldRoad();
 	TArray<FVector> GetWaypoints() const;
 	FName BlueprintId;
 	UFUNCTION(BlueprintCallable, Category = Construction)

@@ -26,11 +26,21 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 {
 	Catalog = Data;
 	bBridge = bUseBridge;
+	bBay = false;
+	Corridors.Reset();
 	bFrozen = false;
 	CurrentStep = 0;
 	Elapsed = 0.;
 	Layers.Reset();
 	Marches.Reset();
+}
+
+void URealmNavigationSubsystem::ConfigureBay(bool bFiveSeats)
+{
+	bBay = true;
+	bBridge = false;
+	Graph = FRealmRoadGraph();
+	Graph.SetOuterLoop(bFiveSeats);
 }
 
 FVector URealmNavigationSubsystem::FormationCenter(uint32 Id, FVector Goal, int32 Count) const
@@ -69,6 +79,10 @@ FRealmPath URealmNavigationSubsystem::Plan(uint32 UnitId, FVector Goal, uint8 Ro
 		Goal.Z = Start.Z;
 		Path.Points.Add({Goal, 0});
 		return Path;
+	}
+	if (bBay)
+	{
+		return Graph.Route(Start, Goal, Corridors.FindRef(UnitId), RoadLayer, Unit->Movement == TEXT("大型地面"));
 	}
 	Goal.Z = 0.;
 	Goal = FormationCenter(UnitId, Goal, 1);
@@ -136,6 +150,7 @@ void URealmNavigationSubsystem::Step()
 	{
 		if (!Registry->Find(It.Key()))
 		{
+			Corridors.Remove(It.Key());
 			It.RemoveCurrent();
 		}
 	}
@@ -166,7 +181,8 @@ void URealmNavigationSubsystem::Step()
 			auto& March = Marches.Add(Id);
 			March.Sequence = Order.Sequence;
 			March.Speed = Catalog->GetCatalog().GetUnits().FindChecked(Registry->Find(Id)->GetDefinitionId()).SpeedCmPerSec;
-			March.Direction = Path.Points.Num() == 1 ? 0 : (Path.Points.Last().Location.Y < 0. ? -1 : 1);
+			const double StartY = Registry->Find(Id)->GetActorLocation().Y;
+			March.Direction = Path.Points.Num() == 1 ? 0 : (Path.Points.Last().Location.Y < StartY ? -1 : 1);
 			March.Path = MoveTemp(Path);
 		}
 		Moving.Add(Id);
@@ -176,7 +192,7 @@ void URealmNavigationSubsystem::Step()
 		return Registry->Find(Id)->GetActorLocation().Y * Marches.FindChecked(Id).Direction;
 	};
 	Moving.StableSort([&](uint32 A, uint32 B) { return Progress(A) > Progress(B); });
-	double Tail[2][2] = {{BIG_NUMBER, BIG_NUMBER}, {BIG_NUMBER, BIG_NUMBER}};
+	TMap<int32, double> Tail;
 	for (uint32 Id : Moving)
 	{
 		auto& March = Marches.FindChecked(Id);
@@ -187,7 +203,10 @@ void URealmNavigationSubsystem::Step()
 		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * StepSeconds);
 		if (March.Direction != 0 && March.Next < March.Path.Points.Num() - 1)
 		{
-			double& Last = Tail[Target.Layer][March.Direction > 0];
+			// Independent crossings at the same Y do not share a traffic queue.
+			const int32 Crossing = bBay ? FMath::RoundToInt(Target.Location.X / 5000.) : 0;
+			const int32 Lane = Crossing * 4 + Target.Layer * 2 + (March.Direction > 0);
+			double& Last = Tail.FindOrAdd(Lane, BIG_NUMBER);
 			const double Along = Next.Y * March.Direction;
 			if (Along > Last - Gap)
 			{
@@ -196,12 +215,25 @@ void URealmNavigationSubsystem::Step()
 				continue;
 			}
 			Last = Along;
-			if (FMath::Abs(Next.Y) < Bank)
+			if (!bBay && FMath::Abs(Next.Y) < Bank)
 			{
 				Layers.Add(Id, Target.Layer);
 			}
 			else
 			{
+				Layers.Remove(Id);
+			}
+		}
+		if (bBay)
+		{
+			if (!March.Path.bAir && FMath::Abs(Next.Y) < FRealmRoadGraph::Bank)
+			{
+				Corridors.Add(Id, Target.Layer);
+				Layers.Add(Id, FRealmRoadGraph::LayerAt(Next, Target.Layer));
+			}
+			else
+			{
+				Corridors.Remove(Id);
 				Layers.Remove(Id);
 			}
 		}

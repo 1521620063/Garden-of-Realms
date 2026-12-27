@@ -15,6 +15,7 @@
 #include "Core/RealmTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameModeBase.h"
 #include "UI/RealmResult.h"
 #include "UObject/ConstructorHelpers.h"
@@ -119,6 +120,11 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	const auto Modifiers = FSlateApplication::Get().GetModifierKeys();
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	const bool bDown = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
+	if (bDown && Params.Key == EKeys::Escape && GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+	{
+		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+		return true;
+	}
 	if (!BlueprintId.IsNone() && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
 	{
 		if (bDown && Params.Key == EKeys::RightMouseButton)
@@ -213,6 +219,9 @@ TOptional<FBox2D> ARealmPlayerController::GetDragRect() const
 const ARealmEntity* ARealmPlayerController::Pick(FVector2D Cursor, bool bOwnedOnly) const
 {
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const bool bUnder = Nav->Bay() && Nav->Bay()->IsOldRoadOpen() && FSlateApplication::IsInitialized()
+		&& FSlateApplication::Get().GetModifierKeys().IsAltDown();
 	const ARealmEntity* Closest = nullptr;
 	double Best = TNumericLimits<double>::Max();
 	for (uint32 Id : Registry->VisibleIds(Seat))
@@ -230,6 +239,12 @@ const ARealmEntity* ARealmPlayerController::Pick(FVector2D Cursor, bool bOwnedOn
 		ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(0., Entity->GetPickRadius(), 0.), Side);
 		const double Radius = FMath::Max(8., (Pixel - Side).Size());
 		const double Distance = FMath::PointDistToSegment(FVector(Cursor, 0.), FVector(Pixel, 0.), FVector(Top, 0.));
+		// In the overlapping spans a deck deposit must not consume a lower-road click.
+		const bool bOnDeck = Entity->GetActorLocation().Z >= 790. && FMath::Abs(Entity->GetActorLocation().Y) < 1400.;
+		if (Nav->Bay() && ((bUnder && bOnDeck) || (!bUnder && Nav->GetLayer(Id) == 1)))
+		{
+			continue;
+		}
 		if (Distance <= Radius && Distance < Best)
 		{
 			Closest = Entity;
@@ -346,16 +361,43 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		GroupMessage = RealmOrderMessage(ERealmOrderResult::InvalidDestination, K::Move);
 		return ERealmOrderResult::InvalidDestination;
 	}
+	if (const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+	{
+		const bool bLow = Bay->IsOldRoadOpen() && FSlateApplication::IsInitialized()
+			&& FSlateApplication::Get().GetModifierKeys().IsAltDown();
+		const auto Hit = Bay->TraceLayer(FRay(Origin, Direction), bLow ? 1 : 0);
+		if (!Hit.bHit)
+		{
+			GroupMessage = TEXT("此处没有可用道路");
+			return ERealmOrderResult::InvalidDestination;
+		}
+		const FVector Ground(Hit.Position.X, Hit.Position.Y, 0.);
+		const uint8 Layer = Hit.Route == ERealmBayRoute::Shore && bLow ? 1 : Hit.Layer;
+		return Issue(bAttackMove ? K::AttackMove : K::Move, Ground, 0, bAppend, Layer);
+	}
 	const FVector Point = Origin - Direction * (Origin.Z / Direction.Z);
 	return Issue(bAttackMove ? K::AttackMove : K::Move, Point, 0, bAppend);
 }
 
-ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend)
+bool ARealmPlayerController::ToggleOldRoad()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	if (HasAuthority() && GetNetMode() == NM_Standalone && Bay)
+	{
+		Bay->SetOldRoad(!Bay->IsOldRoadOpen());
+		return Bay->IsOldRoadOpen();
+	}
+#endif
+	return false;
+}
+
+ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend, TOptional<uint8> Layer)
 {
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	FRealmOrder Order;
 	Order.Sequence = NextSequence++;
-	Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->PreferredLayer();
+	Order.RoadLayer = Layer.Get(GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->PreferredLayer());
 	Order.Kind = Kind;
 	Order.Destination = Point;
 	Order.TargetEntityId = Target;

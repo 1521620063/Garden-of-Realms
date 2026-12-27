@@ -1,0 +1,155 @@
+#include "Navigation/RealmRoadGraph.h"
+
+#include "Navigation/RealmNavigationSubsystem.h"
+
+namespace
+{
+constexpr double Salt = 12500.;
+constexpr double Hall = -10500.;
+constexpr double Ring = 34000.;
+
+double OldRoadX(double Y)
+{
+	return -920. * FMath::Clamp((FMath::Abs(Y) - 500.) / 900., 0., 1.);
+}
+
+double Crossing(double X, bool bOuter, bool bHeavy)
+{
+	if (bOuter && FMath::Abs(X) >= 29000.)
+	{
+		return X > 0. ? Ring : -Ring;
+	}
+	if (FMath::Abs(X - Salt) < 4300.)
+	{
+		return Salt;
+	}
+	if (!bHeavy && FMath::Abs(X - Hall) < 3600.)
+	{
+		return Hall;
+	}
+	return 0.;
+}
+}
+
+double FRealmRoadGraph::SurfaceZ(double Y)
+{
+	return 800. * FMath::Clamp((Bank - FMath::Abs(Y)) / 1400., 0., 1.);
+}
+
+uint8 FRealmRoadGraph::LayerAt(FVector Position, uint8 RouteLayer)
+{
+	return RouteLayer == 1 && FMath::Abs(Position.Y) < 1400. ? 1 : 0;
+}
+
+FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer) const
+{
+	if (Ray.Direction.Z >= -UE_SMALL_NUMBER || Ray.Origin.ContainsNaN() || Ray.Direction.ContainsNaN())
+	{
+		return {};
+	}
+	const FVector Ground = Ray.Origin - Ray.Direction * (Ray.Origin.Z / Ray.Direction.Z);
+	const double Half = bOuterLoop ? 44000. : 26000.;
+	if (Ray.Origin.Z < 0. || FMath::Abs(Ground.X) > Half || FMath::Abs(Ground.Y) > Half)
+	{
+		return {};
+	}
+	if (FMath::Abs(Ground.Y) >= Bank)
+	{
+		return {true, ERealmBayRoute::Shore, Ground, 0};
+	}
+	const double Height = FMath::IsNearlyZero(Ray.Direction.Y) ? SurfaceZ(Ground.Y) : 800.;
+	const FVector Top = Ground + Ray.Direction * (Height / Ray.Direction.Z);
+	// Bay is viewed along +X. Solve the two ramp planes for oblique click rays as well.
+	FVector Deck = Top;
+	if (!FMath::IsNearlyZero(Ray.Direction.Y))
+	{
+		for (int32 Sign : {-1, 1})
+		{
+			const double Slope = Sign * 800. / 1400.;
+			const double Denominator = Ray.Direction.Z + Slope * Ray.Direction.Y;
+			if (FMath::IsNearlyZero(Denominator))
+			{
+				continue;
+			}
+			const double T = (1600. - Ray.Origin.Z - Slope * Ray.Origin.Y) / Denominator;
+			const FVector Ramp = Ray.Origin + Ray.Direction * T;
+			if (T >= 0. && Ramp.Y * Sign >= 1400. && Ramp.Y * Sign <= Bank)
+			{
+				Deck = Ramp;
+			}
+		}
+	}
+	const bool bDeck = FMath::Abs(Deck.X) <= 480. && Deck.Z <= Ray.Origin.Z
+		&& FMath::IsNearlyEqual(Deck.Z, SurfaceZ(Deck.Y), .01);
+	const bool bLower = bOldRoad && FMath::Abs(Ground.X - OldRoadX(Ground.Y)) <= 330.;
+	if (bLower && (!bDeck || PreferredLayer == 1))
+	{
+		return {true, ERealmBayRoute::OldRoad, Ground, 1};
+	}
+	if (bDeck)
+	{
+		return {true, ERealmBayRoute::Bridge, Deck, 0};
+	}
+	if (FMath::Abs(Ground.X - Salt) <= 800.)
+	{
+		return {true, ERealmBayRoute::Salt, Ground, 0};
+	}
+	if (FMath::Abs(Ground.X - Hall) <= 450.)
+	{
+		return {true, ERealmBayRoute::Hall, Ground, 0};
+	}
+	if (bOuterLoop && FMath::Abs(FMath::Abs(Ground.X) - Ring) <= 800.)
+	{
+		return {true, ERealmBayRoute::Outer, Ground, 0};
+	}
+	return {};
+}
+
+FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint8 Preferred, bool bHeavy) const
+{
+	FRealmPath Path;
+	const bool bInside = FMath::Abs(Start.Y) < Bank;
+	const bool bToRoad = FMath::Abs(Goal.Y) < Bank;
+	const double D = Goal.Y >= Start.Y ? 1. : -1.;
+	if (!bInside && !bToRoad && Start.Y * Goal.Y > 0.)
+	{
+		Goal.Z = 0.;
+		Path.Points.Add({Goal, 0});
+		return Path;
+	}
+	// A reroute while crossing retains the physical corridor until the next bank.
+	const double X = bInside ? Crossing(Start.X, bOuterLoop, false) : Crossing(Goal.X, bOuterLoop, bHeavy);
+	const bool bLow = X == 0. && (bInside ? Layer == 1 : Preferred == 1 && bOldRoad && !bHeavy);
+	const uint8 Transit = bLow ? 1 : 0;
+	Path.bUsedAlternate = (Preferred == 1 && !bLow) || (bHeavy && FMath::Abs(Goal.X - Hall) < 3600.);
+	auto Point = [&](double Y)
+	{
+		return FVector((bLow ? OldRoadX(Y) : X) + 170. * D, Y, X == 0. && !bLow ? SurfaceZ(Y) : 0.);
+	};
+	if (bToRoad && (Crossing(Goal.X, bOuterLoop, false) != X || (bInside && Preferred != Transit)))
+	{
+		// No lateral connections over water. Issue a fresh order from the bank.
+		Goal = Point(D * Bank);
+		Path.bUsedAlternate = true;
+	}
+	for (double Along : {-Bank, -1400., -500., 500., 1400., Bank})
+	{
+		if ((Along > Start.Y * D || (!bInside && Along == -Bank)) && Along < Goal.Y * D)
+		{
+			Path.Points.Add({Point(Along * D), Transit});
+		}
+	}
+	if (FMath::Abs(Goal.Y) < Bank)
+	{
+		const double Center = bLow ? OldRoadX(Goal.Y) : X;
+		Goal.X = FMath::Clamp(Goal.X, Center - 300., Center + 300.);
+		Goal.Z = Point(Goal.Y).Z;
+		Path.Points.Add({Goal, Transit});
+	}
+	else
+	{
+		Goal.Z = 0.;
+		Path.Points.Add({Goal, 0});
+	}
+	return Path;
+}

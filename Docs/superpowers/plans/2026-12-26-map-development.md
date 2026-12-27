@@ -52,11 +52,11 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　`FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer) const`。
 
-- [ ] 1. 设置测试场景。九拱桥、旧路、候车厅和盐田四条路径的射线及桥下伏击者。关键断言为 `TestTrue(TEXT("Layer"), Surface.Layer != Underpass.Layer && !bVisibleAcrossDeck)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.BayRoadLayers`，确认用例已注册，在实现前复现风险。同一屏幕坐标选错道路层，部队跨桥跳层或触发错误视野。
-- [ ] 3. UE 编辑器中建灰盒，两端出生、近矿和中央矿按布局落位。错开入口，独立层号和通行连接。临时五席使用完整外环。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.BayRoadLayers`，确认用例通过并核对以下结果。地面大军过桥、小队走候车厅、桥下目标不受桥上探隐或空袭，露天出口恢复索敌。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Build layered White Heron Bay blockout`。
+- [x] 1. 设置测试场景。九拱桥、旧路、候车厅和盐田四条路径的射线及桥下伏击者。关键断言为 `TestTrue(TEXT("Layer"), Surface.Layer != Underpass.Layer && !bVisibleAcrossDeck)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Map.BayRoadLayers`，确认用例已注册，在实现前复现风险。同一屏幕坐标选错道路层，部队跨桥跳层或触发错误视野。
+- [x] 3. UE 编辑器中建灰盒，两端出生、近矿和中央矿按布局落位。错开入口，独立层号和通行连接。临时五席使用完整外环。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.BayRoadLayers`，确认用例通过并核对以下结果。地面大军过桥、小队走候车厅、桥下目标不受桥上探隐或空袭，露天出口恢复索敌。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Build layered White Heron Bay blockout`。
 
 ### M02　编排全部出生与资源配置
 

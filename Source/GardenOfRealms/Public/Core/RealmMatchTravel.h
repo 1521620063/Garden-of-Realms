@@ -11,6 +11,8 @@ class GARDENOFREALMS_API URealmMatchTravel : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	UFUNCTION(BlueprintCallable, Category = Match)
+	bool LaunchBayPreview(int32 Count);
 	void Prepare(const FRealmMatchConfig& Config) { Pending = Config; }
 	TOptional<FRealmMatchConfig> Consume(const FString& LevelName, bool bCatalogValid);
 

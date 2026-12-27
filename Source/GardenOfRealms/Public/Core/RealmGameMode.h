@@ -31,6 +31,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 
+	UPROPERTY()
+	TObjectPtr<class URealmLayout> BayTwo;
+	UPROPERTY()
+	TObjectPtr<class URealmLayout> BayFive;
+	UPROPERTY()
+	TSubclassOf<class URealmBuildPreview> PreviewClass;
+	UPROPERTY()
+	TSubclassOf<class URealmProductionBar> ProductionClass;
 	bool bEntry = false;
 	TOptional<FRealmMatchConfig> Match;
 };

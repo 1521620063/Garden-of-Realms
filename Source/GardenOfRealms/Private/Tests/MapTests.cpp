@@ -1,0 +1,142 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Core/RealmCatalogAsset.h"
+#include "Core/RealmLayout.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Engine/World.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Misc/AutomationTest.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmRoadGraph.h"
+#include "Units/RealmUnit.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayRoadsTest, "GardenOfRealms.Map.BayRoadLayers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBayRoadsTest::RunTest(const FString& Parameters)
+{
+	FRealmRoadGraph Graph;
+	const FRay Ray(FVector(-840,0,1600), FVector(.7,0,-1).GetSafeNormal());
+	const auto Surface = Graph.TraceLayer(Ray, 0);
+	TestTrue(TEXT("Permanent deck"), Surface.bHit && Surface.Route == ERealmBayRoute::Bridge);
+	TestTrue(TEXT("Closed road falls back"), Graph.TraceLayer(Ray, 1).Layer == 0);
+	Graph.SetOldRoad(true);
+	const FRay DeckOnly(FVector(-560,0,1600), FVector(.7,0,-1).GetSafeNormal());
+	TestTrue(TEXT("Off-road lower click keeps deck"), Graph.TraceLayer(DeckOnly, 1).Route == ERealmBayRoute::Bridge);
+	const auto Underpass = Graph.TraceLayer(Ray, 1);
+	TestTrue(TEXT("Deck height"), FMath::IsNearlyEqual(Surface.Position.Z, 800., .1));
+	TestTrue(TEXT("Underpass height"), Underpass.bHit && FMath::IsNearlyZero(Underpass.Position.Z));
+	TestTrue(TEXT("South hall"), Graph.TraceLayer(FRay(FVector(-10500,0,5000), -FVector::UpVector), 0).Route == ERealmBayRoute::Hall);
+	TestTrue(TEXT("North salt"), Graph.TraceLayer(FRay(FVector(12500,0,5000), -FVector::UpVector), 0).Route == ERealmBayRoute::Salt);
+	TestFalse(TEXT("Open water"), Graph.TraceLayer(FRay(FVector(6000,0,5000), -FVector::UpVector), 0).bHit);
+	TestFalse(TEXT("No hit above"), Graph.TraceLayer(FRay(FVector(0,0,2000), FVector::UpVector), 1).bHit);
+	TestFalse(TEXT("Cannot bomb underneath"), Graph.CanStrike(0, 1));
+	TestFalse(TEXT("Cannot fire up through bridge"), Graph.CanStrike(1, 0));
+	const FVector Start(0.,-18200.,0.);
+	const FVector East(0.,18200.,0.);
+	const auto Heavy = Graph.Route(Start, East, 0, 1, true);
+	const auto Team = Graph.Route(Start, East, 0, 1, false);
+	TestTrue(TEXT("Heavy over deck"), Heavy.bUsedAlternate && Heavy.Points.ContainsByPredicate(
+		[](const auto& P) { return P.Layer == 0 && P.Location.Z == 800.; }));
+	TestTrue(TEXT("Old road"), Team.Points.ContainsByPredicate([](const auto& P) { return P.Layer == 1; }));
+	const auto Hall = Graph.Route(Start, {-10500,4000,0}, 0, 0, false);
+	TestTrue(TEXT("Squad via waiting hall"), Hall.Points.ContainsByPredicate(
+		[](const auto& P) { return P.Location.X < -9000. && FMath::Abs(P.Location.Y) < 3500.; }));
+	const auto Tank = Graph.Route(Start, {-10500,4000,0}, 0, 0, true);
+	TestFalse(TEXT("Heavy avoids waiting hall"), Tank.Points.ContainsByPredicate(
+		[](const auto& P) { return P.Location.X < -9000. && FMath::Abs(P.Location.Y) < 3500.; }));
+	const auto Salt = Graph.Route(Start, {12500,4000,0}, 0, 0, true);
+	TestTrue(TEXT("Convoy via salt"), Salt.Points.ContainsByPredicate(
+		[](const auto& P) { return P.Location.X > 11000. && FMath::Abs(P.Location.Y) < 3500.; }));
+	Graph.SetOldRoad(false);
+	const auto Exit = Graph.Route({0,0,0}, East, 1, 0, false);
+	TestTrue(TEXT("No jump when closed"), Exit.Points.Num() > 1 && Exit.Points[0].Layer == 1);
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Data"), Catalog))
+	{
+		return false;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Configure(Catalog, 2);
+	auto* Scout = World->SpawnActor<ARealmUnit>(FVector(0,0,800), FRotator::ZeroRotator);
+	Scout->Initialize(0, TEXT("FED_U02"));
+	auto* Hidden = World->SpawnActor<ARealmUnit>(FVector(0,0,0), FRotator::ZeroRotator);
+	const uint32 Id = Hidden->Initialize(1, TEXT("EMR_U12"));
+	Fog->SetConcealed(Id, true);
+	Fog->Refresh(1, {{Id, Underpass.Layer}});
+	const bool bVisibleAcrossDeck = Fog->CanObserve(0, Id);
+	TestTrue(TEXT("Layer"), Surface.Layer != Underpass.Layer && !bVisibleAcrossDeck);
+	Scout->SetActorLocation(FVector(0,3500,0));
+	Hidden->SetActorLocation(FVector(-450,3500,0));
+	Fog->Refresh(2, {});
+	TestTrue(TEXT("Open exit"), Fog->CanObserve(0, Id));
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	Nav->Configure(Catalog, false);
+	Nav->ConfigureBay(false);
+	Nav->Bay()->SetOldRoad(true);
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	Router->Start(2, 26000.);
+	for (bool bHeavy : {true, false})
+	{
+		auto* Marcher = World->SpawnActor<ARealmUnit>(FVector(0,-4500,0), FRotator::ZeroRotator);
+		const uint32 Mover = Marcher->Initialize(0, bHeavy ? TEXT("FED_U06") : TEXT("FED_U03"));
+		FRealmOrder Order;
+		Order.UnitIds = {Mover};
+		Order.Sequence = bHeavy ? 1 : 2;
+		Order.RoadLayer = 1;
+		Order.Destination = FVector(0,4500,0);
+		Router->Submit(0, Order);
+		bool bCrossed = false;
+		for (int32 I = 0; I < 750 && !Router->GetQueue(Mover).IsEmpty(); ++I)
+		{
+			Nav->Step();
+			const FVector Point = Marcher->GetActorLocation();
+			if (FMath::Abs(Point.Y) < 400.)
+			{
+				bCrossed = true;
+				TestEqual(TEXT("Transit level"), int32(Nav->GetLayer(Mover)), bHeavy ? 0 : 1);
+				TestTrue(TEXT("Transit altitude"), FMath::IsNearlyEqual(Point.Z, bHeavy ? 800. : 0., .1));
+			}
+		}
+		TestTrue(TEXT("Reached opposite bank"), bCrossed && Marcher->GetActorLocation().Equals(Order.Destination, .1));
+		TestEqual(TEXT("Outdoor layer"), int32(Nav->GetLayer(Mover)), 0);
+	}
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayLayoutTest, "GardenOfRealms.Map.BayLayouts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBayLayoutTest::RunTest(const FString& Parameters)
+{
+	for (int32 Count : {2, 5})
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
+		const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path);
+		if (!TestNotNull(TEXT("Load layout"), Layout))
+		{
+			return false;
+		}
+		TestEqual(TEXT("Starts"), Layout->Starts.Num(), Count);
+		TestEqual(TEXT("Near"), Layout->NearMines.Num(), Count);
+		TestEqual(TEXT("Expansion"), Layout->Expansions.Num(), Count);
+		TestEqual(TEXT("Center"), Layout->RichMines.Num(), Count == 2 ? 1 : 2);
+		TestEqual(TEXT("Width"), Layout->HalfExtent, Count == 2 ? 26000. : 44000.);
+		for (int32 I = 0; I < Count && Layout->Starts.IsValidIndex(I) && Layout->NearMines.IsValidIndex(I); ++I)
+		{
+			FRealmRoadGraph Graph;
+			Graph.SetOuterLoop(Count == 5);
+			const FVector ScoutStart = Layout->Starts[I] + FVector(1050,0,0);
+			TestTrue(TEXT("All opening scouts start on land"), Graph.TraceLayer(
+				FRay(ScoutStart + FVector(0,0,2500), -FVector::UpVector), 0).bHit);
+			TestTrue(TEXT("Opening base has room for construction"), FMath::Abs(Layout->Starts[I].Y) >= 6500.);
+			TestTrue(TEXT("Near mine distance"), FMath::IsNearlyEqual(FVector::Dist(Layout->Starts[I], Layout->NearMines[I]), 3800., 1.));
+		}
+	}
+	return true;
+}
+
+#endif

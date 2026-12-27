@@ -1,6 +1,8 @@
 #include "UI/RealmBootMenu.h"
 
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmMatchTravel.h"
+#include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -109,6 +111,11 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	if (Catalog)
 	{
 #if !UE_BUILD_SHIPPING
+		Main->AddSlot().AutoHeight()[Action(TEXT("白鹭湾前哨 · 地图预览"), FOnClicked::CreateLambda([this]()
+		{
+			GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchBayPreview(2);
+			return FReply::Handled();
+		}))];
 		Main->AddSlot().AutoHeight()[Action(TEXT("操作训练场"), FOnClicked::CreateUObject(this, &URealmBootMenu::Practice))];
 		Main->AddSlot().AutoHeight()[Action(TEXT("采集训练场"), FOnClicked::CreateLambda([this]()
 		{
