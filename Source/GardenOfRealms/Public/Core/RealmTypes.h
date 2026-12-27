@@ -7,6 +7,11 @@ constexpr int32 MaxRealmSeats = 5;
 constexpr int32 RealmRulesVersion = 1;
 constexpr int32 RealmContentRevision = 1;
 
+inline bool IsRealmCivilization(FName Id)
+{
+	return Id == TEXT("FED") || Id == TEXT("ARC") || Id == TEXT("TAI") || Id == TEXT("EMR") || Id == TEXT("NGT");
+}
+
 UENUM()
 enum class ERealmControllerKind : uint8
 {

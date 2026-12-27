@@ -99,11 +99,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
 
 **接口**　`bool FRealmCatalog::Validate(TArray<FString>& OutErrors) const`。固定四张输入表为 Units、Buildings、Technologies、Abilities。
 
-- [ ] 1. 设置测试场景。正确表和将 FED_U03 的 ProducerId 替换为 EMR_B03 的副本。关键断言为 `TestFalse(TEXT("ForeignProducer"), BadCatalog.Validate(Errors))`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Catalog.ValidateReferences`，确认用例已注册，在实现前复现风险。单位引用其他文明工厂、循环前置或缺失能力。
-- [ ] 3. 定义按 ID 检索的不可变目录，按列校验引用、数量、阵营、数值范围、前置无环与效果标识。P0 可使用测试替身，C08 放行前逐条绑定正式处理器。失败列出行号与 ID，拒绝替换有效目录。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Catalog.ValidateReferences`，确认用例通过并核对以下结果。有效表恰有 75、60、60、86 条，坏表保留具体错误，打包后可离线读取。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate realm content catalog`。
+- [x] 1. 设置测试场景。正确表和将 FED_U03 的 ProducerId 替换为 EMR_B03 的副本。关键断言为 `TestFalse(TEXT("ForeignProducer"), BadCatalog.Validate(Errors))`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Catalog.ValidateReferences`，确认用例已注册，在实现前复现风险。单位引用其他文明工厂、循环前置或缺失能力。
+- [x] 3. 定义按 ID 检索的不可变目录，按列校验引用、数量、阵营、数值范围、前置无环与效果标识。P0 可使用测试替身，C08 放行前逐条绑定正式处理器。失败列出行号与 ID，拒绝替换有效目录。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Catalog.ValidateReferences`，确认用例通过并核对以下结果。有效表恰有 75、60、60、86 条，坏表保留具体错误，打包后可离线读取。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate realm content catalog`。
 
 ### G03　冻结席位与配置
 
