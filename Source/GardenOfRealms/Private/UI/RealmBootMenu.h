@@ -1,0 +1,35 @@
+#pragma once
+
+#include "Blueprint/UserWidget.h"
+#include "RealmBootMenu.generated.h"
+
+class URealmCatalogAsset;
+class UTexture2D;
+
+UCLASS()
+class URealmBootMenu : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	explicit URealmBootMenu(const FObjectInitializer& Initializer);
+	void Open(const URealmCatalogAsset* InCatalog);
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+
+private:
+	FReply Quit();
+	FReply Browse(int32 Direction);
+	FReply Home();
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> Background;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const URealmCatalogAsset> Catalog;
+
+	FSlateBrush Artwork;
+	int32 Civilization = INDEX_NONE;
+};

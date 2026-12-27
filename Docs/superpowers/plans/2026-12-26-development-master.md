@@ -14,7 +14,7 @@
 
 - UE 5.9、Win64、简体中文、单一 GardenOfRealms 运行时模块。遵循 本地 `AGENTS.md` 的目录、构建和测试规范。
 - 2–5 席自由混战，真人与 AI 共享五个唯一文明名额。每方一座不可重建的固定核心。界潮只改变通路。
-- 所有任务均为后续实施计划。路径相对项目根目录，`模块` 指 `Source/GardenOfRealms/`。代码任务使用该模块下的 Public 和 Private。蓝图、地图与模型用编辑器创建和移动。
+- 按下列依赖实施。路径相对项目根目录，`模块` 指 `Source/GardenOfRealms/`。代码任务使用该模块下的 Public 和 Private。蓝图、地图与模型用编辑器创建和移动。
 - 每个任务先增加测试或验收场景，编译 Development Editor 后验证未满足行为，再实现并复测。下列断言为测试意图示例，变量由同任务夹具构造。编辑器控制台按用例全名运行，出现 0 条用例、编译失败或缺少证据不能记为通过。多人变更另查 PIE 两端。
 - 阶段完成时记录环境、修订、结果与问题。提交前只暂存本任务内容，检查 `git diff --cached`。本地令牌、编辑器缓存和代理设置排除在外。
 
@@ -30,7 +30,7 @@
 
 ## 里程碑和资源预算
 
-**当前进度**　文档与策划表已建立。以下工程、美术和测试任务尚未执行。复选框只在验收证据齐备后勾选。全程个人主导，AI 辅助，先估人日再根据实际产率修订。
+**当前进度**　[P0 工程验收记录](../../Verification/P0.md)已建立，开发包可启动并浏览五文明资料。会战尚未开放。复选框只在验收证据齐备后勾选。全程个人主导，AI 辅助，先估人日再根据实际产率修订。
 
 | 阶段 | 交付与任务 | 放行条件 | 人日 |
 |---|---|---|---:|
@@ -147,11 +147,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
 
 **接口**　`ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)`，按配置进入入口或战场。
 
-- [ ] 1. 设置测试场景。干净启动，确认世界名去除 PIE 前缀后是 L_Boot。关键断言为 `TestTrue(TEXT("Boot"), WorldName.EndsWith(TEXT("L_Boot")))`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Bootstrap.OpenEntryMap`，确认用例已注册，在实现前复现风险。编辑器依赖临时关卡导致打包版本找不到启动地图。
-- [ ] 3. 新建持久启动地图，设置默认游戏地图，使用 Development 打包并验证干净启动。禁止提交含设备令牌的无关行。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Bootstrap.OpenEntryMap`，确认用例通过并核对以下结果。在编辑器外打开包后出现可退出的主界面框架，日志无缺失默认地图。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add persistent game entry map`。
+- [x] 1. 设置测试场景。干净启动，确认世界名去除 PIE 前缀后是 L_Boot。关键断言为 `TestTrue(TEXT("Boot"), WorldName.EndsWith(TEXT("L_Boot")))`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Bootstrap.OpenEntryMap`，确认用例已注册，在实现前复现风险。编辑器依赖临时关卡导致打包版本找不到启动地图。
+- [x] 3. 新建持久启动地图，设置默认游戏地图，使用 Development 打包并验证干净启动。禁止提交含设备令牌的无关行。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Bootstrap.OpenEntryMap`，确认用例通过并核对以下结果。在编辑器外打开包后出现可退出的主界面框架，日志无缺失默认地图。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add persistent game entry map`。
 
 ## 交接与变更记录
 
