@@ -14,7 +14,8 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	const auto Siege = View.Type(TEXT("_U08"));
 	const bool bReady = View.Own(Siege) != nullptr;
 	const FRealmObservedEntity* Core = nullptr;
-	const FRealmObservedEntity* Threat = nullptr;
+	const FRealmObservedEntity* GroundThreat = nullptr;
+	const FRealmObservedEntity* AirThreat = nullptr;
 	const FRealmObservedEntity* Memory = nullptr;
 	auto Distance = [Home](const FRealmObservedEntity& Item)
 	{
@@ -42,6 +43,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		{
 			Core = &Item;
 		}
+		auto*& Threat = Item.bAir ? AirThreat : GroundThreat;
 		if (!Item.bBuilding && (Distance(Item) < FMath::Square(4200.) || View.Entities.ContainsByPredicate([&](const auto& Ally)
 			{
 				return Ally.Owner == View.Seat && Ally.Definition == Worker
@@ -62,8 +64,15 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		FRealmOrder Order;
 		Order.UnitIds = {Unit.Id};
 		const bool bHurt = Unit.Health * 10 < Unit.MaxHealth * 3;
-		const bool bCanFight = Unit.Definition == View.Type(TEXT("_U03")) || Unit.Definition == View.Type(TEXT("_U04"))
-			|| Unit.Definition == View.Type(TEXT("_U06")) || Unit.Definition == Siege;
+		const bool bGround = Unit.Targets == TEXT("地") || Unit.Targets == TEXT("地空");
+		const bool bAir = Unit.Targets == TEXT("空") || Unit.Targets == TEXT("地空");
+		const bool bCanFight = (bGround || bAir) && Unit.Definition != Scout;
+		const auto* Threat = bGround ? GroundThreat : nullptr;
+		if (bAir && AirThreat && (!Threat || Distance(*AirThreat) < Distance(*Threat)))
+		{
+			Threat = AirThreat;
+		}
+		const bool bAdvance = bReady && bGround;
 		if (bHurt && (bCanFight || Unit.Definition == Scout))
 		{
 			if (Distance(Unit) < FMath::Square(1250.))
@@ -77,12 +86,12 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		{
 			continue;
 		}
-		else if (Threat || (bReady && Core))
+		else if (Threat || (bAdvance && Core))
 		{
 			Order.Kind = K::Attack;
 			Order.TargetEntityId = Threat ? Threat->Id : Core->Id;
 		}
-		else if (bReady)
+		else if (bAdvance)
 		{
 			Order.Kind = K::AttackMove;
 			Order.Destination = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.)
@@ -98,7 +107,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			continue;
 		}
 		// Only divert a column that has stopped on the home bank, never one firing in range.
-		if (!Threat && bReady && !bHurt && Unit.Location.Y * Side >= 2800.)
+		if (!Threat && bAdvance && !bHurt && Unit.Location.Y * Side >= 2800.)
 		{
 			auto& Advance = Active.Add(Unit.Id, Marches.FindRef(Unit.Id));
 			if (!Advance.Since || Unit.bIdle || Unit.bEngaged

@@ -212,6 +212,29 @@ bool FRealmWeaponTest::RunTest(const FString& Parameters)
 	Fog->Refresh(101, {});
 	Combat->ResolveStep(101);
 	TestEqual(TEXT("Open exit restores fire"), Under->GetHealth(), Initial - 88);
+	// The shooter is isolated from all earlier observers. Movement precedes combat and fog refresh.
+	auto* Rifle = Unit(0, TEXT("FED_U03"), -9000.);
+	auto* Runner = Unit(1, TEXT("EMR_U02"), -10399.);
+	const FVector LastObserved = Runner->GetActorLocation();
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	Nav->Configure(Catalog, false);
+	Nav->CombatPhase.AddLambda([Combat](int64 Step) { Combat->ResolveStep(101 + Step); });
+	Fog->Advance();
+	Attack.Sequence = 4;
+	Attack.UnitIds = {Rifle->GetEntityId()};
+	Attack.TargetEntityId = Runner->GetEntityId();
+	TestTrue(TEXT("Acquire at sight limit"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+	FRealmOrder Flee;
+	Flee.Sequence = 1;
+	Flee.UnitIds = {Runner->GetEntityId()};
+	Flee.Destination = FVector(0,-12000,0);
+	TestTrue(TEXT("Run into fog"), Router->Submit(1, Flee) == ERealmOrderResult::Accepted);
+	Nav->Step();
+	TestFalse(TEXT("No observer left"), Fog->CanObserve(0, Runner->GetEntityId()));
+	Nav->Step();
+	const auto& Pursuit = Router->GetQueue(Rifle->GetEntityId());
+	TestTrue(TEXT("Pursue last contact without hidden movement"), Pursuit.Num() == 1
+		&& Pursuit[0].Kind == ERealmOrderKind::Move && Pursuit[0].Destination.Equals(LastObserved));
 	World->DestroyWorld(false);
 	return true;
 }

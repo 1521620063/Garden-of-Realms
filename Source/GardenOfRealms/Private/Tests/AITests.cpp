@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Misc/AutomationTest.h"
+#include "Units/RealmUnit.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRecoveryTest, "GardenOfRealms.AI.RecoverHarvesters",
@@ -245,6 +246,30 @@ bool FRealmScoutFirstTest::RunTest(const FString& Parameters)
 			}
 			TestTrue(TEXT("Scout leaves home"), Registry->Find(Scout->Id)->GetActorLocation().Y > -17000.);
 			TestFalse(TEXT("Enemy absent"), Fog->CanObserve(0, Harvest->GetCore(1)));
+			Registry->Find(Scout->Id)->SetActorLocation(Registry->Find(Harvest->GetCore(1))->GetActorLocation());
+			auto Spawn = [&](uint8 OwnerSeat, FName Type, double X)
+			{
+				auto* Unit = World->SpawnActor<ARealmUnit>(FVector(X,-17500,0), FRotator::ZeroRotator);
+				Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+				return Unit->Initialize(OwnerSeat, Type);
+			};
+			const uint32 Siege = Spawn(0, TEXT("EMR_U08"), 800.);
+			const uint32 AntiAir = Spawn(0, TEXT("EMR_U05"), -800.);
+			const uint32 Drone = Spawn(1, TEXT("FED_U09"), 0.);
+			Fog->Advance();
+			FRealmTacticsPlanner Planner;
+			auto Attacks = [&](uint32 Source, uint32 Target)
+			{
+				return Planner.Choose(FRealmSeatView::Build(0, *Harvest, *Lines), 250).ContainsByPredicate([&](const auto& Order)
+				{
+					return Order.UnitIds.Contains(Source) && Order.Kind == ERealmOrderKind::Attack && Order.TargetEntityId == Target;
+				});
+			};
+			TestTrue(TEXT("Siege ignores drone and attacks visible core"), Attacks(Siege, Harvest->GetCore(1)));
+			TestTrue(TEXT("Anti-air intercepts drone"), Attacks(AntiAir, Drone));
+			const uint32 Raider = Spawn(1, TEXT("FED_U04"), 1000.);
+			Fog->Advance();
+			TestTrue(TEXT("Ground defenders pick legal raider behind drone"), Attacks(Siege, Raider));
 		}
 		World->DestroyWorld(false);
 	}
@@ -353,6 +378,7 @@ bool FRealmDefenseTest::RunTest(const FString& Parameters)
 		Item.Location = FVector(0,Y,0);
 		Item.Health = Item.MaxHealth = 100;
 		Item.bBuilding = Type.ToString().Contains(TEXT("_B"));
+		Item.Targets = TEXT("地");
 		Item.bIdle = true;
 	};
 	Add(0, TEXT("FED_B01"), -18500);

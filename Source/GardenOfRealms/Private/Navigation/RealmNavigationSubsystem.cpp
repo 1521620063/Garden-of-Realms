@@ -45,13 +45,36 @@ void URealmNavigationSubsystem::ConfigureBay(bool bFiveSeats)
 	Graph.SetOuterLoop(bFiveSeats);
 }
 
+const FRealmUnitDefinition* URealmNavigationSubsystem::UnitSpec(uint32 Id) const
+{
+	const auto* Entity = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	return Catalog && Entity ? Catalog->GetCatalog().GetUnits().Find(Entity->GetDefinitionId()) : nullptr;
+}
+
+bool URealmNavigationSubsystem::IsAir(uint32 Id) const
+{
+	const auto* Unit = UnitSpec(Id);
+	return Unit && Unit->Movement == TEXT("空");
+}
+
+FVector URealmNavigationSubsystem::FormationSlot(uint32 Id, FVector Goal, uint8 Layer, int32 Index, int32 Count, double HalfMap) const
+{
+	if (bBay)
+	{
+		const auto* Unit = UnitSpec(Id);
+		if (Unit && Unit->Movement != TEXT("空"))
+		{
+			return Graph.FormationSlot(Goal, Layer, Unit->Movement == TEXT("大型地面"), Index, Count, HalfMap);
+		}
+	}
+	return FRealmFormation::Slot(FormationCenter(Id, Goal, Count), Index, Count, HalfMap);
+}
+
 FVector URealmNavigationSubsystem::FormationCenter(uint32 Id, FVector Goal, int32 Count) const
 {
 	if (bBridge)
 	{
-		const auto* Entity = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
-		const auto* Unit = Catalog && Entity ? Catalog->GetCatalog().GetUnits().Find(Entity->GetDefinitionId()) : nullptr;
-		if (Unit && Unit->Movement == TEXT("空"))
+		if (IsAir(Id))
 		{
 			return Goal;
 		}

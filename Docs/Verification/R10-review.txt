@@ -1,0 +1,70 @@
+[R10-review-red2]
+[2026.12.27-09.35.02:922][607]LogAutomationController: Error: Test Completed. Result={Fail} Name={ScoutBeforeStrike} Path={GardenOfRealms.AI.ScoutBeforeStrike}
+[2026.12.27-09.35.05:052][628]LogAutomationController: Error: Test Completed. Result={Fail} Name={WeaponRules} Path={GardenOfRealms.Combat.WeaponRules}
+[2026.12.27-09.35.05:902][651]LogAutomationController: Five armies 400 -> 263, 160 steps, total 378.0 ms, mean 2.363 ms, peak 3.945 ms, move+economy 0.098 ms, combat 0.733 ms, vision 1.531 ms
+[2026.12.27-09.35.05:979][658]LogAutomationController: Error: Test Completed. Result={Fail} Name={BayFormation} Path={GardenOfRealms.Navigation.BayFormation}
+[2026.12.27-09.35.05:980][658]LogAutomationController: Bay 16 layer 0 nearest 0.0 cm
+[2026.12.27-09.35.05:980][658]LogAutomationController: Bay 16 layer 1 nearest 0.0 cm
+[2026.12.27-09.35.05:980][658]LogAutomationController: Bay 20 layer 0 nearest 0.0 cm
+[2026.12.27-09.35.05:980][658]LogAutomationController: Bay 20 layer 1 nearest 0.0 cm
+[2026.12.27-09.35.06:120][666]LogAutomationController: Error: Test Completed. Result={Fail} Name={RejectReplay} Path={GardenOfRealms.Orders.RejectReplay}
+[2026.12.27-09.35.06:138][668]LogAutomationController: Error: Test Completed. Result={Fail} Name={BlockedCorridor} Path={GardenOfRealms.Placement.BlockedCorridor}
+[R10-review-flight-red]
+[2026.12.27-09.36.06:063][510]LogAutomationController: Error: Test Completed. Result={Fail} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-09.36.06:066][511]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[R10-hover-trace]
+[2026.12.27-09.42.56:493][514]LogAutomationController: Error: Test Completed. Result={Fail} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-09.42.56:493][514]LogAutomationController: Hover pixel X=960.000 Y=36.713, arrived X=3204.532 Y=0.000 Z=1200.000
+[2026.12.27-09.42.56:498][515]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+[R10-fixed-dev-suite]
+[2026.12.27-09.43.39:279][608]LogAutomationController: Display: Test Completed. Result={Success} Name={ScoutBeforeStrike} Path={GardenOfRealms.AI.ScoutBeforeStrike}
+[2026.12.27-09.43.41:426][632]LogAutomationController: Display: Test Completed. Result={Success} Name={WeaponRules} Path={GardenOfRealms.Combat.WeaponRules}
+[2026.12.27-09.43.42:300][657]LogAutomationController: Five armies 400 -> 263, 160 steps, total 385.9 ms, mean 2.412 ms, peak 3.442 ms, move+economy 0.103 ms, combat 0.760 ms, vision 1.549 ms
+[2026.12.27-09.43.42:369][664]LogAutomationController: Display: Test Completed. Result={Success} Name={BayFormation} Path={GardenOfRealms.Navigation.BayFormation}
+[2026.12.27-09.43.42:369][664]LogAutomationController: Bay 16 layer 0 nearest 360.0 cm
+[2026.12.27-09.43.42:369][664]LogAutomationController: Bay 16 layer 1 nearest 360.0 cm
+[2026.12.27-09.43.42:369][664]LogAutomationController: Bay 20 layer 0 nearest 360.0 cm
+[2026.12.27-09.43.42:369][664]LogAutomationController: Bay 20 layer 1 nearest 360.0 cm
+[2026.12.27-09.43.42:510][672]LogAutomationController: Display: Test Completed. Result={Success} Name={RejectReplay} Path={GardenOfRealms.Orders.RejectReplay}
+[2026.12.27-09.43.42:525][674]LogAutomationController: Display: Test Completed. Result={Success} Name={BlockedCorridor} Path={GardenOfRealms.Placement.BlockedCorridor}
+[2026.12.27-09.43.42:584][682]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 33 tests performed.
+[R10-fixed-render]
+[2026.12.27-09.44.38:640][640]LogAutomationController: Display: Test Completed. Result={Success} Name={ScoutBeforeStrike} Path={GardenOfRealms.AI.ScoutBeforeStrike}
+[2026.12.27-09.44.46:335][729]LogAutomationController: Display: Test Completed. Result={Success} Name={WeaponRules} Path={GardenOfRealms.Combat.WeaponRules}
+[2026.12.27-09.45.02:896][997]LogAutomationController: Display: Test Completed. Result={Success} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-09.45.02:900][998]LogAutomationController: Hover pixel X=960.000 Y=37.000, arrived X=3198.174 Y=0.000 Z=1200.000
+[2026.12.27-09.45.03:714][  4]LogAutomationController: Five armies 400 -> 263, 160 steps, total 354.2 ms, mean 2.214 ms, peak 2.663 ms, move+economy 0.063 ms, combat 0.606 ms, vision 1.545 ms
+[2026.12.27-09.45.19:355][100]LogAutomationController: BAY_2 case 0 step 6947 income 7694 made 10 kills 2/1 lost 0/0 age 2
+[2026.12.27-09.45.19:358][100]LogAutomationController: BAY_2 case 1 step 7047 income 7804 made 10 kills 2/1 lost 0/0 age 2
+[2026.12.27-09.45.19:360][100]LogAutomationController: BAY_2 case 2 step 6999 income 7798 made 10 kills 0/1 lost 0/0 age 2
+[2026.12.27-09.45.19:362][100]LogAutomationController: BAY_2 case 3 step 7113 income 7910 made 10 kills 0/1 lost 0/0 age 2
+[2026.12.27-09.45.19:416][105]LogAutomationController: Display: Test Completed. Result={Success} Name={BayFormation} Path={GardenOfRealms.Navigation.BayFormation}
+[2026.12.27-09.45.19:420][105]LogAutomationController: Bay 16 layer 0 nearest 360.0 cm
+[2026.12.27-09.45.19:422][105]LogAutomationController: Bay 16 layer 1 nearest 360.0 cm
+[2026.12.27-09.45.19:424][105]LogAutomationController: Bay 20 layer 0 nearest 360.0 cm
+[2026.12.27-09.45.19:426][105]LogAutomationController: Bay 20 layer 1 nearest 360.0 cm
+[2026.12.27-09.45.22:089][617]LogAutomationController: Display: Test Completed. Result={Success} Name={RejectReplay} Path={GardenOfRealms.Orders.RejectReplay}
+[2026.12.27-09.45.22:111][620]LogAutomationController: Display: Test Completed. Result={Success} Name={BlockedCorridor} Path={GardenOfRealms.Placement.BlockedCorridor}
+[2026.12.27-09.45.32:171][722]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 42 tests performed.
+[R10-fixed-copy]
+[2026.12.27-09.45.50:714][410]LogAutomationController: Display: Test Completed. Result={Success} Name={ScoutBeforeStrike} Path={GardenOfRealms.AI.ScoutBeforeStrike}
+[2026.12.27-09.45.59:464][942]LogAutomationController: Display: Test Completed. Result={Success} Name={WeaponRules} Path={GardenOfRealms.Combat.WeaponRules}
+[2026.12.27-09.46.16:902][991]LogAutomationController: Display: Test Completed. Result={Success} Name={BayTravel} Path={GardenOfRealms.Map.BayTravel}
+[2026.12.27-09.46.16:909][992]LogAutomationController: Hover pixel X=960.000 Y=37.000, arrived X=3198.174 Y=0.000 Z=1200.000
+[2026.12.27-09.46.18:738][ 70]LogAutomationController: Five armies 400 -> 263, 160 steps, total 578.3 ms, mean 3.615 ms, peak 4.209 ms, move+economy 0.114 ms, combat 1.120 ms, vision 2.381 ms
+[2026.12.27-09.46.37:867][756]LogAutomationController: BAY_2 case 0 step 6947 income 7694 made 10 kills 2/1 lost 0/0 age 2
+[2026.12.27-09.46.37:870][756]LogAutomationController: BAY_2 case 1 step 7047 income 7804 made 10 kills 2/1 lost 0/0 age 2
+[2026.12.27-09.46.37:873][756]LogAutomationController: BAY_2 case 2 step 6999 income 7798 made 10 kills 0/1 lost 0/0 age 2
+[2026.12.27-09.46.37:876][756]LogAutomationController: BAY_2 case 3 step 7113 income 7910 made 10 kills 0/1 lost 0/0 age 2
+[2026.12.27-09.46.37:953][762]LogAutomationController: Display: Test Completed. Result={Success} Name={BayFormation} Path={GardenOfRealms.Navigation.BayFormation}
+[2026.12.27-09.46.37:956][762]LogAutomationController: Bay 16 layer 0 nearest 360.0 cm
+[2026.12.27-09.46.37:960][762]LogAutomationController: Bay 16 layer 1 nearest 360.0 cm
+[2026.12.27-09.46.37:961][762]LogAutomationController: Bay 20 layer 0 nearest 360.0 cm
+[2026.12.27-09.46.37:964][762]LogAutomationController: Bay 20 layer 1 nearest 360.0 cm
+[2026.12.27-09.46.40:894][115]LogAutomationController: Display: Test Completed. Result={Success} Name={RejectReplay} Path={GardenOfRealms.Orders.RejectReplay}
+[2026.12.27-09.46.40:934][117]LogAutomationController: Display: Test Completed. Result={Success} Name={BlockedCorridor} Path={GardenOfRealms.Placement.BlockedCorridor}
+[2026.12.27-09.46.55:646][968]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 42 tests performed.
+[R10-ReviewPIE]
+[2026.12.27-09.47.21:269][121]LogPython: GARDEN PIE chose EMR on east shore
+[2026.12.27-09.47.31:227][217]LogPython: GARDEN PIE rematch from report after 46.3s
+[2026.12.27-09.47.32:022][247]LogPython: GARDEN PIE passed, fresh armies, fog, balance, east shore retained

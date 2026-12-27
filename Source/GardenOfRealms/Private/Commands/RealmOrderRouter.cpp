@@ -8,7 +8,6 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
-#include "Navigation/RealmFormation.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
 void URealmOrderRouter::EndMatch()
@@ -127,9 +126,12 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 			return R::InvalidTarget;
 		}
 		const bool bOwned = Target->GetOwnerSeat() == SeatId;
-		if (Target->IsA<ARealmDeposit>())
+		const auto* Deposit = Cast<ARealmDeposit>(Target);
+		if (Order.Kind == K::Interact)
 		{
-			if (Order.Kind != K::Interact || CastChecked<ARealmDeposit>(Target)->Remaining <= 0)
+			const bool bStation = bOwned && Target->IsA<ARealmBuilding>()
+				&& Target->GetDefinitionId().ToString().EndsWith(TEXT("_B02"));
+			if (Deposit ? Deposit->Remaining <= 0 : !bStation)
 			{
 				return R::InvalidTarget;
 			}
@@ -141,11 +143,11 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 				}
 			}
 		}
-		else if (Order.Kind == K::Attack ? bOwned : (!bOwned || !Target->IsA<ARealmBuilding>()))
+		else if (bOwned || Deposit)
 		{
 			return R::InvalidTarget;
 		}
-		Validated.Destination = Target->GetActorLocation();
+		Validated.Destination = Fog->Active() ? Fog->Contacts(SeatId).FindChecked(Order.TargetEntityId).Position : Target->GetActorLocation();
 	}
 	else if (Order.TargetEntityId != 0)
 	{
@@ -181,8 +183,7 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		}
 		if (Order.Kind == K::Move || Order.Kind == K::AttackMove)
 		{
-			const FVector Center = Navigation->FormationCenter(Id, Order.Destination, Sources.Num());
-			Validated.Destination = FRealmFormation::Slot(Center, Index, Sources.Num(), HalfMap);
+			Validated.Destination = Navigation->FormationSlot(Id, Order.Destination, Order.RoadLayer, Index, Sources.Num(), HalfMap);
 		}
 		Validated.UnitIds = {Id};
 		Queue.Add(Validated);

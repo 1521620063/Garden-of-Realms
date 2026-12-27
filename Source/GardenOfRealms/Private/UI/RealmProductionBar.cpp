@@ -188,7 +188,16 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			if (const auto* Tech = Data.GetTechnologies().Find(Definition(TEXT("T"), I)))
 			{
-				Add(Tech->LabId, Tech->Id, Title(*Tech));
+				// Only expose research with a playable effect or a required unlock in the duel.
+				if (Tech->Id == TEXT("FED_T10") || Tech->Id == TEXT("FED_T11")
+					|| Tech->Id == TEXT("EMR_T01") || Tech->Id == TEXT("EMR_T11"))
+				{
+					Add(Tech->LabId, Tech->Id, Title(*Tech));
+				}
+				else if (Tech->Id == TEXT("EMR_T10"))
+				{
+					Add(Tech->LabId, Tech->Id, Title(*Tech) + TEXT("\n当前仅解锁快速扎营"));
+				}
 			}
 		}
 		Add(TEXT("FED_B07"), TEXT("FED_A18"), TEXT("切换生产线"));

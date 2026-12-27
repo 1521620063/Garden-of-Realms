@@ -455,7 +455,9 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		GroupMessage = RealmOrderMessage(ERealmOrderResult::InvalidDestination, K::Move);
 		return ERealmOrderResult::InvalidDestination;
 	}
-	if (const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const bool bAllAir = !Ids.IsEmpty() && !Ids.ContainsByPredicate([Nav](uint32 Id) { return !Nav->IsAir(Id); });
+	if (const auto* Bay = Nav->Bay(); Bay && !bAllAir)
 	{
 		const bool bLow = Bay->IsOldRoadOpen() && FSlateApplication::IsInitialized()
 			&& FSlateApplication::Get().GetModifierKeys().IsAltDown();
@@ -500,7 +502,7 @@ ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Po
 	const bool bMine = Kind == ERealmOrderKind::Interact && Cast<ARealmDeposit>(Registry->Find(Target)) != nullptr;
 	for (uint32 Id : Ids)
 	{
-		if (Registry->Find(Id)->IsA<ARealmUnit>() && (!bMine || URealmHarvestComponent::CanHarvest(Registry->Find(Id)->GetDefinitionId())))
+		if (Registry->Find(Id)->IsA<ARealmUnit>() && (Kind != ERealmOrderKind::Interact || URealmHarvestComponent::CanHarvest(Registry->Find(Id)->GetDefinitionId())))
 		{
 			Order.UnitIds.Add(Id);
 		}

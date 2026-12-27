@@ -38,7 +38,8 @@ public:
 	void ConfigureBay(bool bFiveSeats);
 	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
 	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
-	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
+	bool IsAir(uint32 Id) const;
+	FVector FormationSlot(uint32 Id, FVector Goal, uint8 Layer, int32 Index, int32 Count, double HalfMap) const;
 	void AppendRoute(uint32 Id, uint32 Sequence, TArray<FVector>& Points) const;
 	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;
 	DECLARE_MULTICAST_DELEGATE(FAfterMovement);
@@ -58,6 +59,8 @@ public:
 	virtual bool IsTickable() const override { return Catalog != nullptr; }
 
 private:
+	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
+	const struct FRealmUnitDefinition* UnitSpec(uint32 Id) const;
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	bool bBridge = false;

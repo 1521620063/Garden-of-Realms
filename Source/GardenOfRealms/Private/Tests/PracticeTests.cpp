@@ -913,7 +913,47 @@ bool FCheckBayLayout::Update()
 			}
 		}
 		Test->TestEqual(TEXT("Scout selected"), Player->GetSelectionCount(), 1);
+		const auto& Build = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		Test->TestTrue(TEXT("West core exit"), Build.Check(0, TEXT("FED_B03"), {0,-98}) == ERealmPlacementResult::ProtectedExit);
 	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckBayFlight, FAutomationTestBase*, Test);
+
+bool FCheckBayFlight::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = CastChecked<ARealmPlayerController>(World->GetFirstPlayerController());
+	FVector2D Pixel;
+	const FVector Water(3200,0,0);
+	Player->ProjectWorldLocationToScreen(Water, Pixel);
+	// A mouse event carries integral screen coordinates. Compare the simulation to that pixel's ray.
+	Pixel = FVector2D(FMath::RoundToDouble(Pixel.X), FMath::RoundToDouble(Pixel.Y));
+	FVector Origin, Ray;
+	if (!Test->TestTrue(TEXT("Water ray"), Player->DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Ray)
+		&& !FMath::IsNearlyZero(Ray.Z)))
+	{
+		return true;
+	}
+	const FVector Ground = Origin - Ray * (Origin.Z / Ray.Z);
+	Test->TestTrue(TEXT("Within one projected pixel"), FVector::Dist2D(Water, Ground) < 7.);
+	Test->TestTrue(TEXT("Scout rejects deep water"), Player->CommandAt(Pixel, false, false) == ERealmOrderResult::InvalidDestination);
+	auto* Drone = World->SpawnActor<ARealmUnit>(FVector(-1300,0,1200), FRotator::ZeroRotator);
+	const uint32 Id = Drone->Initialize(0, TEXT("FED_U09"));
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	Nav->Step();
+	FVector2D Start;
+	Player->ProjectWorldLocationToScreen(Drone->GetActorLocation(), Start);
+	Player->SelectScreen(Start, Start, false, false);
+	Test->TestTrue(TEXT("Selected drone"), Player->GetSelectedIds().Contains(Id));
+	Test->TestTrue(TEXT("Fly over water"), Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted);
+	for (int32 I = 0; I < 200; ++I)
+	{
+		Nav->Step();
+	}
+	Test->AddInfo(FString::Printf(TEXT("Hover pixel %s, arrived %s"), *Pixel.ToString(), *Drone->GetActorLocation().ToString()));
+	Test->TestTrue(TEXT("Hover at commanded XY"), Drone->GetActorLocation().Equals(Ground + FVector(0,0,1200), .01));
 	return true;
 }
 
@@ -945,6 +985,10 @@ bool FRealmBayWorldTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
 		ADD_LATENT_AUTOMATION_COMMAND(FCaptureBay(Count));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
+		if (Count == 2)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FCheckBayFlight(this));
+		}
 		ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	}

@@ -40,6 +40,14 @@ void FRealmPlacement::Configure(UWorld* InWorld, const URealmCatalogAsset* Data,
 	Harvest = Seats;
 	HalfMap = Boundary;
 	bClosed = false;
+	GroundProducers.Reset();
+	for (const auto& Pair : Data->GetCatalog().GetUnits())
+	{
+		if (Pair.Value.Movement != TEXT("空"))
+		{
+			GroundProducers.Add(Pair.Value.ProducerId);
+		}
+	}
 	const auto* Registry = InWorld->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 	{
@@ -70,6 +78,13 @@ FVector FRealmPlacement::Center(FIntPoint Cell)
 FVector FRealmPlacement::FootprintCenter(FIntPoint Cell, FIntPoint Grid)
 {
 	return Center(Cell) - FVector(Grid.X % 2 ? 0. : 100., Grid.Y % 2 ? 0. : 100., 0.);
+}
+
+FVector FRealmPlacement::ExitPoint(const FRealmBuildingDefinition& Building, FVector Location, bool bAir)
+{
+	// The positive Y side of the starting core is reserved for its refinery.
+	const double Side = Building.Id.ToString().EndsWith(TEXT("_B01")) ? -1. : 1.;
+	return Location + FVector(0., Side * (Building.Grid.Y * Pitch * .5 + 250.), bAir ? 1200. : 0.);
 }
 
 FIntPoint FRealmPlacement::Snap(FVector Point)
@@ -226,6 +241,15 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 			}
 		}
 	}
+	const bool bProducer = GroundProducers.Contains(Id);
+	const FVector Exit = ExitPoint(*Spec, Site);
+	bool bBlocksExit = bProducer && (FMath::Abs(Exit.X) + ExitRadius > HalfMap || FMath::Abs(Exit.Y) + ExitRadius > HalfMap);
+	auto CheckExits = [&](const FRealmBuildingDefinition& Other, FVector Position)
+	{
+		const FVector2D Clearance(ExitRadius, ExitRadius);
+		bBlocksExit |= (bProducer && Overlap(Position, Other.Grid, Exit, Clearance))
+			|| (GroundProducers.Contains(Other.Id) && Overlap(Site, Grid, ExitPoint(Other, Position), Clearance));
+	};
 	for (uint32 EntityId : VisibleIds)
 	{
 		const auto* Entity = Registry->Find(EntityId);
@@ -241,19 +265,29 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 		{
 			return R::Occupied;
 		}
+		if (Building)
+		{
+			CheckExits(*Building, Entity->GetActorLocation());
+		}
+		else if (bProducer && Entity->IsA<ARealmDeposit>() && Inside(Exit, Entity->GetActorLocation(), Radius + ExitRadius))
+		{
+			bBlocksExit = true;
+		}
 	}
 	for (const auto& Pair : Pending)
 	{
 		if (bDeploy || Pair.Key != Seat)
 		{
-			const auto OtherGrid = Data.GetBuildings().FindChecked(Pair.Value.Definition).Grid;
-			if (Overlap(Site, Grid, FootprintCenter(Pair.Value.Cell, OtherGrid), FVector2D(OtherGrid) * (Pitch * .5)))
+			const auto& Other = Data.GetBuildings().FindChecked(Pair.Value.Definition);
+			const FVector Position = FootprintCenter(Pair.Value.Cell, Other.Grid);
+			CheckExits(Other, Position);
+			if (Overlap(Site, Grid, Position, FVector2D(Other.Grid) * (Pitch * .5)))
 			{
 				return R::Occupied;
 			}
 		}
 	}
-	return R::Allowed;
+	return bBlocksExit ? R::ProtectedExit : R::Allowed;
 }
 
 ERealmPlacementResult FRealmPlacement::Begin(uint8 Seat, FName Id, FIntPoint Cell)

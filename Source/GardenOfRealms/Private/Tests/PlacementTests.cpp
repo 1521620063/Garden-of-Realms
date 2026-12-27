@@ -52,6 +52,14 @@ bool FRealmPlacementTest::RunTest(const FString& Parameters)
 	Expect(TEXT("Road"), Barracks, {-8,8}, Result::ProtectedRoad);
 	Expect(TEXT("Exit"), Barracks, {8,-8}, Result::ProtectedExit);
 	Expect(TEXT("Occupied"), Barracks, {0,0}, Result::Occupied);
+	Expect(TEXT("Cannot build over scout exit"), Barracks, {0,-5}, Result::ProtectedExit);
+	Expect(TEXT("New producer cannot face the core"), Barracks, {0,-6}, Result::ProtectedExit);
+	auto* Blocker = World->SpawnActor<ARealmBuilding>(FVector(-1900., 0., 0.), FRotator::ZeroRotator);
+	Blocker->Initialize(0, TEXT("FED_B03"));
+	Expect(TEXT("New producer faces existing barracks"), Barracks, {-9,-4}, Result::ProtectedExit);
+	Expect(TEXT("Existing barracks exit"), Barracks, {-9,4}, Result::ProtectedExit);
+	Blocker->Destroy();
+	Expect(TEXT("Destroyed barracks releases exit"), Barracks, {-9,4}, Result::Allowed);
 	Expect(TEXT("Outside radius"), Barracks, {43,0}, Result::OutOfRange);
 	Expect(TEXT("Fixed core"), TEXT("FED_B01"), {9,7}, Result::FixedCore);
 	Expect(TEXT("Wrong civilization"), TEXT("EMR_B03"), {9,7}, Result::Unavailable);

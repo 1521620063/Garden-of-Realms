@@ -227,4 +227,64 @@ bool FRealmOpposingTraffic::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayFormationTest, "GardenOfRealms.Navigation.BayFormation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBayFormationTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Data"), Catalog))
+	{
+		return false;
+	}
+	for (int32 Count : {16, 20})
+	{
+		for (uint8 Layer : {0, 1})
+		{
+			auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+			auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+			Nav->Configure(Catalog, false);
+			Nav->ConfigureBay(false);
+			Nav->Bay()->SetOldRoad(true);
+			Router->Start(2, 26000.);
+			FRealmOrder Order;
+			Order.Sequence = 1;
+			Order.Destination = FVector(Count == 16 ? 200. : 0., 0, 0);
+			Order.RoadLayer = Layer;
+			for (int32 I = 0; I < Count; ++I)
+			{
+				auto* Unit = World->SpawnActor<ARealmUnit>(FVector(0, -3500. - I * 360., 0), FRotator::ZeroRotator);
+				Order.UnitIds.Add(Unit->Initialize(0, TEXT("FED_U03")));
+			}
+			TestTrue(TEXT("Bridge order"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+			for (int32 Step = 0; Step < 1200 && !Router->ActiveIds().IsEmpty(); ++Step)
+			{
+				Nav->Step();
+			}
+			TestTrue(TEXT("Arrived"), Router->ActiveIds().IsEmpty());
+			double Nearest = BIG_NUMBER;
+			TArray<FVector> Positions;
+			for (uint32 Id : Order.UnitIds)
+			{
+				const FVector P = Registry->Find(Id)->GetActorLocation();
+				const auto Hit = Nav->Bay()->TraceLayer(FRay(P + FVector(0,0,5000), -FVector::UpVector), Layer);
+				TestTrue(TEXT("On chosen road"), Hit.bHit && Hit.Layer == Layer && Hit.Position.Equals(P, .01)
+					&& FMath::Abs(P.Y) < FRealmRoadGraph::Bank);
+				for (const FVector& Prior : Positions)
+				{
+					Nearest = FMath::Min(Nearest, FVector::Dist2D(Prior, P));
+				}
+				Positions.Add(P);
+			}
+			AddInfo(FString::Printf(TEXT("Bay %d layer %d nearest %.1f cm"), Count, Layer, Nearest));
+			TestTrue(TEXT("No stacked road destinations"), Nearest >= 210.);
+			World->DestroyWorld(false);
+		}
+	}
+	return true;
+}
+
 #endif

@@ -1,5 +1,6 @@
 #include "Navigation/RealmRoadGraph.h"
 
+#include "Navigation/RealmFormation.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
 namespace
@@ -103,6 +104,29 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 		return {true, ERealmBayRoute::Outer, Ground, 0};
 	}
 	return {};
+}
+
+FVector FRealmRoadGraph::FormationSlot(FVector Goal, uint8 Preferred, bool bHeavy, int32 Index, int32 Count, double HalfMap) const
+{
+	if (Count == 1)
+	{
+		return Goal;
+	}
+	constexpr double Pitch = FRealmFormation::Pitch;
+	if (FMath::Abs(Goal.Y) >= Bank)
+	{
+		const double Limit = Bank + FRealmFormation::HalfDepth(Count) + Pitch * .5;
+		Goal.Y = FMath::Sign(Goal.Y) * FMath::Max(FMath::Abs(Goal.Y), Limit);
+		return FRealmFormation::Slot(Goal, Index, Count, HalfMap);
+	}
+	// The narrowest road fits two columns. Follow its bend at each row, not just at the click.
+	const double X = Crossing(Goal.X, bOuterLoop, bHeavy);
+	const bool bLow = X == 0. && Preferred == 1 && bOldRoad && !bHeavy;
+	const double Depth = ((Count - 1) / 2) * Pitch * .5;
+	const double Limit = FMath::Max(0., Bank - Depth - Pitch * .5);
+	const double Y = FMath::Clamp(Goal.Y, -Limit, Limit) + (Index / 2) * Pitch - Depth;
+	const double Offset = (Index % 2 - .5) * Pitch;
+	return FVector((bLow ? OldRoadX(Y) : X) + Offset, Y, 0.);
 }
 
 FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint8 Preferred, bool bHeavy) const

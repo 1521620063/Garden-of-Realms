@@ -233,9 +233,7 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 	const auto& Building = Data.GetBuildings().FindChecked(Facility->GetDefinitionId());
 	const auto& Spec = Data.GetUnits().FindChecked(Job.Definition);
 	const bool bAir = Spec.Movement == TEXT("空");
-	// The starting refinery occupies the east side of the core.
-	const double Side = Building.Id.ToString().EndsWith(TEXT("_B01")) ? -1. : 1.;
-	const FVector Exit = Facility->GetActorLocation() + FVector(0., Side * (Building.Grid.Y * 100. + 250.), bAir ? 1200. : 0.);
+	const FVector Exit = FRealmPlacement::ExitPoint(Building, Facility->GetActorLocation(), bAir);
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (const auto& Pair : Registry->Entities)
 	{
@@ -251,8 +249,8 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 		}
 		const auto* Obstacle = Data.GetBuildings().Find(Actor->GetDefinitionId());
 		const FVector Offset = (Actor->GetActorLocation() - Exit).GetAbs();
-		if (Obstacle ? (Offset.X < Obstacle->Grid.X * 100. + 105. && Offset.Y < Obstacle->Grid.Y * 100. + 105.)
-			: Offset.SizeSquared2D() < FMath::Square(Actor->GetPickRadius() + 105.))
+		if (Obstacle ? (Offset.X < Obstacle->Grid.X * 100. + FRealmPlacement::ExitRadius && Offset.Y < Obstacle->Grid.Y * 100. + FRealmPlacement::ExitRadius)
+			: Offset.SizeSquared2D() < FMath::Square(Actor->GetPickRadius() + FRealmPlacement::ExitRadius))
 		{
 			return nullptr;
 		}

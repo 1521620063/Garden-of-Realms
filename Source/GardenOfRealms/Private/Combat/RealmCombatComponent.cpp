@@ -186,7 +186,8 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		{
 			if (Requested)
 			{
-				Router->TrackAttack(Id, Entity->GetActorLocation(), false);
+				// Movement ran after the last fog sample. Never write an unobserved position into the order.
+				Router->TrackAttack(Id, Contact ? Contact->Position : Entity->GetActorLocation(), false);
 				return;
 			}
 			continue;
@@ -202,7 +203,8 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		if (Best)
 		{
-			Router->TrackAttack(Id, Best->GetActorLocation(), true);
+			const auto* Contact = Contacts.Find(Best->GetEntityId());
+			Router->TrackAttack(Id, Contact ? Contact->Position : Best->GetActorLocation(), true);
 		}
 		else
 		{

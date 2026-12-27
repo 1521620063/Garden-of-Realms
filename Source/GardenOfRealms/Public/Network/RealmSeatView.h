@@ -20,6 +20,8 @@ struct FRealmObservedEntity
 	int64 ObservedAt = 0;
 	bool bRemembered = false;
 	bool bBuilding = false;
+	bool bAir = false;
+	FName Targets;
 	bool bIdle = false;
 	bool bEngaged = false;
 	ERealmOrderKind OrderKind = ERealmOrderKind::Stop;

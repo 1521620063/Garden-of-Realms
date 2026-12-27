@@ -5,6 +5,8 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Units/RealmUnit.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include <limits>
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmOrdersTest, "GardenOfRealms.Orders.RejectReplay",
@@ -74,7 +76,13 @@ bool FRealmOrdersTest::RunTest(const FString& Parameters)
 	Expect(TEXT("Enemy facility interaction"), 0, R::InvalidTarget);
 	Order.TargetEntityId = Base;
 	++Order.Sequence;
-	Expect(TEXT("Friendly building"), 0, R::Accepted);
+	Expect(TEXT("Barracks has no interaction"), 0, R::InvalidTarget);
+	const uint32 Depot = World->SpawnActor<ARealmBuilding>()->Initialize(0, TEXT("FED_B02"));
+	Order.TargetEntityId = Depot;
+	++Order.Sequence;
+	Expect(TEXT("Only harvesters can unload"), 0, R::InvalidSource);
+	TestTrue(TEXT("Prior attack retained"), Router->GetQueue(Scout).Num() == 1
+		&& Router->GetQueue(Scout)[0].Kind == K::Attack);
 	Order.TargetEntityId = 0;
 	Order.Kind = K::Rally;
 	Order.UnitIds = {Base};
@@ -125,6 +133,25 @@ bool FRealmOrdersTest::RunTest(const FString& Parameters)
 	++Order.Sequence;
 	Expect(TEXT("Empty group"), 0, R::InvalidSource);
 	TestTrue(TEXT("Invalid commands leave queue empty"), Router->GetQueue(Rifle).IsEmpty());
+	TArray<FString> Errors;
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	Nav->Configure(URealmCatalogAsset::LoadValidated(Errors), false);
+	Order.UnitIds = {Rifle};
+	Order.Kind = K::Interact;
+	Order.TargetEntityId = Base;
+	++Order.Sequence;
+	Expect(TEXT("No unhandled interaction"), 0, R::InvalidTarget);
+	Order.TargetEntityId = 0;
+	Order.Kind = K::Move;
+	Order.Destination = FVector(300,0,0);
+	++Order.Sequence;
+	Expect(TEXT("Shift move"), 0, R::Accepted);
+	for (int32 I = 0; I < 20; ++I)
+	{
+		Nav->Step();
+	}
+	TestTrue(TEXT("Shift move finishes"), Router->GetQueue(Rifle).IsEmpty()
+		&& World->GetSubsystem<URealmEntityRegistry>()->Find(Rifle)->GetActorLocation().Equals(Order.Destination));
 	World->DestroyWorld(false);
 	return true;
 }

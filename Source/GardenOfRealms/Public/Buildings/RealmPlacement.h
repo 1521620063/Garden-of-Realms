@@ -7,6 +7,7 @@
 class URealmCatalogAsset;
 class URealmHarvestComponent;
 class ARealmBuilding;
+struct FRealmBuildingDefinition;
 
 enum class ERealmPlacementResult : uint8
 {
@@ -42,6 +43,8 @@ struct GARDENOFREALMS_API FRealmPlacement
 	const URealmCatalogAsset* GetData() const;
 	static FVector Center(FIntPoint Cell);
 	static FVector FootprintCenter(FIntPoint Cell, FIntPoint Grid);
+	static constexpr double ExitRadius = 105.;
+	static FVector ExitPoint(const FRealmBuildingDefinition& Building, FVector Location, bool bAir = false);
 	static FIntPoint Snap(FVector Point);
 	static FString Message(ERealmPlacementResult Result);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBuilt, ARealmBuilding*);
@@ -58,6 +61,7 @@ private:
 	TMap<uint8, int32> Tiers;
 	TSet<FIntPoint> Roads;
 	TSet<FIntPoint> Exits;
+	TSet<FName> GroundProducers;
 	TSet<FIntPoint> Blocked;
 	TMap<FIntPoint, bool> Expansions;
 	TMap<uint8, FRealmConstruction> Pending;
