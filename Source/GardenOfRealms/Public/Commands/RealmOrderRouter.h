@@ -21,6 +21,7 @@ public:
 	void SetEngaged(uint32 Id, bool bEngaged);
 	bool IsEngaged(uint32 Id) const { return Engaged.Contains(Id); }
 	void EndMatch();
+	uint32 LastConsumed(uint8 Seat) const { return LastSequence.IsValidIndex(Seat) ? LastSequence[Seat] : 0; }
 	void SetApproach(uint32 Id, FVector Location);
 	void ClearApproach(uint32 Id) { Approaches.Remove(Id); }
 	const FVector* GetApproach(uint32 Id) const { return Approaches.Find(Id); }

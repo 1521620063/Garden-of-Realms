@@ -126,11 +126,11 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 
 **接口**　`void ARealmGameMode::Logout(AController* Exiting)`，保留权威席位并检查当前阶段与存活。
 
-- [ ] 1. 设置测试场景。五席中房主先出局，活跃客户端掉线，已出局客户端掉线，主动投降。关键断言为 `TestTrue(TEXT("SurviveHostLoss"), bSessionLive && NewAISeats == 1)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Network.DisconnectTakeover`，确认用例已注册，在实现前复现风险。房主核心被毁导致其他人被踢出，或已淘汰席位被 AI 复活。
-- [ ] 3. 房主失去指挥权但进程继续。存活非房主掉线时保留视野、队列和资源并切换 AI。主动投降走淘汰。房主关闭时广播中止，非正常断线由客户端提示。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Network.DisconnectTakeover`，确认用例通过并核对以下结果。剩余玩家能正常结算，中止不产生胜者，重复 Logout 不创建第二名 AI。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Preserve match seats during disconnects`。
+- [x] 1. 设置测试场景。五席中房主先出局，活跃客户端掉线，已出局客户端掉线，主动投降。关键断言为 `TestTrue(TEXT("SurviveHostLoss"), bSessionLive && NewAISeats == 1)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Network.DisconnectTakeover`，确认用例已注册，在实现前复现风险。房主核心被毁导致其他人被踢出，或已淘汰席位被 AI 复活。
+- [x] 3. 房主失去指挥权但进程继续。存活非房主掉线时保留视野、队列和资源并切换 AI。主动投降走淘汰。房主关闭时广播中止，非正常断线由客户端提示。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Network.DisconnectTakeover`，确认用例通过并核对以下结果。剩余玩家能正常结算，中止不产生胜者，重复 Logout 不创建第二名 AI。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Preserve match seats during disconnects`。
 
 ### L07　回房与连接回归
 

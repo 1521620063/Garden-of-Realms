@@ -16,6 +16,7 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 		return;
 	}
 	SeatId = Seat.SeatId;
+	Sequence = GetWorld()->GetSubsystem<URealmOrderRouter>()->LastConsumed(SeatId);
 	LocalMine = NearMine;
 	Economy = Harvest;
 	Lines = Production;

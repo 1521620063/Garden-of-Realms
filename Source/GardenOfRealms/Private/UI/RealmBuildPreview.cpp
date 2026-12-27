@@ -115,6 +115,11 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(22, 0)
 		[
 			SNew(SBorder)
+			.Visibility_Lambda([this]()
+			{
+				const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+				return Player && !Player->IsEliminated() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(FLinearColor(.009f,.026f,.031f,.95f))
 			.Padding(FMargin(14, 16))[List]

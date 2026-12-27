@@ -250,6 +250,16 @@ void URealmLanSessionService::Failed(UWorld* World, const FString& Reason)
 	}
 }
 
+void URealmLanSessionService::HostAborted()
+{
+	if (State() == EAction::Room && !Seats && Flow.Begin(EAction::Leave))
+	{
+		Rooms.Reset();
+		Finish(EAction::Leave, false, TEXT("房主已中止会战，本局不计胜负"));
+	}
+	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"), true);
+}
+
 void URealmLanSessionService::Leave()
 {
 	const EAction Previous = State();

@@ -11,6 +11,8 @@ struct FRealmPublicBattle
 	UPROPERTY()
 	TArray<uint8> Survivors;
 	UPROPERTY()
+	TArray<uint8> Takeovers;
+	UPROPERTY()
 	TArray<int64> EliminationSteps;
 	UPROPERTY()
 	int64 Step = 0;
@@ -28,6 +30,9 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UFUNCTION(BlueprintPure, Category = Match)
 	int32 AliveCount() const { return Alive.Num(); }
+	bool TakeOver(struct FRealmMatchConfig& Config, uint8 Seat);
+	const TArray<uint8>& Takeovers() const { return PublicBattle.Takeovers; }
+	bool Eliminated(uint8 Seat) const { return OutAt.Contains(Seat); }
 	bool IsAlive(uint8 Seat) const { return Alive.Contains(Seat); }
 	UFUNCTION(BlueprintPure, Category = Match)
 	bool IsFinished() const { return bFinished; }

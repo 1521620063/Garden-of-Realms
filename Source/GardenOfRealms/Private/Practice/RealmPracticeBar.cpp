@@ -50,6 +50,17 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				.Text_Lambda([this]()
 				{
 					const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+					const auto* State = GetWorld() ? GetWorld()->GetGameState<ARealmGameState>() : nullptr;
+					if (Player && State && Player->GetNetMode() != NM_Standalone)
+					{
+						FString Message = Player->IsEliminated()
+							? FString(TEXT("已战败　·　会战仍在进行")) : Player->GetSelectionMessage();
+						for (uint8 Seat : State->Takeovers())
+						{
+							Message += FString::Printf(TEXT("　·　第 %d 席由 AI 接管"), Seat + 1);
+						}
+						return FText::FromString(Message);
+					}
 					return Player ? FText::FromString(Player->GetSelectionMessage()) : FText::GetEmpty();
 				})
 			]
@@ -89,6 +100,11 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 							const uint8 Seat = Player ? Player->GetSeatId() : MAX_uint8;
 							if (Player && Player->GetNetMode() != NM_Standalone)
 							{
+								if (Player->IsEliminated())
+								{
+									const auto* State = GetWorld()->GetGameState<ARealmGameState>();
+									return FText::FromString(FString::Printf(TEXT("剩余 %d 席"), State ? State->AliveCount() : 0));
+								}
 								const auto& View = Player->BattleView();
 								return FText::FromString(View.bNeedsStation ? FString(TEXT("请重建处理站"))
 									: FString::Printf(TEXT("庭晶 %d　·　在途 %d"), View.Balance, View.Cargo));
@@ -115,10 +131,14 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 22, 0)
 				[
 					SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.Visibility(bNetwork ? EVisibility::Collapsed : EVisibility::Visible)
-					.OnClicked_Lambda([this, bBridge, bCombat, bBay, bDuel]()
+					.Visibility_Lambda([this]()
 					{
-						if (bBay && !bDuel)
+						const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+						return Player && Player->IsEliminated() ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+					.OnClicked_Lambda([this, bBridge, bCombat, bBay, bDuel, bNetwork]()
+					{
+						if (bBay && !bDuel && !bNetwork)
 						{
 							if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 							{
@@ -126,7 +146,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 							}
 							return FReply::Handled();
 						}
-						if (bCombat || bDuel)
+						if (bCombat || bDuel || bNetwork)
 						{
 							if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 							{
@@ -139,14 +159,14 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 					})
 					[
 						SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
-						.Text_Lambda([this, bBay, bBridge, bCombat, bDuel]()
+						.Text_Lambda([this, bBay, bBridge, bCombat, bDuel, bNetwork]()
 						{
-							if (bBay && !bDuel)
+							if (bBay && !bDuel && !bNetwork)
 							{
 								const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
 								return FText::FromString(Bay && Bay->IsOldRoadOpen() ? TEXT("关闭旧路") : TEXT("开放旧路"));
 							}
-							return FText::FromString((bCombat || bDuel) ? TEXT("投降") : bBridge ? TEXT("操作训练场") : TEXT("双层桥训练"));
+							return FText::FromString((bCombat || bDuel || bNetwork) ? TEXT("投降") : bBridge ? TEXT("操作训练场") : TEXT("双层桥训练"));
 						})
 					]
 				]
@@ -155,11 +175,18 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 					SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
 					.OnClicked_Lambda([this]()
 					{
-						UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+						if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
+						{
+							Player->RequestExit();
+						}
 						return FReply::Handled();
 					})
 					[
-						SNew(STextBlock).Font(Font).Text(FText::FromString(TEXT("返回  Esc")))
+						SNew(STextBlock).Font(Font).Text_Lambda([this]()
+						{
+							const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+							return Player ? FText::FromString(Player->ExitLabel()) : FText::GetEmpty();
+						})
 					]
 				]
 			]

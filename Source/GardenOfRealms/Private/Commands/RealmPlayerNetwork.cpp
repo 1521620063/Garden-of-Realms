@@ -3,6 +3,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmGameState.h"
+#include "Core/RealmGameMode.h"
 #include "Core/RealmPlayerState.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmCatalogAsset.h"
@@ -23,9 +24,10 @@ ERealmOrderResult ARealmPlayerController::SubmitBound(const FRealmOrder& Order)
 	if (GetNetMode() != NM_Standalone)
 	{
 		const auto* State = GetWorld()->GetGameState<ARealmGameState>();
+		const auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>();
 		const auto* Identity = GetPlayerState<ARealmPlayerState>();
 		if (!HasAuthority() || !Identity || Identity->GetSeatId() != Seat || !State
-			|| !State->IsAlive(Seat) || State->IsFinished())
+			|| !Mode || Mode->IsAborting() || !State->IsAlive(Seat) || State->IsFinished())
 		{
 			return ERealmOrderResult::Inactive;
 		}
@@ -39,7 +41,7 @@ ERealmOrderResult ARealmPlayerController::SubmitLocal(const FRealmOrder& Order)
 	{
 		return SubmitBound(Order);
 	}
-	if (Remaining != 0 || !RemoteProduction)
+	if (Remaining != 0 || !RemoteProduction || bEliminated)
 	{
 		return ERealmOrderResult::Inactive;
 	}
@@ -61,7 +63,7 @@ void ARealmPlayerController::ServerSubmitOrder_Implementation(const FRealmOrder&
 
 void ARealmPlayerController::ClientOrderReceipt_Implementation(uint32 Sequence, ERealmOrderKind Kind, ERealmOrderResult Result)
 {
-	if (Sequence == NextSequence - 1)
+	if (!bEliminated && Sequence == NextSequence - 1)
 	{
 		GroupMessage = RealmOrderMessage(Result, Kind);
 	}
@@ -89,6 +91,11 @@ void ARealmPlayerController::ServerViewReceived_Implementation(int64 Step)
 
 void ARealmPlayerController::ClientSeatView_Implementation(const FRealmSeatView& View)
 {
+	if (bEliminated)
+	{
+		ServerViewReceived(View.Step);
+		return;
+	}
 	if (!RemoteCatalog || HasAuthority() || View.Seat != Seat || View.Step <= LocalView.Step)
 	{
 		return;
@@ -118,4 +125,27 @@ void ARealmPlayerController::ClientSeatView_Implementation(const FRealmSeatView&
 		}
 	}
 	ServerViewReceived(View.Step);
+}
+
+void ARealmPlayerController::LoseCommand()
+{
+	if (bEliminated)
+	{
+		return;
+	}
+	bEliminated = true;
+	FlushPressedKeys();
+	Selection.Replace(Seat, {});
+	LocalView = FRealmSeatView();
+	LocalView.Seat = Seat;
+	if (!HasAuthority() && RemoteCatalog)
+	{
+		GetWorld()->GetSubsystem<URealmEntityRegistry>()->ApplyView(LocalView, RemoteCatalog);
+		GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->ApplyView(LocalView, RemoteCatalog);
+		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.ApplyView(LocalView);
+		if (RemoteProduction)
+		{
+			RemoteProduction->ApplyView(LocalView);
+		}
+	}
 }

@@ -33,6 +33,14 @@ public:
 	int32 ObservedBalance() const { return LocalView.Balance; }
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool Surrender();
+	UFUNCTION(Server, Reliable)
+	void ServerSurrender();
+	UFUNCTION(Client, Reliable)
+	void ClientHostAborted();
+	void LoseCommand();
+	bool IsEliminated() const { return bEliminated; }
+	void RequestExit();
+	FString ExitLabel() const;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
 	uint8 GetSeatId() const { return Seat; }
@@ -85,6 +93,9 @@ private:
 	uint32 CoreId() const;
 	ERealmOrderResult SubmitLocal(const FRealmOrder& Order);
 	ERealmOrderResult SubmitBound(const FRealmOrder& Order);
+	bool bEliminated = false;
+	bool bSurrenderPending = false;
+	double ConfirmExitUntil = 0.;
 	int64 PendingStep = 0;
 	FRealmSeatView LocalView;
 	UPROPERTY()

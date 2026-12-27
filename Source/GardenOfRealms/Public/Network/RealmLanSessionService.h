@@ -17,6 +17,7 @@ public:
 	virtual void Join(const FString& Address) override;
 	virtual void Leave() override;
 	void Arrived();
+	void HostAborted();
 #if WITH_DEV_AUTOMATION_TESTS
 	void TestIncompatibleJoin(const FString& Address) { Connect(Address, 0, 0); }
 #endif

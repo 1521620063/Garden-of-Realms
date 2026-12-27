@@ -27,6 +27,8 @@ public:
 	FRealmLobbyState Lobby;
 	void PublishLobby(class ARealmLobbyController* Requester = nullptr, ERealmLobbyResult Result = ERealmLobbyResult::Accepted);
 	void ResolveStep(int64 Step);
+	void AbortBattle();
+	bool IsAborting() const { return bAborting; }
 	struct FRealmSeatView BuildSeatView(uint8 SeatId) const;
 	void PublishViews(int64 Step);
 	bool IsDuel() const { return bDuel; }
@@ -38,6 +40,9 @@ private:
 	void OpenLobby(int32 Count);
 	class URealmLayout* BayLayout(int32 Count) const;
 	void CheckLoading();
+	void StartStrategy(const FRealmSeat& Seat, const URealmLayout& Layout);
+	TSet<uint8> Disconnected;
+	bool bAborting = false;
 	FTimerHandle LoadTimer;
 	int32 LastSeconds = -2;
 	void StartRealmMatch(const FRealmMatchConfig& Config);

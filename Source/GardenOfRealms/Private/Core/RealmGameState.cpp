@@ -24,14 +24,36 @@ void ARealmGameState::OnRep_PublicBattle()
 			OutAt.Add(Id, PublicBattle.EliminationSteps[Id]);
 		}
 	}
+	auto* Player = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
+	if (Player && Eliminated(Player->GetSeatId()))
+	{
+		Player->LoseCommand();
+	}
 	if (!bFinished && PublicBattle.bFinished)
 	{
 		bFinished = true;
-		if (auto* Player = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))
+		if (Player)
 		{
 			Player->ShowResult();
 		}
 	}
+}
+
+bool ARealmGameState::TakeOver(FRealmMatchConfig& Config, uint8 Seat)
+{
+	if (!HasAuthority() || Seat == 0 || bFinished || !IsAlive(Seat) || !Config.Seats.IsValidIndex(Seat))
+	{
+		return false;
+	}
+	auto& Entry = Config.Seats[Seat];
+	if (Entry.SeatId != Seat || Entry.ControllerKind != ERealmControllerKind::Human || Takeovers().Contains(Seat))
+	{
+		return false;
+	}
+	Entry.ControllerKind = ERealmControllerKind::AI;
+	PublicBattle.Takeovers.Add(Seat);
+	ForceNetUpdate();
+	return true;
 }
 
 void ARealmGameState::FinalizeStep(int64 StepNumber, const TSet<uint8>& Lost)

@@ -6,6 +6,8 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameState.h"
+#include "Core/RealmGameMode.h"
+#include "Network/RealmLanSessionService.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmPlayerState.h"
@@ -46,9 +48,75 @@ void ARealmPlayerController::ShowResult()
 
 bool ARealmPlayerController::Surrender()
 {
+	if (!HasAuthority())
+	{
+		if (!RemoteProduction || Remaining != 0 || bEliminated || bSurrenderPending)
+		{
+			return false;
+		}
+		bSurrenderPending = true;
+		ServerSurrender();
+		return true;
+	}
 	auto* Mode = GetWorld()->GetAuthGameMode();
+	if (GetNetMode() == NM_ListenServer)
+	{
+		const auto* Identity = GetPlayerState<ARealmPlayerState>();
+		const auto* Battle = Cast<ARealmGameMode>(Mode);
+		if (!Identity || Identity->GetSeatId() != Seat || !Battle || Battle->IsAborting())
+		{
+			return false;
+		}
+	}
 	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
 	return Combat && Combat->Surrender(Seat);
+}
+
+void ARealmPlayerController::ServerSurrender_Implementation()
+{
+	Surrender();
+}
+
+FString ARealmPlayerController::ExitLabel() const
+{
+	if (GetNetMode() == NM_Standalone)
+	{
+		return TEXT("返回  Esc");
+	}
+	if (ConfirmExitUntil > FPlatformTime::Seconds())
+	{
+		return HasAuthority() ? TEXT("确认中止全局？  Esc") : bEliminated ? TEXT("确认离开？  Esc") : TEXT("确认交给 AI？  Esc");
+	}
+	return HasAuthority() ? TEXT("中止会战  Esc") : TEXT("离开  Esc");
+}
+
+void ARealmPlayerController::RequestExit()
+{
+	if (GetNetMode() == NM_Standalone)
+	{
+		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (ConfirmExitUntil <= Now)
+	{
+		ConfirmExitUntil = Now + 4.;
+		return;
+	}
+	ConfirmExitUntil = 0.;
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		Mode->AbortBattle();
+	}
+	else
+	{
+		GetGameInstance()->GetSubsystem<URealmLanSessionService>()->Leave();
+	}
+}
+
+void ARealmPlayerController::ClientHostAborted_Implementation()
+{
+	GetGameInstance()->GetSubsystem<URealmLanSessionService>()->HostAborted();
 }
 
 uint32 ARealmPlayerController::CoreId() const
@@ -252,8 +320,12 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	const bool bDown = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
 	if (bDown && Params.Key == EKeys::Escape && GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
 	{
-		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+		RequestExit();
 		return true;
+	}
+	if (bEliminated)
+	{
+		return bHandled;
 	}
 	if (!BlueprintId.IsNone() && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
 	{

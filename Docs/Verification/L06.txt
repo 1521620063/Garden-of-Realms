@@ -1,0 +1,51 @@
+L06-red
+[2026.12.27-11.36.05:732][327]LogAutomationController: Error: Test Completed. Result={Fail} Name={DisconnectTakeover} Path={GardenOfRealms.Network.DisconnectTakeover}
+[2026.12.27-11.36.05:732][327]LogAutomationController: Error: Expected 'One replacement' to be true.
+[2026.12.27-11.36.05:732][327]LogAutomationController: Error: Expected 'Keep seat and civilization' to be true.
+[2026.12.27-11.36.05:732][327]LogAutomationController: Error: Expected 'Takeover follows human sequence' to be true.
+[2026.12.27-11.36.05:734][328]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L06-green
+[2026.12.27-11.40.57:711][328]LogAutomationController: Display: Test Completed. Result={Success} Name={DisconnectTakeover} Path={GardenOfRealms.Network.DisconnectTakeover}
+[2026.12.27-11.40.57:713][329]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+L06-green-suite
+[2026.12.27-11.41.26:592][414]LogAutomationController: Display: Test Completed. Result={Success} Name={DisconnectTakeover} Path={GardenOfRealms.Network.DisconnectTakeover}
+[2026.12.27-11.41.26:796][433]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 40 tests performed.
+L06-take-host
+[2026.12.27-11.42.11:913][561]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-11.42.12:049][566]LogTemp: Display: BattlePeer order seat=1 seq=407 result=0
+[2026.12.27-11.42.12:694][587]LogGameMode: Display: Realm takeover seat=1 step=16
+[2026.12.27-11.42.12:913][595]LogTemp: Display: DisconnectPeer AI job=1 paid=16 balance=1986 sequence=410
+[2026.12.27-11.42.12:973][596]LogTemp: Display: DisconnectPeer winner=1
+[2026.12.27-11.42.12:973][596]LogTemp: Display: DisconnectPeer passed Takeover host=1
+L06-take-client
+[2026.12.27-11.42.12:603][164]LogTemp: Display: DisconnectPeer leaving job=1 paid=8
+[2026.12.27-11.42.12:603][165]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-11.42.12:694][166]LogTemp: Display: DisconnectPeer passed Takeover host=0
+L06-Abort-host
+[2026.12.27-11.42.50:509][546]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-11.42.53:567][646]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-11.42.53:674][647]LogTemp: Display: DisconnectPeer passed Abort host=1
+L06-Abort-client
+[2026.12.27-11.42.52:622][216]LogTemp: Display: RealmLAN action=4 success=0 rooms=0 房主已中止会战，本局不计胜负
+[2026.12.27-11.42.52:714][217]LogTemp: Display: DisconnectPeer passed Abort host=0
+L06-Surrender-host
+[2026.12.27-11.43.25:912][537]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-11.43.27:150][577]LogTemp: Display: DisconnectPeer passed Surrender host=1
+L06-Surrender-client
+[2026.12.27-11.43.26:128][153]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-11.43.26:218][154]LogTemp: Display: DisconnectPeer passed Surrender host=0
+L06-Lost-host
+[2026.12.27-11.43.59:966][569]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-11.44.01:998][635]LogTemp: Display: DisconnectPeer passed Lost host=1
+L06-Lost-client
+[2026.12.27-11.44.02:032][205]LogTemp: Display: RealmLAN action=4 success=0 rooms=0 房主连接中断  Host closed the connection.
+[2026.12.27-11.44.02:166][206]LogTemp: Display: DisconnectPeer passed Lost host=0
+L06-pie
+[2026.12.27-11.44.37:934][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-11.44.42:332][377]LogGameMode: Display: Realm travel BAY_5 countdown=0
+[2026.12.27-11.44.42:687][398]LogPython: GARDEN PIE host eliminated, four alive, host has no private view, guest still playing
+[2026.12.27-11.44.42:963][418]LogPython: GARDEN PIE passed, guest surrendered, no live units on guest, three seats remain
+L06-client
+[2026.12.27-11.45.45:209][973]LogTemp: Display: RealmLAN action=4 success=1 rooms=0 已退出
+[2026.12.27-11.46.20:214][602]LogAutomationController: Display: Test Completed. Result={Success} Name={DisconnectTakeover} Path={GardenOfRealms.Network.DisconnectTakeover}
+[2026.12.27-11.46.30:453][655]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 50 tests performed.

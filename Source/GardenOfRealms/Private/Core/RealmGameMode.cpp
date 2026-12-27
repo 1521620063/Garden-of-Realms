@@ -174,11 +174,18 @@ void ARealmGameMode::Logout(AController* Exiting)
 		auto* Battle = Cast<ARealmPlayerController>(Exiting);
 		auto* Joining = Cast<ARealmLobbyController>(Exiting);
 		const uint8 Seat = Battle ? Battle->GetSeatId() : Joining ? Joining->Seat() : MAX_uint8;
-		if (Seat > 0 && Seat < MaxRealmSeats && LastSeconds != 0)
+		if (Seat > 0 && Seat < MaxRealmSeats && !bAborting)
 		{
 			// A player may leave after the freeze but before the battle world exists.
 			Session->Saved.Leave(Seat);
-			Session->bLoadFailed = true;
+			if (LastSeconds != 0)
+			{
+				Session->bLoadFailed = true;
+			}
+			else if (Match && !Session->bReturning)
+			{
+				Disconnected.Add(Seat);
+			}
 		}
 	}
 	if (auto* Guest = Cast<ARealmLobbyController>(Exiting); Guest && Guest->Seat() != MAX_uint8)
@@ -238,7 +245,7 @@ void ARealmGameMode::PublishViews(int64 Step)
 	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		auto* Player = Cast<ARealmPlayerController>(It->Get());
-		if (Player && Player->CanSendView())
+		if (Player && Player->CanSendView() && GetGameState<ARealmGameState>()->IsAlive(Player->GetSeatId()))
 		{
 			auto View = BuildSeatView(Player->GetSeatId());
 			View.Step = Step;
@@ -252,13 +259,30 @@ void ARealmGameMode::PublishViews(int64 Step)
 
 void ARealmGameMode::ResolveStep(int64 Step)
 {
-	Combat->ResolveStep(Step);
-	if (GetGameState<ARealmGameState>()->IsFinished())
+	if (bAborting)
 	{
-		if (auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController()))
+		return;
+	}
+	Combat->ResolveStep(Step);
+	auto* State = GetGameState<ARealmGameState>();
+	// Resolve deaths and surrenders first, including disconnects in the same simulation step.
+	for (uint8 Seat : Disconnected)
+	{
+		if (State->TakeOver(*Match, Seat))
 		{
-			Local->ShowResult();
+			StartStrategy(Match->Seats[Seat], *BayLayout(Match->Seats.Num()));
+			UE_LOG(LogGameMode, Display, TEXT("Realm takeover seat=%d step=%lld"), Seat, Step);
 		}
+	}
+	Disconnected.Reset();
+	auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
+	if (Local && GetNetMode() == NM_ListenServer && State->Eliminated(Local->GetSeatId()))
+	{
+		Local->LoseCommand();
+	}
+	if (Local && State->IsFinished())
+	{
+		Local->ShowResult();
 	}
 }
 
@@ -534,11 +558,9 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 		for (const auto& Seat : Config.Seats)
 		{
 			if (Seat.ControllerKind == ERealmControllerKind::AI
-				&& (Seat.CivilizationId == TEXT("FED") || Seat.CivilizationId == TEXT("EMR")))
+				&& (GetNetMode() == NM_ListenServer || Seat.CivilizationId == TEXT("FED") || Seat.CivilizationId == TEXT("EMR")))
 			{
-				auto* Strategy = NewObject<URealmAIStrategyComponent>(this);
-				Strategy->RegisterComponent();
-				Strategy->Configure(Seat, Layout->NearMines[Seat.SpawnIndex], Harvest, Production);
+				StartStrategy(Seat, *Layout);
 			}
 		}
 	}
@@ -554,4 +576,34 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 			CreateWidget<URealmProductionBar>(Controller, ProductionClass)->Open(Catalog, Production);
 		}
 	}
+}
+
+void ARealmGameMode::StartStrategy(const FRealmSeat& Seat, const URealmLayout& Layout)
+{
+	auto* Strategy = NewObject<URealmAIStrategyComponent>(this);
+	Strategy->RegisterComponent();
+	Strategy->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], Harvest, Production);
+}
+
+void ARealmGameMode::AbortBattle()
+{
+	if (!Match || GetNetMode() != NM_ListenServer || bAborting || GetGameState<ARealmGameState>()->IsFinished())
+	{
+		return;
+	}
+	bAborting = true;
+	GetWorldTimerManager().ClearTimer(LoadTimer);
+	GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Freeze();
+	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		auto* Player = Cast<ARealmPlayerController>(It->Get());
+		if (Player && !Player->IsLocalController())
+		{
+			Player->ClientHostAborted();
+		}
+	}
+	// Give the reliable notice a chance to arrive before destroying the listen driver.
+	FTimerHandle CloseTimer;
+	auto* Service = GetGameInstance()->GetSubsystem<URealmLanSessionService>();
+	GetWorldTimerManager().SetTimer(CloseTimer, Service, &URealmLanSessionService::Leave, 1.f, false);
 }
