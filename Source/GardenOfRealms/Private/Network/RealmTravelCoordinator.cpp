@@ -55,3 +55,24 @@ ERealmLoadPhase FRealmLoadGate::Phase(double Now) const
 	}
 	return Now >= Timeout ? ERealmLoadPhase::Failed : ERealmLoadPhase::Loading;
 }
+
+bool URealmTravelCoordinator::ConfirmLoad(uint32 Id, uint8 Seat, bool bValid, double Now)
+{
+	if (Id != Round || bReturning || !Gate.Acknowledge(Seat, Now))
+	{
+		return false;
+	}
+	bLoadFailed |= !bValid;
+	return true;
+}
+
+void URealmTravelCoordinator::ReturnToLobby()
+{
+	if (bReturning || !Saved.Snapshot().bLocked)
+	{
+		return;
+	}
+	bReturning = true;
+	Saved.Unlock();
+	Gate = FRealmLoadGate();
+}

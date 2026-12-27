@@ -142,11 +142,11 @@ P3 先用白鹭湾的四套内部布局验证全人数链路。M01 提供双人�
 
 **接口**　`void URealmTravelCoordinator::ReturnToLobby()`，结算后保留有效连接及文明意向。
 
-- [ ] 1. 设置测试场景。2–5 席独立进程、100 毫秒延迟、2% 丢包与 20 次回房重开。关键断言为 `TestTrue(TEXT("Reset"), RoundCount == 20 && StaleOrders == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Session.TwentyRematches`，确认用例已注册，在实现前复现风险。反复回房残留旧资源、迟到回调或错误准备状态。
-- [ ] 3. 清理旧地图、随机流、事务、AI、缓存和准备状态。重建房间后再从服务器快照绑定 UI，按对局编号丢弃旧回调。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Session.TwentyRematches`，确认用例通过并核对以下结果。连续重开无席位污染，击毁核心后各端显示相同结果，主机丢失能返回主菜单。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Reset LAN state between matches`。
+- [x] 1. 设置测试场景。2–5 席独立进程、100 毫秒延迟、2% 丢包与 20 次回房重开。关键断言为 `TestTrue(TEXT("Reset"), RoundCount == 20 && StaleOrders == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Session.TwentyRematches`，确认用例已注册，在实现前复现风险。反复回房残留旧资源、迟到回调或错误准备状态。
+- [x] 3. 清理旧地图、随机流、事务、AI、缓存和准备状态。重建房间后再从服务器快照绑定 UI，按对局编号丢弃旧回调。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Session.TwentyRematches`，确认用例通过并核对以下结果。连续重开无席位污染，击毁核心后各端显示相同结果，主机丢失能返回主菜单。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Reset LAN state between matches`。
 
 ## 联机交付证据
 

@@ -28,6 +28,7 @@ public:
 	void PublishLobby(class ARealmLobbyController* Requester = nullptr, ERealmLobbyResult Result = ERealmLobbyResult::Accepted);
 	void ResolveStep(int64 Step);
 	void AbortBattle();
+	bool ReturnAfterResult();
 	bool IsAborting() const { return bAborting; }
 	struct FRealmSeatView BuildSeatView(uint8 SeatId) const;
 	void PublishViews(int64 Step);

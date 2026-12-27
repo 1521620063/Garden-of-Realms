@@ -11,6 +11,7 @@ class URealmResult : public UUserWidget
 public:
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool Rematch();
+	void ExitResult();
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 };

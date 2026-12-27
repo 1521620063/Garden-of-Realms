@@ -61,10 +61,13 @@ def check():
             assert not host.is_seat_ready(0) and not host.is_seat_ready(1)
             assert not guest.is_seat_ready(0) and not guest.is_seat_ready(1)
             assert str(host.choice(0)) == 'FED' and str(guest.choice(4)) == 'NGT'
+            # A replicated room snapshot can arrive before the guest's BeginPlay.
+            owners = [p.get_owning_player() for p in ue.ObjectIterator(ue.RealmLobby) if p.is_in_viewport()]
+            if len(owners) < 2:
+                return False
+            assert len(owners) == 2 and host in owners and guest in owners
             ue.log('GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready')
             assert all('加载失败' in pc.notice() for pc in lobbies)
-            panels = [p for p in ue.ObjectIterator(ue.RealmLobby) if p.is_in_viewport()]
-            assert len(panels) == 2
             ue.log("GARDEN PIE two lobby panels and failure notices")
             host.ready(True)
         elif phase == 6:

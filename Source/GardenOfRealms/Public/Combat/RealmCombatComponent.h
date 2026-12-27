@@ -18,15 +18,26 @@ struct FRealmImpact
 	int64 Due;
 };
 
+USTRUCT()
 struct FRealmBattleReport
 {
+	GENERATED_BODY()
+
+	UPROPERTY()
 	int64 Income = 0;
+	UPROPERTY()
 	int32 Produced = 0;
+	UPROPERTY()
 	int32 UnitsLost = 0;
+	UPROPERTY()
 	int32 BuildingsLost = 0;
+	UPROPERTY()
 	int32 UnitsDestroyed = 0;
+	UPROPERTY()
 	int32 BuildingsDestroyed = 0;
+	UPROPERTY()
 	int32 Age = 1;
+	UPROPERTY()
 	int32 Studies = 0;
 };
 

@@ -1,0 +1,113 @@
+Win64 Development | UE 5.9 | 2026-12-27 | L07 | source e00af53 + L07 | docs 3b8f9e3
+
+[L07-red]
+[2026.12.27-11.48.59:114][599]LogAutomationController: Error: Test Completed. Result={Fail} Name={TwentyRematches} Path={GardenOfRealms.Session.TwentyRematches}
+[2026.12.27-11.48.59:114][599]LogAutomationController: Error: Expected 'Late failure ignored' to be false.
+[2026.12.27-11.48.59:114][599]LogAutomationController: Error: Expected 'Fresh confirmations' to be true.
+[2026.12.27-11.48.59:114][599]LogAutomationController: Error: Expected 'Reset once' to be true.
+[2026.12.27-11.48.59:114][599]LogAutomationController: Error: Expected 'Twenty clean returns' to be true.
+[2026.12.27-11.48.59:115][600]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[L07-green]
+1/1 success
+[2026.12.27-11.52.08:556][603]LogAutomationController: Display: Test Completed. Result={Success} Name={TwentyRematches} Path={GardenOfRealms.Session.TwentyRematches}
+[2026.12.27-11.52.08:559][604]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[L07-green-suite]
+41/41 success
+[2026.12.27-11.52.38:732][430]LogAutomationController: Display: Test Completed. Result={Success} Name={TwentyRematches} Path={GardenOfRealms.Session.TwentyRematches}
+[2026.12.27-11.52.38:768][434]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 41 tests performed.
+
+[L07-client]
+51/51 success
+[2026.12.27-12.07.55:255][ 77]LogAutomationController: Display: Test Completed. Result={Success} Name={TwentyRematches} Path={GardenOfRealms.Session.TwentyRematches}
+[2026.12.27-12.07.58:522][530]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 51 tests performed.
+
+[L07-pie]
+[2026.12.27-11.53.24:951][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-11.53.29:437][425]LogPython: GARDEN PIE both results agree on winner=4
+[2026.12.27-11.53.30:122][445]LogPython: GARDEN PIE returned with choices, no ready flags
+[2026.12.27-11.53.34:612][712]LogPython: GARDEN PIE passed, fresh five-seat rematch with both clients and 15 units
+
+[L07-retry]
+[2026.12.27-12.06.10:624][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.06.11:373][180]LogNetPackageMap: Error: GetObjectFromNetGUID: Failed to find outer. FullNetGUIDPath: [33]/Game/Maps/UEDPIE_0_L_BAY.[31]L_BAY
+[2026.12.27-12.06.11:373][180]LogNetPackageMap: Error: GetObjectFromNetGUID: Failed to find outer. FullNetGUIDPath: [33]/Game/Maps/UEDPIE_0_L_BAY.[31]L_BAY.[29]PersistentLevel
+[2026.12.27-12.06.11:373][180]LogNetPackageMap: Error: GetObjectFromNetGUID: Failed to find outer. FullNetGUIDPath: [33]/Game/Maps/UEDPIE_0_L_BAY.[31]L_BAY.[29]PersistentLevel.[16]RealmCameraPawn_1
+[2026.12.27-12.06.11:671][191]LogPython: GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready
+assert len(panels) == 2
+AssertionError
+
+[L07-panels]
+[2026.12.27-12.08.33:118][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.08.35:137][191]LogPython: GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready
+[2026.12.27-12.08.35:150][191]LogPython: GARDEN PIE frame=190 panels=1
+[2026.12.27-12.08.35:358][211]LogPython: GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready
+[2026.12.27-12.08.35:368][211]LogPython: GARDEN PIE frame=210 panels=2
+[2026.12.27-12.08.35:368][211]LogPython: GARDEN PIE two lobby panels and failure notices
+[2026.12.27-12.08.39:968][411]LogPython: GARDEN PIE passed, countdown [{0, 1, 2, 3}, {0, 1, 2, 3}] server units 15
+
+[L07-retry2]
+[2026.12.27-12.09.39:453][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.09.41:297][191]LogPython: GARDEN PIE recovered lobby after failed load, 2 online, original civilizations, neither ready
+[2026.12.27-12.09.41:297][191]LogPython: GARDEN PIE two lobby panels and failure notices
+[2026.12.27-12.09.45:834][399]LogPython: GARDEN PIE passed, countdown [{0, 1, 2, 3}, {0, 1, 2, 3}] server units 15
+
+[L07-pie2]
+[2026.12.27-12.10.20:913][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.10.25:654][406]LogPython: GARDEN PIE both results agree on winner=4
+[2026.12.27-12.10.26:380][426]LogPython: GARDEN PIE returned with choices, no ready flags
+[2026.12.27-12.10.30:995][677]LogPython: GARDEN PIE passed, fresh five-seat rematch with both clients and 15 units
+
+[L07-pair-host]
+[2026.12.27-11.54.28:022][634]LogTemp: Display: RematchPeer round=1 seat=0 winner=1 step=9
+[2026.12.27-11.54.29:420][678]LogTemp: Display: RematchPeer return=1 seat=0 revision=8
+[2026.12.27-11.54.34:939][854]LogTemp: Display: RematchPeer round=2 seat=0 winner=1 step=10
+[2026.12.27-11.54.36:326][897]LogTemp: Display: RematchPeer return=2 seat=0 revision=12
+[2026.12.27-11.54.38:386][963]LogTemp: Display: RematchPeer passed seats=2 humans=2 rounds=2 seat=0
+
+[L07-pair-client]
+[2026.12.27-11.54.27:912][238]LogTemp: Display: RematchPeer round=1 seat=1 winner=1 step=9
+[2026.12.27-11.54.29:544][291]LogTemp: Display: RematchPeer return=1 seat=1 revision=8
+[2026.12.27-11.54.34:829][460]LogTemp: Display: RematchPeer round=2 seat=1 winner=1 step=10
+[2026.12.27-11.54.36:433][512]LogTemp: Display: RematchPeer return=2 seat=1 revision=12
+[2026.12.27-11.54.36:806][523]LogTemp: Display: RematchPeer passed seats=2 humans=2 rounds=2 seat=1
+
+[L07-dev-pack]
+LogInit: Display: Success - 0 error(s), 0 warning(s)
+BUILD SUCCESSFUL
+AutomationTool exiting with ExitCode=0 (Success)
+
+[Packaged Win64 Development | CheckRematch.ps1 | same computer | seat numbers start at 0]
+seats,processes,lag_ms,loss_pct,round,winner,step,return_revision,agreeing_seats,accepted_seq_1_orders
+2,2,100,2,1,1,9,8,0|1,2
+3,2,100,2,1,2,9,10,0|1,2
+3,3,100,2,1,2,10,13,0|1|2,3
+4,2,100,2,1,3,9,12,0|1,2
+4,3,100,2,1,3,10,14,0|1|2,3
+4,4,100,2,1,3,9,18,0|1|2|3,4
+5,2,100,2,1,4,10,14,0|1,2
+5,3,100,2,1,4,10,16,0|1|2,3
+5,4,100,2,1,4,10,18,0|1|2|3,4
+5,5,100,2,1,4,11,23,0|1|2|3|4,5
+5,5,100,2,2,4,15,30,0|1|2|3|4,5
+5,5,100,2,3,4,17,37,0|1|2|3|4,5
+5,5,100,2,4,4,9,44,0|1|2|3|4,5
+5,5,100,2,5,4,9,51,0|1|2|3|4,5
+5,5,100,2,6,4,14,58,0|1|2|3|4,5
+5,5,100,2,7,4,15,65,0|1|2|3|4,5
+5,5,100,2,8,4,10,72,0|1|2|3|4,5
+5,5,100,2,9,4,10,79,0|1|2|3|4,5
+5,5,100,2,10,4,9,86,0|1|2|3|4,5
+5,5,100,2,11,4,10,93,0|1|2|3|4,5
+5,5,100,2,12,4,9,100,0|1|2|3|4,5
+5,5,100,2,13,4,10,107,0|1|2|3|4,5
+5,5,100,2,14,4,16,114,0|1|2|3|4,5
+5,5,100,2,15,4,9,121,0|1|2|3|4,5
+5,5,100,2,16,4,9,128,0|1|2|3|4,5
+5,5,100,2,17,4,9,135,0|1|2|3|4,5
+5,5,100,2,18,4,16,142,0|1|2|3|4,5
+5,5,100,2,19,4,9,149,0|1|2|3|4,5
+5,5,100,2,20,4,9,156,0|1|2|3|4,5
+5,5,100,2,21,4,9,163,0|1|2|3|4,5
+Validated 30 rounds, 130 participant results and returns, 130 accepted sequence-1 production orders.

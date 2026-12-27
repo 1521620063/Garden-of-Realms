@@ -5,6 +5,8 @@
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
 #include "Kismet/GameplayStatics.h"
+#include "Engine/GameInstance.h"
+#include "Network/RealmLanSessionService.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -17,7 +19,24 @@
 bool URealmResult::Rematch()
 {
 	auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ARealmGameMode>() : nullptr;
+	if (GetWorld() && GetWorld()->GetNetMode() == NM_ListenServer)
+	{
+		auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+		return Player && Player->ReturnAfterResult();
+	}
 	return Mode && Mode->RestartDuel();
+}
+
+void URealmResult::ExitResult()
+{
+	if (GetWorld()->GetNetMode() == NM_Standalone)
+	{
+		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+	}
+	else
+	{
+		GetGameInstance()->GetSubsystem<URealmLanSessionService>()->Leave();
+	}
 }
 
 FReply URealmResult::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
@@ -28,7 +47,7 @@ FReply URealmResult::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent&
 	}
 	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::Enter)
 	{
-		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+		ExitResult();
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);
@@ -71,7 +90,14 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 	}
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center)[Label(Outcome, 40, Gold)];
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,12,0,18)[Label(Line, 17, Ivory)];
-	if (const auto* Stats = Combat ? Combat->Report(Seat) : nullptr)
+	const auto NetMode = GetWorld()->GetNetMode();
+	if (NetMode != NM_Standalone)
+	{
+		const FString Winner = State->IsDraw() ? FString(TEXT("末轮平局"))
+			: FString::Printf(TEXT("第 %d 席获胜"), State->Winner() + 1);
+		Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,14)[Label(Winner, 18, Mint)];
+	}
+	if (const auto* Stats = Combat ? Combat->Report(Seat) : Player->GetPrivateReport())
 	{
 		auto Row = [&](const FString& Key, const FString& Value)
 		{
@@ -92,13 +118,18 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 		Row(TEXT("研究进展"), FString::Printf(TEXT("时代 %d　科技 %d"), Stats->Age, Stats->Studies));
 	}
 	const auto Actions = SNew(SHorizontalBox);
-	if (Config)
+	if (NetMode == NM_Client)
+	{
+		Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,16,0,0)
+			[Label(TEXT("等待房主带队回到原房间"), 16, Ivory)];
+	}
+	if (Config || NetMode == NM_ListenServer)
 	{
 		Actions->AddSlot().AutoWidth().Padding(0,0,32,0)
 		[
 			SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
 			.OnClicked_Lambda([this]() { Rematch(); return FReply::Handled(); })
-			[Label(TEXT("再战一局　R"), 18, Gold)]
+			[Label(Config ? TEXT("再战一局　R") : TEXT("返回房间　R"), 18, Gold)]
 		];
 	}
 	Actions->AddSlot().AutoWidth()
@@ -106,10 +137,10 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 		SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
 		.OnClicked_Lambda([this]()
 		{
-			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+			ExitResult();
 			return FReply::Handled();
 		})
-		[Label(TEXT("返回主菜单　Esc"), 18, Mint)]
+		[Label(NetMode == NM_ListenServer ? TEXT("解散房间　Esc") : TEXT("返回主菜单　Esc"), 18, Mint)]
 	];
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,24,0,0)[Actions];
 	return SNew(SOverlay)

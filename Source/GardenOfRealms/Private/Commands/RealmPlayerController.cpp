@@ -36,9 +36,14 @@ ARealmPlayerController::ARealmPlayerController()
 
 void ARealmPlayerController::ShowResult()
 {
-	if (ResultClass && IsLocalController())
+	if (GetNetMode() == NM_Client && !PrivateReport)
+	{
+		return;
+	}
+	if (!bHasResult && ResultClass && IsLocalController())
 	{
 		FlushPressedKeys();
+		bHasResult = true;
 		auto* Panel = CreateWidget<URealmResult>(this, ResultClass);
 		Panel->SetIsFocusable(true);
 		Panel->AddToViewport(10);
@@ -197,6 +202,7 @@ void ARealmPlayerController::BeginPlay()
 
 void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, int32 Count, uint8 Spawn, uint32 Round)
 {
+	BattleRound = Round;
 	Remaining = -1;
 	Seat = SeatId;
 	Selection.Replace(Seat, {});
@@ -272,9 +278,8 @@ void ARealmPlayerController::ServerLoaded_Implementation(uint32 Round, bool bVal
 {
 	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
 	const double Now = FPlatformTime::Seconds();
-	if (Round == Session->Round && Session->Gate.Acknowledge(Seat, Now))
+	if (Session->ConfirmLoad(Round, Seat, bValid, Now))
 	{
-		Session->bLoadFailed |= !bValid;
 		UE_LOG(LogTemp, Display, TEXT("Realm loaded seat=%d round=%u valid=%d"), Seat, Round, bValid);
 	}
 }
@@ -800,4 +805,24 @@ bool ARealmPlayerController::ConfirmBuilding(FVector2D Pixel)
 		GroupMessage = FRealmPlacement::Message(Rules.Current(Seat) ? ERealmPlacementResult::Busy : Result);
 	}
 	return false;
+}
+
+void ARealmPlayerController::ClientReport_Implementation(uint32 Round, const FRealmBattleReport& Report)
+{
+	if (BattleRound != Round || bHasResult || HasAuthority())
+	{
+		return;
+	}
+	PrivateReport = Report;
+	const auto* State = GetWorld()->GetGameState<ARealmGameState>();
+	if (State && State->IsFinished())
+	{
+		ShowResult();
+	}
+}
+
+bool ARealmPlayerController::ReturnAfterResult()
+{
+	auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>();
+	return IsLocalController() && bHasResult && Mode && Mode->ReturnAfterResult();
 }

@@ -28,6 +28,8 @@ class GARDENOFREALMS_API URealmTravelCoordinator : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	void ReturnToLobby();
+	bool ConfirmLoad(uint32 Id, uint8 Seat, bool bValid, double Now);
 	FRealmLoadGate Gate;
 	FRealmLobbyState Saved;
 	uint32 Round = 0;

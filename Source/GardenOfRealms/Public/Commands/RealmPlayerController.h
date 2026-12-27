@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Commands/RealmOrder.h"
+#include "Combat/RealmCombatComponent.h"
 #include "Network/RealmSeatView.h"
 #include "Commands/RealmSelection.h"
 #include "GameFramework/PlayerController.h"
@@ -17,6 +18,13 @@ public:
 	ARealmPlayerController();
 	virtual void BeginPlay() override;
 	void ShowResult();
+	UFUNCTION(Client, Reliable)
+	void ClientReport(uint32 Round, const FRealmBattleReport& Report);
+	const FRealmBattleReport* GetPrivateReport() const { return PrivateReport ? &PrivateReport.GetValue() : nullptr; }
+	UFUNCTION(BlueprintPure, Category = Match)
+	bool HasResult() const { return bHasResult; }
+	UFUNCTION(BlueprintCallable, Category = Match)
+	bool ReturnAfterResult();
 	UFUNCTION(Server, Reliable)
 	void ServerSubmitOrder(const FRealmOrder& Order);
 	UFUNCTION(Client, Reliable)
@@ -93,6 +101,9 @@ private:
 	uint32 CoreId() const;
 	ERealmOrderResult SubmitLocal(const FRealmOrder& Order);
 	ERealmOrderResult SubmitBound(const FRealmOrder& Order);
+	TOptional<FRealmBattleReport> PrivateReport;
+	uint32 BattleRound = 0;
+	bool bHasResult = false;
 	bool bEliminated = false;
 	bool bSurrenderPending = false;
 	double ConfirmExitUntil = 0.;

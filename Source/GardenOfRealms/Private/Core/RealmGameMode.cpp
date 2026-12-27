@@ -72,7 +72,8 @@ void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FS
 		{
 			Lobby = Session->Saved;
 			Session->bReturning = false;
-			bLoadRecovery = true;
+			bLoadRecovery = Session->bLoadFailed;
+			Session->bLoadFailed = false;
 		}
 	}
 	TArray<FString> Errors;
@@ -280,9 +281,27 @@ void ARealmGameMode::ResolveStep(int64 Step)
 	{
 		Local->LoseCommand();
 	}
-	if (Local && State->IsFinished())
+	if (State->IsFinished())
 	{
-		Local->ShowResult();
+		if (GetNetMode() == NM_ListenServer)
+		{
+			auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+			for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			{
+				auto* Player = Cast<ARealmPlayerController>(It->Get());
+				if (Player && !Player->IsLocalController())
+				{
+					if (const auto* Report = Combat->Report(Player->GetSeatId()))
+					{
+						Player->ClientReport(Session->Round, *Report);
+					}
+				}
+			}
+		}
+		if (Local)
+		{
+			Local->ShowResult();
+		}
 	}
 }
 
@@ -412,8 +431,8 @@ void ARealmGameMode::CheckLoading()
 	const auto Phase = Session->Gate.Phase(Now);
 	if (Phase == ERealmLoadPhase::Failed || Session->bLoadFailed)
 	{
-		Session->bReturning = true;
-		Session->Saved.Unlock();
+		Session->bLoadFailed = true;
+		Session->ReturnToLobby();
 		bUseSeamlessTravel = true;
 		GetWorld()->ServerTravel(TEXT("/Game/Maps/L_Boot"));
 		return;
@@ -606,4 +625,21 @@ void ARealmGameMode::AbortBattle()
 	FTimerHandle CloseTimer;
 	auto* Service = GetGameInstance()->GetSubsystem<URealmLanSessionService>();
 	GetWorldTimerManager().SetTimer(CloseTimer, Service, &URealmLanSessionService::Leave, 1.f, false);
+}
+
+bool ARealmGameMode::ReturnAfterResult()
+{
+	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+	if (!Match || GetNetMode() != NM_ListenServer || bAborting || Session->bReturning
+		|| !GetGameState<ARealmGameState>()->IsFinished())
+	{
+		return false;
+	}
+	bUseSeamlessTravel = true;
+	if (!GetWorld()->ServerTravel(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	Session->ReturnToLobby();
+	return true;
 }
