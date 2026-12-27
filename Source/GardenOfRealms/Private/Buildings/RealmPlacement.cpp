@@ -38,6 +38,7 @@ void FRealmPlacement::Configure(UWorld* InWorld, const URealmCatalogAsset* Data,
 	Catalog = Data;
 	Harvest = Seats;
 	HalfMap = Boundary;
+	bClosed = false;
 	const auto* Registry = InWorld->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 	{
@@ -252,7 +253,7 @@ ERealmPlacementResult FRealmPlacement::Check(uint8 Seat, FName Id, FIntPoint Cel
 ERealmPlacementResult FRealmPlacement::Begin(uint8 Seat, FName Id, FIntPoint Cell)
 {
 	using R = ERealmPlacementResult;
-	if (!World.IsValid() || World->GetNetMode() == NM_Client)
+	if (bClosed || !World.IsValid() || World->GetNetMode() == NM_Client)
 	{
 		return R::Unavailable;
 	}
@@ -282,7 +283,7 @@ bool FRealmPlacement::Cancel(uint8 Seat)
 bool FRealmPlacement::ToggleRepair(uint8 Seat, uint32 Id)
 {
 	const auto* Building = World.IsValid() ? Cast<ARealmBuilding>(World->GetSubsystem<URealmEntityRegistry>()->Find(Id)) : nullptr;
-	if (!Building || Building->GetOwnerSeat() != Seat || !Harvest.IsValid() || !Harvest->GetEconomy(Seat))
+	if (bClosed || !Building || Building->GetOwnerSeat() != Seat || !Harvest.IsValid() || !Harvest->GetEconomy(Seat))
 	{
 		return false;
 	}

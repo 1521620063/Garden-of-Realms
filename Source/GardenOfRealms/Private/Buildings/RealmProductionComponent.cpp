@@ -98,7 +98,7 @@ uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Defin
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto* Producer = Cast<ARealmBuilding>(Registry->Find(Facility));
 	const auto* State = Research.Find(Seat);
-	if (!State || !NextId || !Producer || Producer->GetOwnerSeat() != Seat || !Registry->Find(Harvest->GetCore(Seat)))
+	if (bClosed || !State || !NextId || !Producer || Producer->GetOwnerSeat() != Seat || !Registry->Find(Harvest->GetCore(Seat)))
 	{
 		return 0;
 	}

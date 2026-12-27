@@ -4,6 +4,10 @@
 #include "Core/RealmEntity.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmBuilding.h"
+#include "Combat/RealmCombatComponent.h"
+#include "GameFramework/GameModeBase.h"
+#include "Units/RealmUnit.h"
 #include "Camera/RealmCameraPawn.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 
@@ -68,6 +72,50 @@ void ARealmSelectionHUD::DrawHUD()
 		}
 	}
 	const FLinearColor Mint(.34f, 1.f, .77f);
+	auto* Mode = GetWorld()->GetAuthGameMode();
+	const auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	const auto* Catalog = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	if (Combat && Catalog && Fog->Active())
+	{
+		const uint8 Seat = Player->GetSeatId();
+		const auto* Entities = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		for (const auto& Shot : Combat->RecentShots())
+		{
+			const auto Start = Fog->CuePosition(Seat, Shot.Source);
+			const auto End = Fog->CuePosition(Seat, Shot.Target);
+			FVector2D A, B;
+			if (Start && End && Player->ProjectWorldLocationToScreen(*Start + FVector(0,0,190), A)
+				&& Player->ProjectWorldLocationToScreen(*End + FVector(0,0,140), B))
+			{
+				DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f,.8f,.4f,.83f), 2.f);
+			}
+		}
+		for (const auto& Pair : Fog->Contacts(Seat))
+		{
+			const auto* Entity = Entities->Find(Pair.Key);
+			if (!Entity || Pair.Value.bRemembered)
+			{
+				continue;
+			}
+			const auto* Building = Cast<ARealmBuilding>(Entity);
+			const auto* Unit = Cast<ARealmUnit>(Entity);
+			const auto& Data = Catalog->GetCatalog();
+			const FRealmEntityDefinition* Spec = Building ?
+				static_cast<const FRealmEntityDefinition*>(Data.GetBuildings().Find(Entity->GetDefinitionId())) :
+				Data.GetUnits().Find(Entity->GetDefinitionId());
+			const int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
+			FVector2D P;
+			if (!Spec || !HP || HP >= Spec->Health || !Player->ProjectWorldLocationToScreen(
+				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
+			{
+				continue;
+			}
+			const float Width = Building ? 132.f : 52.f;
+			DrawRect(FLinearColor(.01f,.02f,.03f,.94f), P.X - Width * .5f - 2.f, P.Y - 2.f, Width + 4.f, 10.f);
+			DrawRect(Pair.Value.bOwned ? Mint : FLinearColor(1.f,.31f,.19f), P.X - Width * .5f,
+				P.Y, Width * HP / Spec->Health, 6.f);
+		}
+	}
 	if (const auto Drag = Player->GetDragRect())
 	{
 		const FVector2D A = Drag->Min;

@@ -26,6 +26,8 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 {
 	Catalog = Data;
 	bBridge = bUseBridge;
+	bFrozen = false;
+	CurrentStep = 0;
 	Elapsed = 0.;
 	Layers.Reset();
 	Marches.Reset();
@@ -113,7 +115,7 @@ uint8 URealmNavigationSubsystem::GetLayer(uint32 Id) const
 
 void URealmNavigationSubsystem::Step()
 {
-	if (!Catalog || GetWorld()->GetNetMode() == NM_Client)
+	if (!Catalog || bFrozen || GetWorld()->GetNetMode() == NM_Client)
 	{
 		return;
 	}
@@ -124,7 +126,8 @@ void URealmNavigationSubsystem::Step()
 		const auto& Queue = Router->GetQueue(It.Key());
 		const FVector* Approach = Router->GetApproach(It.Key());
 		if (Queue.IsEmpty() || Queue[0].Sequence != It.Value().Sequence
-			|| (Queue[0].Kind == ERealmOrderKind::Interact && (!Approach || !Approach->Equals(It.Value().Path.Points.Last().Location))))
+			|| ((Queue[0].Kind == ERealmOrderKind::Interact || Queue[0].Kind == ERealmOrderKind::Attack)
+				&& (!Approach || !Approach->Equals(It.Value().Path.Points.Last().Location))))
 		{
 			It.RemoveCurrent();
 		}
@@ -143,7 +146,7 @@ void URealmNavigationSubsystem::Step()
 	{
 		const auto& Queue = Router->GetQueue(Id);
 		const FVector* Approach = Router->GetApproach(Id);
-		if (Queue.IsEmpty() || (!Approach && Queue[0].Kind != ERealmOrderKind::Move && Queue[0].Kind != ERealmOrderKind::AttackMove))
+		if (Queue.IsEmpty() || Router->IsEngaged(Id) || (!Approach && Queue[0].Kind != ERealmOrderKind::Move && Queue[0].Kind != ERealmOrderKind::AttackMove))
 		{
 			continue;
 		}
@@ -213,6 +216,7 @@ void URealmNavigationSubsystem::Step()
 		}
 	}
 	AfterMovement.Broadcast();
+	CombatPhase.Broadcast(++CurrentStep);
 	GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
 }
 

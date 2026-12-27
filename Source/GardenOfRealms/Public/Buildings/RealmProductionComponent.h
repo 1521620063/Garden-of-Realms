@@ -33,6 +33,8 @@ public:
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats);
 	uint32 Queue(uint8 Seat, uint32 Facility, FName Definition);
 	bool Cancel(uint32 JobId);
+	void LoseFacility(uint32 Id) { Lines.Remove(Id); }
+	void EndMatch() { Lines.Reset(); bClosed = true; }
 	void AdvanceOneStep();
 	int32 Capacity(uint8 Seat) const;
 	int32 Population(uint8 Seat) const;
@@ -50,6 +52,7 @@ private:
 	TObjectPtr<URealmHarvestComponent> Harvest;
 	TMap<uint8, FRealmResearch> Research;
 	TMap<uint32, TArray<FRealmProductionJob>> Lines;
+	bool bClosed = false;
 	uint32 NextId = 1;
 	bool HasFacility(uint8 Seat, FName Definition) const;
 	ARealmUnit* Deploy(ARealmBuilding* Facility, const FRealmProductionJob& Job);

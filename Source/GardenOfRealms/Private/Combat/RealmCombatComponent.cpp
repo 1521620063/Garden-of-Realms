@@ -1,0 +1,336 @@
+#include "Combat/RealmCombatComponent.h"
+
+#include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "Combat/RealmDamage.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Core/RealmGameState.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "Units/RealmUnit.h"
+
+namespace
+{
+struct FWeapon
+{
+	FName Kind;
+	FName Targets;
+	int32 Damage = 0;
+	int32 Cooldown = 0;
+	double Range = 0.;
+};
+
+FWeapon WeaponFor(const FRealmCatalog& Data, FName Id)
+{
+	if (const auto* Unit = Data.GetUnits().Find(Id))
+	{
+		return {Unit->Weapon, Unit->Targets, Unit->Damage, FMath::RoundToInt(Unit->IntervalS * 20.f), Unit->RangeCm};
+	}
+	// B05 and B09 share the same profiles across all five civilizations.
+	const FString Name = Id.ToString();
+	if (Name.EndsWith(TEXT("_B05")))
+	{
+		return {TEXT("轻武"), TEXT("地"), 35, 20, 1700.};
+	}
+	if (Name.EndsWith(TEXT("_B09")))
+	{
+		return {TEXT("对空"), TEXT("空"), 55, 20, 2300.};
+	}
+	return {};
+}
+}
+
+void URealmCombatComponent::Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats,
+	URealmProductionComponent* Lines, ARealmGameState* PublicState)
+{
+	if (State || !Data || !Seats || !Lines || !PublicState || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Catalog = Data;
+	Harvest = Seats;
+	Production = Lines;
+	State = PublicState;
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		if (Registry->Find(Harvest->GetCore(Seat)))
+		{
+			State->Alive.Add(Seat);
+			for (uint32 Id : Registry->VisibleIds(Seat))
+			{
+				Arm(Registry->Find(Id));
+			}
+		}
+	}
+	Production->OnProduced.AddWeakLambda(this, [this](ARealmUnit* Recruit) { Arm(Recruit); });
+}
+
+void URealmCombatComponent::Arm(ARealmEntity* Entity)
+{
+	const auto& Data = Catalog->GetCatalog();
+	if (auto* Unit = Cast<ARealmUnit>(Entity))
+	{
+		if (const auto* Spec = Data.GetUnits().Find(Unit->GetDefinitionId()))
+		{
+			Unit->SetMaxHealth(Spec->Health);
+		}
+	}
+	else if (auto* Building = Cast<ARealmBuilding>(Entity))
+	{
+		if (const auto* Spec = Data.GetBuildings().Find(Building->GetDefinitionId()))
+		{
+			Building->SetMaxHealth(Spec->Health);
+		}
+	}
+}
+
+bool URealmCombatComponent::ScheduleImpact(uint8 Seat, uint32 Target, int32 Damage, int64 Due)
+{
+	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Damage <= 0 || Due <= State->Step())
+	{
+		return false;
+	}
+	const auto* Victim = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Target);
+	if (!Victim || Victim->GetOwnerSeat() == Seat || !State->IsAlive(Victim->GetOwnerSeat()))
+	{
+		return false;
+	}
+	Impacts.Add({Seat, Target, Damage, Due});
+	return true;
+}
+
+bool URealmCombatComponent::Surrender(uint8 Seat)
+{
+	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Surrenders.Contains(Seat))
+	{
+		return false;
+	}
+	Surrenders.Add(Seat);
+	return true;
+}
+
+void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<ARealmEntity*>& Seen)
+{
+	using K = ERealmOrderKind;
+	const auto& Data = Catalog->GetCatalog();
+	const uint32 Id = Source->GetEntityId();
+	const auto Weapon = WeaponFor(Data, Source->GetDefinitionId());
+	auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
+	const auto& Queue = Router->GetQueue(Id);
+	const K Kind = Queue.IsEmpty() ? K::Guard : Queue[0].Kind;
+	if (Weapon.Damage <= 0 || Weapon.Cooldown <= 0)
+	{
+		if (Kind == K::Attack)
+		{
+			Router->Complete(Id);
+		}
+		return;
+	}
+	if (Kind == K::Move || Kind == K::Interact)
+	{
+		return;
+	}
+	const uint8 Seat = Source->GetOwnerSeat();
+	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const auto& Contacts = Fog->Contacts(Seat);
+	const auto* Origin = Contacts.Find(Id);
+	const uint32 Requested = Kind == K::Attack ? Queue[0].TargetEntityId : 0;
+	ARealmEntity* Best = nullptr;
+	double Distance = FMath::Square(Weapon.Range);
+	FName Armor;
+	for (auto* Entity : Seen)
+	{
+		if ((Requested && Requested != Entity->GetEntityId()) || Entity->GetOwnerSeat() == Seat
+			|| !State->IsAlive(Entity->GetOwnerSeat()))
+		{
+			continue;
+		}
+		// A friendly spotter can see a different level without granting a shot through the deck.
+		const uint32 TargetId = Entity->GetEntityId();
+		const auto* Contact = Contacts.Find(TargetId);
+		if ((Fog->Active() && (!Origin || !Contact || Contact->bRemembered || Contact->Layer != Origin->Layer))
+			|| Nav->GetLayer(Id) != Nav->GetLayer(TargetId))
+		{
+			continue;
+		}
+		const auto* Unit = Data.GetUnits().Find(Entity->GetDefinitionId());
+		const bool bAir = Unit && Unit->Movement == TEXT("空");
+		if (Weapon.Targets != TEXT("地空") && Weapon.Targets != (bAir ? TEXT("空") : TEXT("地")))
+		{
+			if (Requested)
+			{
+				Router->Complete(Id);
+				return;
+			}
+			continue;
+		}
+		const double Range = FVector::DistSquared2D(Source->GetActorLocation(), Entity->GetActorLocation());
+		if (Range > Distance)
+		{
+			if (Requested)
+			{
+				Router->TrackAttack(Id, Entity->GetActorLocation(), false);
+				return;
+			}
+			continue;
+		}
+		if (!Best || Range < Distance || Entity->GetEntityId() < Best->GetEntityId())
+		{
+			Distance = Range;
+			Best = Entity;
+			Armor = Unit ? Unit->Armor : FName(TEXT("建筑"));
+		}
+	}
+	if (Requested)
+	{
+		if (Best)
+		{
+			Router->TrackAttack(Id, Best->GetActorLocation(), true);
+		}
+		else
+		{
+			Router->TrackAttack(Id, {}, false);
+		}
+	}
+	if (Kind == K::AttackMove)
+	{
+		Router->SetEngaged(Id, Best != nullptr);
+	}
+	if (!Best || Step < ReadyAt.FindRef(Id))
+	{
+		return;
+	}
+	const int32 Damage = FRealmDamage::Resolve({Weapon.Damage, Weapon.Kind, Armor});
+	if (ScheduleImpact(Seat, Best->GetEntityId(), Damage, Step))
+	{
+		ReadyAt.Add(Id, Step + Weapon.Cooldown);
+		Shots.Add({Id, Best->GetEntityId(), Step});
+	}
+}
+
+void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
+{
+	const uint32 Id = Entity->GetEntityId();
+	ReadyAt.Remove(Id);
+	GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
+	Production->LoseFacility(Id);
+	Entity->Destroy();
+}
+
+void URealmCombatComponent::ResolveStep(int64 Step)
+{
+	if (!State || State->IsFinished() || Step != State->Step() + 1)
+	{
+		return;
+	}
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	Shots.RemoveAll([Step](const auto& Shot) { return Step - Shot.Step >= 4; });
+	for (uint8 Seat : State->Alive)
+	{
+		TArray<ARealmEntity*> Seen;
+		for (uint32 Id : Registry->VisibleIds(Seat))
+		{
+			Seen.Add(Registry->Find(Id));
+		}
+		for (auto* Entity : Seen)
+		{
+			if (Entity->GetOwnerSeat() == Seat)
+			{
+				Aim(Entity, Step, Seen);
+			}
+		}
+	}
+
+	// Collect all confirmed hits before retiring any source or changing an active seat.
+	TMap<uint32, int32> Damage;
+	for (const auto& Impact : Impacts)
+	{
+		if (Impact.Due == Step)
+		{
+			auto& Total = Damage.FindOrAdd(Impact.Target);
+			Total = FMath::Min(Total, MAX_int32 - Impact.Damage) + Impact.Damage;
+		}
+	}
+	TSet<uint32> Dead;
+	for (const auto& Pair : Damage)
+	{
+		auto* Entity = Registry->Find(Pair.Key);
+		if (auto* Unit = Cast<ARealmUnit>(Entity))
+		{
+			Unit->ApplyDamagePoints(Pair.Value);
+			if (Unit->GetHealth() == 0)
+			{
+				Dead.Add(Pair.Key);
+			}
+		}
+		else if (auto* Building = Cast<ARealmBuilding>(Entity))
+		{
+			Building->ApplyDamagePoints(Pair.Value);
+			if (Building->GetHealth() == 0)
+			{
+				Dead.Add(Pair.Key);
+			}
+		}
+	}
+	TSet<uint8> Lost = MoveTemp(Surrenders);
+	for (uint8 Seat : State->Alive)
+	{
+		const uint32 Core = Harvest->GetCore(Seat);
+		if (!Registry->Find(Core) || Dead.Contains(Core))
+		{
+			Lost.Add(Seat);
+		}
+	}
+	auto& Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	for (uint8 Seat : Lost)
+	{
+		Construction.LoseSeat(Seat);
+		for (uint32 Id : Registry->VisibleIds(Seat))
+		{
+			if (Registry->Find(Id)->GetOwnerSeat() == Seat)
+			{
+				Dead.Add(Id);
+			}
+		}
+	}
+	// Only witnesses can finish their attack order on a kill. Other seats retain the last sighting.
+	if (!Dead.IsEmpty())
+	{
+		auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
+		for (uint32 Id : Router->ActiveIds())
+		{
+			const auto& Orders = Router->GetQueue(Id);
+			if (!Orders.IsEmpty() && Orders[0].Kind == ERealmOrderKind::Attack && Dead.Contains(Orders[0].TargetEntityId))
+			{
+				const auto* Victim = Registry->Find(Orders[0].TargetEntityId);
+				if (Victim && Victim->IsVisibleTo(Registry->Find(Id)->GetOwnerSeat()))
+				{
+					Router->Complete(Id);
+				}
+			}
+		}
+	}
+	for (uint32 Id : Dead)
+	{
+		if (auto* Entity = Registry->Find(Id))
+		{
+			RemoveEntity(Entity);
+		}
+	}
+	Impacts.RemoveAll([&](const auto& Hit) { return Hit.Due <= Step || Lost.Contains(Hit.Seat) || Dead.Contains(Hit.Target); });
+	State->FinalizeStep(Step, Lost);
+	if (State->IsFinished())
+	{
+		Impacts.Reset();
+		Shots.Reset();
+		Production->EndMatch();
+		Construction.EndMatch();
+		GetWorld()->GetSubsystem<URealmOrderRouter>()->EndMatch();
+		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Freeze();
+	}
+}

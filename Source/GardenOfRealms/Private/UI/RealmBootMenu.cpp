@@ -125,6 +125,11 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_BuildTest"));
 			return FReply::Handled();
 		}))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("交战训练场"), FOnClicked::CreateLambda([this]()
+		{
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_CombatTest"));
+			return FReply::Handled();
+		}))];
 #endif
 		Main->AddSlot().AutoHeight()[Action(TEXT("文明图鉴"), FOnClicked::CreateUObject(this, &URealmBootMenu::Browse, 1))];
 	}

@@ -8,11 +8,17 @@
 #include "Navigation/RealmFormation.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
-void URealmOrderRouter::Start(uint8 SeatCount, double MapHalfExtent)
+void URealmOrderRouter::EndMatch()
 {
+	Engaged.Reset();
 	Queues.Reset();
 	Approaches.Reset();
 	LastSequence.Reset();
+}
+
+void URealmOrderRouter::Start(uint8 SeatCount, double MapHalfExtent)
+{
+	EndMatch();
 	if (SeatCount >= 2 && SeatCount <= MaxRealmSeats && FMath::IsFinite(MapHalfExtent) && MapHalfExtent > 0.)
 	{
 		LastSequence.Init(0, SeatCount);
@@ -114,6 +120,7 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		if (!Order.bAppend)
 		{
 			Queue.Reset();
+			Engaged.Remove(Id);
 			Approaches.Remove(Id);
 		}
 		if (Order.Kind == K::Move || Order.Kind == K::AttackMove)
@@ -152,8 +159,50 @@ void URealmOrderRouter::SetApproach(uint32 Id, FVector Location)
 	}
 }
 
+void URealmOrderRouter::TrackAttack(uint32 Id, TOptional<FVector> Contact, bool bInRange)
+{
+	auto* Queue = Queues.Find(Id);
+	if (!Queue || Queue->IsEmpty() || (*Queue)[0].Kind != ERealmOrderKind::Attack)
+	{
+		return;
+	}
+	auto& Order = (*Queue)[0];
+	if (!Contact)
+	{
+		// Discard the target handle. Finish the trip to the last observed position only.
+		Order.Kind = ERealmOrderKind::Move;
+		Order.TargetEntityId = 0;
+		Approaches.Remove(Id);
+	}
+	else
+	{
+		Order.Destination = *Contact;
+		if (bInRange)
+		{
+			Approaches.Remove(Id);
+		}
+		else
+		{
+			Approaches.Add(Id, *Contact);
+		}
+	}
+}
+
+void URealmOrderRouter::SetEngaged(uint32 Id, bool bEngaged)
+{
+	if (bEngaged)
+	{
+		Engaged.Add(Id);
+	}
+	else
+	{
+		Engaged.Remove(Id);
+	}
+}
+
 void URealmOrderRouter::Complete(uint32 Id)
 {
+	Engaged.Remove(Id);
 	Approaches.Remove(Id);
 	if (auto* Queue = Queues.Find(Id))
 	{

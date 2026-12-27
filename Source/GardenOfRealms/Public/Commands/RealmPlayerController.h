@@ -13,7 +13,11 @@ class GARDENOFREALMS_API ARealmPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	ARealmPlayerController();
 	virtual void BeginPlay() override;
+	void ShowResult();
+	UFUNCTION(BlueprintCallable, Category = Match)
+	bool Surrender();
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
 	uint8 GetSeatId() const { return Seat; }
@@ -46,6 +50,8 @@ public:
 	TOptional<FIntPoint> BuildCellAt(FVector2D Pixel) const;
 
 private:
+	UPROPERTY()
+	TSubclassOf<class URealmResult> ResultClass;
 	const ARealmEntity* Pick(FVector2D Pixel, bool bOwnedOnly) const;
 	uint32 NextSequence = 1;
 	bool bAttackPending = false;

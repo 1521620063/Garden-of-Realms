@@ -172,11 +172,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`int32 FRealmDamage::Resolve(const FRealmHit& Hit)`、`void ARealmGameMode::ResolveStep(int64 Step)`。
 
-- [ ] 1. 设置测试场景。无增益 FED_U04 命中重甲及最后两个核心互射致命攻击。关键断言为 `TestTrue(TEXT("Draw"), Damage == 88 && AliveCount == 0 && bDraw)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Combat.SimultaneousCoreLoss`，确认用例已注册，在实现前复现风险。多核同时摧毁因遍历顺序产生错误胜者。
-- [ ] 3. 按表校验射程、目标、冷却与伤害。同一步汇总伤害后统一淘汰。清除后续弹道、残军阻挡、生产与指令。仅余一方胜出，归零判平。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Combat.SimultaneousCoreLoss`，确认用例通过并核对以下结果。三方先淘汰一方继续，交换结算顺序结果一致，投降与核心死亡只触发一次。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Resolve core losses at step boundaries`。
+- [x] 1. 设置测试场景。无增益 FED_U04 命中重甲及最后两个核心互射致命攻击。关键断言为 `TestTrue(TEXT("Draw"), Damage == 88 && AliveCount == 0 && bDraw)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Combat.SimultaneousCoreLoss`，确认用例已注册，在实现前复现风险。多核同时摧毁因遍历顺序产生错误胜者。
+- [x] 3. 按表校验射程、目标、冷却与伤害。同一步汇总伤害后统一淘汰。清除后续弹道、残军阻挡、生产与指令。仅余一方胜出，归零判平。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Combat.SimultaneousCoreLoss`，确认用例通过并核对以下结果。三方先淘汰一方继续，交换结算顺序结果一致，投降与核心死亡只触发一次。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Resolve core losses at step boundaries`。
 
 ### R10　首局与五文明负载
 

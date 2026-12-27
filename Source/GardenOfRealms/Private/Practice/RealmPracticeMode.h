@@ -21,6 +21,9 @@ private:
 	TObjectPtr<class URealmProductionComponent> Production;
 
 	UPROPERTY()
+	TObjectPtr<class URealmCombatComponent> Combat;
+
+	UPROPERTY()
 	TSubclassOf<class URealmBuildPreview> PreviewClass;
 
 	UPROPERTY()

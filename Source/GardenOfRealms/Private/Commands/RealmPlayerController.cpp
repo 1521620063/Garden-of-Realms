@@ -3,6 +3,8 @@
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
+#include "Combat/RealmCombatComponent.h"
+#include "Core/RealmGameState.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmPlayerState.h"
@@ -14,6 +16,33 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
 #include "GameFramework/GameModeBase.h"
+#include "UI/RealmResult.h"
+#include "UObject/ConstructorHelpers.h"
+
+ARealmPlayerController::ARealmPlayerController()
+{
+	static ConstructorHelpers::FClassFinder<URealmResult> Result(TEXT("/Game/UI/WBP_Result"));
+	ResultClass = Result.Class;
+}
+
+void ARealmPlayerController::ShowResult()
+{
+	if (ResultClass && IsLocalController())
+	{
+		FlushPressedKeys();
+		auto* Panel = CreateWidget<URealmResult>(this, ResultClass);
+		Panel->SetIsFocusable(true);
+		Panel->AddToViewport(10);
+		SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Panel->TakeWidget()));
+	}
+}
+
+bool ARealmPlayerController::Surrender()
+{
+	auto* Mode = GetWorld()->GetAuthGameMode();
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	return Combat && Combat->Surrender(Seat);
+}
 
 ARealmBuilding* ARealmPlayerController::SelectedFacility() const
 {

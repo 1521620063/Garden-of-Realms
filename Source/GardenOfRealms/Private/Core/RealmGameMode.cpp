@@ -3,6 +3,8 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
+#include "Combat/RealmCombatComponent.h"
+#include "Core/RealmGameState.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
 #include "Core/RealmPlayerState.h"
@@ -24,6 +26,8 @@ ARealmGameMode::ARealmGameMode()
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
 	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
+	Combat = CreateDefaultSubobject<URealmCombatComponent>(TEXT("Combat"));
+	GameStateClass = ARealmGameState::StaticClass();
 }
 
 void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -59,6 +63,18 @@ void ARealmGameMode::HandleStartingNewPlayer_Implementation(APlayerController* N
 	if (Match)
 	{
 		Super::HandleStartingNewPlayer_Implementation(NewPlayer);
+	}
+}
+
+void ARealmGameMode::ResolveStep(int64 Step)
+{
+	Combat->ResolveStep(Step);
+	if (GetGameState<ARealmGameState>()->IsFinished())
+	{
+		if (auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController()))
+		{
+			Local->ShowResult();
+		}
 	}
 }
 
@@ -110,6 +126,8 @@ void ARealmGameMode::StartPlay()
 		Fog->Advance();
 		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Start(Catalog, Harvest, 26000. + 6000. * (Count - 2));
 		Production->Configure(Catalog, Harvest);
+		Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
+		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
 		return;
 	}
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();

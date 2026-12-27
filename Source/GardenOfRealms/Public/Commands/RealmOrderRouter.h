@@ -14,7 +14,11 @@ public:
 	TArray<uint32> ActiveIds() const;
 	void Complete(uint32 Id);
 	void FollowRally(uint32 Building, uint32 Unit);
-	void Retire(uint32 Id) { Queues.Remove(Id); Approaches.Remove(Id); }
+	void Retire(uint32 Id) { Queues.Remove(Id); Approaches.Remove(Id); Engaged.Remove(Id); }
+	void TrackAttack(uint32 Id, TOptional<FVector> Contact, bool bInRange);
+	void SetEngaged(uint32 Id, bool bEngaged);
+	bool IsEngaged(uint32 Id) const { return Engaged.Contains(Id); }
+	void EndMatch();
 	void SetApproach(uint32 Id, FVector Location);
 	void ClearApproach(uint32 Id) { Approaches.Remove(Id); }
 	const FVector* GetApproach(uint32 Id) const { return Approaches.Find(Id); }
@@ -25,5 +29,6 @@ private:
 	TMap<uint32, TArray<FRealmOrder>> Queues;
 	TMap<uint32, FVector> Approaches;
 	TArray<uint32> LastSequence;
+	TSet<uint32> Engaged;
 	double HalfMap = 0.;
 };

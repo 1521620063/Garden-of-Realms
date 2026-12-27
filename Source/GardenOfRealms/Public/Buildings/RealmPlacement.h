@@ -35,6 +35,8 @@ struct GARDENOFREALMS_API FRealmPlacement
 	bool ToggleRepair(uint8 Seat, uint32 Id);
 	void AdvanceOneStep();
 	const FRealmConstruction* Current(uint8 Seat) const { return Pending.Find(Seat); }
+	void LoseSeat(uint8 Seat) { Pending.Remove(Seat); }
+	void EndMatch() { Pending.Reset(); Repairs.Reset(); bClosed = true; }
 	void BlockSurface(FIntPoint Cell) { Blocked.Add(Cell); }
 	const URealmCatalogAsset* GetData() const;
 	static FVector Center(FIntPoint Cell);
@@ -49,6 +51,7 @@ private:
 	TWeakObjectPtr<const URealmCatalogAsset> Catalog;
 	TWeakObjectPtr<URealmHarvestComponent> Harvest;
 	double HalfMap = 0.;
+	bool bClosed = false;
 	TMap<uint8, int32> Tiers;
 	TSet<FIntPoint> Roads;
 	TSet<FIntPoint> Exits;

@@ -3,6 +3,8 @@
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
+#include "Combat/RealmCombatComponent.h"
+#include "Core/RealmGameState.h"
 #include "UI/RealmBuildPreview.h"
 #include "UI/RealmProductionBar.h"
 #include "UObject/ConstructorHelpers.h"
@@ -36,6 +38,70 @@ void Part(ARealmEntity* Entity, UStaticMesh* Shape, UMaterialInterface* Material
 	Mesh->SetRelativeLocation(Offset);
 	Mesh->SetRelativeScale3D(Scale);
 	Mesh->RegisterComponent();
+}
+
+void PopulateCombatRange(UWorld* World, URealmHarvestComponent* Harvest)
+{
+	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	auto* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	auto* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	auto* Iron = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Iron.MI_Iron"));
+	auto* Tile = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Tile.MI_Tile"));
+	auto* Gold = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Gold.MI_Gold"));
+	auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
+	auto* Clay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Clay.MI_Clay"));
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Index = 0; Index < 2; ++Index)
+	{
+		FRealmSeat Seat;
+		Seat.SeatId = Index;
+		Seat.CivilizationId = Index ? TEXT("EMR") : TEXT("FED");
+		Seat.ControllerKind = Index ? ERealmControllerKind::AI : ERealmControllerKind::Human;
+		if (!Harvest->OpenSeat(Seat, FVector(0., Index ? 2000. : -3300., 0.)))
+		{
+			return;
+		}
+		auto* Tint = Index ? Clay : Aqua;
+		for (uint32 Id : Registry->VisibleIds(Index))
+		{
+			auto* Entity = Registry->Find(Id);
+			if (Entity->GetOwnerSeat() != Index)
+			{
+				continue;
+			}
+			if (Entity->IsA<ARealmBuilding>())
+			{
+				const bool bCore = Id == Harvest->GetCore(Index);
+				const double Side = bCore ? 11. : 7.;
+				Part(Entity, Index ? Cylinder : Cube, Iron, {0,0,70}, {Side,Side,1.4});
+				Part(Entity, Index ? Cylinder : Cube, Tile, {0,0,200}, {Side-.55,Side-.55,1.2});
+				Part(Entity, Index ? Cylinder : Cube, Tint, {0,0,285}, {Side,Side,.58});
+				if (bCore)
+				{
+					Part(Entity, Cylinder, Iron, {0,0,448}, {4.,4.,2.7});
+					Part(Entity, Cone, Gold, {0,0,685}, {Index ? 8. : 4.,Index ? 8. : 4.,2.1});
+				}
+				continue;
+			}
+			const bool bWorker = URealmHarvestComponent::CanHarvest(Entity->GetDefinitionId());
+			Part(Entity, Cube, Iron, {0,0,51}, {2.3,2.65,1.02});
+			Part(Entity, Cube, Tint, {0,0,124}, {2.18,2.54,.52});
+			Part(Entity, Cylinder, bWorker ? Gold : Tile, {0,0,175}, {1.42,1.42,.5});
+			if (!bWorker)
+			{
+				Part(Entity, Cone, Tint, {0,0,253}, {1.14,1.14,1.05});
+			}
+		}
+	}
+	for (int32 I = 0; I < 4; ++I)
+	{
+		auto* Gun = World->SpawnActor<ARealmUnit>(FVector((I - 1.5) * 520., -950., 0.), FRotator::ZeroRotator);
+		Gun->Initialize(0, TEXT("FED_U08"));
+		Part(Gun, Cube, Iron, {0,0,59}, {2.7,3.18,1.18});
+		Part(Gun, Cube, Aqua, {0,0,130}, {2.55,2.84,.4});
+		Part(Gun, Cylinder, Tile, {0,0,183}, {1.97,1.97,.76});
+		Part(Gun, Cube, Iron, {0,130,193}, {.49,2.77,.44});
+	}
 }
 
 void PopulateRange(UWorld* World, bool bBridge, URealmHarvestComponent* Quarry, URealmFogOfWarSubsystem* Recon)
@@ -193,6 +259,8 @@ ARealmPracticeMode::ARealmPracticeMode()
 	ProductionClass = Bar.Class;
 	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
 	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
+	Combat = CreateDefaultSubobject<URealmCombatComponent>(TEXT("Combat"));
+	GameStateClass = ARealmGameState::StaticClass();
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	DefaultPawnClass = ARealmCameraPawn::StaticClass();
 	PlayerControllerClass = ARealmPlayerController::StaticClass();
@@ -215,20 +283,45 @@ void ARealmPracticeMode::StartPlay()
 		}
 		const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
 		const bool bBuild = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BuildTest");
+		const bool bCombat = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_CombatTest");
 		const bool bQuarry = bBuild || UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
 		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 		const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
-		if (bRecon || bBuild)
+		if (bRecon || bBuild || bCombat)
 		{
 			Fog->Configure(Data, 2);
 		}
-		PopulateRange(GetWorld(), bBridge, bQuarry ? Harvest.Get() : nullptr, bRecon ? Fog : nullptr);
+		if (bCombat)
+		{
+			PopulateCombatRange(GetWorld(), Harvest);
+		}
+		else
+		{
+			PopulateRange(GetWorld(), bBridge, bQuarry ? Harvest.Get() : nullptr, bRecon ? Fog : nullptr);
+		}
 		Fog->Advance();
 		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
 		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, bBridge);
 		if (auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn()))
 		{
 			Camera->SetViewWidth(bBridge ? 160.f : 100.f);
+		}
+		if (bCombat)
+		{
+			GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+			Production->Configure(Data, Harvest);
+			Combat->Configure(Data, Harvest, Production, GetGameState<ARealmGameState>());
+			GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->CombatPhase.AddWeakLambda(this, [this](int64 Step)
+			{
+				Combat->ResolveStep(Step);
+				if (GetGameState<ARealmGameState>()->IsFinished())
+				{
+					if (auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController()))
+					{
+						Local->ShowResult();
+					}
+				}
+			});
 		}
 		if (bBuild)
 		{

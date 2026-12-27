@@ -2,6 +2,9 @@
 
 #include "Commands/RealmPlayerController.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmBuilding.h"
+#include "Core/RealmGameState.h"
+#include "Combat/RealmCombatComponent.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/UserWidget.h"
@@ -472,6 +475,131 @@ bool FRealmRecruitMapTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FCaptureProduction());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 	ADD_LATENT_AUTOMATION_COMMAND(FRecruitRangeOrder(this, true));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCombatRangeTest, "GardenOfRealms.Combat.ScoutForSiege",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCombatRangeLeg, FAutomationTestBase*, Test, int32, Phase);
+
+bool FCombatRangeLeg::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* State = World->GetGameState<ARealmGameState>();
+	auto* Harvest = World->GetAuthGameMode()->FindComponentByClass<URealmHarvestComponent>();
+	if (!Test->TestNotNull(TEXT("Combat controller"), Player) || !Test->TestNotNull(TEXT("Public state"), State)
+		|| !Test->TestNotNull(TEXT("Initial bases"), Harvest))
+	{
+		return true;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const uint32 Target = Harvest->GetCore(1);
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Phase == 0)
+	{
+		const auto* Core = Cast<ARealmBuilding>(Registry->Find(Target));
+		if (!Test->TestNotNull(TEXT("Target core"), Core))
+		{
+			return true;
+		}
+		Test->TestTrue(TEXT("No fire in fog"), !Core->IsVisibleTo(0) && Core->GetHealth() == 6500);
+		FVector2D Scout, Goal;
+		Player->ProjectWorldLocationToScreen(FVector(1050,-3300,0), Scout);
+		Player->ProjectWorldLocationToScreen(FVector(1050,300,0), Goal);
+		Player->SelectScreen(Scout, Scout, false, false);
+		Test->TestTrue(TEXT("Scout moves"), Player->CommandAt(Goal, false, false) == ERealmOrderResult::Accepted);
+		for (int32 I = 0; I < 95; ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestTrue(TEXT("Siege damages revealed core"), Core->IsVisibleTo(0) && Core->GetHealth() < 6500);
+	}
+	else if (Phase == 1)
+	{
+		for (int32 I = 0; I < 600 && !State->IsFinished(); ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestTrue(TEXT("Winning seat"), State->IsFinished() && State->Winner() == 0);
+		Test->TestTrue(TEXT("Core removed"), Registry->Find(Target) == nullptr);
+		const int64 Last = State->Step();
+		Nav->Step();
+		Test->TestEqual(TEXT("Simulation stopped"), State->Step(), Last);
+		auto* Class = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_Result.WBP_Result_C"));
+		if (Test->TestNotNull(TEXT("Cooked result"), Class))
+		{
+			TArray<UUserWidget*> Panels;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, Class, true);
+			Test->TestEqual(TEXT("One result"), Panels.Num(), 1);
+		}
+	}
+	else if (Phase == 2)
+	{
+		Test->TestTrue(TEXT("Fresh cores"), State->AliveCount() == 2 && !State->IsFinished());
+		Test->TestTrue(TEXT("Surrender through controller"), Player->Surrender());
+		Nav->Step();
+		Test->TestEqual(TEXT("Defeat"), State->Winner(), 1);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCaptureCombatRange, bool, bResult);
+
+bool FCaptureCombatRange::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmCombatShot="), Screenshot))
+	{
+		if (!bResult)
+		{
+			auto* World = AutomationCommon::GetAnyGameWorld();
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			for (int32 I = 0; Combat && Combat->RecentShots().IsEmpty() && I < 90; ++I)
+			{
+				World->GetSubsystem<URealmNavigationSubsystem>()->Step();
+			}
+		}
+		FScreenshotRequest::RequestScreenshot(Screenshot + (bResult ? TEXT("-result.png") : TEXT("-siege.png")), true, false);
+	}
+	return true;
+}
+
+bool FRealmCombatRangeTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_CombatTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCombatRangeLeg(this, 0));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureCombatRange(false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCombatRangeLeg(this, 1));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureCombatRange(true));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSurrenderRangeTest, "GardenOfRealms.Combat.SurrenderRange",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSurrenderRangeTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_CombatTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCombatRangeLeg(this, 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;

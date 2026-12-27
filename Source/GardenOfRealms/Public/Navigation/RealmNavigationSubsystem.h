@@ -39,6 +39,9 @@ public:
 	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;
 	DECLARE_MULTICAST_DELEGATE(FAfterMovement);
 	FAfterMovement AfterMovement;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FCombatPhase, int64);
+	FCombatPhase CombatPhase;
+	void Freeze() { bFrozen = true; }
 	void Step();
 	const TMap<uint32, uint8>& RoadLayers() const { return Layers; }
 	uint8 PreferredLayer() const { return bBridge ? 1 : 0; }
@@ -51,6 +54,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	bool bBridge = false;
+	bool bFrozen = false;
+	int64 CurrentStep = 0;
 	double Elapsed = 0.;
 	TMap<uint32, FRealmMarch> Marches;
 	TMap<uint32, uint8> Layers;
