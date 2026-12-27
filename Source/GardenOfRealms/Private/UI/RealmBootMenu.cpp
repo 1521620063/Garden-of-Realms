@@ -1,6 +1,8 @@
 #include "UI/RealmBootMenu.h"
 
 #include "Core/RealmCatalogAsset.h"
+#include "UI/RealmMatchSetup.h"
+#include "GameFramework/PlayerController.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
@@ -54,6 +56,8 @@ URealmBootMenu::URealmBootMenu(const FObjectInitializer& Initializer)
 {
 	static ConstructorHelpers::FObjectFinder<UTexture2D> Station(TEXT("/Game/UI/T_BayStation.T_BayStation"));
 	Background = Station.Object;
+	static ConstructorHelpers::FClassFinder<URealmMatchSetup> Setup(TEXT("/Game/UI/WBP_MatchSetup"));
+	SetupClass = Setup.Class;
 	SetIsFocusable(true);
 }
 
@@ -61,6 +65,24 @@ void URealmBootMenu::Open(const URealmCatalogAsset* InCatalog)
 {
 	Catalog = InCatalog;
 	AddToViewport();
+}
+
+void URealmBootMenu::OpenSetup()
+{
+	if (!bInSetup && SetupClass && Catalog)
+	{
+		if (auto* Setup = CreateWidget<URealmMatchSetup>(GetOwningPlayer(), SetupClass))
+		{
+			bInSetup = true;
+			Setup->Open(this);
+		}
+	}
+}
+
+void URealmBootMenu::CloseSetup()
+{
+	bInSetup = false;
+	GetOwningPlayer()->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(TakeWidget()));
 }
 
 FReply URealmBootMenu::Practice()
@@ -110,12 +132,12 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	Main->AddSlot().AutoHeight().Padding(4, 4, 0, 60)[Label(TEXT("G A R D E N   O F   R E A L M S"), 14, Gold)];
 	if (Catalog)
 	{
-#if !UE_BUILD_SHIPPING
-		Main->AddSlot().AutoHeight()[Action(TEXT("白鹭湾前哨 · 地图预览"), FOnClicked::CreateLambda([this]()
+		Main->AddSlot().AutoHeight()[Action(TEXT("单机对战"), FOnClicked::CreateLambda([this]()
 		{
-			GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchBayPreview(2);
+			OpenSetup();
 			return FReply::Handled();
 		}))];
+#if !UE_BUILD_SHIPPING
 		Main->AddSlot().AutoHeight()[Action(TEXT("王庭迁营训练"), FOnClicked::CreateLambda([this]()
 		{
 			GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchBayPreview(2, true);
@@ -154,7 +176,7 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	TSharedRef<SOverlay> Pages = SNew(SOverlay);
 	Pages->AddSlot().VAlign(VAlign_Center)
 	[
-		SNew(SBox).Visibility_Lambda([this]() { return Civilization == INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
+		SNew(SBox).Visibility_Lambda([this]() { return !bInSetup && Civilization == INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
 		[Main]
 	];
 	if (Catalog)

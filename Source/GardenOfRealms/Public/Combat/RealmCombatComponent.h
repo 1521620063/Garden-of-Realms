@@ -18,6 +18,18 @@ struct FRealmImpact
 	int64 Due;
 };
 
+struct FRealmBattleReport
+{
+	int64 Income = 0;
+	int32 Produced = 0;
+	int32 UnitsLost = 0;
+	int32 BuildingsLost = 0;
+	int32 UnitsDestroyed = 0;
+	int32 BuildingsDestroyed = 0;
+	int32 Age = 1;
+	int32 Studies = 0;
+};
+
 struct FRealmShot
 {
 	uint32 Source;
@@ -31,6 +43,7 @@ class GARDENOFREALMS_API URealmCombatComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
+	const FRealmBattleReport* Report(uint8 Seat) const;
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, URealmProductionComponent* Lines, ARealmGameState* PublicState);
 	// Only already confirmed damage from the authoritative simulation can be scheduled.
 	bool ScheduleImpact(uint8 Seat, uint32 Target, int32 Damage, int64 Due);
@@ -48,6 +61,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<ARealmGameState> State;
 
+	TMap<uint8, FRealmBattleReport> Reports;
 	TMap<uint32, int64> ReadyAt;
 	TArray<FRealmImpact> Impacts;
 	TArray<FRealmShot> Shots;

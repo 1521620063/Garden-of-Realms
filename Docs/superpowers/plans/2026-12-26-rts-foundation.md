@@ -188,10 +188,10 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)`，配置先通过 G03，再调用 R05 生成。
 
-- [ ] 1. 设置测试场景。BAY_2 联邦和王庭互换真人、AI 及出生位，另用五方测试配置各放 80 单位。关键断言为 `TestTrue(TEXT("Fresh"), CoreCount == SeatCount && InitialBalance == 2000)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Match.FirstPlayableLoop`，确认用例已注册，在实现前复现风险。仅支持第二名对手，重新开局后带入旧军队或资金。
-- [ ] 3. 串联入口、建造、科技、侦察、调电、迁营、防守、核心摧毁、战报和重开。内部五席测试只用不同文明 ID。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Match.FirstPlayableLoop`，确认用例通过并核对以下结果。四种真人与出生组合均可打完，五席 400 单位运行记录含时间、峰值和主要瓶颈。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete first playable skirmish loop`。
+- [x] 1. 设置测试场景。BAY_2 联邦和王庭互换真人、AI 及出生位，另用五方测试配置各放 80 单位。关键断言为 `TestTrue(TEXT("Fresh"), CoreCount == SeatCount && InitialBalance == 2000)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Match.FirstPlayableLoop`，确认用例已注册，在实现前复现风险。仅支持第二名对手，重新开局后带入旧军队或资金。
+- [x] 3. 串联入口、建造、科技、侦察、调电、迁营、防守、核心摧毁、战报和重开。内部五席测试只用不同文明 ID。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Match.FirstPlayableLoop`，确认用例通过并核对以下结果。四种真人与出生组合均可打完，五席 400 单位运行记录含时间、峰值和主要瓶颈。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete first playable skirmish loop`。
 
 **阶段证据**　分别保存双人首局战报、带路层的窄桥截图、采集退款日志、五席性能采样和各类资产耗时，用于修正总计划。下一项为[局域网联机](2026-12-26-multiplayer.md)。

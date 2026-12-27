@@ -16,9 +16,14 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void StartPlay() override;
 	void ResolveStep(int64 Step);
+	bool IsDuel() const { return bDuel; }
+	bool RestartDuel();
+	const FRealmMatchConfig* GetMatchConfig() const { return Match ? &Match.GetValue() : nullptr; }
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 
 private:
+	void StartRealmMatch(const FRealmMatchConfig& Config);
+	bool bDuel = false;
 	UPROPERTY()
 	TObjectPtr<class URealmHarvestComponent> Harvest;
 

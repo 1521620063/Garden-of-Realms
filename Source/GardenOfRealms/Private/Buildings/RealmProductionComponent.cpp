@@ -42,6 +42,12 @@ int32 URealmProductionComponent::Age(uint8 Seat) const
 	return State ? State->Age : 0;
 }
 
+int32 URealmProductionComponent::Studies(uint8 Seat) const
+{
+	const auto* State = Research.Find(Seat);
+	return State ? State->Completed.Num() - (State->Age - 1) : 0;
+}
+
 bool URealmProductionComponent::HasTechnology(uint8 Seat, FName Id) const
 {
 	const auto* State = Research.Find(Seat);

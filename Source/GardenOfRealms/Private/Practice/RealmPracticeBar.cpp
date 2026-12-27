@@ -2,6 +2,7 @@
 
 #include "Camera/RealmCameraPawn.h"
 #include "Core/RealmGameState.h"
+#include "Core/RealmGameMode.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Economy/RealmEconomyComponent.h"
@@ -21,7 +22,9 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 	const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
 	const bool bBay = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BAY");
 	const auto* Controller = Cast<ARealmPlayerController>(GetOwningPlayer());
-	const bool bCamp = bBay && Controller && Controller->CivilizationCode() == TEXT("EMR");
+	const auto* Match = GetWorld() ? GetWorld()->GetAuthGameMode<ARealmGameMode>() : nullptr;
+	const bool bDuel = bBay && Match && Match->IsDuel();
+	const bool bCamp = bBay && !bDuel && Controller && Controller->CivilizationCode() == TEXT("EMR");
 	const bool bCombat = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_CombatTest");
 	const bool bBuild = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BuildTest");
 	const bool bQuarry = bBay || bBuild || UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
@@ -66,7 +69,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(bCamp ? TEXT("选择金顶巨兽，右键兽背工坊装载") : bBay ? TEXT("右键过桥　·　Alt + 右键走旧路") : bCombat ? TEXT("派侦察车向东探路　·　为攻城炮车照亮敌方核心") : bBuild ? TEXT("右栏施工　·　点选建筑生产　·　右键设集结点") :
+					.Text(FText::FromString(bDuel ? TEXT("选中采集者，右键晶矿　·　右栏建造　·　A 攻击移动") : bCamp ? TEXT("选择金顶巨兽，右键兽背工坊装载") : bBay ? TEXT("右键过桥　·　Alt + 右键走旧路") : bCombat ? TEXT("派侦察车向东探路　·　为攻城炮车照亮敌方核心") : bBuild ? TEXT("右栏施工　·　点选建筑生产　·　右键设集结点") :
 						bRecon ? TEXT("侦察车向东移动　·　视野 24 米　·　探隐 8 米　·　灰框为旧影") :
 						bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
 						bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :
@@ -105,9 +108,9 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 22, 0)
 				[
 					SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.OnClicked_Lambda([this, bBridge, bCombat, bBay]()
+					.OnClicked_Lambda([this, bBridge, bCombat, bBay, bDuel]()
 					{
-						if (bBay)
+						if (bBay && !bDuel)
 						{
 							if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 							{
@@ -115,7 +118,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 							}
 							return FReply::Handled();
 						}
-						if (bCombat)
+						if (bCombat || bDuel)
 						{
 							if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 							{
@@ -128,14 +131,14 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 					})
 					[
 						SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
-						.Text_Lambda([this, bBay, bBridge, bCombat]()
+						.Text_Lambda([this, bBay, bBridge, bCombat, bDuel]()
 						{
-							if (bBay)
+							if (bBay && !bDuel)
 							{
 								const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
 								return FText::FromString(Bay && Bay->IsOldRoadOpen() ? TEXT("关闭旧路") : TEXT("开放旧路"));
 							}
-							return FText::FromString(bCombat ? TEXT("投降") : bBridge ? TEXT("操作训练场") : TEXT("双层桥训练"));
+							return FText::FromString((bCombat || bDuel) ? TEXT("投降") : bBridge ? TEXT("操作训练场") : TEXT("双层桥训练"));
 						})
 					]
 				]

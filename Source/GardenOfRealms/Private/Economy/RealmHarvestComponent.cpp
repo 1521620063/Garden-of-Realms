@@ -62,8 +62,9 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 	};
 	if (!Spawn(ARealmBuilding::StaticClass(), TEXT("_B01"), {0,0,0})
 		|| !Spawn(ARealmBuilding::StaticClass(), TEXT("_B02"), {0,1300,0})
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300,1950,0})
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300,1950,0})
+		// Both starting workers can see the 38 m deposit with 11 m sight, without revealing the opposite shore.
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300,2850,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300,2850,0})
 		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {1050,0,0}))
 	{
 		for (auto* Entity : Roster)

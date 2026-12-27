@@ -16,9 +16,11 @@ public:
 	void AdvanceOneStep(bool bCoreAlive);
 	UFUNCTION(BlueprintPure, Category = Economy)
 	int32 GetBalance() const { return Balance; }
+	int64 GetIncome() const { return Income; }
 
 private:
 	int32 Balance = 2000;
+	int64 Income = 0;
 	int32 IncomeSteps = 0;
 	TSet<uint32> Delivered;
 };

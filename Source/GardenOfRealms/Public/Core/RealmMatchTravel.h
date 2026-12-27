@@ -11,13 +11,18 @@ class GARDENOFREALMS_API URealmMatchTravel : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	static FRealmMatchConfig Duel(bool bEmerald, int32 Spawn, int32 Seed);
+	bool LaunchDuel(bool bEmerald, int32 Spawn);
+	bool IsDuel() const { return bDuel; }
+	void PrepareDuel(const FRealmMatchConfig& Config) { Prepare(Config); bDuel = true; }
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool LaunchBayPreview(int32 Count, bool bWorkshop = false);
 	bool IsWorkshopPreview() const { return bWorkshopPreview; }
-	void Prepare(const FRealmMatchConfig& Config) { Pending = Config; bWorkshopPreview = false; }
+	void Prepare(const FRealmMatchConfig& Config) { Pending = Config; bWorkshopPreview = false; bDuel = false; }
 	TOptional<FRealmMatchConfig> Consume(const FString& LevelName, bool bCatalogValid);
 
 private:
+	bool bDuel = false;
 	bool bWorkshopPreview = false;
 	TOptional<FRealmMatchConfig> Pending;
 };

@@ -7,6 +7,7 @@ bool URealmEconomyComponent::Deliver(uint32 TripId, int32 Amount)
 		return false;
 	}
 	Delivered.Add(TripId);
+	Income += Amount;
 	Balance += Amount;
 	return true;
 }
@@ -26,6 +27,7 @@ void URealmEconomyComponent::AdvanceOneStep(bool bCoreAlive)
 	if (bCoreAlive && ++IncomeSteps == 20)
 	{
 		IncomeSteps = 0;
+		Income += FMath::Min(2, MAX_int32 - Balance);
 		Balance = FMath::Min(Balance, MAX_int32 - 2) + 2;
 	}
 }

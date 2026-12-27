@@ -1,6 +1,6 @@
 # 《万象之庭》游戏设定与开发计划
 
-**策划基线 V1.0 · 2026 年 12 月 26 日 · [P0 工程验收记录](Verification/P0.md) · 2026 年 12 月 27 日**
+**策划基线 V1.0 · 2026 年 12 月 26 日 · [P0 工程](Verification/P0.md) · [P1 操作](Verification/P1.md) · [P2 白鹭湾首局](Verification/P2.md) · 2026 年 12 月 27 日**
 
 [先读游戏设定](superpowers/specs/2026-12-26-game-design.md)　·　[查看开发总计划](superpowers/plans/2026-12-26-development-master.md)　·　[查看正式发布标准](superpowers/plans/2026-12-26-testing-release.md)
 

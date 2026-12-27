@@ -45,6 +45,7 @@ public:
 	int32 Reserved(uint8 Seat) const;
 	bool HasTechnology(uint8 Seat, FName Id) const;
 	int32 Age(uint8 Seat) const;
+	int32 Studies(uint8 Seat) const;
 	const TArray<FRealmProductionJob>& GetJobs(uint32 Facility) const;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FProduced, ARealmUnit*);
 	FProduced OnProduced;

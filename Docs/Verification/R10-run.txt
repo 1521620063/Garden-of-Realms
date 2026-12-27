@@ -1,0 +1,12 @@
+[2026.12.27-09.26.58:718][337]LogAutomationController: Display: Test Completed. Result={Success} Name={DeliverOnce} Path={GardenOfRealms.Economy.DeliverOnce}
+[2026.12.27-09.27.15:746][574]LogAutomationController: Display: Test Completed. Result={Success} Name={DuelReport} Path={GardenOfRealms.Match.DuelReport}
+[2026.12.27-09.27.15:820][576]LogAutomationController: Display: Test Completed. Result={Success} Name={FirstPlayableLoop} Path={GardenOfRealms.Match.FirstPlayableLoop}
+[2026.12.27-09.27.16:454][578]LogAutomationController: Display: Test Completed. Result={Success} Name={FiveArmiesBaseline} Path={GardenOfRealms.Match.FiveArmiesBaseline}
+[2026.12.27-09.27.16:739][579]LogAutomationController: Five armies 400 -> 263, 160 steps, total 582.5 ms, mean 3.640 ms, peak 4.163 ms, move+economy 0.134 ms, combat 1.116 ms, vision 2.391 ms
+[2026.12.27-09.27.35:075][ 30]LogAutomationController: Display: Test Completed. Result={Success} Name={PlayAndRestart} Path={GardenOfRealms.Match.PlayAndRestart}
+[2026.12.27-09.27.35:080][ 31]LogAutomationController: BAY_2 case 0 step 6947 income 7694 made 10 kills 2/1 lost 0/0 age 2
+[2026.12.27-09.27.35:083][ 31]LogAutomationController: BAY_2 case 1 step 7047 income 7804 made 10 kills 2/1 lost 0/0 age 2
+[2026.12.27-09.27.35:085][ 31]LogAutomationController: BAY_2 case 2 step 6999 income 7798 made 10 kills 0/1 lost 0/0 age 2
+[2026.12.27-09.27.35:087][ 31]LogAutomationController: BAY_2 case 3 step 7113 income 7910 made 10 kills 0/1 lost 0/0 age 2
+[2026.12.27-09.27.42:665][819]LogAutomationController: Display: Test Completed. Result={Success} Name={RefundOnce} Path={GardenOfRealms.Production.RefundOnce}
+[2026.12.27-09.27.48:055][368]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 41 tests performed.

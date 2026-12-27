@@ -14,6 +14,9 @@ class URealmBootMenu : public UUserWidget
 public:
 	explicit URealmBootMenu(const FObjectInitializer& Initializer);
 	void Open(const URealmCatalogAsset* InCatalog);
+	UFUNCTION(BlueprintCallable, Category = Match)
+	void OpenSetup();
+	void CloseSetup();
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -31,6 +34,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 
+	UPROPERTY()
+	TSubclassOf<class URealmMatchSetup> SetupClass;
+	bool bInSetup = false;
 	FSlateBrush Artwork;
 	int32 Civilization = INDEX_NONE;
 };

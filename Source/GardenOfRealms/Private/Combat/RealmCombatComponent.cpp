@@ -9,6 +9,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmGameState.h"
 #include "Economy/RealmHarvestComponent.h"
+#include "Economy/RealmEconomyComponent.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Units/RealmUnit.h"
@@ -61,13 +62,23 @@ void URealmCombatComponent::Configure(const URealmCatalogAsset* Data, URealmHarv
 		if (Registry->Find(Harvest->GetCore(Seat)))
 		{
 			State->Alive.Add(Seat);
+			Reports.Add(Seat);
 			for (uint32 Id : Registry->VisibleIds(Seat))
 			{
 				Arm(Registry->Find(Id));
 			}
 		}
 	}
-	Production->OnProduced.AddWeakLambda(this, [this](ARealmUnit* Recruit) { Arm(Recruit); });
+	Production->OnProduced.AddWeakLambda(this, [this](ARealmUnit* Recruit)
+	{
+		Arm(Recruit);
+		++Reports.FindOrAdd(Recruit->GetOwnerSeat()).Produced;
+	});
+}
+
+const FRealmBattleReport* URealmCombatComponent::Report(uint8 Seat) const
+{
+	return State && State->IsFinished() ? Reports.Find(Seat) : nullptr;
 }
 
 void URealmCombatComponent::Arm(ARealmEntity* Entity)
@@ -260,12 +271,24 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 
 	// Collect all confirmed hits before retiring any source or changing an active seat.
 	TMap<uint32, int32> Damage;
+	TMap<uint32, uint8> Lethal;
 	for (const auto& Impact : Impacts)
 	{
 		if (Impact.Due == Step)
 		{
 			auto& Total = Damage.FindOrAdd(Impact.Target);
 			Total = FMath::Min(Total, MAX_int32 - Impact.Damage) + Impact.Damage;
+			// Credit the first confirmed hit that takes cumulative damage across remaining HP.
+			if (!Lethal.Contains(Impact.Target))
+			{
+				const auto* Victim = Registry->Find(Impact.Target);
+				const auto* Unit = Cast<ARealmUnit>(Victim);
+				const auto* Site = Cast<ARealmBuilding>(Victim);
+				if ((Unit && Total >= Unit->GetHealth()) || (Site && Total >= Site->GetHealth()))
+				{
+					Lethal.Add(Impact.Target, Impact.Seat);
+				}
+			}
 		}
 	}
 	TSet<uint32> Dead;
@@ -287,6 +310,23 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				Dead.Add(Pair.Key);
 			}
+		}
+	}
+	// Elimination cleanup is not a combat kill.
+	for (uint32 Id : Dead)
+	{
+		const auto* Victim = Registry->Find(Id);
+		auto& Attacker = Reports.FindChecked(Lethal.FindChecked(Id));
+		auto& Defender = Reports.FindChecked(Victim->GetOwnerSeat());
+		if (Victim->IsA<ARealmUnit>())
+		{
+			++Attacker.UnitsDestroyed;
+			++Defender.UnitsLost;
+		}
+		else
+		{
+			++Attacker.BuildingsDestroyed;
+			++Defender.BuildingsLost;
 		}
 	}
 	TSet<uint8> Lost = MoveTemp(Surrenders);
@@ -338,6 +378,12 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	State->FinalizeStep(Step, Lost);
 	if (State->IsFinished())
 	{
+		for (auto& Pair : Reports)
+		{
+			Pair.Value.Income = Harvest->GetEconomy(Pair.Key)->GetIncome();
+			Pair.Value.Age = Production->Age(Pair.Key);
+			Pair.Value.Studies = Production->Studies(Pair.Key);
+		}
 		Impacts.Reset();
 		Shots.Reset();
 		Production->EndMatch();
