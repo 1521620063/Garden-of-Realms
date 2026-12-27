@@ -4,6 +4,7 @@
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
 #include "Units/RealmUnit.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Core/RealmTypes.h"
 #include "Framework/Application/SlateApplication.h"
@@ -260,6 +261,7 @@ ERealmOrderResult ARealmPlayerController::Issue(ERealmOrderKind Kind, FVector Po
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	FRealmOrder Order;
 	Order.Sequence = NextSequence++;
+	Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->PreferredLayer();
 	Order.Kind = Kind;
 	Order.Destination = Point;
 	Order.TargetEntityId = Target;
@@ -299,6 +301,7 @@ TArray<FVector> ARealmPlayerController::GetWaypoints() const
 			continue;
 		}
 		Points.Add(Registry->Find(Id)->GetActorLocation());
+		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AppendRoute(Id, Queue[0].Sequence, Points);
 		for (const auto& Order : Queue)
 		{
 			if (Order.Kind != ERealmOrderKind::Guard)

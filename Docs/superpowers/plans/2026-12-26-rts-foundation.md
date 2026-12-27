@@ -92,11 +92,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`FRealmPath URealmNavigationSubsystem::Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const`。
 
-- [ ] 1. 设置测试场景。20 个大小混编单位、上下双层、反向行军与连续改令。关键断言为 `TestEqual(TEXT("Arrived"), ArrivedCount, 20)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Navigation.CrossLayeredBridge`，确认用例已注册，在实现前复现风险。单位扎堆到同一落点或桥下跳到桥面。
-- [ ] 3. 加入 NavigationSystem 与 AIModule。分配独立队形终点，通路入口收拢，出口再展开。空军独立规划，狭窄入口拒绝大型单位并返回替代路。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Navigation.CrossLayeredBridge`，确认用例通过并核对以下结果。反向改令不串层，60、120 个单位没有重复占位或永久堵塞。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Route formations across layered roads`。
+- [x] 1. 设置测试场景。20 个大小混编单位、上下双层、反向行军与连续改令。关键断言为 `TestEqual(TEXT("Arrived"), ArrivedCount, 20)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Navigation.CrossLayeredBridge`，确认用例已注册，在实现前复现风险。单位扎堆到同一落点或桥下跳到桥面。
+- [x] 3. 加入 NavigationSystem 与 AIModule。分配独立队形终点，通路入口收拢，出口再展开。空军独立规划，狭窄入口拒绝大型单位并返回替代路。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Navigation.CrossLayeredBridge`，确认用例通过并核对以下结果。反向改令不串层，60、120 个单位没有重复占位或永久堵塞。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Route formations across layered roads`。
 
 ### R05　开局、采集与保底恢复
 

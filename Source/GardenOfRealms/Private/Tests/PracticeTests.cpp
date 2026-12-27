@@ -2,6 +2,8 @@
 
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmEntity.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
@@ -62,6 +64,94 @@ bool FRealmPracticeTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckPracticeSelection(this));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNavigationMapTest, "GardenOfRealms.Navigation.PracticeBridge",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckRealmBridge, FAutomationTestBase*, Test);
+
+bool FCheckRealmBridge::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Test->TestNotNull(TEXT("Practice controller"), Player))
+	{
+		return true;
+	}
+	int32 Width, Height;
+	Player->GetViewportSize(Width, Height);
+	Player->SelectScreen({0., 0.}, FVector2D(Width, Height), false, false);
+	Test->TestEqual(TEXT("Twenty selected"), Player->GetSelectionCount(), 20);
+	FVector2D Pixel;
+	Player->ProjectWorldLocationToScreen(FVector(0., 6100., 0.), Pixel);
+	Test->TestTrue(TEXT("Far bank"), Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted);
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (int32 I = 0; I < 280; ++I)
+	{
+		Nav->Step();
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	int32 Deck = 0, Lower = 0;
+	for (uint32 Id : Player->GetSelectedIds())
+	{
+		const FVector Point = Registry->Find(Id)->GetActorLocation();
+		Deck += Point.Z > 700.;
+		Lower += Nav->GetLayer(Id) == 1;
+	}
+	Test->TestTrue(TEXT("Both roads occupied"), Deck > 0 && Lower > 0);
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FCaptureRealmBridge);
+
+bool FCaptureRealmBridge::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmNavShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckRealmArrival, FAutomationTestBase*, Test);
+
+bool FCheckRealmArrival::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	for (int32 I = 0; I < 1000 && !Router->ActiveIds().IsEmpty(); ++I)
+	{
+		Nav->Step();
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	int32 Arrived = 0;
+	for (uint32 Id : Registry->VisibleIds(0))
+	{
+		Arrived += Registry->Find(Id)->GetActorLocation().Y > 5400. && Router->GetQueue(Id).IsEmpty();
+	}
+	Test->TestEqual(TEXT("Arrived in map"), Arrived, 20);
+	return true;
+}
+
+bool FRealmNavigationMapTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_NavTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmBridge(this));
+	// Let scene transforms and temporal rendering settle after the accelerated march.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRealmBridge());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmArrival(this));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;

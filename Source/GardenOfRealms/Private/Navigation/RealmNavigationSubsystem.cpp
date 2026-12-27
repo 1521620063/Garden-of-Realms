@@ -1,0 +1,220 @@
+#include "Navigation/RealmNavigationSubsystem.h"
+
+#include "Commands/RealmOrderRouter.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Core/RealmEntity.h"
+#include "Engine/World.h"
+#include "Navigation/RealmFormation.h"
+
+namespace
+{
+constexpr double StepSeconds = .05;
+constexpr double Bank = 2800.;
+constexpr double Gap = 270.;
+
+// L_NavTest uses Y along the river crossing. The old road bends under the raised deck.
+FVector RoadPoint(double Y, uint8 Layer, int32 Direction)
+{
+	const double Offset = Layer == 1 ? -920. * FMath::Clamp((FMath::Abs(Y) - 500.) / 900., 0., 1.) : 0.;
+	const double Height = Layer == 1 ? 0. : 800. * FMath::Clamp((Bank - FMath::Abs(Y)) / 1400., 0., 1.);
+	return FVector(Offset + Direction * 180., Y, Height);
+}
+}
+
+void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool bUseBridge)
+{
+	Catalog = Data;
+	bBridge = bUseBridge;
+	Elapsed = 0.;
+	Layers.Reset();
+	Marches.Reset();
+}
+
+FVector URealmNavigationSubsystem::FormationCenter(uint32 Id, FVector Goal, int32 Count) const
+{
+	if (bBridge)
+	{
+		const auto* Entity = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+		const auto* Unit = Catalog && Entity ? Catalog->GetCatalog().GetUnits().Find(Entity->GetDefinitionId()) : nullptr;
+		if (Unit && Unit->Movement == TEXT("空"))
+		{
+			return Goal;
+		}
+		// Keep the entire formation on the chosen bank. A training crossing is a transit zone.
+		const double Margin = Bank + 300. + FRealmFormation::HalfDepth(Count);
+		if (FMath::Abs(Goal.Y) < Margin)
+		{
+			Goal.Y = Goal.Y < 0. ? -Margin : Margin;
+		}
+	}
+	return Goal;
+}
+
+FRealmPath URealmNavigationSubsystem::Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const
+{
+	FRealmPath Path;
+	const auto* Entity = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(UnitId);
+	const auto* Unit = Catalog && Entity ? Catalog->GetCatalog().GetUnits().Find(Entity->GetDefinitionId()) : nullptr;
+	if (!Unit || Goal.ContainsNaN() || RoadLayer > 1)
+	{
+		return Path;
+	}
+	const FVector Start = Entity->GetActorLocation();
+	Path.bAir = Unit->Movement == TEXT("空");
+	if (Path.bAir)
+	{
+		Goal.Z = Start.Z;
+		Path.Points.Add({Goal, 0});
+		return Path;
+	}
+	Goal.Z = 0.;
+	Goal = FormationCenter(UnitId, Goal, 1);
+	const int32 Direction = Goal.Y < 0. ? -1 : 1;
+	if (bBridge && Start.Y * Direction < Bank)
+	{
+		const bool bInside = FMath::Abs(Start.Y) < Bank;
+		const bool bLarge = Unit->Movement == TEXT("大型地面");
+		const uint8 Layer = bInside ? GetLayer(UnitId) : (bLarge ? 0 : RoadLayer);
+		Path.bUsedAlternate = bLarge && RoadLayer == 1;
+		// Reissuing on a ramp must neither switch layers nor skip the remaining ramp.
+		if (bInside)
+		{
+			Path.Points.Add({RoadPoint(Start.Y, Layer, Direction), Layer});
+		}
+		for (double Along : {-Bank, -1400., -500., 500., 1400., Bank})
+		{
+			if (Along > Start.Y * Direction || (!bInside && Along == -Bank))
+			{
+				Path.Points.Add({RoadPoint(Along * Direction, Layer, Direction), Layer});
+			}
+		}
+	}
+	Path.Points.Add({Goal, 0});
+	return Path;
+}
+
+void URealmNavigationSubsystem::AppendRoute(uint32 Id, uint32 Sequence, TArray<FVector>& Points) const
+{
+	const FRealmMarch* March = Marches.Find(Id);
+	if (March && March->Sequence == Sequence)
+	{
+		for (int32 Index = March->Next; Index < March->Path.Points.Num() - 1; ++Index)
+		{
+			Points.Add(March->Path.Points[Index].Location);
+		}
+	}
+}
+
+uint8 URealmNavigationSubsystem::GetLayer(uint32 Id) const
+{
+	return Layers.FindRef(Id);
+}
+
+void URealmNavigationSubsystem::Step()
+{
+	if (!Catalog || GetWorld()->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+	auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (auto It = Marches.CreateIterator(); It; ++It)
+	{
+		const auto& Queue = Router->GetQueue(It.Key());
+		if (Queue.IsEmpty() || Queue[0].Sequence != It.Value().Sequence)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = Layers.CreateIterator(); It; ++It)
+	{
+		if (!Registry->Find(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Advance leaders first. Stable entity IDs break ties at the merge.
+	TArray<uint32> Moving;
+	for (uint32 Id : Router->ActiveIds())
+	{
+		const auto& Queue = Router->GetQueue(Id);
+		if (Queue.IsEmpty() || (Queue[0].Kind != ERealmOrderKind::Move && Queue[0].Kind != ERealmOrderKind::AttackMove))
+		{
+			continue;
+		}
+		const auto& Order = Queue[0];
+		if (!Marches.Contains(Id))
+		{
+			FRealmPath Path = Plan(Id, Order.Destination, Order.RoadLayer);
+			if (Path.Points.IsEmpty())
+			{
+				Router->Complete(Id);
+				continue;
+			}
+			auto& March = Marches.Add(Id);
+			March.Sequence = Order.Sequence;
+			March.Speed = Catalog->GetCatalog().GetUnits().FindChecked(Registry->Find(Id)->GetDefinitionId()).SpeedCmPerSec;
+			March.Direction = Path.Points.Num() == 1 ? 0 : (Path.Points.Last().Location.Y < 0. ? -1 : 1);
+			March.Path = MoveTemp(Path);
+		}
+		Moving.Add(Id);
+	}
+	auto Progress = [&](uint32 Id)
+	{
+		return Registry->Find(Id)->GetActorLocation().Y * Marches.FindChecked(Id).Direction;
+	};
+	Moving.StableSort([&](uint32 A, uint32 B) { return Progress(A) > Progress(B); });
+	double Tail[2][2] = {{BIG_NUMBER, BIG_NUMBER}, {BIG_NUMBER, BIG_NUMBER}};
+	for (uint32 Id : Moving)
+	{
+		auto& March = Marches.FindChecked(Id);
+		auto* Entity = Registry->Find(Id);
+		const FVector From = Entity->GetActorLocation();
+		const auto& Target = March.Path.Points[March.Next];
+		const FVector Delta = Target.Location - From;
+		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * StepSeconds);
+		if (March.Direction != 0 && March.Next < March.Path.Points.Num() - 1)
+		{
+			double& Last = Tail[Target.Layer][March.Direction > 0];
+			const double Along = Next.Y * March.Direction;
+			if (Along > Last - Gap)
+			{
+				// A waiting unit still occupies the lane and holds back the following unit.
+				Last = From.Y * March.Direction;
+				continue;
+			}
+			Last = Along;
+			if (FMath::Abs(Next.Y) < Bank)
+			{
+				Layers.Add(Id, Target.Layer);
+			}
+			else
+			{
+				Layers.Remove(Id);
+			}
+		}
+		Entity->SetActorLocation(Next);
+		if (Next.Equals(Target.Location, .01) && ++March.Next == March.Path.Points.Num())
+		{
+			Marches.Remove(Id);
+			Router->Complete(Id);
+		}
+	}
+}
+
+void URealmNavigationSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Elapsed += DeltaTime;
+	while (Elapsed >= StepSeconds)
+	{
+		Elapsed -= StepSeconds;
+		Step();
+	}
+}
+
+TStatId URealmNavigationSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(URealmNavigationSubsystem, STATGROUP_Tickables);
+}

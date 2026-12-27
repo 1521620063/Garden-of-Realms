@@ -11,6 +11,8 @@ class GARDENOFREALMS_API URealmOrderRouter : public UWorldSubsystem
 
 public:
 	void Start(uint8 SeatCount, double MapHalfExtent);
+	TArray<uint32> ActiveIds() const;
+	void Complete(uint32 Id);
 	void Retire(uint32 Id) { Queues.Remove(Id); }
 	ERealmOrderResult Submit(uint8 SeatId, const FRealmOrder& Order);
 	const TArray<FRealmOrder>& GetQueue(uint32 Id) const;

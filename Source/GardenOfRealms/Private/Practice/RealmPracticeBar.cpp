@@ -12,6 +12,7 @@
 
 TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 {
+	const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
 	const FLinearColor Gold(.97f, .73f, .37f);
 	const FLinearColor Ink(.012f, .03f, .032f, .92f);
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", 17);
@@ -44,12 +45,13 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
-					.Text(FText::FromString(TEXT("操作训练场")))
+					.Text(FText::FromString(bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(TEXT("方向键平移　·　滚轮缩放　·　右键下令　·　A 攻击移动　S 停止　H 警戒")))
+					.Text(FText::FromString(bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :
+						TEXT("方向键平移　·　滚轮缩放　·　右键下令　·　A 攻击移动　S 停止　H 警戒")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 36, 0)
 				[
@@ -60,6 +62,19 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 						const double Width = Camera ? Camera->GetViewExtent().Y / 50. : 0.;
 						return FText::FromString(FString::Printf(TEXT("%.0f 米"), Width));
 					})
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 22, 0)
+				[
+					SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+					.OnClicked_Lambda([this, bBridge]()
+					{
+						UGameplayStatics::OpenLevel(this, bBridge ? TEXT("/Game/Maps/L_Practice") : TEXT("/Game/Maps/L_NavTest"));
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
+						.Text(FText::FromString(bBridge ? TEXT("操作训练场") : TEXT("双层桥训练")))
+					]
 				]
 				+ SHorizontalBox::Slot().AutoWidth()
 				[

@@ -3,6 +3,8 @@
 #include "Buildings/RealmBuilding.h"
 #include "Core/RealmTypes.h"
 #include "Units/RealmUnit.h"
+#include "Navigation/RealmFormation.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 
 void URealmOrderRouter::Start(uint8 SeatCount, double MapHalfExtent)
 {
@@ -80,9 +82,11 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		return R::InvalidDestination;
 	}
 
+	const auto* Navigation = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	// Validate every member before mutating any queue. Each entry retains only its recipient.
-	for (uint32 Id : Sources)
+	for (int32 Index = 0; Index < Sources.Num(); ++Index)
 	{
+		const uint32 Id = Sources[Index];
 		if (Order.Kind == K::Stop)
 		{
 			Queues.Remove(Id);
@@ -92,6 +96,11 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		if (!Order.bAppend)
 		{
 			Queue.Reset();
+		}
+		if (Order.Kind == K::Move || Order.Kind == K::AttackMove)
+		{
+			const FVector Center = Navigation->FormationCenter(Id, Order.Destination, Sources.Num());
+			Validated.Destination = FRealmFormation::Slot(Center, Index, Sources.Num(), HalfMap);
 		}
 		Validated.UnitIds = {Id};
 		Queue.Add(Validated);
@@ -104,4 +113,24 @@ const TArray<FRealmOrder>& URealmOrderRouter::GetQueue(uint32 Id) const
 	static const TArray<FRealmOrder> Empty;
 	const auto* Found = Queues.Find(Id);
 	return Found && GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id) ? *Found : Empty;
+}
+
+TArray<uint32> URealmOrderRouter::ActiveIds() const
+{
+	TArray<uint32> Ids;
+	Queues.GenerateKeyArray(Ids);
+	Ids.Sort();
+	return Ids;
+}
+
+void URealmOrderRouter::Complete(uint32 Id)
+{
+	if (auto* Queue = Queues.Find(Id))
+	{
+		Queue->RemoveAt(0);
+		if (Queue->IsEmpty())
+		{
+			Queues.Remove(Id);
+		}
+	}
 }

@@ -1,0 +1,54 @@
+#pragma once
+
+#include "Subsystems/WorldSubsystem.h"
+#include "RealmNavigationSubsystem.generated.h"
+
+class URealmCatalogAsset;
+
+struct FRealmPathPoint
+{
+	FVector Location;
+	uint8 Layer;
+};
+
+struct FRealmPath
+{
+	TArray<FRealmPathPoint> Points;
+	bool bUsedAlternate = false;
+	bool bAir = false;
+};
+
+struct FRealmMarch
+{
+	FRealmPath Path;
+	int32 Next = 0;
+	uint32 Sequence = 0;
+	double Speed = 0.;
+	int8 Direction = 0;
+};
+
+UCLASS()
+class GARDENOFREALMS_API URealmNavigationSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	void Configure(const URealmCatalogAsset* Data, bool bUseBridge);
+	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
+	void AppendRoute(uint32 Id, uint32 Sequence, TArray<FVector>& Points) const;
+	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;
+	void Step();
+	uint8 PreferredLayer() const { return bBridge ? 1 : 0; }
+	uint8 GetLayer(uint32 Id) const;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	virtual bool IsTickable() const override { return Catalog != nullptr; }
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<const URealmCatalogAsset> Catalog;
+	bool bBridge = false;
+	double Elapsed = 0.;
+	TMap<uint32, FRealmMarch> Marches;
+	TMap<uint32, uint8> Layers;
+};
