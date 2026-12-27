@@ -133,6 +133,16 @@ uint32 URealmHarvestComponent::AddDeposit(FVector Position, int32 Amount, uint8 
 	return Deposit->GetEntityId();
 }
 
+void URealmHarvestComponent::RegisterWorker(uint32 Id)
+{
+	const auto* Worker = Cast<ARealmUnit>(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id));
+	auto* Fleet = Worker ? Fleets.Find(Worker->GetOwnerSeat()) : nullptr;
+	if (Fleet && Worker->GetDefinitionId() == Definition(Fleet->Civilization, TEXT("_U01")))
+	{
+		Fleet->Workers.AddUnique(Id);
+	}
+}
+
 void URealmHarvestComponent::RegisterStation(uint32 Id)
 {
 	const auto* Station = Cast<ARealmBuilding>(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id));

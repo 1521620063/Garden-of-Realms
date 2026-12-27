@@ -18,7 +18,13 @@ private:
 	TObjectPtr<class URealmHarvestComponent> Harvest;
 
 	UPROPERTY()
+	TObjectPtr<class URealmProductionComponent> Production;
+
+	UPROPERTY()
 	TSubclassOf<class URealmBuildPreview> PreviewClass;
+
+	UPROPERTY()
+	TSubclassOf<class URealmProductionBar> ProductionClass;
 
 	void ReturnToMenu();
 };

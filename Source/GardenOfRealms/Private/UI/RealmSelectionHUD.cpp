@@ -107,15 +107,19 @@ void ARealmSelectionHUD::DrawHUD()
 				continue;
 			}
 			const double Range = Name.EndsWith(TEXT("_B01")) ? 3600. : 2400.;
-			FVector2D Previous;
+			TOptional<FVector2D> Previous;
 			for (int32 I = 0; I <= 96; ++I)
 			{
 				const double Angle = I * UE_DOUBLE_TWO_PI / 96.;
 				FVector2D P;
-				Player->ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Range, P);
-				if (I > 0)
+				if (!Player->ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Range, P))
 				{
-					DrawLine(Previous.X, Previous.Y, P.X, P.Y, Mint, 2.f);
+					Previous.Reset();
+					continue;
+				}
+				if (Previous)
+				{
+					DrawLine(Previous->X, Previous->Y, P.X, P.Y, Mint, 2.f);
 				}
 				Previous = P;
 			}

@@ -1,6 +1,8 @@
 #include "UI/RealmBuildPreview.h"
 
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmEntity.h"
@@ -23,6 +25,20 @@ TSharedRef<SWidget> URealmBuildPreview::Button(const FString& Title, FName Id)
 	return SNew(SButton)
 		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
 		.ContentPadding(FMargin(8, 9))
+		.Visibility_Lambda([this, Id]()
+		{
+			if (Id == TEXT("FED_B07"))
+			{
+				const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+				auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
+				const auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+				if (!Player || !Lines || Lines->Age(Player->GetSeatId()) < 2)
+				{
+					return EVisibility::Collapsed;
+				}
+			}
+			return EVisibility::Visible;
+		})
 		.OnClicked_Lambda([this, Id]()
 		{
 			if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
@@ -76,7 +92,7 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 	];
 	if (Catalog)
 	{
-		for (const FName Id : TArray<FName>{TEXT("FED_B02"), TEXT("FED_B03"), TEXT("FED_B04"), TEXT("FED_B05"), TEXT("FED_B06")})
+		for (const FName Id : TArray<FName>{TEXT("FED_B02"), TEXT("FED_B03"), TEXT("FED_B04"), TEXT("FED_B05"), TEXT("FED_B06"), TEXT("FED_B07")})
 		{
 			const auto* Spec = Catalog->GetCatalog().GetBuildings().Find(Id);
 			if (Spec)

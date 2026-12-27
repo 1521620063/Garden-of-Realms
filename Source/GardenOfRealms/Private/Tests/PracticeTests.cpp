@@ -2,6 +2,7 @@
 
 #include "Commands/RealmPlayerController.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/UserWidget.h"
 #include "Core/RealmEntity.h"
@@ -391,6 +392,86 @@ bool FRealmBuildMapTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FCaptureBuildRange());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckBuilt(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRecruitMapTest, "GardenOfRealms.Production.RecruitRange",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FRecruitRangeOrder, FAutomationTestBase*, Test, bool, bFinish);
+
+bool FRecruitRangeOrder::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* Production = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
+	if (!Test->TestNotNull(TEXT("Controller"), Player) || !Test->TestNotNull(TEXT("Production"), Production))
+	{
+		return true;
+	}
+	if (!bFinish)
+	{
+		auto* Class = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_ProductionBar.WBP_ProductionBar_C"));
+		if (!Test->TestNotNull(TEXT("Cooked production bar"), Class))
+		{
+			return true;
+		}
+		TArray<UUserWidget*> Panels;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, Class, true);
+		Test->TestEqual(TEXT("One production bar"), Panels.Num(), 1);
+		Test->TestFalse(TEXT("No selection"), Player->OrderProduction(TEXT("FED_U03")));
+		FVector2D Pixel;
+		Player->ProjectWorldLocationToScreen(FRealmPlacement::FootprintCenter({-6,-8}, {4,3}), Pixel);
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		Test->TestTrue(TEXT("Start first job"), Player->OrderProduction(TEXT("FED_U03")));
+		Test->TestTrue(TEXT("Cancel first"), Player->CancelProduction());
+		Test->TestFalse(TEXT("No replay"), Player->CancelProduction());
+		Test->TestTrue(TEXT("Start again"), Player->OrderProduction(TEXT("FED_U03")));
+		Test->TestTrue(TEXT("Second in line"), Player->OrderProduction(TEXT("FED_U05")));
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (int32 Step = 0; Step < (bFinish ? 95 : 58); ++Step)
+	{
+		Nav->Step();
+	}
+	Test->TestEqual(TEXT("One soldier after six seconds"), Production->Population(0), bFinish ? 4 : 3);
+	Test->TestEqual(TEXT("Only the head reserves"), Production->Reserved(0), 1);
+	if (bFinish)
+	{
+		Test->TestTrue(TEXT("Cancel remaining soldier"), Player->CancelProduction());
+		Test->TestEqual(TEXT("Reservation released"), Production->Reserved(0), 0);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FCaptureProduction);
+
+bool FCaptureProduction::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmProductionShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
+	}
+	return true;
+}
+
+bool FRealmRecruitMapTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_BuildTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FBuildRangeOrder(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckBuilt(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FRecruitRangeOrder(this, false));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureProduction());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FRecruitRangeOrder(this, true));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;

@@ -2,6 +2,7 @@
 
 #include "Core/RealmCatalogAsset.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
 #include "Core/RealmPlayerState.h"
@@ -22,6 +23,7 @@ ARealmGameMode::ARealmGameMode()
 {
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
+	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
 }
 
 void ARealmGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -107,6 +109,7 @@ void ARealmGameMode::StartPlay()
 		Fog->Configure(Catalog, Count);
 		Fog->Advance();
 		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Start(Catalog, Harvest, 26000. + 6000. * (Count - 2));
+		Production->Configure(Catalog, Harvest);
 		return;
 	}
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();

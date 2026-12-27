@@ -1,0 +1,322 @@
+#include "Buildings/RealmProductionComponent.h"
+
+#include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "Engine/World.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "Units/RealmUnit.h"
+
+void URealmProductionComponent::Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats)
+{
+	if (Catalog || !Data || !Seats || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Catalog = Data;
+	Harvest = Seats;
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		if (Seats->GetEconomy(Seat))
+		{
+			Research.Add(Seat);
+		}
+	}
+	GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AfterMovement.AddUObject(this, &URealmProductionComponent::AdvanceOneStep);
+}
+
+int32 URealmProductionComponent::Capacity(uint8 Seat) const
+{
+	const auto* State = Research.Find(Seat);
+	return State ? State->Capacity() : 0;
+}
+
+int32 URealmProductionComponent::Age(uint8 Seat) const
+{
+	const auto* State = Research.Find(Seat);
+	return State ? State->Age : 0;
+}
+
+bool URealmProductionComponent::HasTechnology(uint8 Seat, FName Id) const
+{
+	const auto* State = Research.Find(Seat);
+	return State && State->Completed.Contains(Id);
+}
+
+int32 URealmProductionComponent::Population(uint8 Seat) const
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	int32 Count = 0;
+	for (const auto& Pair : Registry->Entities)
+	{
+		const auto* Unit = Cast<ARealmUnit>(Registry->Find(Pair.Key));
+		Count += Unit && Unit->GetOwnerSeat() == Seat;
+	}
+	return Count;
+}
+
+int32 URealmProductionComponent::Reserved(uint8 Seat) const
+{
+	int32 Count = 0;
+	for (const auto& Pair : Lines)
+	{
+		const auto& Line = Pair.Value;
+		if (!Line.IsEmpty() && Line[0].Seat == Seat && Line[0].bReserved)
+		{
+			Count += Line[0].Population;
+		}
+	}
+	return Count;
+}
+
+const TArray<FRealmProductionJob>& URealmProductionComponent::GetJobs(uint32 Facility) const
+{
+	static const TArray<FRealmProductionJob> Empty;
+	const auto* Line = Lines.Find(Facility);
+	return Line ? *Line : Empty;
+}
+
+bool URealmProductionComponent::HasFacility(uint8 Seat, FName Definition) const
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->VisibleIds(Seat))
+	{
+		const auto* Building = Cast<ARealmBuilding>(Registry->Find(Id));
+		if (Building && Building->GetOwnerSeat() == Seat && Building->GetDefinitionId() == Definition)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Definition)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Producer = Cast<ARealmBuilding>(Registry->Find(Facility));
+	const auto* State = Research.Find(Seat);
+	if (!State || !NextId || !Producer || Producer->GetOwnerSeat() != Seat || !Registry->Find(Harvest->GetCore(Seat)))
+	{
+		return 0;
+	}
+	const auto& Data = Catalog->GetCatalog();
+	const auto* Source = Data.GetBuildings().Find(Producer->GetDefinitionId());
+	const auto* Core = Data.GetBuildings().Find(Registry->Find(Harvest->GetCore(Seat))->GetDefinitionId());
+	if (!Source || !Core || Core->CivilizationId != Source->CivilizationId)
+	{
+		return 0;
+	}
+	FRealmProductionJob Job;
+	Job.Definition = Definition;
+	Job.Seat = Seat;
+	int32 Limit = 1;
+	if (const auto* Unit = Data.GetUnits().Find(Definition))
+	{
+		if (Unit->ProducerId != Source->Id || Unit->Tier > State->Age
+			|| (!Unit->ExtraBuildingId.IsNone() && !HasFacility(Seat, Unit->ExtraBuildingId)))
+		{
+			return 0;
+		}
+		Job.Population = Unit->Population;
+		Job.Cost = Unit->Cost;
+		Job.Duration = Unit->Seconds * 20;
+		Limit = Unit->Limit;
+	}
+	else if (const auto* Tech = Data.GetTechnologies().Find(Definition))
+	{
+		if (Tech->LabId != Source->Id || !State->Eligible(*Tech))
+		{
+			return 0;
+		}
+		Job.Cost = Tech->Cost;
+		Job.Duration = Tech->Seconds * 20;
+	}
+	else if (Source->Id.ToString().EndsWith(TEXT("_B06")))
+	{
+		const bool bSecond = Definition == TEXT("Age2") && State->Age == 1;
+		const bool bThird = Definition == TEXT("Age3") && State->Age == 2
+			&& HasFacility(Seat, FName(*(Source->CivilizationId.ToString() + TEXT("_B07"))));
+		if (!bSecond && !bThird)
+		{
+			return 0;
+		}
+		Job.Cost = bSecond ? 900 : 1800;
+		Job.Duration = bSecond ? 1200 : 1800;
+	}
+	else
+	{
+		return 0;
+	}
+	if (Limit > 0)
+	{
+		int32 Count = 0;
+		for (const auto& Pair : Registry->Entities)
+		{
+			const auto* Actor = Registry->Find(Pair.Key);
+			Count += Actor && Actor->GetOwnerSeat() == Seat && Actor->GetDefinitionId() == Definition;
+		}
+		for (const auto& Pair : Lines)
+		{
+			for (const auto& Pending : Pair.Value)
+			{
+				Count += Pending.Seat == Seat && Pending.Definition == Definition;
+			}
+		}
+		if (Count >= Limit)
+		{
+			return 0;
+		}
+	}
+	Job.Id = NextId++;
+	Lines.FindOrAdd(Facility).Add(Job);
+	return Job.Id;
+}
+
+bool URealmProductionComponent::Cancel(uint32 JobId)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (auto It = Lines.CreateIterator(); It; ++It)
+	{
+		auto& Line = It.Value();
+		const int32 Index = Line.IndexOfByPredicate([&](const auto& Job) { return Job.Id == JobId; });
+		if (Index == INDEX_NONE)
+		{
+			continue;
+		}
+		const auto Job = Line[Index];
+		if (!Registry->Find(It.Key()) || !Registry->Find(Harvest->GetCore(Job.Seat)))
+		{
+			It.RemoveCurrent();
+			return false;
+		}
+		Line.RemoveAt(Index);
+		if (Line.IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+		Harvest->GetEconomy(Job.Seat)->Refund(Job.Paid);
+		return true;
+	}
+	return false;
+}
+
+ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FRealmProductionJob& Job)
+{
+	const auto& Data = Catalog->GetCatalog();
+	const auto& Building = Data.GetBuildings().FindChecked(Facility->GetDefinitionId());
+	const auto& Spec = Data.GetUnits().FindChecked(Job.Definition);
+	const bool bAir = Spec.Movement == TEXT("空");
+	// The starting refinery occupies the east side of the core.
+	const double Side = Building.Id.ToString().EndsWith(TEXT("_B01")) ? -1. : 1.;
+	const FVector Exit = Facility->GetActorLocation() + FVector(0., Side * (Building.Grid.Y * 100. + 250.), bAir ? 1200. : 0.);
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (const auto& Pair : Registry->Entities)
+	{
+		const auto* Actor = Registry->Find(Pair.Key);
+		if (!Actor || Actor == Facility)
+		{
+			continue;
+		}
+		const auto* Unit = Data.GetUnits().Find(Actor->GetDefinitionId());
+		if (bAir != (Unit && Unit->Movement == TEXT("空")))
+		{
+			continue;
+		}
+		const auto* Obstacle = Data.GetBuildings().Find(Actor->GetDefinitionId());
+		const FVector Offset = (Actor->GetActorLocation() - Exit).GetAbs();
+		if (Obstacle ? (Offset.X < Obstacle->Grid.X * 100. + 105. && Offset.Y < Obstacle->Grid.Y * 100. + 105.)
+			: Offset.SizeSquared2D() < FMath::Square(Actor->GetPickRadius() + 105.))
+		{
+			return nullptr;
+		}
+	}
+	auto* Recruit = GetWorld()->SpawnActor<ARealmUnit>(Exit, FRotator::ZeroRotator);
+	if (!Recruit || !Recruit->Initialize(Job.Seat, Job.Definition))
+	{
+		if (Recruit)
+		{
+			Recruit->Destroy();
+		}
+		return nullptr;
+	}
+	Harvest->RegisterWorker(Recruit->GetEntityId());
+	GetWorld()->GetSubsystem<URealmOrderRouter>()->FollowRally(Facility->GetEntityId(), Recruit->GetEntityId());
+	return Recruit;
+}
+
+void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
+{
+	auto& Line = Lines.FindChecked(FacilityId);
+	auto& Job = Line[0];
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	auto* Facility = Cast<ARealmBuilding>(Registry->Find(FacilityId));
+	if (!Facility || !Registry->Find(Harvest->GetCore(Job.Seat)))
+	{
+		Lines.Remove(FacilityId);
+		return;
+	}
+	if (Job.Population && !Job.bReserved)
+	{
+		if (Population(Job.Seat) + Reserved(Job.Seat) + Job.Population > Capacity(Job.Seat))
+		{
+			return;
+		}
+		Job.bReserved = true;
+	}
+	if (Job.Steps < Job.Duration)
+	{
+		const int32 Due = int64(Job.Cost) * (Job.Steps + 1) / Job.Duration;
+		Job.bNeedsFunds = !Harvest->GetEconomy(Job.Seat)->Spend(Due - Job.Paid);
+		if (Job.bNeedsFunds)
+		{
+			return;
+		}
+		Job.Paid = Due;
+		++Job.Steps;
+	}
+	if (Job.Steps < Job.Duration)
+	{
+		return;
+	}
+	ARealmUnit* Recruit = nullptr;
+	if (Job.Population > 0)
+	{
+		Recruit = Deploy(Facility, Job);
+		if (!Recruit)
+		{
+			return;
+		}
+	}
+	else
+	{
+		auto& State = Research.FindChecked(Job.Seat);
+		State.Complete(Job.Definition);
+		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.SetTier(Job.Seat, State.Age);
+	}
+	Line.RemoveAt(0);
+	if (Line.IsEmpty())
+	{
+		Lines.Remove(FacilityId);
+	}
+	if (Recruit)
+	{
+		OnProduced.Broadcast(Recruit);
+	}
+}
+
+void URealmProductionComponent::AdvanceOneStep()
+{
+	TArray<uint32> Facilities;
+	Lines.GenerateKeyArray(Facilities);
+	Facilities.Sort();
+	for (uint32 Id : Facilities)
+	{
+		if (Lines.Contains(Id))
+		{
+			AdvanceLine(Id);
+		}
+	}
+}

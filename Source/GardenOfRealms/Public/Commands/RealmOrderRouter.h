@@ -13,6 +13,7 @@ public:
 	void Start(uint8 SeatCount, double MapHalfExtent);
 	TArray<uint32> ActiveIds() const;
 	void Complete(uint32 Id);
+	void FollowRally(uint32 Building, uint32 Unit);
 	void Retire(uint32 Id) { Queues.Remove(Id); Approaches.Remove(Id); }
 	void SetApproach(uint32 Id, FVector Location);
 	void ClearApproach(uint32 Id) { Approaches.Remove(Id); }

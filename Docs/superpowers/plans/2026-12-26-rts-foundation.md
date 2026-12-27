@@ -140,11 +140,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`bool URealmProductionComponent::Cancel(uint32 JobId)`、`void AdvanceOneStep()`。
 
-- [ ] 1. 设置测试场景。成本 100 的订单扣至 40 后重复取消，另一个工厂出口封闭。关键断言为 `TestEqual(TEXT("Refund"), BalanceAfter - BalanceBefore, 40)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Production.RefundOnce`，确认用例已注册，在实现前复现风险。已付订单重复退款，出口堵塞时重复出兵。
-- [ ] 3. 独立队列按进度扣费，先预留人口，资金不足和堵门暂停。取消释放预留，敌毁不退款。完成研究后更新容量与栏位。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Production.RefundOnce`，确认用例通过并核对以下结果。两个工厂同抢最后一席仅一个开工，堵门解除只出一名单位，资源不为负。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Settle production and reservations once`。
+- [x] 1. 设置测试场景。成本 100 的订单扣至 40 后重复取消，另一个工厂出口封闭。关键断言为 `TestEqual(TEXT("Refund"), BalanceAfter - BalanceBefore, 40)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Production.RefundOnce`，确认用例已注册，在实现前复现风险。已付订单重复退款，出口堵塞时重复出兵。
+- [x] 3. 独立队列按进度扣费，先预留人口，资金不足和堵门暂停。取消释放预留，敌毁不退款。完成研究后更新容量与栏位。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Production.RefundOnce`，确认用例通过并核对以下结果。两个工厂同抢最后一席仅一个开工，堵门解除只出一名单位，资源不为负。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Settle production and reservations once`。
 
 ### R08　战争迷雾及侦察
 

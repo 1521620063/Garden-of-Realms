@@ -1,0 +1,167 @@
+#include "UI/RealmProductionBar.h"
+
+#include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "Commands/RealmPlayerController.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+void URealmProductionBar::Open(const URealmCatalogAsset* Data, URealmProductionComponent* Lines)
+{
+	Catalog = Data;
+	Production = Lines;
+	AddToViewport(3);
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+}
+
+const ARealmBuilding* URealmProductionBar::Selected() const
+{
+	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	return Player && Player->BlueprintId.IsNone() && Production ? Player->SelectedFacility() : nullptr;
+}
+
+bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
+{
+	const auto* Building = Selected();
+	if (!Building || Building->GetDefinitionId() != Source)
+	{
+		return false;
+	}
+	const uint8 Seat = Building->GetOwnerSeat();
+	const int32 Age = Production->Age(Seat);
+	if (const auto* Unit = Catalog->GetCatalog().GetUnits().Find(Id))
+	{
+		return Unit->Tier <= Age;
+	}
+	if (const auto* Tech = Catalog->GetCatalog().GetTechnologies().Find(Id))
+	{
+		return Tech->Tier <= Age && !Production->HasTechnology(Seat, Id)
+			&& (Tech->PriorId.IsNone() || Production->HasTechnology(Seat, Tech->PriorId));
+	}
+	return (Id == TEXT("Age2") && Age == 1) || (Id == TEXT("Age3") && Age == 2);
+}
+
+FString URealmProductionBar::Status() const
+{
+	const auto* Building = Selected();
+	if (!Building)
+	{
+		return {};
+	}
+	const auto& Data = Catalog->GetCatalog();
+	const auto* Spec = Data.GetBuildings().Find(Building->GetDefinitionId());
+	const uint8 Seat = Building->GetOwnerSeat();
+	FString Info = FString::Printf(TEXT("%s　时代 %d\n人口 %d + %d / %d"), Spec ? *Spec->NameZh : TEXT(""),
+		Production->Age(Seat), Production->Population(Seat), Production->Reserved(Seat), Production->Capacity(Seat));
+	const auto& Jobs = Production->GetJobs(Building->GetEntityId());
+	if (Jobs.IsEmpty())
+	{
+		return Info + TEXT("\n队列空闲");
+	}
+	const auto& Job = Jobs[0];
+	const auto* Unit = Data.GetUnits().Find(Job.Definition);
+	const auto* Tech = Data.GetTechnologies().Find(Job.Definition);
+	const FString Name = Unit ? Unit->NameZh : Tech ? Tech->NameZh : TEXT("时代升级");
+	Info += FString::Printf(TEXT("\n%s　%d%%\n已付 %d / %d　队列 %d"), *Name,
+		Job.Steps * 100 / Job.Duration, Job.Paid, Job.Cost, Jobs.Num());
+	if (Job.Steps == Job.Duration)
+	{
+		Info += TEXT("\n出口受阻，请移开单位");
+	}
+	else if (Job.Population && !Job.bReserved)
+	{
+		Info += TEXT("\n等待空余人口");
+	}
+	else if (Job.bNeedsFunds)
+	{
+		Info += TEXT("\n庭晶不足，等待收入");
+	}
+	return Info;
+}
+
+TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
+{
+	const auto List = SNew(SVerticalBox);
+	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 16);
+	const FLinearColor Mint(.39f,1.f,.82f);
+	List->AddSlot().AutoHeight().Padding(8, 4, 8, 12)
+	[
+		SNew(STextBlock).Font(Font).ColorAndOpacity(Mint)
+		.Text_Lambda([this]() { return FText::FromString(Status()); })
+	];
+	auto Add = [&](FName Source, FName Id, const FString& Label)
+	{
+		List->AddSlot().AutoHeight()
+		[
+			SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(FMargin(8, 8))
+			.Visibility_Lambda([this, Source, Id]()
+			{
+				const auto* Building = Selected();
+				const bool bShow = Id.IsNone() ? Building && !Production->GetJobs(Building->GetEntityId()).IsEmpty()
+					: ShowChoice(Source, Id);
+				return bShow ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.OnClicked_Lambda([this, Id]()
+			{
+				if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
+				{
+					Id.IsNone() ? Player->CancelProduction() : Player->OrderProduction(Id);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock).Font(Font).Text(FText::FromString(Label))
+				.ColorAndOpacity(Id.IsNone() ? FLinearColor(.99f,.62f,.43f) : FLinearColor(.94f,.87f,.72f))
+			]
+		];
+	};
+	if (Catalog)
+	{
+		const auto& Data = Catalog->GetCatalog();
+		auto Title = [](const FRealmPurchaseDefinition& Item)
+		{
+			return FString::Printf(TEXT("%s　%d　%d 秒"), *Item.NameZh, Item.Cost, Item.Seconds);
+		};
+		// The base practice range offers the first skirmish roster.
+		for (int32 I = 1; I <= 9; ++I)
+		{
+			const auto& Unit = Data.GetUnits().FindChecked(FName(*FString::Printf(TEXT("FED_U%02d"), I)));
+			Add(Unit.ProducerId, Unit.Id, Title(Unit));
+		}
+		Add(TEXT("FED_B06"), TEXT("Age2"), TEXT("第二时代　900　60 秒"));
+		Add(TEXT("FED_B06"), TEXT("Age3"), TEXT("第三时代　1800　90 秒\n需建成模块工厂"));
+		for (int32 I = 1; I <= 12; ++I)
+		{
+			const auto& Tech = Data.GetTechnologies().FindChecked(FName(*FString::Printf(TEXT("FED_T%02d"), I)));
+			Add(Tech.LabId, Tech.Id, Title(Tech));
+		}
+		Add(NAME_None, NAME_None, TEXT("取消首项并退款"));
+	}
+	return SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(22, 112)
+		[
+			SNew(SBorder)
+			.Visibility_Lambda([this]()
+			{
+				const auto* Building = Selected();
+				if (Building)
+				{
+					const FName Id = Building->GetDefinitionId();
+					if (Id == TEXT("FED_B01") || Id == TEXT("FED_B02") || Id == TEXT("FED_B03")
+						|| Id == TEXT("FED_B06") || Id == TEXT("FED_B07"))
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
+			})
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(.009f,.026f,.031f,.95f))
+			.Padding(FMargin(14, 16))[List]
+		];
+}

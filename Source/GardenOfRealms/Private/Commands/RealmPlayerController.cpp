@@ -2,6 +2,7 @@
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmPlayerState.h"
@@ -12,6 +13,41 @@
 #include "Core/RealmTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputKeyEventArgs.h"
+#include "GameFramework/GameModeBase.h"
+
+ARealmBuilding* ARealmPlayerController::SelectedFacility() const
+{
+	const auto Ids = GetSelectedIds();
+	auto* Building = Ids.Num() == 1 ? Cast<ARealmBuilding>(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0])) : nullptr;
+	return Building && Building->GetOwnerSeat() == Seat ? Building : nullptr;
+}
+
+bool ARealmPlayerController::OrderProduction(FName Id)
+{
+	const auto* Facility = SelectedFacility();
+	auto* Mode = GetWorld()->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	const bool bQueued = Facility && Lines && Lines->Queue(Seat, Facility->GetEntityId(), Id);
+	GroupMessage = bQueued ? TEXT("已加入队列") : TEXT("无法排产，请检查生产设施、前置条件与数量上限");
+	return bQueued;
+}
+
+bool ARealmPlayerController::CancelProduction()
+{
+	const auto* Facility = SelectedFacility();
+	auto* Mode = GetWorld()->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (Facility && Lines)
+	{
+		const auto& Jobs = Lines->GetJobs(Facility->GetEntityId());
+		if (!Jobs.IsEmpty() && Jobs[0].Seat == Seat && Lines->Cancel(Jobs[0].Id))
+		{
+			GroupMessage = TEXT("已取消，退回已付庭晶");
+			return true;
+		}
+	}
+	return false;
+}
 
 void ARealmPlayerController::BeginPlay()
 {

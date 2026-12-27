@@ -164,3 +164,29 @@ void URealmOrderRouter::Complete(uint32 Id)
 		}
 	}
 }
+
+void URealmOrderRouter::FollowRally(uint32 Building, uint32 Unit)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Source = Registry->Find(Building);
+	const auto* Recruit = Registry->Find(Unit);
+	if (!Source || !Recruit || Source->GetOwnerSeat() != Recruit->GetOwnerSeat() || Queues.Contains(Unit))
+	{
+		return;
+	}
+	TArray<FRealmOrder> Route;
+	for (const auto& Order : GetQueue(Building))
+	{
+		if (Order.Kind == ERealmOrderKind::Rally)
+		{
+			FRealmOrder Move = Order;
+			Move.Kind = ERealmOrderKind::Move;
+			Move.UnitIds = {Unit};
+			Route.Add(MoveTemp(Move));
+		}
+	}
+	if (!Route.IsEmpty())
+	{
+		Queues.Add(Unit, MoveTemp(Route));
+	}
+}

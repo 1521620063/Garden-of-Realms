@@ -2,7 +2,9 @@
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "UI/RealmBuildPreview.h"
+#include "UI/RealmProductionBar.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Commands/RealmPlayerController.h"
@@ -187,7 +189,10 @@ ARealmPracticeMode::ARealmPracticeMode()
 {
 	static ConstructorHelpers::FClassFinder<URealmBuildPreview> Preview(TEXT("/Game/UI/WBP_BuildPreview"));
 	PreviewClass = Preview.Class;
+	static ConstructorHelpers::FClassFinder<URealmProductionBar> Bar(TEXT("/Game/UI/WBP_ProductionBar"));
+	ProductionClass = Bar.Class;
 	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
+	Production = CreateDefaultSubobject<URealmProductionComponent>(TEXT("Production"));
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	DefaultPawnClass = ARealmCameraPawn::StaticClass();
 	PlayerControllerClass = ARealmPlayerController::StaticClass();
@@ -254,6 +259,34 @@ void ARealmPracticeMode::StartPlay()
 				Part(Building, Cube, Aqua, {0,0,292}, {X,Y,.52});
 				Part(Building, Cube, Iron, {0,0,357}, {X * .5,Y * .5,.78});
 			});
+			Production->Configure(Data, Harvest);
+			Production->OnProduced.AddWeakLambda(this, [Data](ARealmUnit* Unit)
+			{
+				auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+				auto* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+				auto* Iron = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Iron.MI_Iron"));
+				auto* Tile = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Tile.MI_Tile"));
+				auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
+				auto* Gold = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Gold.MI_Gold"));
+				const auto& Spec = Data->GetCatalog().GetUnits().FindChecked(Unit->GetDefinitionId());
+				if (Spec.Armor == TEXT("步兵"))
+				{
+					Part(Unit, Cylinder, Iron, {0,0,32}, {1.35,1.35,.64});
+					Part(Unit, Cylinder, Aqua, {0,0,105}, {1.08,1.08,.9});
+					Part(Unit, Cylinder, Tile, {0,0,177}, {.94,.94,.66});
+					Part(Unit, Cube, Iron, {42,65,117}, {.28,1.55,.3});
+				}
+				else
+				{
+					Part(Unit, Cube, Iron, {0,0,55}, {2.28,2.55,1.1});
+					Part(Unit, Cube, Aqua, {0,0,125}, {2.16,2.48,.55});
+					Part(Unit, Cube, URealmHarvestComponent::CanHarvest(Spec.Id) ? Gold : Tile, {0,0,176}, {1.6,1.8,.55});
+				}
+			});
+			if (ProductionClass)
+			{
+				CreateWidget<URealmProductionBar>(Player, ProductionClass)->Open(Data, Production);
+			}
 			if (PreviewClass)
 			{
 				CreateWidget<URealmBuildPreview>(Player, PreviewClass)->Open(Data);

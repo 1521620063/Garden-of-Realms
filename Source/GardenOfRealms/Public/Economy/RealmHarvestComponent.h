@@ -49,6 +49,7 @@ public:
 	uint32 GetStation(uint8 Seat) const;
 	TArray<uint32> GetWorkers(uint8 Seat) const;
 	uint32 AddDeposit(FVector Position, int32 Amount, uint8 KnownTo);
+	void RegisterWorker(uint32 Id);
 	void RegisterStation(uint32 Id);
 	int32 Cargo(uint32 Worker) const;
 	int32 Stock(uint32 Mine) const;

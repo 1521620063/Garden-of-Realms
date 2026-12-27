@@ -21,6 +21,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<class URealmHarvestComponent> Harvest;
 
+	UPROPERTY()
+	TObjectPtr<class URealmProductionComponent> Production;
+
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 

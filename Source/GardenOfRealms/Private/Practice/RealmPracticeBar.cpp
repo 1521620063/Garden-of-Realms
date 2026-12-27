@@ -56,7 +56,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
-					.Text(FText::FromString(bBuild ? TEXT("右栏选建筑　·　左键落位　·　右键退出预览") :
+					.Text(FText::FromString(bBuild ? TEXT("右栏施工　·　点选建筑生产　·　右键设集结点") :
 						bRecon ? TEXT("侦察车向东移动　·　视野 24 米　·　探隐 8 米　·　灰框为旧影") :
 						bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
 						bBridge ? TEXT("框选后右键对岸　·　步兵走旧路　·　战车走桥面　·　S 停止") :

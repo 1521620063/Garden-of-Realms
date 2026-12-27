@@ -35,6 +35,11 @@ public:
 	FName BlueprintId;
 	UFUNCTION(BlueprintCallable, Category = Construction)
 	void ChooseBuilding(FName Id);
+	UFUNCTION(BlueprintCallable, Category = Production)
+	bool OrderProduction(FName Id);
+	UFUNCTION(BlueprintCallable, Category = Production)
+	bool CancelProduction();
+	class ARealmBuilding* SelectedFacility() const;
 	UFUNCTION(BlueprintCallable, Category = Construction)
 	bool ConfirmBuilding(FVector2D Pixel);
 	TOptional<FIntPoint> BuildCell() const;
