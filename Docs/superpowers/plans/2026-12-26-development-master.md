@@ -131,11 +131,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
 
 **接口**　`URealmCatalogAsset` 以软引用加载 `/Game/Data/DA_RealmCatalog.DA_RealmCatalog`，缺失时阻止开局。
 
-- [ ] 1. 设置测试场景。在隔离测试检出中模拟目录资产缺失并校验正式内容引用。关键断言为 `TestNotNull(TEXT("Catalog"), LoadedCatalog)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Assets.CatalogAvailable`，确认用例已注册，在实现前复现风险。多人检出只有 LFS 指针或误带本地令牌。
-- [ ] 3. 核实远端 LFS 容量并跟踪 uasset、umap、blend、fbx、psd、wav 等母版，缓存及私密配置保持本地。用编辑器创建目录资产，验证重新检出。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Assets.CatalogAvailable`，确认用例通过并核对以下结果。git lfs ls-files 可列出样板，独立工作副本成功加载，差异中无本地配置。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track game assets and verify catalog loading`。
+- [x] 1. 设置测试场景。在隔离测试检出中模拟目录资产缺失并校验正式内容引用。关键断言为 `TestNotNull(TEXT("Catalog"), LoadedCatalog)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Assets.CatalogAvailable`，确认用例已注册，在实现前复现风险。多人检出只有 LFS 指针或误带本地令牌。
+- [x] 3. 核实远端 LFS 容量并跟踪 uasset、umap、blend、fbx、psd、wav 等母版，缓存及私密配置保持本地。用编辑器创建目录资产，验证重新检出。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Assets.CatalogAvailable`，确认用例通过并核对以下结果。git lfs ls-files 可列出样板，独立工作副本成功加载，差异中无本地配置。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track game assets and verify catalog loading`。
 
 ### G05　首个可打包启动场景
 

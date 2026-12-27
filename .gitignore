@@ -15,3 +15,10 @@
 *.suo
 *.user
 *.VC.db
+
+# Local packaging and source-art backups
+/Packaged/
+/StagedBuilds/
+*.blend[0-9]*
+/Config/Default*Local.ini
+/Config/User*.ini
