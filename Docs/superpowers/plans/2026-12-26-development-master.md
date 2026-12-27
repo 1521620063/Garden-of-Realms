@@ -115,11 +115,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor build failed' }
 
 **接口**　`ERealmConfigResult FRealmMatchRules::Validate(const FRealmMatchConfig& Config)`。成功返回 Valid，失败区分人数、文明、出生、地图和版本。
 
-- [ ] 1. 设置测试场景。2–5 席各一组合法配置，另给 1 席、6 席、重复文明、重复出生及无效地图。关键断言为 `TestTrue(TEXT("Duplicate"), Result == ERealmConfigResult::DuplicateCivilization)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Match.InvalidSeatConfig`，确认用例已注册，在实现前复现风险。两名真人、真人与 AI 或存档可能带入相同文明。
-- [ ] 3. 建立大厅、开始、加载和测试共用的合法性入口。一个席位绑定一种文明和一个互异出生点，人数必须等于布局容量。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Match.InvalidSeatConfig`，确认用例通过并核对以下结果。全五席恰为五文明，所有坏输入在生成实体前失败。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate unique match seats`。
+- [x] 1. 设置测试场景。2–5 席各一组合法配置，另给 1 席、6 席、重复文明、重复出生及无效地图。关键断言为 `TestTrue(TEXT("Duplicate"), Result == ERealmConfigResult::DuplicateCivilization)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Match.InvalidSeatConfig`，确认用例已注册，在实现前复现风险。两名真人、真人与 AI 或存档可能带入相同文明。
+- [x] 3. 建立大厅、开始、加载和测试共用的合法性入口。一个席位绑定一种文明和一个互异出生点，人数必须等于布局容量。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Match.InvalidSeatConfig`，确认用例通过并核对以下结果。全五席恰为五文明，所有坏输入在生成实体前失败。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate unique match seats`。
 
 ### G04　资产跟踪与重新检出
 
