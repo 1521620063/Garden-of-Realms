@@ -140,8 +140,8 @@
 ### 美术与工具的采购顺序
 
 1. **白盒期**　使用 UE 建模模式和基础几何体。先定镜头和最大单位宽度。Unreal MCP 用于检查地图、资产和 PIE，保留可复现的 C++ 规则与自动化测试。
-2. **第一套正式模型**　建议 Blender 5.2 LTS。先做一段石拱、一个交通信号、一辆采晶车和一座模块工厂。用 Blender 自带 Python 批量处理原点、比例、命名和导出。导回 UE 核对碰撞、朝向、选中边界和远景轮廓，再复制桥跨。需要对话中实时改场景时再接社区 MCP for Blender，只在本机启用，先保存副本。
+2. **第一套正式模型**　本机 Blender 5.3.1 和交互式 Blender MCP 已验证可用。先做一段石拱、一个交通信号、一辆采晶车和一座模块工厂。用 Blender 自带 Python 批量处理原点、比例、命名和导出。导回 UE 核对碰撞、朝向、选中边界和远景轮廓，再复制桥跨。当前工具状态和正式样板范围见[美术与工具方案](superpowers/specs/2026-12-26-art-production.md)。
 3. **概念图与图标**　沿用 PixelWeave。用同一作战镜头画联邦工厂、王庭巨兽和九拱桥，比较轮廓。生产图标单独绘制，文字、玩家色、倒计时由 UMG 实时叠加。对外部服务只提供允许上传的内容，记录素材来源和使用范围。
 4. **版本管理**　在首批二进制资产入库前核实远端 Git LFS 配额并设置跟踪范围。源模型、贴图母版与 UE 运行资产分开存放。生成缓存、密钥和本地 MCP 配置不进版本库。
 
-核对依据包括本地各仓库许可、Epic《Unreal Engine End User License Agreement》§6(c)、UE 5.9《Networking Overview》和 `ANavLinkProxy` API、Blender 5.2 LTS 发布说明与 Python API，以及社区 MCP for Blender 的权限说明。
+核对依据包括本地各仓库许可、Epic《Unreal Engine End User License Agreement》§6(c)、UE 5.9《Networking Overview》和 `ANavLinkProxy` API、Blender Python API 及本机 Blender MCP 实测记录。

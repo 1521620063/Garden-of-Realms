@@ -1,0 +1,424 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1100" viewBox="0 0 1500 1100" role="img" aria-labelledby="title desc">
+<title id="title">万象之庭 · 五文明剪影研究</title>
+<desc id="desc">五个文明的采集、侦察、主战、攻城和固定核心示意。单独在浏览器中打开，可隐藏名称并打散顺序，再原位显示答案。该图只比较外轮廓。</desc>
+<defs>
+  <g id="FED_U01">
+    <path d="M13 49 65 59 108 38 119 50 151 55 166 75 154 85 139 85 137 90 97 96 64 83 45 79 12 68 7 58Z"/>
+    <path fill-rule="evenodd" d="M13 39 43 13 104 24 116 57 76 72 11 59ZM28 38 74 48 96 31 46 23Z"/>
+    <path d="M95 51 116 39 138 44 153 65 124 66ZM150 76 166 68 177 66 175 85 164 80 154 86Z"/>
+    <circle cx="38" cy="75" r="16"/><circle cx="82" cy="91" r="17"/><circle cx="128" cy="92" r="15"/>
+  </g>
+  <g id="FED_U02">
+    <path d="M19 61 46 41 71 42 102 35 132 48 144 64 159 72 154 82 139 85 115 92 90 90 64 75 25 74Z"/>
+    <path d="M62 46 73 30 104 30 119 44 100 55ZM107 46 154 42 155 48 116 54Z"/>
+    <path d="M41 52 39 18 44 17 48 53ZM27 16 53 10 64 16 55 24 32 26ZM39 58 24 30 28 28 47 58Z"/>
+    <circle cx="47" cy="74" r="16"/><circle cx="100" cy="91" r="17"/><circle cx="136" cy="78" r="15"/>
+  </g>
+  <g id="FED_U06">
+    <path d="M12 40 76 22 117 32 126 45 149 57 156 77 150 89 78 107 26 90 16 73 8 70Z"/>
+    <path d="M30 49 58 18 93 17 114 31 98 54 54 60ZM86 23 169 8 171 15 89 32ZM92 37 177 22 179 29 94 46Z"/>
+    <path d="M49 79 118 58 158 65 164 77 155 90 83 107 55 98Z"/>
+  </g>
+  <g id="FED_U08">
+    <path d="M37 51 86 39 132 62 136 80 92 95 40 80 27 68ZM45 49 55 26 90 27 116 42 106 70 52 69Z"/>
+    <path d="M85 32 160 5 166 19 93 45ZM143 8 168 0 176 20 151 27Z"/>
+    <path d="M42 54 14 38M41 73 16 92M91 87 77 109M125 73 158 95" fill="none" stroke="currentColor" stroke-width="9"/>
+    <path d="M5 30H25V41H5ZM5 88H26V99H5ZM66 103H87V115H66ZM148 92H170V103H148Z"/>
+  </g>
+  <g id="FED_B01">
+    <path d="M10 45 29 26H48V91L39 102H16L10 92ZM132 26H151L170 45V92L164 102H141L132 91Z"/>
+    <path d="M31 37 64 18H116L149 37V60H31ZM58 55H122V77H58ZM102 25V3H108V26ZM113 23V8H117V23Z"/>
+    <path d="M74 70 61 114H71L85 70ZM95 70 109 114H119L106 70Z"/>
+  </g>
+  <g id="ARC_U01">
+    <path fill-rule="evenodd" d="M11 47A79 33 0 1 0 169 47A79 33 0 1 0 11 47M23 47A67 24 0 1 1 157 47A67 24 0 1 1 23 47"/>
+    <path d="M58 36 89 6 114 23 122 42 108 66 73 70ZM46 46 69 58 110 52 136 39 120 93 93 110 60 94ZM24 63 47 75 62 99 34 88ZM157 61 137 74 121 100 147 88Z"/>
+  </g>
+  <g id="ARC_U02">
+    <path d="M60 68Q27 74 14 44Q6 24 30 19Q48 16 57 35L43 38Q35 23 25 36Q18 58 67 55L91 53 107 43 103 12 119 22 126 40 149 11 153 40 149 56 164 64 155 70 135 73 128 82 104 80 72 85Z"/>
+    <path d="M65 60 51 77 24 73 27 82 56 94 84 77ZM83 62 65 87 51 103 72 103 98 79ZM119 70 131 94 150 95 146 85 139 86 135 65ZM113 72 101 100 125 107 125 99 116 97 128 68Z"/>
+  </g>
+  <g id="ARC_U06">
+    <path d="M76 10 96 4 110 13 110 30 98 40 79 31ZM51 46 70 34 77 38 93 46 112 30 126 45 111 78 75 82 64 73Z"/>
+    <path d="M18 30 34 14 53 14 66 30 49 45 22 45ZM113 23 132 9 153 18 160 32 147 42 126 39ZM17 50 48 50 42 62 23 62ZM135 48 161 37 166 61 146 65Z"/>
+    <path d="M9 68 34 60 55 68 51 94 28 101 11 91ZM140 58 168 49 176 73 154 85 136 76ZM60 77 82 83 78 99 91 108 87 114 47 112 46 98ZM94 82 116 73 130 92 148 95 150 106 111 108Z"/>
+  </g>
+  <g id="ARC_U08">
+    <path d="M19 80 50 68 133 68 164 81 143 94 90 101 34 93ZM45 99 92 105 138 99 116 112 62 112Z"/>
+    <path d="M56 81 72 60 57 50 49 25 60 30 68 43 87 53 108 48 118 34 122 21 132 32 123 50 106 60 127 83Z"/>
+    <circle cx="91" cy="43" r="10"/>
+    <path d="M80 23Q70 15 82 3L87 12 97 1 101 9 106 7Q109 20 99 24L90 27Z"/>
+    <path d="M32 78 23 61 50 67 63 80ZM118 81 139 62 157 58 147 78Z"/>
+  </g>
+  <g id="ARC_B01">
+    <ellipse cx="90" cy="52" rx="92" ry="20" transform="rotate(-28 90 52)" stroke="currentColor" stroke-width="6" fill="none"/>
+    <path d="M8 84 25 74 22 58 30 37 38 58V70L46 60Q49 25 84 18L89 2 95 18Q129 25 134 60L142 68V50L149 30 158 50V74L172 83 158 95 100 100 81 100 26 94ZM68 104H112L119 109H61ZM55 112H125L130 116H50Z"/>
+  </g>
+  <g id="TAI_U01">
+    <path d="M41 18 93 10 101 17 103 29 85 41 77 75 43 68 34 25ZM82 56 103 42 124 55 113 79 76 77Z"/>
+    <path d="M102 29 119 19 136 26 131 44 113 49 102 40ZM99 29 110 14 124 13 139 24Z"/>
+    <path d="M61 64 45 83 53 103 70 108 71 101 62 98 60 85 77 73ZM88 70 100 88 97 108 124 108 120 102 111 99 116 83 108 66Z"/>
+    <path d="M119 56 131 74 152 65M106 48 133 55 147 41" stroke="currentColor" stroke-width="8" fill="none"/>
+    <circle cx="131" cy="74" r="7"/><circle cx="133" cy="55" r="7"/><circle cx="107" cy="86" r="10"/>
+  </g>
+  <g id="TAI_U02">
+    <path d="M97 20Q99 13 113 18L124 28 120 40 111 46 94 38Z"/>
+    <circle cx="93" cy="12" r="8"/>
+    <path d="M93 18Q66 6 42 27Q77 16 84 27L97 27ZM99 41 82 30 44 43 19 36Q27 53 57 55L40 67 76 63 68 75 99 80 116 60 110 43Z"/>
+    <path d="M103 46 118 41 135 33 124 26 130 19 151 34 125 54 109 58ZM89 73 99 85 81 105 99 110 112 86 102 69ZM73 66 54 81 21 77 17 89 61 94 91 78Z"/>
+  </g>
+  <g id="TAI_U06">
+    <path d="M86 26 83 10 94 9 98 17 108 19 111 32 101 45 84 37ZM77 40 93 40 109 43 126 39 143 62 117 61 122 82 141 99 92 89 58 101 30 94 68 72 70 64 45 70 55 42Z"/>
+    <path d="M87 63 15 62 4 55 22 53ZM77 59 22 40 9 25 28 28ZM79 54 46 22 40 3 54 13ZM83 48 67 19 65 0 76 14ZM105 57 126 14 138 3 136 19ZM118 61 148 31 166 22 157 39Z"/>
+    <path d="M80 80 66 102 49 110H78L96 87 108 105 123 112 138 111 114 85ZM82 67 133 66 164 60 177 64 159 69 115 78Z"/>
+  </g>
+  <g id="TAI_U08">
+    <path d="M24 65 67 41 112 64 104 93 66 104 24 87ZM14 56 61 29 107 48 70 72Z"/>
+    <path d="M70 65 111 12 131 1 124 18 94 63 142 17 160 9 153 24 101 69 154 38 178 35 164 49 94 84Z"/>
+    <path d="M39 55 32 25 51 40 61 64 76 71 90 80 126 86 108 97 60 94Z"/>
+    <circle cx="42" cy="90" r="16"/><circle cx="87" cy="96" r="18"/>
+  </g>
+  <g id="TAI_B01">
+    <path d="M13 24Q36 30 62 9L58 4 68 7H112L124 4 118 10Q146 30 167 24L151 38H29ZM3 69Q30 79 61 58H119Q150 79 177 69L157 84H23Z"/>
+    <path d="M28 36H55V84H28ZM125 36H152V84H125ZM34 78H60V98H34ZM120 78H146V98H120Z"/>
+    <path d="M18 88 51 92 76 92 64 110 36 103ZM162 88 129 92 104 92 116 110 144 103Z"/>
+  </g>
+  <g id="EMR_U01">
+    <path d="M32 51 63 32 106 33 123 53 134 31 131 10 143 23 151 17 152 32 168 44 165 54 148 53 137 74 115 80 74 74 34 81 32 64Q21 78 21 95L10 90Q12 66 32 51Z"/>
+    <path d="M33 70 51 70 48 105H60L58 112H36ZM56 74 72 78 69 99 80 106H63ZM106 76 126 70 114 106H124L121 113H103ZM124 60 138 66 140 96 152 102H132Z"/>
+    <path d="M42 30 65 24 98 31 103 59 92 92 57 94 47 79ZM88 33 92 15 116 11 130 26 121 54 104 57ZM33 38 39 24 54 23 60 44Z"/>
+  </g>
+  <g id="EMR_U02">
+    <path d="M80 32Q57 20 55 3Q82 8 88 31L77 5Q97 10 94 32L103 40 111 30 106 50 99 58 115 63 124 53 129 61 121 73 101 72 95 83 65 83 73 65 42 78 55 62 30 66 62 48 82 48 73 39 64 26Z"/>
+    <path d="M85 76 100 83 91 106 105 112H77L85 91 71 88 51 105 22 94 24 85 47 91 60 78Z"/>
+    <path d="M114 26Q162 54 119 98M114 26 119 98" stroke="currentColor" stroke-width="4" fill="none"/>
+    <path d="M114 60 152 62 151 65 116 65Z"/>
+  </g>
+  <g id="EMR_U06">
+    <path d="M19 52Q11 41 26 40L44 28 70 28Q94 3 125 18L135 32 147 32 154 41 159 52 175 59 169 70 151 74 130 70 140 90 150 94 159 104 143 106 128 98 115 105 90 82 69 80 65 90 84 100 81 105 50 100 44 90 43 100 61 104 60 112 22 111 20 100 26 84 20 79 17 80 18 69 12 72Z"/>
+    <circle cx="133" cy="32" r="10"/><circle cx="153" cy="36" r="8"/>
+    <path d="M89 70 118 60 119 88 127 97 141 103 145 112 111 112 91 99 79 92Z"/>
+  </g>
+  <g id="EMR_U08">
+    <path d="M24 68 55 50 120 56 132 44 136 54 151 57 162 75 157 82 141 80 128 94 118 88 117 102 133 112 105 112 94 87 76 89 83 101 92 105 71 107 51 87 42 103 54 111 23 111 26 89 19 84 15 90 17 70Z"/>
+    <path d="M40 49 60 39 105 41 122 59 44 64ZM57 56 83 18 105 51H96L83 32 71 55ZM49 12 59 5 119 46 114 54Z"/>
+    <path d="M56 12 18 22 47 33 58 15M115 47 144 30" fill="none" stroke="currentColor" stroke-width="4"/>
+    <path d="M10 21 49 29 40 45 16 41ZM132 30 153 22 165 20 166 30 148 44Z"/>
+  </g>
+  <g id="EMR_B01">
+    <path d="M30 69Q8 68 12 40Q14 22 36 23Q44 9 60 17Q76 -3 101 13Q134 2 139 27Q164 16 165 40Q189 66 145 70Q117 60 106 69L116 86 165 105 126 99 136 112 99 102 77 103 45 114 53 100 16 105 61 82 71 66Q62 54 30 69Z"/>
+    <path d="M13 76 41 81 63 70 61 83 121 83 134 74 165 82 149 93 33 92Z"/>
+  </g>
+  <g id="NGT_U01">
+    <path d="M14 39 29 23 47 23 67 30 116 39 149 51 167 79 134 89 54 78 26 67ZM23 30 22 9 38 28ZM143 53 150 23 155 60Z"/>
+    <path d="M133 71 175 65 177 75 143 84ZM45 61 85 72 128 78 121 95 63 87Z"/>
+    <circle cx="44" cy="79" r="20"/><circle cx="122" cy="91" r="22"/>
+  </g>
+  <g id="NGT_U02">
+    <path d="M59 45Q57 27 79 13L112 5 104 15 119 36 112 51 94 59 92 76 98 90 81 84Q86 103 61 107L53 99 68 97Q28 102 20 118L24 96 6 101 38 81 27 80 47 58 34 58Z"/>
+    <path d="M84 45 113 48 128 35 142 36 138 44 126 43 118 67 96 64ZM131 40H136V60H131ZM116 64 132 50 150 64 144 89 122 89Z"/>
+    <path d="M101 75 108 83 101 94 102 84ZM46 106 41 115 61 110Z"/>
+  </g>
+  <g id="NGT_U06">
+    <path d="M35 61 48 47 78 51 92 55 118 48 131 24 136 36 143 22 148 42 166 51 164 63 154 68 140 59 133 78 121 90 105 85 51 81 41 96 30 89 23 72 13 100 4 94 12 63Z"/>
+    <path d="M35 79 48 81 38 98 33 111 18 109 22 100ZM48 76 62 76 68 99 80 108 60 108 40 93ZM106 79 122 80 119 105 129 113H109L103 92ZM119 70 135 80 148 94 158 100 137 101 113 90Z"/>
+    <path d="M59 47 67 27 80 24 79 10 94 4 101 16 97 27 114 35 109 57 70 63 30 29 51 33 45 22 67 34Z"/>
+    <path d="M55 55 77 39 106 53 110 73 83 110 55 80ZM87 45 156 16 177 14 159 23 88 54Z"/>
+  </g>
+  <g id="NGT_U08">
+    <circle cx="49" cy="86" r="23"/><circle cx="135" cy="95" r="18"/>
+    <path d="M23 59 39 42 114 59 149 73 155 91 73 97 32 70ZM71 60 80 29 94 34 107 72 96 69 86 45 81 62Z"/>
+    <path d="M33 39 127 3 130 14 40 50ZM102 14 146 4 162 21 150 35 115 30Z"/>
+    <path d="M18 37 20 29 33 28 35 35Q51 38 47 55L45 65H11Q8 41 18 37ZM56 38 55 28H70V36L77 47V60H51V43Z"/>
+    <path d="M126 29 148 77M36 43 9 63" stroke="currentColor" stroke-width="4"/>
+  </g>
+  <g id="NGT_B01">
+    <path fill-rule="evenodd" d="M9 101 22 74 22 59 36 26 51 55 49 84 58 79 59 50 72 25 74 39 90 1 109 42 117 27 124 53 123 80 132 80 131 52 144 25 160 61 160 82 174 101 153 106 20 106ZM81 109V87L91 72 101 87V109Z"/>
+    <path d="M16 85 12 64 26 78ZM154 87 171 64 164 90ZM60 108H121L130 115H52Z"/>
+  </g>
+</defs>
+<style>
+text{font-family:"Microsoft YaHei","PingFang SC",sans-serif;fill:#213c43;font-size:20px}
+.head{font-size:35px;font-weight:bold;letter-spacing:2px}
+.eyebrow{font:bold 15px Consolas,monospace;letter-spacing:2px;fill:#9c542d}
+.code,.serial{fill:#92603f;font:17px Consolas,monospace;letter-spacing:2px}
+.role{font-size:19px;font-weight:bold}
+.note{font-size:17px;fill:#516468}
+.label{font-size:25px;font-weight:bold}
+.grid{fill:currentColor;text-anchor:middle}
+.answer{font-size:18px}
+.switch rect{fill:none;stroke:#607579;stroke-width:1.5}
+.switch text{font-size:18px;text-anchor:middle}
+#byFaction rect,#blind:target ~ .switch #hide rect,#answers:target ~ .switch #show rect{fill:#173842;stroke:#173842}
+#byFaction text,#blind:target ~ .switch #hide text,#answers:target ~ .switch #show text{fill:#fcf6eb}
+#blind:target ~ .switch #byFaction rect,#answers:target ~ .switch #byFaction rect{fill:none;stroke:#607579}
+#blind:target ~ .switch #byFaction text,#answers:target ~ .switch #byFaction text{fill:#213c43}
+.switch a:hover rect,.switch a:focus rect{stroke:#c47544!important;stroke-width:3px}
+.mixed,#blind:target ~ .sorted,#answers:target ~ .sorted,#blind:target ~ .mixed .answer{display:none}
+#blind:target ~ .mixed,#answers:target ~ .mixed{display:inline}
+</style>
+<rect id="sorted" width="1500" height="1100" fill="#f4f1e9"/>
+<rect id="blind" width="1" height="1" fill="none"/>
+<rect id="answers" width="1" height="1" fill="none"/>
+<text x="42" y="34" class="eyebrow">GARDEN OF REALMS   /   FIELD NOTES     02</text>
+<text x="40" y="83" class="head">万象之庭　五文明剪影研究</text>
+<g class="switch" transform="translate(1036 34)">
+  <a id="byFaction" href="#sorted"><rect width="128" height="48" rx="7"/><text x="64" y="31">按阵营排列</text></a>
+  <a id="hide" href="#blind" transform="translate(147 0)"><rect width="128" height="48" rx="7"/><text x="64" y="31">隐藏名称</text></a>
+  <a id="show" href="#answers" transform="translate(294 0)"><rect width="128" height="48" rx="7"/><text x="64" y="31">显示答案</text></a>
+</g>
+<path d="M40 113H1460M40 173H1460M40 1053H1460" stroke="#768989"/>
+<path d="M40 349H1460M40 525H1460M40 701H1460M40 877H1460M213 173V1053M463 173V1053M713 173V1053M963 173V1053M1213 173V1053" stroke="#c5cfca"/>
+<g class="sorted" color="#152f38">
+  <text x="44" y="151" class="note">文明与职能</text>
+  <text x="338" y="151" class="role" text-anchor="middle">U01　采集</text>
+  <text x="588" y="151" class="role" text-anchor="middle">U02　侦察</text>
+  <text x="838" y="151" class="role" text-anchor="middle">U06　主战</text>
+  <text x="1088" y="151" class="role" text-anchor="middle">U08　攻城</text>
+  <text x="1338" y="151" class="role" text-anchor="middle">B01　固定核心</text>
+  <text x="45" y="250" class="code">FED</text><text x="43" y="286" class="label">曙光联邦</text>
+  <text x="45" y="426" class="code">ARC</text><text x="43" y="462" class="label">奥术议会</text>
+  <text x="45" y="602" class="code">TAI</text><text x="43" y="638" class="label">太虚仙盟</text>
+  <text x="45" y="778" class="code">EMR</text><text x="43" y="814" class="label">翡翠王庭</text>
+  <text x="45" y="954" class="code">NGT</text><text x="43" y="990" class="label">永夜帝国</text>
+  <g class="grid">
+  <g transform="translate(338 193)">
+    <use href="#FED_U01" transform="translate(-90 0)"/>
+    <text y="147">采晶车</text>
+  </g>
+  <g transform="translate(588 193)">
+    <use href="#FED_U02" transform="translate(-90 0)"/>
+    <text y="147">侦察车</text>
+  </g>
+  <g transform="translate(838 193)">
+    <use href="#FED_U06" transform="translate(-90 0)"/>
+    <text y="147">磁轨战车</text>
+  </g>
+  <g transform="translate(1088 193)">
+    <use href="#FED_U08" transform="translate(-90 0)"/>
+    <text y="147">攻城炮车</text>
+  </g>
+  <g transform="translate(1338 193)">
+    <use href="#FED_B01" transform="translate(-90 0)"/>
+    <text y="147">联邦指挥站</text>
+  </g>
+  <g transform="translate(338 369)">
+    <use href="#ARC_U01" transform="translate(-90 0)"/>
+    <text y="147">浮游采晶仪</text>
+  </g>
+  <g transform="translate(588 369)">
+    <use href="#ARC_U02" transform="translate(-90 0)"/>
+    <text y="147">星辉使魔</text>
+  </g>
+  <g transform="translate(838 369)">
+    <use href="#ARC_U06" transform="translate(-90 0)"/>
+    <text y="147">符文魔像</text>
+  </g>
+  <g transform="translate(1088 369)">
+    <use href="#ARC_U08" transform="translate(-90 0)"/>
+    <text y="147">陨火法师</text>
+  </g>
+  <g transform="translate(1338 369)">
+    <use href="#ARC_B01" transform="translate(-90 0)"/>
+    <text y="147">律典圣殿</text>
+  </g>
+  <g transform="translate(338 545)">
+    <use href="#TAI_U01" transform="translate(-90 0)"/>
+    <text y="147">采灵傀儡</text>
+  </g>
+  <g transform="translate(588 545)">
+    <use href="#TAI_U02" transform="translate(-90 0)"/>
+    <text y="147">御风弟子</text>
+  </g>
+  <g transform="translate(838 545)">
+    <use href="#TAI_U06" transform="translate(-90 0)"/>
+    <text y="147">金丹剑修</text>
+  </g>
+  <g transform="translate(1088 545)">
+    <use href="#TAI_U08" transform="translate(-90 0)"/>
+    <text y="147">玄天剑炮</text>
+  </g>
+  <g transform="translate(1338 545)">
+    <use href="#TAI_B01" transform="translate(-90 0)"/>
+    <text y="147">太虚山门</text>
+  </g>
+  <g transform="translate(338 721)">
+    <use href="#EMR_U01" transform="translate(-90 0)"/>
+    <text y="147">运晶驮队</text>
+  </g>
+  <g transform="translate(588 721)">
+    <use href="#EMR_U02" transform="translate(-90 0)"/>
+    <text y="147">精灵斥候</text>
+  </g>
+  <g transform="translate(838 721)">
+    <use href="#EMR_U06" transform="translate(-90 0)"/>
+    <text y="147">铁甲巨熊</text>
+  </g>
+  <g transform="translate(1088 721)">
+    <use href="#EMR_U08" transform="translate(-90 0)"/>
+    <text y="147">巨木投石兽</text>
+  </g>
+  <g transform="translate(1338 721)">
+    <use href="#EMR_B01" transform="translate(-90 0)"/>
+    <text y="147">古树议厅</text>
+  </g>
+  <g transform="translate(338 897)">
+    <use href="#NGT_U01" transform="translate(-90 0)"/>
+    <text y="147">引魂矿车</text>
+  </g>
+  <g transform="translate(588 897)">
+    <use href="#NGT_U02" transform="translate(-90 0)"/>
+    <text y="147">幽魂斥候</text>
+  </g>
+  <g transform="translate(838 897)">
+    <use href="#NGT_U06" transform="translate(-90 0)"/>
+    <text y="147">黑甲骑士</text>
+  </g>
+  <g transform="translate(1088 897)">
+    <use href="#NGT_U08" transform="translate(-90 0)"/>
+    <text y="147">腐蚀投石车</text>
+  </g>
+  <g transform="translate(1338 897)">
+    <use href="#NGT_B01" transform="translate(-90 0)"/>
+    <text y="147">永夜皇庭</text>
+  </g>
+  </g>
+</g>
+<g class="mixed" color="#152f38">
+  <text x="42" y="151" class="role">先辨职能，再辨文明。记下编号，点“显示答案”在原位核对。</text>
+  <text x="46" y="260" class="code">01 / 05</text><text x="44" y="292" class="note">第 1 至 5 项</text>
+  <text x="46" y="436" class="code">02 / 05</text><text x="44" y="468" class="note">第 6 至 10 项</text>
+  <text x="46" y="612" class="code">03 / 05</text><text x="44" y="644" class="note">第 11 至 15 项</text>
+  <text x="46" y="788" class="code">04 / 05</text><text x="44" y="820" class="note">第 16 至 20 项</text>
+  <text x="46" y="964" class="code">05 / 05</text><text x="44" y="996" class="note">第 21 至 25 项</text>
+  <g class="grid">
+  <g transform="translate(338 193)">
+    <use href="#EMR_U08" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">01</text>
+    <text y="147" class="answer">翡翠王庭 · 巨木投石兽</text>
+  </g>
+  <g transform="translate(588 193)">
+    <use href="#ARC_U02" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">02</text>
+    <text y="147" class="answer">奥术议会 · 星辉使魔</text>
+  </g>
+  <g transform="translate(838 193)">
+    <use href="#TAI_B01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">03</text>
+    <text y="147" class="answer">太虚仙盟 · 太虚山门</text>
+  </g>
+  <g transform="translate(1088 193)">
+    <use href="#NGT_U06" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">04</text>
+    <text y="147" class="answer">永夜帝国 · 黑甲骑士</text>
+  </g>
+  <g transform="translate(1338 193)">
+    <use href="#TAI_U01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">05</text>
+    <text y="147" class="answer">太虚仙盟 · 采灵傀儡</text>
+  </g>
+  <g transform="translate(338 369)">
+    <use href="#ARC_U06" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">06</text>
+    <text y="147" class="answer">奥术议会 · 符文魔像</text>
+  </g>
+  <g transform="translate(588 369)">
+    <use href="#FED_U08" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">07</text>
+    <text y="147" class="answer">曙光联邦 · 攻城炮车</text>
+  </g>
+  <g transform="translate(838 369)">
+    <use href="#NGT_B01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">08</text>
+    <text y="147" class="answer">永夜帝国 · 永夜皇庭</text>
+  </g>
+  <g transform="translate(1088 369)">
+    <use href="#EMR_U01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">09</text>
+    <text y="147" class="answer">翡翠王庭 · 运晶驮队</text>
+  </g>
+  <g transform="translate(1338 369)">
+    <use href="#TAI_U06" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">10</text>
+    <text y="147" class="answer">太虚仙盟 · 金丹剑修</text>
+  </g>
+  <g transform="translate(338 545)">
+    <use href="#FED_U02" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">11</text>
+    <text y="147" class="answer">曙光联邦 · 侦察车</text>
+  </g>
+  <g transform="translate(588 545)">
+    <use href="#EMR_B01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">12</text>
+    <text y="147" class="answer">翡翠王庭 · 古树议厅</text>
+  </g>
+  <g transform="translate(838 545)">
+    <use href="#EMR_U02" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">13</text>
+    <text y="147" class="answer">翡翠王庭 · 精灵斥候</text>
+  </g>
+  <g transform="translate(1088 545)">
+    <use href="#ARC_U01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">14</text>
+    <text y="147" class="answer">奥术议会 · 浮游采晶仪</text>
+  </g>
+  <g transform="translate(1338 545)">
+    <use href="#NGT_U08" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">15</text>
+    <text y="147" class="answer">永夜帝国 · 腐蚀投石车</text>
+  </g>
+  <g transform="translate(338 721)">
+    <use href="#EMR_U06" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">16</text>
+    <text y="147" class="answer">翡翠王庭 · 铁甲巨熊</text>
+  </g>
+  <g transform="translate(588 721)">
+    <use href="#NGT_U02" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">17</text>
+    <text y="147" class="answer">永夜帝国 · 幽魂斥候</text>
+  </g>
+  <g transform="translate(838 721)">
+    <use href="#TAI_U08" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">18</text>
+    <text y="147" class="answer">太虚仙盟 · 玄天剑炮</text>
+  </g>
+  <g transform="translate(1088 721)">
+    <use href="#ARC_B01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">19</text>
+    <text y="147" class="answer">奥术议会 · 律典圣殿</text>
+  </g>
+  <g transform="translate(1338 721)">
+    <use href="#FED_U01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">20</text>
+    <text y="147" class="answer">曙光联邦 · 采晶车</text>
+  </g>
+  <g transform="translate(338 897)">
+    <use href="#FED_U06" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">21</text>
+    <text y="147" class="answer">曙光联邦 · 磁轨战车</text>
+  </g>
+  <g transform="translate(588 897)">
+    <use href="#ARC_U08" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">22</text>
+    <text y="147" class="answer">奥术议会 · 陨火法师</text>
+  </g>
+  <g transform="translate(838 897)">
+    <use href="#NGT_U01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">23</text>
+    <text y="147" class="answer">永夜帝国 · 引魂矿车</text>
+  </g>
+  <g transform="translate(1088 897)">
+    <use href="#TAI_U02" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">24</text>
+    <text y="147" class="answer">太虚仙盟 · 御风弟子</text>
+  </g>
+  <g transform="translate(1338 897)">
+    <use href="#FED_B01" transform="translate(-90 0)"/>
+    <text x="-103" y="13" class="serial">25</text>
+    <text y="147" class="answer">曙光联邦 · 联邦指挥站</text>
+  </g>
+  </g>
+</g>
+<text x="42" y="1085" class="note">25 幅原创轮廓草图　/　为便于比较，形体按版面单独缩放。真实尺寸与斜俯视识别留待 UE 样板验证。</text>
+<text x="1460" y="1085" class="note" text-anchor="end">用浏览器单独打开，可切换视图</text>
+</svg>

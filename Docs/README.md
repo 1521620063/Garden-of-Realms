@@ -1,6 +1,6 @@
 # 《万象之庭》游戏设定与开发计划
 
-**策划基线 V1.0 · 2026 年 12 月 26 日 · [P0 工程](Verification/P0.md) · [P1 操作](Verification/P1.md) · [P2 白鹭湾首局](Verification/P2.md) · [M06 样板](Verification/M06.md) · 2026 年 12 月 27 日**
+**策划基线 V1.0 · 2026 年 12 月 26 日 · [P0 工程](Verification/P0.md) · [P1 操作](Verification/P1.md) · [P2 白鹭湾首局](Verification/P2.md) · [P3 局域网验证](Verification/P3.md) · [M06 样板](Verification/M06.md) · 2026 年 12 月 27 日**
 
 [先读游戏设定](superpowers/specs/2026-12-26-game-design.md)　·　[查看开发总计划](superpowers/plans/2026-12-26-development-master.md)　·　[查看正式发布标准](superpowers/plans/2026-12-26-testing-release.md)
 
@@ -25,7 +25,13 @@
 | [兵种、建筑与科技](superpowers/specs/2026-12-26-units-buildings.md) | 全部名录、依赖、计费方式和伤害矩阵 |
 | [战场与界潮](superpowers/specs/2026-12-26-maps.md) | 五图地标、20 套布局、潮期、路线与公平性阈值 |
 | [技术架构](superpowers/specs/2026-12-26-technical-architecture.md) | C++ 接口、联机、迷雾、存档、独立实现与参考工程 |
-| [美术与工具](superpowers/specs/2026-12-26-art-production.md) | 镜头、Blender、Unreal MCP、生图工具、样板、动画、声音与 UI |
+| [五文明美术设定](superpowers/specs/2026-12-27-faction-art-direction.md) | 五个故乡的建筑、军队、徽记与关键画面，参考作品的用法、能量色、界面主题和 60 座建筑的识别特征 |
+| [美术风格与工具](superpowers/specs/2026-12-26-art-production.md) | 五文明造型与配色、五图光照和环境、镜头、界面、样板与 Blender 工具验证 |
+| [动作、特效与战斗声音](superpowers/specs/2026-12-26-animation-vfx.md) | 兵种步态、施工与损毁、技能分镜、音效、镜头反馈及五方混战验收 |
+
+**看设计图**　[五座核心与玩家配色](Art/RealmStyleGuide.svg)　·　[五枚徽记与主战部队](Art/FactionFieldGuide.svg)　·　[25 个剪影对照](Art/SilhouetteStudy.svg)　·　[五种终极能力分镜](Art/UltimateStoryboards.svg)
+
+用浏览器单独打开剪影图，点“隐藏名称”打散顺序，再点“显示答案”原位对照。四张图均为造型与表现草图，实际可读性在 UE 样板阶段验证。
 
 ## 查开发任务
 
@@ -49,9 +55,11 @@
 | [Buildings.csv](Data/Buildings.csv) | 60 | 5 个固定核心与 55 种可施工建筑的条件、占地及功能 |
 | [Technologies.csv](Data/Technologies.csv) | 60 | 每方 4 条研究线，每条 3 阶，含前置、费用和效果 |
 | [Abilities.csv](Data/Abilities.csv) | 86 | 75 条单位能力、5 套文明机制、5 个终极能力与 1 个联邦工厂指令 |
+| [AnimationBriefs.csv](Data/AnimationBriefs.csv) | 135 | 每个单位与建筑的待机、移动或施工、工作、受击和退场、挂点与远景特征 |
+| [EffectBriefs.csv](Data/EffectBriefs.csv) | 86 | 每项能力的预警、启动、生效、收尾、视野限制、低画质提示和音效 |
 | [TestMatrix.csv](Data/TestMatrix.csv) | 1,600 | 五图所有合法席位排列，共 130 组地图与文明组合。其中 375 行安排 1,550 局平衡测试 |
 
-**阅读边界**　价格、伤害、时长、研究效果、性能目标和 670–1,220 人日估算都是首轮建议。第一局完成后按实测校准。上述 CSV 可用 Excel 以 UTF-8 打开。测试矩阵记录计划，尚无任何实战结果。
+**阅读边界**　价格、伤害、时长、研究效果、性能目标和 670–1,220 人日估算都是首轮建议。按实测结果逐步校准。上述 CSV 可用 Excel 以 UTF-8 打开。测试矩阵列出待测组合，实际结果另存于[验收记录](Verification/)。
 
 ## 与已有资料的关系
 

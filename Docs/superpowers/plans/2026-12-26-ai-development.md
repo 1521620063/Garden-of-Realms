@@ -100,8 +100,8 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 - [ ] 1. 设置测试场景。单机 1+4、LAN 五席、混选、无电、缺晶、出口受阻和无有效存档。关键断言为 `TestTrue(TEXT("Menus"), SelectableMaps == 5 && StoryGates == 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例已注册，在实现前复现风险。不同分辨率看不全按钮，文明锁定原因、停产原因或下一潮期无法辨识。
-- [ ] 3. 加入 UMG、Slate 和 SlateCore。实现主菜单、地图预览、人数、文明、难度、右侧六类生产与科技栏、顶部资源及潮期、左下地图和底部命令。百科按原稿整理八章与五文明。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例通过并核对以下结果。全流程简体中文，所有地图无需故事解锁，空选择、混选、停产与已占用文明有明确反馈。
+- [ ] 3. 加入 UMG、Slate 和 SlateCore。实现主菜单、地图预览、人数、文明、难度、右侧六类生产与科技栏、顶部资源及潮期、左下地图和底部命令。用一套布局接入[五种文明主题](../specs/2026-12-27-faction-art-direction.md#能量与界面)，百科按原稿整理八章与五文明。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例通过并核对以下结果。全流程简体中文，所有地图无需故事解锁，空选择、混选、停产与已占用文明有明确反馈。交换文明前后对比五席，徽记和主题跟随文明，席位编号、形状、颜色、布局与快捷键保持不变。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add Chinese match flow and battle interface`。
 
 ### A05　本地选项与输入焦点
@@ -116,7 +116,7 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 - [ ] 1. 设置测试场景。冲突按键、分辨率切换、静音、镜头速度、失焦、恢复默认和重启。关键断言为 `TestTrue(TEXT("Options"), bConflictReported && bRestored && bPersisted)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Settings.PersistLocalOptions`，确认用例已注册，在实现前复现风险。修改快捷键后无法退出菜单，切出窗口仍在移动镜头。
-- [ ] 3. 保存图像、音频、边缘滚动、镜头速度、提示和改键。冲突可取消，保留退出路径。失焦暂停本地镜头输入，联机菜单不暂停服务器。
+- [ ] 3. 保存图像、分组音量、色觉辅助、减弱闪光、减少动态效果、边缘滚动、镜头速度、提示和改键。按[声音、镜头与界面](../specs/2026-12-26-animation-vfx.md#声音镜头与界面)显示等价静态提示。冲突可取消，保留退出路径。失焦暂停本地镜头输入，联机菜单不暂停服务器。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Settings.PersistLocalOptions`，确认用例通过并核对以下结果。单机暂停后冷却与 AI 同停，联机另一端正常运动，重启后选项未丢失。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Persist input and presentation settings`。
 

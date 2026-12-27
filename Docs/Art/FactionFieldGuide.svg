@@ -1,0 +1,330 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1084" viewBox="0 0 1600 1084" role="img" aria-labelledby="title desc">
+<title id="title">万象之庭 · 五文明主战部队与徽记</title>
+<desc id="desc">每行左起为文明徽记、主战单位、穿甲攻击和专属能力。双轨战车蓄能，符文魔像触发减伤，金丹剑修得到护盾，铁甲巨熊使友军减伤，黑甲骑士得到护盾。所有图为造型草图。</desc>
+<defs>
+  <linearGradient id="bg" x2=".7" y2="1"><stop stop-color="#192f3a"/><stop offset="1" stop-color="#0d1823"/></linearGradient>
+  <linearGradient id="titanium" x2=".2" y2="1"><stop stop-color="#f7f8f3"/><stop offset=".65" stop-color="#b9cdd3"/><stop offset="1" stop-color="#617588"/></linearGradient>
+  <linearGradient id="gold" x2=".35" y2="1"><stop stop-color="#ffe9a7"/><stop offset=".6" stop-color="#ce9b52"/><stop offset="1" stop-color="#87573e"/></linearGradient>
+  <linearGradient id="jade" x2=".5" y2="1"><stop stop-color="#edfff5"/><stop offset=".54" stop-color="#85E6CE"/><stop offset="1" stop-color="#3a8079"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="white" stop-opacity=".13"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r=".9" fill="#aecbd4" opacity=".25"/></pattern>
+  <g id="ground">
+    <ellipse cx="118" cy="84" rx="174" ry="87" fill="url(#halo)"/>
+    <ellipse cx="118" cy="109" rx="125" ry="32" fill="none" stroke="currentColor" opacity=".32" stroke-dasharray="30 4 2 4"/>
+    <ellipse cx="118" cy="111" rx="103" ry="23" fill="#071520" opacity=".68"/>
+  </g>
+  <g id="line">
+    <path d="M44 -87H1556" stroke="#37505d"/>
+    <path d="M44 -87H102" stroke="currentColor" stroke-width="3"/>
+    <rect x="350" y="-86" width="305" height="172" fill="url(#dots)"/>
+    <path d="M849 -60V60M1194 -60V60" stroke="#304755"/>
+  </g>
+  <path id="kite" d="M0 -12 3 -3 11 0 3 3 0 12 -3 3 -11 0 -3 -3Z"/>
+  <path id="sword" d="M-4 0 -5 -41 0 -57 5 -41 4 0Z" fill="url(#jade)" stroke="#edfff3"/>
+  <path id="fir" d="M0 -22C-14 -31 -11 -45 0 -57 11 -45 14 -31 0 -22Z"/>
+  <path id="soul" d="M2 -29C2 -19 14 -10 11 -2Q11 8 0 11Q-16 7 -11 -5L-7 -16 -4 -8Q-4 -21 2 -29Z"/>
+  <g id="shield">
+    <path d="M0 -28 23 -19V1Q23 17 0 30Q-23 17 -23 1V-19Z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="3"/>
+    <path d="M-12 0H12M0 -12V12" stroke="currentColor" stroke-width="4"/>
+  </g>
+  <g id="reduce">
+    <path d="M0 -28 23 -19V1Q23 17 0 30Q-23 17 -23 1V-19Z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="3"/>
+    <path d="M-11 -8 0 0 11 -8M-11 3 0 11 11 3" fill="none" stroke="currentColor" stroke-width="4"/>
+  </g>
+</defs>
+<style>
+text{font-family:"Microsoft YaHei","PingFang SC",sans-serif;fill:#edf2ef}
+.head{font-size:36px;font-weight:700;letter-spacing:2px}
+.over{font:bold 15px Consolas,monospace;letter-spacing:2px;fill:#dcc395}
+.col{font-size:18px;fill:#aec3cc;letter-spacing:2px}
+.civ{font-size:28px;font-weight:700}
+.tag{font-size:18px;fill:currentColor}
+.name{font-size:23px;font-weight:700}
+.small{font-size:17px;fill:#bdcbd3}
+.code{font:16px Consolas,monospace;letter-spacing:1px;fill:currentColor}
+</style>
+<rect width="1600" height="1084" fill="url(#bg)"/>
+<text x="45" y="32" class="over">GARDEN OF REALMS   /   FIELD NOTES     01</text>
+<text x="44" y="82" class="head">万象之庭　五方主战部队</text>
+<text x="1555" y="48" text-anchor="end" class="col">同为地面穿甲单位</text>
+<text x="1555" y="80" text-anchor="end" class="small">从武器的轮廓和出手方式辨认文明，从状态标记判断下一步</text>
+<g class="col">
+  <text x="44" y="125">文明徽记</text><text x="370" y="125">主战单位　/　U06</text>
+  <text x="879" y="125">普通攻击　/　从左向右</text><text x="1225" y="125">专属能力　/　A06</text>
+</g>
+
+<!-- FED: open orbital dock and twin guide rails -->
+<g transform="translate(0 234)" color="#52E2FF" stroke-linejoin="round">
+  <use href="#line"/>
+  <g transform="translate(104 0)" fill="none" stroke="currentColor">
+    <path d="M-25 44 -51 29V-29L0 -57 51 -29V29L25 44" stroke-width="4"/>
+    <path d="M-18 30A36 36 0 1 1 18 30" stroke-width="6"/>
+    <path d="M-8 -16V17L-15 51M8 -16V17L15 51" stroke="#e3efed" stroke-width="6"/>
+    <path d="M-19 -6H19M-3 40H3M-4 48H4" stroke="#F48B35" stroke-width="5"/>
+  </g>
+  <text x="186" y="-34" class="code">FED  /  01</text>
+  <text x="185" y="4" class="civ">曙光联邦</text>
+  <text x="186" y="39" class="tag">轨道工业 · 赛博机动</text>
+  <g transform="translate(382 -73)">
+    <use href="#ground"/>
+    <path fill="#12232e" stroke="#18212a" stroke-width="4" d="M15 54 120 34 213 65 210 95 89 128 22 101Z"/>
+    <path fill="#728ea1" d="M18 48 113 32 185 48 204 71 100 92 25 74Z"/>
+    <path fill="#283944" stroke="#91a6b0" stroke-width="2" d="M14 59 36 56 96 74 205 59 214 72 199 90 92 109 13 87Z"/>
+    <path fill="#435c6a" d="M19 83 86 103 87 126 23 102Z"/>
+    <path fill="url(#titanium)" d="M14 76 78 63 153 84 88 106 14 86ZM28 46 109 27 152 39 70 58 26 53Z"/>
+    <path fill="#142531" d="M23 78 50 73 73 80 44 86ZM50 48 87 39 109 45 71 54Z"/>
+    <path stroke="#98afba" stroke-width="2" d="M31 78 47 83M39 76 56 81M48 74 64 79M62 47 76 51M71 45 85 49M81 43 94 47"/>
+    <path fill="#13232d" stroke="#526675" stroke-width="3" d="M79 101 99 94 214 72 222 86 213 108 91 132 79 119Z"/>
+    <path stroke="#6d8591" stroke-width="7" d="M95 124 207 101" stroke-dasharray="7 4"/>
+    <path fill="url(#titanium)" d="M67 93 177 69 218 77 208 91 100 115 67 104Z"/>
+    <path fill="#3d5565" d="M83 102 207 78 192 89 99 110Z"/>
+    <path fill="#F48B35" d="M116 92 129 89 135 105 122 108ZM142 37 155 40 148 52 134 49Z"/>
+    <path fill="#2c495c" d="M53 51 85 30 141 36 161 53 147 77 90 88 55 73Z"/>
+    <path fill="url(#titanium)" d="M47 51 79 24 128 25 157 45 139 65 86 71Z"/>
+    <path fill="#f5f8ee" d="M47 51 79 24 128 25 144 35 81 50 68 60Z"/>
+    <path fill="#233c50" d="M71 44 88 29 110 30 115 37 94 46Z"/>
+    <path stroke="currentColor" stroke-width="3" d="M86 42 108 37M53 62 74 69"/>
+    <path fill="#F48B35" d="M99 48 122 43 132 48 109 54Z"/>
+    <path stroke="#102532" stroke-width="10" d="M132 43 247 25M136 59 253 41"/>
+    <path stroke="#b9d2dc" stroke-width="5" d="M132 39 246 21M136 55 252 37"/>
+    <path stroke="currentColor" stroke-width="2.5" d="M143 49 240 33M145 62 250 46"/>
+    <path stroke="#FF8740" stroke-width="5" d="M234 21 237 29M240 37 243 45"/>
+  </g>
+  <text x="664" y="-21" class="name">磁轨战车</text><text x="664" y="11" class="small">低履带 · 双炮轨</text><text x="664" y="40" class="small">夹紧后直线后坐</text>
+  <g transform="translate(879 -21)">
+    <path d="M1 -11H64L78 -3H20ZM1 11H64L78 3H20Z" fill="#b9cdd3"/>
+    <path d="M38 0H237" stroke="currentColor" stroke-width="10" opacity=".3"/>
+    <path d="M26 0H237" stroke="#e5ffff" stroke-width="3"/>
+    <path fill="#FF8740" d="M221 0 246 -5 256 0 246 5Z"/>
+    <path d="M259 -19 248 0 259 20M259 -6 276 -17M260 6 272 12" stroke="currentColor" stroke-width="3" fill="none"/>
+  </g>
+  <text x="881" y="42" class="small">一道青白直线，弹着点内凹</text>
+  <g transform="translate(1251 0)" stroke="currentColor" fill="none" stroke-width="3">
+    <path d="M-22 -24H-12M12 -24H22V24H12M-12 24H-22V-24"/>
+    <path d="M-1 -18 -13 3H-2L-6 18 14 -5H3L8 -18Z" fill="currentColor" stroke="none"/>
+  </g>
+  <text x="1302" y="-20" class="name">电容蓄能</text><text x="1302" y="12" class="tag">蓄能　·　双轨亮芯</text><text x="1302" y="42" class="small">强化一击后熄灭</text>
+</g>
+
+<!-- ARC: resonant seal, thirteen marks outside the astrolabe -->
+<g transform="translate(0 408)" color="#BD97FF" stroke-linejoin="round">
+  <use href="#line"/>
+  <g transform="translate(104 0)" fill="none">
+    <circle r="47" stroke="currentColor" stroke-width="2"/>
+    <circle r="52" pathLength="130" stroke="#f0d298" stroke-width="6" stroke-dasharray="1 9" transform="rotate(-91)"/>
+    <path d="M0 -39 34 20H-34ZM0 39 34 -20H-34Z" stroke="currentColor" stroke-width="3.5"/>
+    <ellipse rx="61" ry="14" stroke="#f1cf86" transform="rotate(-29)" stroke-width="3.5"/>
+    <path fill="#A5E2F2" d="M0 -14 8 0 0 14 -8 0Z"/>
+  </g>
+  <text x="186" y="-34" class="code">ARC  /  02</text>
+  <text x="185" y="4" class="civ">奥术议会</text>
+  <text x="186" y="39" class="tag">奥术工业 · 浮空学院</text>
+  <g transform="translate(382 -73)">
+    <use href="#ground"/>
+    <g stroke="#25243c" stroke-width="3">
+      <path fill="#595477" d="M78 82 116 82 99 119 102 137 60 137 61 117ZM135 81 162 71 176 110 208 121 198 132 152 132 132 107Z"/>
+      <path fill="#ada7c9" d="M78 80 101 86 97 114 75 119 62 104ZM138 91 163 81 177 104 173 116 149 114Z"/>
+      <path fill="#4f457d" d="M64 109 90 118 117 134 108 142 54 138ZM148 103 183 108 209 125 193 127 154 121Z"/>
+      <path fill="#62569c" d="M63 40 110 24 166 34 156 70 139 91 100 98 76 72Z"/>
+    </g>
+    <path fill="url(#gold)" d="M75 53 111 56 165 44 160 55 140 63 137 80 121 91 99 84 96 65Z"/>
+    <path fill="#1d2539" d="M94 56 122 48 145 59 141 75 119 88 97 70Z"/>
+    <path d="M103 65 122 52 140 64 121 80Z" fill="none" stroke="#ba94fc" stroke-width="3"/>
+    <path fill="#ebdeff" d="M121 55 129 65 120 76 112 65Z"/>
+    <path fill="#c9c2dd" d="M96 15 121 6 147 17 151 36 134 48 109 42 104 29Z"/>
+    <path fill="#3c355d" d="M116 23 150 21 149 38 135 48 117 38Z"/>
+    <path stroke="#b9f0ff" stroke-width="4" d="M128 30 146 28"/>
+    <path d="M101 16 120 6 145 15 115 21Z" fill="#eee6d3"/>
+    <path d="M104 15 114 34 121 43" fill="none" stroke="#e5af60" stroke-width="5"/>
+    <path fill="#554880" d="M26 56 57 30 87 42 70 79 47 85ZM146 31 183 17 211 32 199 62 165 69Z"/>
+    <path fill="#b4a8ce" d="M19 41 45 19 77 22 88 43 60 63 22 60ZM148 22 180 11 209 25 192 45 159 43Z"/>
+    <path fill="#eee4cd" d="M19 41 45 19 77 22 53 44ZM148 22 180 11 209 25 175 29Z"/>
+    <path fill="url(#gold)" d="M9 65 56 68 80 53 75 65 50 80 21 78ZM161 49 200 47 213 35 211 47 198 55 170 60Z"/>
+    <path fill="#897ca5" d="M32 83 67 91 63 121 37 124 16 107ZM174 70 188 59 229 54 234 82 199 96Z"/>
+    <path fill="#d7cde2" d="M16 84 42 74 74 82 52 95 17 94ZM176 65 197 50 230 51 207 64Z"/>
+    <path fill="#54457e" d="M15 95 52 97 51 124 25 121 13 108ZM203 64 232 54 239 83 210 94Z"/>
+    <path d="M15 100 49 103M19 110 48 113M218 60 225 88M206 79 234 71" stroke="#ecbf76" stroke-width="3"/>
+    <path d="M185 57 194 94M81 76 112 92 145 88M63 114 97 122M151 114 172 119" stroke="#efc981" stroke-width="5" fill="none"/>
+    <path d="M6 46 13 54 5 61 -1 54ZM87 10 93 18 88 25 81 18ZM212 29 220 34 216 42 210 40Z" fill="currentColor"/>
+  </g>
+  <text x="664" y="-21" class="name">符文魔像</text><text x="664" y="11" class="small">分段石肩 · 方拳</text><text x="664" y="40" class="small">合印后推出石楔</text>
+  <g transform="translate(879 -21)">
+    <g fill="none" stroke-width="2.5">
+      <ellipse cx="36" rx="12" ry="32" stroke="#C7A363"/>
+      <ellipse cx="62" rx="8" ry="23" stroke="#A5E2F2"/>
+      <path d="M0 0H193M80 -9H149M80 9H149" stroke="currentColor"/>
+      <path d="M240 0 253 -25 270 0 253 25ZM253 -29V29" stroke="currentColor"/>
+      <path d="M276 -6 285 -17M276 6 285 17" stroke="#C7A363"/>
+    </g>
+    <path d="M131 0 187 -12 232 0 187 12Z" fill="currentColor"/><path d="M131 0 187 -12 232 0Z" fill="#ffefbf"/>
+  </g>
+  <text x="881" y="42" class="small">过双环的石楔，落点裂出菱面</text>
+  <use href="#reduce" x="1251"/>
+  <text x="1302" y="-20" class="name">符文甲</text><text x="1302" y="12" class="tag">减伤　·　受击合印</text><text x="1302" y="42" class="small">首次受击后石片扣合</text>
+</g>
+
+<!-- TAI: an open jade ring above twin clouds -->
+<g transform="translate(0 582)" color="#85E6CE" stroke-linejoin="round">
+  <use href="#line"/>
+  <g transform="translate(104 0)" fill="none" stroke-width="4" stroke-linecap="round">
+    <path d="M-38 24A46 46 0 1 1 38 24M-31 14A36 36 0 0 1 -14 -38M31 14A36 36 0 0 0 14 -38" stroke="currentColor"/>
+    <path d="M0 -55V14L0 41" stroke="#F1D393" stroke-width="2"/>
+    <path d="M-58 24Q-21 46 -14 15C-10 -2 -40 -3 -30 14Q-27 18 -23 13M58 24Q21 46 14 15C10 -2 40 -3 30 14Q27 18 23 13M-34 43Q-12 43 0 30Q12 43 34 43" stroke="currentColor"/>
+    <path d="M0 -37 -7 -14 0 -6 7 -14ZM0 36 -5 47 0 55 5 47Z" fill="#F1D393"/>
+  </g>
+  <text x="186" y="-34" class="code">TAI  /  03</text>
+  <text x="185" y="4" class="civ">太虚仙盟</text>
+  <text x="186" y="39" class="tag">灵能机关 · 负山仙城</text>
+  <g transform="translate(382 -73)">
+    <use href="#ground"/>
+    <path fill="none" stroke="#f7cf85" stroke-width="1.6" d="M20 58Q109 -16 205 49M42 95Q101 28 182 66"/>
+    <g transform="translate(107 87)">
+      <use href="#sword" transform="rotate(-81) translate(0 -37)"/>
+      <use href="#sword" transform="rotate(-62) translate(0 -49)"/>
+      <use href="#sword" transform="rotate(-42) translate(0 -46)"/>
+      <use href="#sword" transform="rotate(-23) translate(0 -30)"/>
+      <use href="#sword" transform="rotate(17) translate(0 -27)"/>
+      <use href="#sword" transform="rotate(39) translate(0 -41)"/>
+      <use href="#sword" transform="rotate(58) translate(0 -44)"/>
+      <use href="#sword" transform="rotate(77) translate(0 -42)"/>
+    </g>
+    <path d="M90 96 49 113 29 108 12 119Q51 146 105 116M131 104 158 132 196 132 166 123 150 95" fill="#244851"/>
+    <path d="M77 112 69 123 43 129 42 136 84 135 95 119M128 103 137 126 163 135 156 142 127 137 113 112" fill="#877b63"/>
+    <path d="M76 60Q63 48 34 72Q66 63 101 93L83 83 39 92Q69 100 81 98L58 124 111 112 146 128 141 94 125 78Z" fill="#42746e"/>
+    <path d="M80 58 109 44 136 52 135 83 163 124 119 110 104 87Q89 111 48 117L80 92 108 76Z" fill="#ece9d8"/>
+    <path d="M95 48 115 76 136 55 125 78 110 81 80 59Z" fill="#366762"/>
+    <path d="M82 54 57 55 43 77 80 72 93 63ZM132 53 150 46 174 53 178 73 145 67Z" fill="url(#jade)" stroke="#e0d0a2" stroke-width="2"/>
+    <path fill="#436265" d="M54 62 85 58 78 65 49 71ZM146 54 166 53 171 64 151 62Z"/>
+    <path fill="#AC5343" d="M96 80 136 72 139 79 99 87Q55 107 26 92L4 87Q34 84 37 90T96 80Z"/>
+    <path d="M104 21 129 28 134 45 125 53 109 49 98 33Z" fill="#ecc8a1"/>
+    <path fill="#20343b" d="M131 31Q113 38 111 49L92 56Q93 44 94 32L103 22 94 17 100 9 114 11 112 20Q125 18 131 31Z"/>
+    <path d="M95 18 101 8 114 11 112 19M93 19 122 24M107 79 113 85 118 78" stroke="#edc682" stroke-width="3" fill="none"/>
+    <path d="M124 39 130 37" stroke="#273933" stroke-width="2"/>
+    <path d="M92 68 127 85 178 77 174 89 158 112 109 98 90 79Z" fill="url(#titanium)"/>
+    <path d="M124 85 153 79 151 91 131 96Z" fill="url(#gold)"/>
+    <path d="M152 78 175 73 197 66 193 74 174 80 166 87 153 89Z" fill="#efc799"/>
+    <path d="M173 81 214 74 249 78 215 84Z" fill="#ceffe8" stroke="currentColor" stroke-width="2"/>
+    <path d="M209 78 243 78" stroke="#F1D393" stroke-width="2"/>
+  </g>
+  <text x="664" y="-21" class="name">金丹剑修</text><text x="664" y="11" class="small">重肩 · 扇形剑屏</text><text x="664" y="40" class="small">诸剑引出一锋</text>
+  <g transform="translate(879 -21)">
+    <path d="M0 -28Q62 0 164 0Q68 0 0 28M21 -10Q84 2 151 0M21 11Q84 -2 151 0" stroke="currentColor" stroke-width="2" fill="none"/>
+    <path d="M122 0 164 -4 210 -7 243 0 210 7 164 4Z" fill="url(#jade)"/>
+    <path d="M157 -13 166 0 157 13M265 -25 242 24" fill="none" stroke="#F1D393" stroke-width="3"/>
+    <use href="#kite" x="254" fill="#fef8db"/>
+  </g>
+  <text x="881" y="42" class="small">弧线收束，剑尖留一道斜痕</text>
+  <use href="#shield" x="1251"/>
+  <text x="1302" y="-20" class="name">金丹护体</text><text x="1302" y="12" class="tag">护盾　·　金丹回环</text><text x="1302" y="42" class="small">随吸收量扣减盾条</text>
+</g>
+
+<!-- EMR: seven leaves for the travelling villages -->
+<g transform="translate(0 756)" color="#FFC36D" stroke-linejoin="round">
+  <use href="#line"/>
+  <g transform="translate(104 0)" fill="#9ADD88">
+    <use href="#fir" transform="rotate(0.00)"/>
+    <use href="#fir" transform="rotate(51.43)"/>
+    <use href="#fir" transform="rotate(102.86)"/>
+    <use href="#fir" transform="rotate(154.29)"/>
+    <use href="#fir" transform="rotate(205.71)"/>
+    <use href="#fir" transform="rotate(257.14)"/>
+    <use href="#fir" transform="rotate(308.57)"/>
+    <path d="M-18 2Q-22 -15 -6 -18T15 -10Q25 9 10 16T-18 2ZM-9 -1A9 9 0 1 0 9 -1A9 9 0 1 0 -9 -1" stroke="currentColor" fill="none" stroke-width="3"/>
+    <circle cx="1" cy="-2" r="3" fill="currentColor"/>
+  </g>
+  <text x="186" y="-34" class="code">EMR  /  04</text>
+  <text x="185" y="4" class="civ">翡翠王庭</text>
+  <text x="186" y="39" class="tag">自然共生 · 七村行旅</text>
+  <g transform="translate(382 -73)">
+    <use href="#ground"/>
+    <path d="M54 74 89 84 97 101 126 110 130 119 81 119 70 99 46 94ZM150 60 176 66 203 95 225 104 216 114 188 111 154 93Z" fill="#402f27"/>
+    <path d="M22 55Q24 28 58 30L98 30Q142 -4 181 27L201 55 181 82 171 83 178 94 164 88 134 108 99 102 91 108 84 99 74 100 68 121 83 127 82 138 34 138 30 123 35 100 23 84 16 86 20 73 9 65 12 53Z" fill="#855334"/>
+    <path d="M20 62 36 51Q72 34 84 58L78 69 82 84 65 86 50 104 48 121 64 126 36 131 38 100 26 81 18 84 24 74Z" fill="#af7847"/>
+    <path fill="#573b2b" d="M31 79 64 87 81 75 75 86 88 84 76 95 62 102 56 123 71 128 41 127ZM88 89 129 60 179 66 143 108 100 100 87 105Z"/>
+    <path d="M108 55 145 55 164 75 158 97 172 119 196 127 199 138 154 139 133 111 118 101Z" fill="#925c35"/>
+    <path d="M119 83 143 90 138 98 157 125 149 127 134 110 116 100Z" fill="#ce8d55"/>
+    <path d="M48 127 73 123 86 131 83 139H44ZM159 127 184 121 201 126 207 138H154Z" fill="#463227"/>
+    <path d="M59 132 60 140M71 131 73 140M81 132 84 140M178 130 181 140M190 129 193 139M201 131 205 139" stroke="#e6ce9a" stroke-width="4"/>
+    <path fill="#385246" stroke="#b99760" stroke-width="3" d="M36 40Q59 13 117 25L122 42 93 65 43 57Z"/>
+    <path fill="#5b8e59" d="M41 38 71 27 94 29 64 50Z"/>
+    <path fill="#d4a562" d="M65 23 59 56 72 59 81 20ZM86 21 78 61 88 64 96 24Z"/>
+    <path d="M88 46Q124 -3 172 20L189 48 154 88 101 76Z" fill="#214944" stroke="#efc276" stroke-width="4"/>
+    <path d="M93 43 118 16Q134 9 158 21L171 38 126 54Z" fill="#84a967"/>
+    <path d="M99 55 129 60 157 50 147 73 108 69Z" fill="#548161"/>
+    <path d="M113 46Q139 35 146 22Q148 49 129 54Z" fill="#e0e2b7"/>
+    <path d="M166 38Q186 26 201 41L220 54 225 67 247 77 240 92 218 98 202 92 189 93 178 76 167 68Z" fill="#a76e38"/>
+    <circle cx="181" cy="44" r="13" fill="#673922"/><circle cx="181" cy="44" r="8" fill="#dba05a"/>
+    <circle cx="211" cy="43" r="9" fill="#764029"/>
+    <path d="M174 51 199 35 222 52 224 63 200 58 195 68Z" fill="#528164" stroke="#F5C77D" stroke-width="3"/>
+    <path d="M212 72 226 65 247 76 238 92 211 88Z" fill="#dfc397"/>
+    <path d="M239 72 251 77 244 86 234 81ZM200 66 211 65 210 71 203 71Z" fill="#302729"/>
+    <path d="M212 86 231 90" stroke="#442d20" stroke-width="3"/>
+  </g>
+  <text x="664" y="-21" class="name">铁甲巨熊</text><text x="664" y="11" class="small">圆耳 · 宽肩铠</text><text x="664" y="40" class="small">前掌落地送出冲波</text>
+  <g transform="translate(879 -21)">
+    <path d="M0 18Q32 -9 68 5T131 4T215 0L229 6Q189 23 162 14T92 18T0 18Z" fill="#9ADD88" opacity=".7"/>
+    <path d="M0 8Q27 -12 61 -1T133 -5T209 -3" stroke="currentColor" stroke-width="4" fill="none"/>
+    <path d="M36 -16Q28 -35 6 -24Q20 -10 36 -16M135 -15Q139 -33 162 -29Q150 -12 135 -15M222 5 250 -20 243 2 279 -8 251 11 266 25 235 16Z" fill="currentColor"/>
+    <path d="M177 0 207 -23 200 -10ZM228 0 220 -31 232 -22Z" fill="#9ADD88"/>
+  </g>
+  <text x="881" y="42" class="small">贴地起伏，击中后翻起碎土</text>
+  <use href="#reduce" x="1251"/>
+  <text x="1302" y="-20" class="name">咆哮</text><text x="1302" y="12" class="tag">减伤　·　熊爪盾纹</text><text x="1302" y="42" class="small">受益友军身上留爪印</text>
+</g>
+
+<!-- NGT: split crown, crossed bone styli, and a memorial flame -->
+<g transform="translate(0 930)" color="#63BFE7" stroke-linejoin="round">
+  <use href="#line"/>
+  <g transform="translate(104 0)">
+    <g fill="none" stroke="#D9CEB3" stroke-width="5">
+      <path d="M-7 -52 -23 -21 -45 -40 -35 2 -19 7M7 -52 23 -21 45 -40 35 2 19 7"/>
+      <path d="M-40 43 34 11M40 43 -34 11M-31 49 -43 38M31 49 43 38" stroke-linecap="round"/>
+    </g>
+    <path d="M-15 2 -9 -20 0 -28 9 -20 15 2 0 18Z" stroke="currentColor" stroke-width="2.4" fill="#112434"/>
+    <use href="#soul" transform="translate(0 1) scale(.65)" fill="currentColor"/>
+    <path d="M0 35 6 46 0 55 -6 46Z" fill="currentColor"/>
+  </g>
+  <text x="186" y="-34" class="code">NGT  /  05</text>
+  <text x="185" y="4" class="civ">永夜帝国</text>
+  <text x="186" y="39" class="tag">陵寝工业 · 守名帝国</text>
+  <g transform="translate(382 -73)">
+    <use href="#ground"/>
+    <path fill="#28283c" stroke="#9295ad" stroke-width="2" d="M51 75Q30 66 8 101L22 92 12 125Q20 108 30 112L49 81M50 75 72 57 146 59 176 38 176 87 153 101 116 93 85 89 62 97 42 98Z"/>
+    <path d="M84 82 77 104 95 127 104 131 103 139H86L61 109 60 90M148 82 163 108 191 117 200 128 184 128 148 119 136 99Z" fill="#323044" stroke="#80787c" stroke-width="2"/>
+    <path d="M49 77 63 91 68 106 47 118 38 131 43 138 25 137 34 111 47 102 38 94ZM148 80 176 84 177 96 165 108 167 130 182 135 181 140H155L150 105 158 92Z" fill="#46475b" stroke="#c7bcae" stroke-width="2.4"/>
+    <path d="M36 69 65 53 109 54 137 65 127 105 101 99 91 111 78 96 63 99 53 81 38 82Z" fill="#343452" stroke="#c7bcad" stroke-width="2.5"/>
+    <path d="M47 72 69 61 89 59 77 75 84 96 66 87ZM96 63 125 58 118 96 101 90Z" fill="#555974"/>
+    <path d="M81 57 97 25 121 33 122 60 104 79 91 69 64 70 28 48 8 52 23 39 10 28 54 30Z" fill="#683c50"/>
+    <path d="M80 42 42 43 20 35M89 51 71 28" stroke="#ab6654" stroke-width="4"/>
+    <path d="M95 22 101 6 116 1 134 13 131 32 109 42Z" fill="#454961" stroke="#d9ceb3" stroke-width="2"/>
+    <path d="M94 26 109 6 112 18 130 10 124 27 114 35Z" fill="#8c8c98"/>
+    <path d="M113 26 132 20" stroke="currentColor" stroke-width="3"/>
+    <path d="M86 31 101 22 127 36 144 31 162 55 130 70 98 72 73 61Z" fill="#383954" stroke="#d9ceb3" stroke-width="2.5"/>
+    <path d="M78 50 90 34 109 41 95 54ZM123 40 139 35 151 46 129 53Z" fill="#787a8b"/>
+    <path d="M140 74 151 50 176 35 185 19 191 34 202 19 203 41 219 51 233 57 228 73 212 76 186 62 178 83 165 98 150 90Z" fill="#35374b" stroke="#d9ceb3" stroke-width="2.5"/>
+    <path d="M146 70 154 52 174 41 168 56 181 48 171 70 157 87Z" fill="#6d7188"/>
+    <path d="M176 40 199 35 213 51 226 55 220 69 206 65 202 50Z" fill="#aaa9a6"/>
+    <path d="M189 53 204 53 201 57 190 58Z" fill="currentColor"/>
+    <path d="M83 60 237 19" stroke="#c8c3ad" stroke-width="4"/>
+    <path d="M213 26 238 13 257 14 235 25Z" fill="#c8f5ff"/>
+    <path d="M80 59 103 45 133 54 142 77 115 117 84 99 74 78Z" fill="#21283c" stroke="#D9CEB3" stroke-width="4"/>
+    <path d="M103 54 126 62 131 77 114 103 92 90 85 66Z" fill="#424763" stroke="#888597" stroke-width="2"/>
+    <path d="M91 73 106 80 125 70M96 84 110 89 124 80" fill="none" stroke="#c8c0b0" stroke-width="2"/>
+    <use href="#soul" transform="translate(109 74) scale(.55)" fill="currentColor"/>
+  </g>
+  <text x="664" y="-21" class="name">黑甲骑士</text><text x="664" y="11" class="small">棺形盾 · 厚马铠</text><text x="664" y="40" class="small">盾缘送出长刺</text>
+  <g transform="translate(879 -21)">
+    <path d="M0 0Q37 -20 79 -8L142 0Q95 4 102 27L77 8 54 18 62 5Z" fill="#39465a"/>
+    <path d="M7 0Q72 -9 178 0L139 7 116 18 118 8 64 3 34 12 41 4Z" fill="currentColor"/>
+    <path d="M80 0 134 -11 124 -5 176 -14 164 -6 236 0 163 6 175 14 124 5 132 11Z" fill="#D9CEB3"/>
+    <path d="M118 0H218" stroke="#4b5263" stroke-width="2.5"/>
+    <path d="M253 -23 241 -7 248 -9 242 6 253 21M271 -18 258 -5 265 -5 259 11" stroke="currentColor" stroke-width="3" fill="none"/>
+  </g>
+  <text x="881" y="42" class="small">带倒钩的骨刺，冷焰向下收</text>
+  <use href="#shield" x="1251"/>
+  <text x="1302" y="-20" class="name">黑甲守护</text><text x="1302" y="12" class="tag">护盾　·　肋片包合</text><text x="1302" y="42" class="small">甲片保护骑手和坐骑</text>
+</g>
+<path d="M44 1017H1556" stroke="#37505d"/>
+<text x="44" y="1057" class="small">造型与动作研究稿　/　角色按版面缩放，射程和体积以战场数据为准</text>
+<text x="1556" y="1057" text-anchor="end" class="small">闪电形表示蓄能　　双折线表示减伤　　十字盾配护盾条</text>
+</svg>

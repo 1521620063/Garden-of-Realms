@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 654" width="1440" height="654" role="img" aria-labelledby="title desc">
+<title id="title">万象之庭 · 五座核心与五套席位标记</title>
+<desc id="desc">五幅原创建筑造型草图依次为联邦指挥站、律典圣殿、太虚山门、古树议厅和永夜皇庭。下方五套席位色和数字独立分配。</desc>
+<style>
+text{font-family:"Microsoft YaHei","PingFang SC",sans-serif;fill:#f5f1e5}
+.note{font-size:17px;fill:#bacbd6}.code{font:15px Consolas,monospace;fill:#e4ebef}.name{font-weight:bold;font-size:25px}
+</style>
+<rect width="1440" height="654" fill="#101c25"/>
+<text x="38" y="53" font-size="31" font-weight="bold">万象之庭　/　核心造型与配色</text>
+<text x="1401" y="51" text-anchor="end" class="note">建筑概念草图　·　主材 / 结构 / 点缀</text>
+<g transform="translate(36 84)" text-anchor="middle">
+<rect width="264" height="388" rx="12" fill="#1d2f3c"/>
+<text x="132" y="40" class="name">曙光联邦</text>
+<text x="132" y="71" class="note">FED　联邦指挥站</text>
+<g transform="translate(12 89)" stroke-linejoin="round">
+<path fill="#42596B" d="M16 144 66 104H197L228 144 197 167H47Z"/>
+<path fill="#263c4c" d="M39 157V82L60 64H80V158ZM163 158V64H183L204 82V157Z"/>
+<path fill="#8ca5b3" d="M41 83 61 63H81L62 83ZM162 63H182L203 83H182Z"/>
+<path fill="#DCE5E8" d="M42 85H61V155H42ZM183 85H202V155H183Z"/>
+<path fill="#F48B35" d="M42 107H61V116H42ZM183 107H202V116H183Z"/>
+<path stroke="#f7fbfa" stroke-width="3" d="M161 88V26M151 81V42M87 78V51"/>
+<circle fill="#F48B35" cx="161" cy="25" r="4"/>
+<path fill="#607889" d="M78 134V61H165V134Z"/>
+<path fill="#DCE5E8" d="M68 60 84 46H147L173 60V90L164 98H78L68 90Z"/>
+<path fill="#fafbf5" d="M68 60 84 46H147L173 60Z"/>
+<path fill="#263c4c" d="M72 64H169V76L160 82H81L72 76ZM90 116H153V153H90Z"/>
+<path stroke="#a7dfeb" stroke-width="3" d="M83 71H117M121 71H141M145 71H159"/>
+<path fill="#F48B35" d="M80 89H124V94H80ZM131 89H138V94H131ZM91 106H152V111H91Z"/>
+<path stroke="#97adb8" stroke-width="5" d="M104 126 79 175M138 126 163 175"/>
+<path stroke="#DCE5E8" stroke-width="3" d="M112 126 99 175M130 126 143 175"/>
+<path stroke="#F48B35" stroke-width="2" d="M121 134V172" stroke-dasharray="6 5"/>
+<path stroke="#52E2FF" stroke-width="3" d="M80 120V151M162 120V151M108 110H134"/>
+<path stroke="#42596B" stroke-width="2" d="M45 126H58M45 131H58M45 136H58M45 141H58M186 126H199M186 131H199M186 136H199M186 141H199"/>
+<path fill="#607889" d="M93 52 99 39H141L152 53Z"/>
+<path fill="#c9d4de" d="M99 39 105 34H135L141 39Z"/>
+<path d="M101 46H132M137 46H141" stroke="#52E2FF" stroke-width="3"/>
+<path fill="none" stroke="#95adb8" stroke-width="5" d="M48 90 25 82 29 63M196 91 216  80 211  60"/>
+<path fill="#F48B35" d="M20 59H35L33 67H22ZM204 56H219L217 64H206Z"/>
+</g>
+<text x="132" y="294" class="note">平行双轨 · 分层调度舱</text>
+<rect x="14" y="316" width="76" height="25" rx="3" fill="#DCE5E8" stroke="#ffffff" stroke-opacity=".16"/><text x="52" y="365" class="code">#DCE5E8</text>
+<rect x="94" y="316" width="76" height="25" rx="3" fill="#42596B" stroke="#ffffff" stroke-opacity=".16"/><text x="132" y="365" class="code">#42596B</text>
+<rect x="174" y="316" width="76" height="25" rx="3" fill="#F48B35" stroke="#ffffff" stroke-opacity=".16"/><text x="212" y="365" class="code">#F48B35</text>
+</g>
+<g transform="translate(312 84)" text-anchor="middle">
+<rect width="264" height="388" rx="12" fill="#1d2f3c"/>
+<text x="132" y="40" class="name">奥术议会</text>
+<text x="132" y="71" class="note">ARC　律典圣殿</text>
+<g transform="translate(12 89)" stroke-linejoin="round">
+<ellipse fill="#37345b" cx="120" cy="147" rx="103" ry="19"/>
+<ellipse fill="none" stroke="#C7A363" stroke-width="2" cx="120" cy="146" rx="99" ry="17"/>
+<path fill="#8b799e" d="M20 137V85L34 47 48 85V137ZM192 137V85L206 47 220 85V137Z"/>
+<path fill="#504584" d="M16 86 34 46 52 86ZM188 86 206 46 224 86Z"/>
+<path stroke="#C7A363" stroke-width="3" d="M34 43V58M206 43V58M16 86H52M188 86H224"/>
+<path d="M25 95V121M215 95V121" stroke="#BD97FF" stroke-width="4"/>
+<path fill="#504584" d="M32 136V108Q32 66 69 64V136ZM171 136V64Q208 66 208 108V136Z"/>
+<path fill="#C7A363" d="M26 106H69V112H26ZM171 106H214V112H171Z"/>
+<ellipse cx="120" cy="80" rx="107" ry="29" transform="rotate(-31 120 80)" stroke="#C7A363" stroke-width="5" fill="none"/>
+<path fill="#352d58" d="M64 143V96H176V143Q120 168 64 143Z"/>
+<path fill="#504584" d="M55 96Q57 42 120 29Q183 42 185 96Q124 116 55 96Z"/>
+<path fill="#786cb1" d="M56 95Q61 42 120 29Q93 45 89 100Z"/>
+<path stroke="#C7A363" stroke-width="3" fill="none" d="M56 96Q119 115 184 96M89 102Q89 56 120 29Q151 56 151 102M120 29V14M69 144Q120 164 171 144"/>
+<path fill="#A5E2F2" d="M116 16 120 6 124 16 120 25ZM106 150V131L120 113 134 131V150ZM78 138V123L84 116 90 123V141ZM150 141V123L156 116 162 123V138Z"/>
+<path d="M28 135Q39 156 135 100T212 25" fill="none" stroke="#eed391" stroke-width="4"/>
+<circle fill="#A5E2F2" cx="185" cy="65" r="6"/><circle fill="#A5E2F2" cx="55" cy="61" r="4"/>
+<path stroke="#a39bd8" stroke-width="4" d="M100 156H140M94 163H146M88 170H152"/>
+<g fill="#f1b884"><path d="M56 122 61 110 66 122 61 133ZM174 122 179 110 184 122 179 133Z"/></g>
+<path stroke="#BD97FF" stroke-width="2" fill="none" d="M36 142Q53 152 86 153M154 153Q187 152 204 142"/>
+</g>
+<text x="132" y="294" class="note">实心穹顶 · 倾斜星仪</text>
+<rect x="14" y="316" width="76" height="25" rx="3" fill="#504584" stroke="#ffffff" stroke-opacity=".16"/><text x="52" y="365" class="code">#504584</text>
+<rect x="94" y="316" width="76" height="25" rx="3" fill="#C7A363" stroke="#ffffff" stroke-opacity=".16"/><text x="132" y="365" class="code">#C7A363</text>
+<rect x="174" y="316" width="76" height="25" rx="3" fill="#A5E2F2" stroke="#ffffff" stroke-opacity=".16"/><text x="212" y="365" class="code">#A5E2F2</text>
+</g>
+<g transform="translate(588 84)" text-anchor="middle">
+<rect width="264" height="388" rx="12" fill="#1d2f3c"/>
+<text x="132" y="40" class="name">太虚仙盟</text>
+<text x="132" y="71" class="note">TAI　太虚山门</text>
+<g transform="translate(12 89)" stroke-linejoin="round">
+<path fill="#3c5959" d="M13 151 41 130H199L227 151 207 164H33Z"/>
+<path d="M15 148 37 143 63 157 88 164 81 178 52 173 43 168 35 177 24 164ZM225 148 203 143 177 157 152 164 159 178 188 173 197 168 205 177 216 164Z" fill="#486665"/>
+<path fill="none" stroke="#85E6CE" stroke-width="5" d="M10 137Q3 160 73 168M230 137Q237 160 167 168"/>
+<path fill="none" stroke="#F1D393" stroke-width="2" d="M17 134Q8 156 70 161M223 134Q232 156 170 161M44 160V174M196 160V174"/>
+<path fill="#EEE9D7" d="M19 148V113H220V148ZM71 110V66H169V110Z"/>
+<path fill="#c6bc9f" d="M71 83V63H169V83ZM19 126V112H220V126Z"/>
+<path fill="#AC5343" d="M58 150V102H70V150ZM170 150V102H182V150ZM80 102V67H88V102ZM152 102V67H160V102ZM95 149V113H145V149Z"/>
+<path fill="#243d3b" d="M105 153V122H135V153ZM32 145V129H46V145ZM194 145V129H208V145Z"/>
+<path fill="#396963" d="M38 49Q59 58 94 30H146Q181 58 202 49L180 71H60ZM5 92Q46 106 86 77H154Q194 106 235 92L211 116H29Z"/>
+<path fill="none" stroke="#86aa9e" stroke-width="3" d="M39 49Q62 58 94 30H146Q178 58 201 49M6 92Q51 105 86 77H154Q190 105 234 92"/>
+<path fill="none" stroke="#263e3a" stroke-width="4" d="M53 70H187M22 114H218M97 31 71 64M143 31 169 64M90 79 65 108M150 79 175 108"/>
+<path fill="#d4ad73" d="M99 105H141V117H99ZM39 65H46V78H39ZM194 65H201V78H194Z"/>
+<path stroke="#EEE9D7" stroke-width="4" d="M98 154H142M90 161H150M82 168H158"/>
+<path stroke="#AC5343" stroke-width="3" d="M94 29 86 20M146 29 154 20M36 112V121M204 112V121"/>
+</g>
+<text x="132" y="294" class="note">双檐空庭 · 托山玉环</text>
+<rect x="14" y="316" width="76" height="25" rx="3" fill="#396963" stroke="#ffffff" stroke-opacity=".16"/><text x="52" y="365" class="code">#396963</text>
+<rect x="94" y="316" width="76" height="25" rx="3" fill="#EEE9D7" stroke="#ffffff" stroke-opacity=".16"/><text x="132" y="365" class="code">#EEE9D7</text>
+<rect x="174" y="316" width="76" height="25" rx="3" fill="#AC5343" stroke="#ffffff" stroke-opacity=".16"/><text x="212" y="365" class="code">#AC5343</text>
+</g>
+<g transform="translate(864 84)" text-anchor="middle">
+<rect width="264" height="388" rx="12" fill="#1d2f3c"/>
+<text x="132" y="40" class="name">翡翠王庭</text>
+<text x="132" y="71" class="note">EMR　古树议厅</text>
+<g transform="translate(12 89)" stroke-linejoin="round">
+<ellipse fill="#405142" cx="120" cy="151" rx="103" ry="16"/>
+<path fill="#8A5937" d="M43 161Q96 139 90 102L64 66 110 89 123 58 134 92 178 64 148 105Q143 138 199 160L146 151 165 169 120 154 75 169 95 149Z"/>
+<path stroke="#b37d4c" stroke-width="6" fill="none" d="M60 157Q109 140 100 96M186 157Q129 134 139 93"/>
+<g fill="#315b3c"><circle cx="68" cy="78" r="45"/><circle cx="166" cy="80" r="49"/><circle cx="121" cy="56" r="53"/></g>
+<g fill="#477548"><circle cx="55" cy="65" r="35"/><circle cx="98" cy="50" r="40"/><circle cx="153" cy="48" r="38"/><circle cx="188" cy="75" r="33"/></g>
+<path fill="#799949" d="M28 67Q22 32 61 29Q81 3 110 14Q78 21 69 45Q43 43 28 67ZM129 20Q172 0 184 38Q161 23 129 20Z"/>
+<path fill="#E8B451" d="M34 106Q70 100 90 78H150Q170 100 206 106L189 114H51Z"/>
+<path fill="#c37142" d="M91 78H104L81 111H57ZM136 78H149L183 111H159ZM116 78H124L132 113H108Z"/>
+<path stroke="#E8B451" stroke-width="4" fill="none" d="M47 111V130Q120 157 193 130V111M67 112V135M173 112V135M92 112V141M148 112V141"/>
+<path fill="#3c3823" d="M106 146V129Q120 110 134 129V146Z"/>
+<path stroke="#E8B451" stroke-width="4" d="M110 151 98 171M130 151 142 171"/>
+<path fill="#724129" d="M23 88 25 67 48 69 52 89ZM165 66 166 46 190 46 193 67Z"/>
+<path fill="#bf7645" stroke="#e8b451" stroke-width="2" d="M16 70Q25 67 34 52Q41 65 54 71ZM160 49Q174 43 177 31Q185 43 197 49Z"/>
+<path fill="#ffe994" d="M31 76H38V84H31ZM174 53H182V62H174Z"/>
+<path d="M10 86Q47 100 66 81M146 66Q182 76 207 62" stroke="#b0804b" stroke-width="5" fill="none"/>
+<path d="M19 91Q31 99 69 121M195 68Q209 81 193 110" stroke="#dcb975" stroke-width="2" fill="none"/>
+</g>
+<text x="132" y="294" class="note">多瓣林冠 · 环形议席</text>
+<rect x="14" y="316" width="76" height="25" rx="3" fill="#477548" stroke="#ffffff" stroke-opacity=".16"/><text x="52" y="365" class="code">#477548</text>
+<rect x="94" y="316" width="76" height="25" rx="3" fill="#8A5937" stroke="#ffffff" stroke-opacity=".16"/><text x="132" y="365" class="code">#8A5937</text>
+<rect x="174" y="316" width="76" height="25" rx="3" fill="#E8B451" stroke="#ffffff" stroke-opacity=".16"/><text x="212" y="365" class="code">#E8B451</text>
+</g>
+<g transform="translate(1140 84)" text-anchor="middle">
+<rect width="264" height="388" rx="12" fill="#1d2f3c"/>
+<text x="132" y="40" class="name">永夜帝国</text>
+<text x="132" y="71" class="note">NGT　永夜皇庭</text>
+<g transform="translate(12 89)" stroke-linejoin="round">
+<path fill="#282A40" stroke="#767790" stroke-width="2" d="M16 154 31 131V74L55 27 79 75 93 59 120 4 147 59 161 75 185 27 209 74V131L224 154 201 164H39Z"/>
+<path fill="#4b4d66" d="M31 74 55 27V74ZM80 80 120 4V52ZM161 74 185 27V74Z"/>
+<path stroke="#D9CEB3" stroke-width="4" fill="none" d="M36 148V95L55 64 74 95V148M166 148V95L185 64 204 95V148M80 150V83L120 31 160 83V150M99 153V123L120 101 141 123V153M32 149H208"/>
+<path fill="#63BFE7" d="M48 128V102L55 87 62 102V128ZM178 128V102L185 87 192 102V128ZM113 147V129L120 118 127 129V147Z"/>
+<circle cx="120" cy="75" r="20" fill="#63BFE7" stroke="#D9CEB3" stroke-width="4"/>
+<path stroke="#313855" stroke-width="3" d="M120 56V94M101 75H139M106 61 134 89M106 89 134 61"/>
+<circle cx="120" cy="75" r="5" fill="#D9CEB3"/>
+<path fill="#1d2f3c" d="M36 61 47 59 41 68 34  70ZM203 58 194 62 202  60 198  70 209 77Z"/>
+<path d="M48 113H62M178 113H192M82 142H93M147 142H158" stroke="#f0cb96" stroke-width="4"/>
+<path fill="none" stroke="#9c7465" stroke-width="2" stroke-dasharray="3 2" d="M39 76Q62 124 91  80M149  80Q178 124 201 76"/>
+<path stroke="#D9CEB3" stroke-width="3" d="M91 155H149M85 161H155M79 167H161"/>
+<g fill="#63BFE7"><circle cx="36" cy="143" r="4"/><circle cx="53" cy="143" r="4"/><circle cx="70" cy="143" r="4"/><circle cx="170" cy="143" r="4"/><circle cx="187" cy="143" r="4"/><circle cx="204" cy="143" r="4"/></g>
+</g>
+<text x="132" y="294" class="note">三重尖拱 · 玫瑰窗</text>
+<rect x="14" y="316" width="76" height="25" rx="3" fill="#282A40" stroke="#ffffff" stroke-opacity=".16"/><text x="52" y="365" class="code">#282A40</text>
+<rect x="94" y="316" width="76" height="25" rx="3" fill="#D9CEB3" stroke="#ffffff" stroke-opacity=".16"/><text x="132" y="365" class="code">#D9CEB3</text>
+<rect x="174" y="316" width="76" height="25" rx="3" fill="#63BFE7" stroke="#ffffff" stroke-opacity=".16"/><text x="212" y="365" class="code">#63BFE7</text>
+</g>
+<path stroke="#355064" d="M36 501H1404"/>
+<text x="38" y="544" font-size="22" font-weight="bold">玩家席位</text>
+<text x="158" y="543" class="note">每个席位均可选择任一空闲文明。标记随席位保留，换文明后仍能辨认同一名玩家。</text>
+<g transform="translate(63 597)">
+<g fill="#57B9FF"><circle r="20"/></g>
+<text text-anchor="middle" y="7" style="font:bold 20px Arial;fill:#101c25">1</text>
+<text x="39" y="7" font-size="19">天蓝</text><text x="94" y="6" class="code">#57B9FF</text></g>
+<g transform="translate(339 597)">
+<g fill="#FF827A"><rect x="-18" y="-18" width="36" height="36" rx="2"/></g>
+<text text-anchor="middle" y="7" style="font:bold 20px Arial;fill:#101c25">2</text>
+<text x="39" y="7" font-size="19">珊瑚</text><text x="94" y="6" class="code">#FF827A</text></g>
+<g transform="translate(615 597)">
+<g fill="#F4D45B"><path d="M0 -24 23 18H-23Z"/></g>
+<text text-anchor="middle" y="11" style="font:bold 20px Arial;fill:#101c25">3</text>
+<text x="39" y="7" font-size="19">金黄</text><text x="94" y="6" class="code">#F4D45B</text></g>
+<g transform="translate(891 597)">
+<g fill="#65DFB1"><path d="M0 -24 24 0 0 24 -24 0Z"/></g>
+<text text-anchor="middle" y="7" style="font:bold 20px Arial;fill:#101c25">4</text>
+<text x="39" y="7" font-size="19">薄荷</text><text x="94" y="6" class="code">#65DFB1</text></g>
+<g transform="translate(1167 597)">
+<g fill="#C1A3FF"><path d="M0 -22 22 -6 14 19H-14L-22 -6Z"/></g>
+<text text-anchor="middle" y="7" style="font:bold 20px Arial;fill:#101c25">5</text>
+<text x="39" y="7" font-size="19">浅紫</text><text x="94" y="6" class="code">#C1A3FF</text></g>
+</svg>

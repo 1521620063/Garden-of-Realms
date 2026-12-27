@@ -25,12 +25,15 @@
 - M03　关门瞬间排队部队进入禁道，已进入者无法离开。
 - M04　最后两方被道路或玩家建筑永久隔开。
 - M05　同一文明只因出生点不同而稳定获得更快采集或进攻。
+- M06　装卸点、炮口或吊耳错位。巨兽背架与工坊穿插，可迁工坊与固定核心形似。
+- M07　换装后看不出兵种，阵亡动作卡住寻路，贴地移动误读为空军。
+- M08　技能分批次数与研究不符，桥下收到桥面命中反馈，隐藏目标通过音效或尾迹暴露。
 
 ---
 
 ## 阶段拆分
 
-M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 在 P5 完成全部地图。M06 可从 P1 后开始试制，正式批量制作与 M07–M08 计入 P7。工具采购与连接不是本次文档交付的一部分。
+M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 在 P5 完成全部地图。M06 可从 P1 后开始试制，正式批量制作与 M07–M08 计入 P7。
 
 | 关卡资产 | 内容负责人需要完成的地标 | 动态道路 |
 |---|---|---|
@@ -124,6 +127,8 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 ### M06　五件样板与导出校验
 
+**工具已就绪**　Blender 5.3.1 已通过 FBX 往返测试。新启动的 Blender MCP 服务已通过交互式和独立命令行测试，可用于后台批处理，详见[工具实测记录](../specs/2026-12-26-art-production.md#blender-与-mcp-实测记录)。本任务仍需完成五件正式样板及 UE 导入验收。
+
 **依赖**　G04、R01、M01 灰盒
 
 **目标文件**　`ArtSource/Tools/export_realm.py`、`ArtSource/Samples`、`Content/Environment/Bay`、`Content/Civilizations/Federation`、`Content/Civilizations/Emerald`
@@ -132,10 +137,20 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　导出清单 `MeshKey、Source、Scale、Forward、Pivot、Socket、LOD、License`，导入后按键映射资产。
 
+**样板交付**　使用[核心色板](../../Art/RealmStyleGuide.svg)与[五文明美术设定](../specs/2026-12-27-faction-art-direction.md)比对轮廓，按[动作表](../../Data/AnimationBriefs.csv)核对挂点。五件共用一个光照场景和三档机位。试制阶段由测试场景驱动动作，相关玩法完成后再用真实事件复测。
+
+| 样板 | 分件与验证动作 | 验收截图或短片 |
+|---|---|---|
+| FED_U01 采晶车 | 轮组、悬挂、货斗与 `Cargo`。空载过坡、满载急停、靠站倾卸 | 轮底不滑、车身载重可辨、交付前不清空货斗 |
+| FED_B07 模块工厂 | `Exit`、`AirExit`、`Crane`、`Relay`。吊臂退让、切换产线、无人机出舱、断电和堵口 | 常规线和重装线可辨，停产与失去加速有不同反馈 |
+| EMR_U09 驮城巨兽 | `Workshop` 与左右绞索。先用按 B03 占地制作的简化工坊测试吊耳、收篷和背架 | 空载、装载、展开失败与成功四段连续画面，工坊始终只有一份可见实体 |
+| EMR_B01 古树议厅 | 粗根、议席、林冠、出口。对照简化工坊，演示受损和核心熄灭 | 灰度下可认出固定核心，遮挡时仍能点选相邻单位 |
+| 九拱桥单跨 | 独立桥面、桥荫、入口灯牌与下层旧路，20 个单位上下分流 | 切层前后、射线落点、上层受击与下层安全的对照画面 |
+
 - [ ] 1. 设置测试场景。FED_U01、FED_B07、EMR_U09、EMR_B01 及九拱桥单跨。关键断言为 `TestTrue(TEXT("Samples"), ValidSamples == 5 && MissingSockets == 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例已注册，在实现前复现风险。模型比例、正面、原点、骨骼或选择碰撞错误导致批量返工。
 - [ ] 3. 建立 Blender Python 导出规范，核验 1 米对应 100 UE 单位、+X 前向、+Z 向上。验证挂点、碰撞、形体和重复导入。保留概念稿与来源。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例通过并核对以下结果。近景、中景、远景、灰度截图齐备，工坊挂点迁营无穿插，桥面碰撞独立。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例通过并核对以下结果。按上表留存横向视野 45、100、180 米及灰度截图、动作短片和重导入前后差异。工坊迁营无穿插，桥面碰撞独立。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Verify representative art samples`。
 
 ### M07　正式批量模型、动画和图标
@@ -148,15 +163,17 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　由 G02 目录读取 `MeshKey` 和 `IconKey`，输出缺失、临时、无授权与无法加载四类列表。
 
+**批量顺序**　先按[剪影图](../../Art/SilhouetteStudy.svg)为五方各做 U01、U02、U06、U08 和 B01，合计 25 个主体，复用 M06 的 FED_U01 和 EMR_B01。按[首轮评图](../specs/2026-12-27-faction-art-direction.md#首轮评图)用实机远景图分别检查功能和文明。余下 110 个主体含 M06 的 FED_B07 和 EMR_U09，按骨架分批并对照[同功能建筑](../specs/2026-12-27-faction-art-direction.md#同功能建筑对照)。九拱桥单跨归入环境模块。换上正式 EMR_B03 复测迁营，随后补五图地表、地标、界潮过渡和图标。使用[环境美术表](../specs/2026-12-26-art-production.md#五张地图的环境美术)逐图比对常态和开路状态。
+
 - [ ] 1. 设置测试场景。完整目录、五张战场、打包后资产清单和缺失样本。关键断言为 `TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing == 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例已注册，在实现前复现风险。有数据却无可见资产，打包遗漏软引用或遗留调试几何体。
-- [ ] 3. 按单位骨架与建筑模块批次完成 135 套主体、195 个基础及研究图标、主动技能图、地标、动画、伤损与施工。源文件、许可和导出记录逐项登记。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例通过并核对以下结果。每项都能加载，军团远景轮廓清晰，替换后 M04 与 M05 仍通过。
+- [ ] 3. 对照 135 行[动作表](../../Data/AnimationBriefs.csv)登记主体、骨架或机构、动作、挂点、伤损与退场。完成 195 个基础及研究图标、主动技能图和地标。每项登记源文件、许可、导出配置与对应 ID。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例通过并核对以下结果。全量加载无遗漏，按[识别测试](../specs/2026-12-26-animation-vfx.md#给验收人员的检查场景)核对 20 个样本、核心与工坊，检查正式迁营、图标缩放和五图地标。替换后 M04 与 M05 仍通过。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete final faction and map asset coverage`。
 
 ### M08　声音、特效与视觉可读性
 
-**依赖**　M07、A04、C08
+**依赖**　M07、A04、A05、C08
 
 **目标文件**　`Content/Audio`、`Content/Effects`、`Content/UI`、`Source/GardenOfRealms/GardenOfRealms.Build.cs`
 
@@ -164,10 +181,12 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　`FRealmPresentationEvent` 使用事件 ID、类别、路层、公开性、目标席位和发生步数过滤表现。
 
+**表现交付**　按[能力表现表](../../Data/EffectBriefs.csv)逐项绑定。先接通范围与状态，再加粒子、音效和界面动效。按[五方交火](../specs/2026-12-26-animation-vfx.md#五方交火的形状和节拍)对照五种主战普攻和 A06，复测 EMR_A10 与 EMR_A17 叠加、ARC_T07 研究前后。随后录制[桥头交火](../specs/2026-12-26-animation-vfx.md#一场桥头交火)，再按[五种终极分镜](../../Art/UltimateStoryboards.svg)同场触发。覆盖换线加速、阵法失效、装载失败、同灯争抢、湿地反应、读档恢复及失去探隐。测试需区分动作已播放、命中已确认和状态已解除。
+
 - [ ] 1. 设置测试场景。五文明技能同屏、低画质、静音、色觉辅助、不可见敌人。关键断言为 `TestTrue(TEXT("Warnings"), PublicVisualWarnings == Expected && HiddenEvents == 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReadableWarnings`，确认用例已注册，在实现前复现风险。预警只靠声音或颜色，迷雾中出现不应看见的特效。
-- [ ] 3. 接入 Niagara、音效、三声钟和五文明界面主题。限制重复语音，保留受袭、潮期和终极能力的文字、范围及图形提示。释放视野外非公开特效。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReadableWarnings`，确认用例通过并核对以下结果。1080p 与 1440p 无裁切，三种镜头距离可读，混战无提示丢失并进入 Q05 性能采样。
+- [ ] 3. 接入 Niagara、武器与地表命中、环境循环声、三声站钟和五文明界面主题。视野过滤在生成声音、粒子、投影之前完成。限制重复语音，保留受袭、潮期和终极能力的文字、范围及图形提示。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReadableWarnings`，确认用例通过并核对以下结果。86 项均有有效和无效条件记录。三种攻击有公开预警，两种支援无攻击警报。双端查桥面、桥下、迷雾和减弱动态效果。1080p 与 1440p 无裁切，三档镜头可读，混战无提示丢失并进入 Q05 性能采样。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Finish accessible battlefield feedback`。
 
 ## 计算口径
