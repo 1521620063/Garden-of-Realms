@@ -29,3 +29,11 @@ void URealmEconomyComponent::AdvanceOneStep(bool bCoreAlive)
 		Balance = FMath::Min(Balance, MAX_int32 - 2) + 2;
 	}
 }
+
+void URealmEconomyComponent::Refund(int32 Amount)
+{
+	if (Amount > 0)
+	{
+		Balance = FMath::Min(MAX_int32 - Amount, Balance) + Amount;
+	}
+}

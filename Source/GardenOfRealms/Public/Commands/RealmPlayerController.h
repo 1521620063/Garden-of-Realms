@@ -32,6 +32,13 @@ public:
 	ERealmOrderResult CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove);
 	ERealmOrderResult Issue(ERealmOrderKind Kind, FVector Point, uint32 Target, bool bAppend);
 	TArray<FVector> GetWaypoints() const;
+	FName BlueprintId;
+	UFUNCTION(BlueprintCallable, Category = Construction)
+	void ChooseBuilding(FName Id);
+	UFUNCTION(BlueprintCallable, Category = Construction)
+	bool ConfirmBuilding(FVector2D Pixel);
+	TOptional<FIntPoint> BuildCell() const;
+	TOptional<FIntPoint> BuildCellAt(FVector2D Pixel) const;
 
 private:
 	const ARealmEntity* Pick(FVector2D Pixel, bool bOwnedOnly) const;

@@ -2,6 +2,8 @@
 
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmEntity.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Buildings/RealmPlacement.h"
 #include "Camera/RealmCameraPawn.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 
@@ -89,6 +91,53 @@ void ARealmSelectionHUD::DrawHUD()
 		}
 	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	const auto* Job = Rules.Current(Player->GetSeatId());
+	if (Rules.GetData() && (Job || !Player->BlueprintId.IsNone()))
+	{
+		const FName Building = Job ? Job->Definition : Player->BlueprintId;
+		const auto* Spec = Rules.GetData()->GetCatalog().GetBuildings().Find(Building);
+		const auto Picked = Job ? TOptional<FIntPoint>(Job->Cell) : Player->BuildCell();
+		for (uint32 Id : Registry->VisibleIds(Player->GetSeatId()))
+		{
+			const auto* Entity = Registry->Find(Id);
+			const auto Name = Entity->GetDefinitionId().ToString();
+			if (Entity->GetOwnerSeat() != Player->GetSeatId() || (!Name.EndsWith(TEXT("_B01")) && !Name.EndsWith(TEXT("_B10"))))
+			{
+				continue;
+			}
+			const double Range = Name.EndsWith(TEXT("_B01")) ? 3600. : 2400.;
+			FVector2D Previous;
+			for (int32 I = 0; I <= 96; ++I)
+			{
+				const double Angle = I * UE_DOUBLE_TWO_PI / 96.;
+				FVector2D P;
+				Player->ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Range, P);
+				if (I > 0)
+				{
+					DrawLine(Previous.X, Previous.Y, P.X, P.Y, Mint, 2.f);
+				}
+				Previous = P;
+			}
+		}
+		if (Spec && Picked)
+		{
+			const bool bLegal = Rules.Check(Player->GetSeatId(), Building, *Picked) == ERealmPlacementResult::Allowed;
+			const FLinearColor Shade = Job ? FLinearColor(1.f,.69f,.17f,.6f) :
+				bLegal ? FLinearColor(.16f,1.f,.61f,.57f) : FLinearColor(.96f,.18f,.11f,.64f);
+			for (int32 X = 0; X < Spec->Grid.X; ++X)
+			{
+				for (int32 Y = 0; Y < Spec->Grid.Y; ++Y)
+				{
+					const auto Point = FRealmPlacement::Center(*Picked + FIntPoint(X - Spec->Grid.X / 2, Y - Spec->Grid.Y / 2));
+					FVector2D A, B;
+					Player->ProjectWorldLocationToScreen(Point + FVector(96,-96,0), A);
+					Player->ProjectWorldLocationToScreen(Point + FVector(-96,96,0), B);
+					DrawRect(Shade, A.X, A.Y, B.X - A.X, B.Y - A.Y);
+				}
+			}
+		}
+	}
 	for (uint32 Id : Player->GetSelectedIds())
 	{
 		const ARealmEntity* Entity = Registry->Find(Id);

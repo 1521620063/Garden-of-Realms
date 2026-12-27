@@ -1,6 +1,9 @@
 #include "Practice/RealmPracticeMode.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
+#include "UI/RealmBuildPreview.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Commands/RealmPlayerController.h"
 #include "Commands/RealmOrderRouter.h"
@@ -182,6 +185,8 @@ void PopulateRange(UWorld* World, bool bBridge, URealmHarvestComponent* Quarry, 
 
 ARealmPracticeMode::ARealmPracticeMode()
 {
+	static ConstructorHelpers::FClassFinder<URealmBuildPreview> Preview(TEXT("/Game/UI/WBP_BuildPreview"));
+	PreviewClass = Preview.Class;
 	Harvest = CreateDefaultSubobject<URealmHarvestComponent>(TEXT("Harvest"));
 	PlayerStateClass = ARealmPlayerState::StaticClass();
 	DefaultPawnClass = ARealmCameraPawn::StaticClass();
@@ -204,10 +209,11 @@ void ARealmPracticeMode::StartPlay()
 			return;
 		}
 		const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
-		const bool bQuarry = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
+		const bool bBuild = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BuildTest");
+		const bool bQuarry = bBuild || UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
 		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 		const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
-		if (bRecon)
+		if (bRecon || bBuild)
 		{
 			Fog->Configure(Data, 2);
 		}
@@ -218,6 +224,40 @@ void ARealmPracticeMode::StartPlay()
 		if (auto* Camera = Cast<ARealmCameraPawn>(Player->GetPawn()))
 		{
 			Camera->SetViewWidth(bBridge ? 160.f : 100.f);
+		}
+		if (bBuild)
+		{
+			auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
+			Construction->Start(Data, Harvest, 26000.);
+			for (int32 Y = -15; Y <= 6; ++Y)
+			{
+				for (int32 X = -2; X <= 2; ++X)
+				{
+					Construction->Rules.ProtectRoad({X, Y});
+				}
+			}
+			for (int32 X = -3; X <= 3; ++X)
+			{
+				Construction->Rules.ProtectExit({X, -7});
+			}
+			Construction->Rules.OnBuilt.AddWeakLambda(this, [Data](ARealmBuilding* Building)
+			{
+				const auto& Spec = Data->GetCatalog().GetBuildings().FindChecked(Building->GetDefinitionId());
+				auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+				auto* Iron = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Iron.MI_Iron"));
+				auto* Tile = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Tile.MI_Tile"));
+				auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
+				const double X = Spec.Grid.X * 2. - .4;
+				const double Y = Spec.Grid.Y * 2. - .4;
+				Part(Building, Cube, Iron, {0,0,60}, {X,Y,1.2});
+				Part(Building, Cube, Tile, {0,0,193}, {X - .4,Y - .4,1.46});
+				Part(Building, Cube, Aqua, {0,0,292}, {X,Y,.52});
+				Part(Building, Cube, Iron, {0,0,357}, {X * .5,Y * .5,.78});
+			});
+			if (PreviewClass)
+			{
+				CreateWidget<URealmBuildPreview>(Player, PreviewClass)->Open(Data);
+			}
 		}
 		EnableInput(Player);
 		InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARealmPracticeMode::ReturnToMenu);

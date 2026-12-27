@@ -1,6 +1,7 @@
 #include "Commands/RealmPlayerController.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmPlayerState.h"
@@ -37,6 +38,7 @@ void ARealmPlayerController::FlushPressedKeys()
 {
 	Press.Reset();
 	bAttackPending = false;
+	BlueprintId = NAME_None;
 	LastClickTime = LastGroupTime = -1.;
 	GroupMessage.Reset();
 	Super::FlushPressedKeys();
@@ -52,6 +54,23 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	const auto Modifiers = FSlateApplication::Get().GetModifierKeys();
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	const bool bDown = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
+	if (!BlueprintId.IsNone() && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
+	{
+		if (bDown && Params.Key == EKeys::RightMouseButton)
+		{
+			BlueprintId = NAME_None;
+			GroupMessage.Reset();
+		}
+		else if (bDown)
+		{
+			FVector2D Mouse;
+			if (GetMousePosition(Mouse.X, Mouse.Y))
+			{
+				ConfirmBuilding(Mouse);
+			}
+		}
+		return true;
+	}
 	if (bDown && (Params.Key == EKeys::RightMouseButton || (bAttackPending && Params.Key == EKeys::LeftMouseButton)))
 	{
 		FVector2D Mouse;
@@ -324,4 +343,67 @@ TArray<FVector> ARealmPlayerController::GetWaypoints() const
 		break;
 	}
 	return Points;
+}
+
+void ARealmPlayerController::ChooseBuilding(FName Id)
+{
+	BlueprintId = NAME_None;
+	bAttackPending = false;
+	Press.Reset();
+	auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	if (Id == TEXT("Cancel"))
+	{
+		GroupMessage = Rules.Cancel(Seat) ? TEXT("施工已取消，已付费用退回") : TEXT("当前没有施工项目");
+	}
+	else if (Id == TEXT("Repair"))
+	{
+		bool bChanged = false;
+		for (uint32 EntityId : GetSelectedIds())
+		{
+			bChanged |= Rules.ToggleRepair(Seat, EntityId);
+		}
+		GroupMessage = bChanged ? TEXT("维修状态已切换") : TEXT("请先选中己方建筑");
+	}
+	else if (Rules.Current(Seat))
+	{
+		GroupMessage = FRealmPlacement::Message(ERealmPlacementResult::Busy);
+	}
+	else
+	{
+		BlueprintId = Id;
+		GroupMessage = TEXT("左键施工，右键取消");
+	}
+}
+
+TOptional<FIntPoint> ARealmPlayerController::BuildCellAt(FVector2D Pixel) const
+{
+	FVector Origin, Ray;
+	if (DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Ray) && !FMath::IsNearlyZero(Ray.Z))
+	{
+		return FRealmPlacement::Snap(Origin - Ray * (Origin.Z / Ray.Z));
+	}
+	return {};
+}
+
+TOptional<FIntPoint> ARealmPlayerController::BuildCell() const
+{
+	FVector2D Mouse;
+	return GetMousePosition(Mouse.X, Mouse.Y) ? BuildCellAt(Mouse) : TOptional<FIntPoint>();
+}
+
+bool ARealmPlayerController::ConfirmBuilding(FVector2D Pixel)
+{
+	if (const auto Cell = BuildCellAt(Pixel))
+	{
+		auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		const auto Result = Rules.Begin(Seat, BlueprintId, *Cell);
+		if (Result == ERealmPlacementResult::Allowed)
+		{
+			BlueprintId = NAME_None;
+			GroupMessage = TEXT("已开始施工");
+			return true;
+		}
+		GroupMessage = FRealmPlacement::Message(Result);
+	}
+	return false;
 }

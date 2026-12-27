@@ -1,0 +1,71 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "RealmPlacement.generated.h"
+
+class URealmCatalogAsset;
+class URealmHarvestComponent;
+class ARealmBuilding;
+
+enum class ERealmPlacementResult : uint8
+{
+	Allowed, Unknown, Unavailable, FixedCore, OutOfRange, Occupied, ProtectedRoad, ProtectedExit,
+	ExpansionOnly, Unreachable, Busy, InvalidSurface, EnemyCore
+};
+
+struct FRealmConstruction
+{
+	FName Definition;
+	FIntPoint Cell;
+	int32 Steps = 0;
+	int32 Paid = 0;
+};
+
+struct GARDENOFREALMS_API FRealmPlacement
+{
+	void Configure(UWorld* InWorld, const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, double Boundary);
+	void ProtectRoad(FIntPoint Cell);
+	void ProtectExit(FIntPoint Cell);
+	void MarkExpansion(FIntPoint Cell, bool bReachable);
+	void SetTier(uint8 Seat, int32 Age);
+	ERealmPlacementResult Check(uint8 SeatId, FName BuildingId, FIntPoint Cell) const;
+	ERealmPlacementResult Begin(uint8 Seat, FName Id, FIntPoint Cell);
+	bool Cancel(uint8 Seat);
+	bool ToggleRepair(uint8 Seat, uint32 Id);
+	void AdvanceOneStep();
+	const FRealmConstruction* Current(uint8 Seat) const { return Pending.Find(Seat); }
+	void BlockSurface(FIntPoint Cell) { Blocked.Add(Cell); }
+	const URealmCatalogAsset* GetData() const;
+	static FVector Center(FIntPoint Cell);
+	static FVector FootprintCenter(FIntPoint Cell, FIntPoint Grid);
+	static FIntPoint Snap(FVector Point);
+	static FString Message(ERealmPlacementResult Result);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBuilt, ARealmBuilding*);
+	FOnBuilt OnBuilt;
+
+private:
+	TWeakObjectPtr<UWorld> World;
+	TWeakObjectPtr<const URealmCatalogAsset> Catalog;
+	TWeakObjectPtr<URealmHarvestComponent> Harvest;
+	double HalfMap = 0.;
+	TMap<uint8, int32> Tiers;
+	TSet<FIntPoint> Roads;
+	TSet<FIntPoint> Exits;
+	TSet<FIntPoint> Blocked;
+	TMap<FIntPoint, bool> Expansions;
+	TMap<uint8, FRealmConstruction> Pending;
+	TMap<uint32, int32> Repairs;
+	void UpdateRepairs();
+};
+
+UCLASS()
+class GARDENOFREALMS_API URealmConstructionSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	FRealmPlacement Rules;
+	void Start(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, double Boundary);
+	void AdvanceOneStep() { Rules.AdvanceOneStep(); }
+};

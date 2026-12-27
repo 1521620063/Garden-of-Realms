@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Commands/RealmPlayerController.h"
+#include "Buildings/RealmPlacement.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/UserWidget.h"
 #include "Core/RealmEntity.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Navigation/RealmNavigationSubsystem.h"
@@ -298,6 +301,96 @@ bool FRealmScoutMapTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCaptureScoutRange(true));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBuildMapTest, "GardenOfRealms.Placement.BuildRange",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FBuildRangeOrder, FAutomationTestBase*, Test);
+
+bool FBuildRangeOrder::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Test->TestNotNull(TEXT("Construction controller"), Player))
+	{
+		return true;
+	}
+	auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	auto* Class = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_BuildPreview.WBP_BuildPreview_C"));
+	Test->TestNotNull(TEXT("Cooked widget class"), Class);
+	if (Class)
+	{
+		TArray<UUserWidget*> Panels;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, Class, true);
+		Test->TestEqual(TEXT("Sidebar"), Panels.Num(), 1);
+	}
+	const FName Building(TEXT("FED_B03"));
+	Player->ChooseBuilding(Building);
+	for (const auto Cell : {FIntPoint(0,-4), FIntPoint(-6,-8)})
+	{
+		FVector2D Pixel;
+		Player->ProjectWorldLocationToScreen(FRealmPlacement::Center(Cell), Pixel);
+		const auto Expected = Cell.X == 0 ? ERealmPlacementResult::ProtectedRoad : ERealmPlacementResult::Allowed;
+		Test->TestTrue(TEXT("Preview"), Rules.Check(0, Building, Cell) == Expected);
+		Test->TestEqual(TEXT("Confirmation"), Player->ConfirmBuilding(Pixel), Expected == ERealmPlacementResult::Allowed);
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (int32 I = 0; I < 150; ++I)
+	{
+		Nav->Step();
+	}
+	Test->TestTrue(TEXT("One active job"), Rules.Current(0) && Rules.Current(0)->Paid == 150);
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FCaptureBuildRange);
+
+bool FCaptureBuildRange::Update()
+{
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmBuildShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckBuilt, FAutomationTestBase*, Test);
+
+bool FCheckBuilt::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (int32 I = 0; I < 180; ++I)
+	{
+		Nav->Step();
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	int32 Found = 0;
+	for (uint32 Id : Registry->VisibleIds(0))
+	{
+		Found += Registry->Find(Id)->GetDefinitionId() == TEXT("FED_B03");
+	}
+	Test->TestEqual(TEXT("One finished building"), Found, 1);
+	return true;
+}
+
+bool FRealmBuildMapTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_BuildTest")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FBuildRangeOrder(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureBuildRange());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckBuilt(this));
 	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;

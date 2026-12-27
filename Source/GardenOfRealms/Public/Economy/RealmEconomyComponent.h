@@ -12,6 +12,7 @@ class GARDENOFREALMS_API URealmEconomyComponent : public UActorComponent
 public:
 	bool Deliver(uint32 TripId, int32 Amount);
 	bool Spend(int32 Amount);
+	void Refund(int32 Amount);
 	void AdvanceOneStep(bool bCoreAlive);
 	UFUNCTION(BlueprintPure, Category = Economy)
 	int32 GetBalance() const { return Balance; }

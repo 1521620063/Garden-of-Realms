@@ -10,4 +10,16 @@ class GARDENOFREALMS_API ARealmBuilding : public ARealmEntity
 
 public:
 	ARealmBuilding();
+	void SetMaxHealth(int32 Amount);
+	void ApplyDamagePoints(int32 Amount);
+	int32 GetHealth() const { return Health; }
+	bool NeedsRepair() const { return Health > 0 && Health < MaxHealth; }
+	bool RepairLocked() const { return LockSteps > 0; }
+	void AdvanceRepairLock() { LockSteps = FMath::Max(LockSteps - 1, 0); }
+	void Repair();
+
+private:
+	int32 MaxHealth = 0;
+	int32 Health = 0;
+	int32 LockSteps = 0;
 };

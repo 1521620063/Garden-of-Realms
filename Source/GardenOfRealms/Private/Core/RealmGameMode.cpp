@@ -1,6 +1,7 @@
 #include "Core/RealmGameMode.h"
 
 #include "Core/RealmCatalogAsset.h"
+#include "Buildings/RealmPlacement.h"
 #include "Core/RealmMatchTravel.h"
 #include "Engine/GameInstance.h"
 #include "Core/RealmPlayerState.h"
@@ -105,6 +106,7 @@ void ARealmGameMode::StartPlay()
 		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 		Fog->Configure(Catalog, Count);
 		Fog->Advance();
+		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Start(Catalog, Harvest, 26000. + 6000. * (Count - 2));
 		return;
 	}
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();

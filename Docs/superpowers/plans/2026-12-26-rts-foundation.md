@@ -124,11 +124,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`ERealmPlacementResult FRealmPlacement::Check(uint8 SeatId, FName BuildingId, FIntPoint Cell) const`。
 
-- [ ] 1. 设置测试场景。禁建道路、未知区、己方范围外、B10 扩张地和尝试再造核心。关键断言为 `TestTrue(TEXT("Road"), Result == ERealmPlacementResult::ProtectedRoad)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Placement.BlockedCorridor`，确认用例已注册，在实现前复现风险。客户端通过预览探测雾里目标或用建筑封死闸口。
-- [ ] 3. 先校验当前可见、科技与施工来源，再检查网格、地表、重叠、保护出口和通路。实现范围预览、唯一施工队列与维修规则。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Placement.BlockedCorridor`，确认用例通过并核对以下结果。客户端和权威端拒绝原因一致，雾中空地与有敌人的位置均只报告未知。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate visible construction footprints`。
+- [x] 1. 设置测试场景。禁建道路、未知区、己方范围外、B10 扩张地和尝试再造核心。关键断言为 `TestTrue(TEXT("Road"), Result == ERealmPlacementResult::ProtectedRoad)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Placement.BlockedCorridor`，确认用例已注册，在实现前复现风险。客户端通过预览探测雾里目标或用建筑封死闸口。
+- [x] 3. 先校验当前可见、科技与施工来源，再检查网格、地表、重叠、保护出口和通路。实现范围预览、唯一施工队列与维修规则。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Placement.BlockedCorridor`，确认用例通过并核对以下结果。客户端和权威端拒绝原因一致，雾中空地与有敌人的位置均只报告未知。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Validate visible construction footprints`。
 
 ### R07　生产、退款与人口
 

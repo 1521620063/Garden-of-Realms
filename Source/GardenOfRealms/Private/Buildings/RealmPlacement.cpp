@@ -1,0 +1,400 @@
+#include "Buildings/RealmPlacement.h"
+
+#include "Buildings/RealmBuilding.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "Engine/World.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+
+namespace
+{
+constexpr double Pitch = 200.;
+
+bool Overlap(FVector A, FIntPoint Grid, FVector B, FVector2D Half)
+{
+	return FMath::Abs(A.X - B.X) < Grid.X * Pitch * .5 + Half.X
+		&& FMath::Abs(A.Y - B.Y) < Grid.Y * Pitch * .5 + Half.Y;
+}
+
+bool Inside(FVector Center, FVector Point, double Radius)
+{
+	return FVector::DistSquared2D(Center, Point) <= Radius * Radius;
+}
+}
+
+void URealmConstructionSubsystem::Start(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, double Boundary)
+{
+	Rules.Configure(GetWorld(), Data, Seats, Boundary);
+	auto& After = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AfterMovement;
+	After.RemoveAll(this);
+	After.AddUObject(this, &URealmConstructionSubsystem::AdvanceOneStep);
+}
+
+void FRealmPlacement::Configure(UWorld* InWorld, const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, double Boundary)
+{
+	World = InWorld;
+	Catalog = Data;
+	Harvest = Seats;
+	HalfMap = Boundary;
+	const auto* Registry = InWorld->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		for (uint32 Id : Registry->VisibleIds(Seat))
+		{
+			auto* Building = Cast<ARealmBuilding>(Registry->Find(Id));
+			if (Building && Building->GetOwnerSeat() == Seat)
+			{
+				if (const auto* Spec = Data->GetCatalog().GetBuildings().Find(Building->GetDefinitionId()))
+				{
+					Building->SetMaxHealth(Spec->Health);
+				}
+			}
+		}
+	}
+}
+
+const URealmCatalogAsset* FRealmPlacement::GetData() const
+{
+	return Catalog.Get();
+}
+
+FVector FRealmPlacement::Center(FIntPoint Cell)
+{
+	return {Cell.X * Pitch, Cell.Y * Pitch, 0.};
+}
+
+FVector FRealmPlacement::FootprintCenter(FIntPoint Cell, FIntPoint Grid)
+{
+	return Center(Cell) - FVector(Grid.X % 2 ? 0. : 100., Grid.Y % 2 ? 0. : 100., 0.);
+}
+
+FIntPoint FRealmPlacement::Snap(FVector Point)
+{
+	return {FMath::RoundToInt32(Point.X / Pitch), FMath::RoundToInt32(Point.Y / Pitch)};
+}
+
+void FRealmPlacement::ProtectRoad(FIntPoint Cell)
+{
+	Roads.Add(Cell);
+}
+
+void FRealmPlacement::ProtectExit(FIntPoint Cell)
+{
+	Exits.Add(Cell);
+}
+
+void FRealmPlacement::MarkExpansion(FIntPoint Cell, bool bReachable)
+{
+	Expansions.Add(Cell, bReachable);
+}
+
+void FRealmPlacement::SetTier(uint8 Seat, int32 Age)
+{
+	Tiers.Add(Seat, FMath::Clamp(Age, 1, 3));
+}
+
+ERealmPlacementResult FRealmPlacement::Check(uint8 Seat, FName Id, FIntPoint Cell) const
+{
+	using R = ERealmPlacementResult;
+	if (!World.IsValid() || !Catalog.IsValid() || !Harvest.IsValid() || !Harvest->GetEconomy(Seat))
+	{
+		return R::Unavailable;
+	}
+	const auto& Data = Catalog->GetCatalog();
+	const auto* Spec = Data.GetBuildings().Find(Id);
+	if (!Spec || FMath::Abs(Cell.X * Pitch) > HalfMap || FMath::Abs(Cell.Y * Pitch) > HalfMap)
+	{
+		return R::Unavailable;
+	}
+	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const FIntPoint Grid = Spec->Grid;
+	const FVector Site = FootprintCenter(Cell, Grid);
+	TArray<FIntPoint, TInlineAllocator<36>> Cells;
+	for (int32 X = 0; X < Grid.X; ++X)
+	{
+		for (int32 Y = 0; Y < Grid.Y; ++Y)
+		{
+			const FIntPoint Point = Cell + FIntPoint(X - Grid.X / 2, Y - Grid.Y / 2);
+			if (!Fog->Visible(Seat, Center(Point), 0))
+			{
+				return R::Unknown;
+			}
+			Cells.Add(Point);
+		}
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Core = Registry->Find(Harvest->GetCore(Seat));
+	if (!Core || !Core->GetDefinitionId().ToString().StartsWith(Spec->CivilizationId.ToString() + TEXT("_"))
+		|| Spec->Tier > FMath::Max(1, Tiers.FindRef(Seat)))
+	{
+		return R::Unavailable;
+	}
+	if (Id == Core->GetDefinitionId())
+	{
+		return R::FixedCore;
+	}
+	const bool bForward = Id.ToString().EndsWith(TEXT("_B10"));
+	TMap<FName, int32> Owned;
+	TArray<FVector> Outposts;
+	const auto VisibleIds = Registry->VisibleIds(Seat);
+	for (uint32 EntityId : VisibleIds)
+	{
+		const auto* Entity = Registry->Find(EntityId);
+		if (Entity->GetOwnerSeat() == Seat && Entity->IsA<ARealmBuilding>())
+		{
+			++Owned.FindOrAdd(Entity->GetDefinitionId());
+			if (Entity->GetDefinitionId().ToString().EndsWith(TEXT("_B10")))
+			{
+				Outposts.Add(Entity->GetActorLocation());
+			}
+		}
+	}
+	if (Spec->Limit > 0 && Owned.FindRef(Id) >= Spec->Limit)
+	{
+		return R::Unavailable;
+	}
+	for (FName Required : Spec->Prerequisites)
+	{
+		if (!Owned.Contains(Required))
+		{
+			return R::Unavailable;
+		}
+	}
+	if (bForward)
+	{
+		const bool* Reachable = Expansions.Find(Cell);
+		if (!Reachable)
+		{
+			return R::ExpansionOnly;
+		}
+		if (!*Reachable)
+		{
+			return R::Unreachable;
+		}
+	}
+	for (FIntPoint Point : Cells)
+	{
+		const FVector P = Center(Point);
+		if (FMath::Abs(P.X) + Pitch * .5 > HalfMap || FMath::Abs(P.Y) + Pitch * .5 > HalfMap || Blocked.Contains(Point))
+		{
+			return R::InvalidSurface;
+		}
+		for (int32 X : {-1, 1})
+		{
+			for (int32 Y : {-1, 1})
+			{
+				const FVector Corner = P + FVector(X * Pitch * .5, Y * Pitch * .5, 0.);
+				if (!bForward && !Inside(Core->GetActorLocation(), Corner, 3600.)
+					&& !Outposts.ContainsByPredicate([&](FVector Hub) { return Inside(Hub, Corner, 2400.); }))
+				{
+					return R::OutOfRange;
+				}
+			}
+		}
+		if (Roads.Contains(Point))
+		{
+			return R::ProtectedRoad;
+		}
+		if (Exits.Contains(Point))
+		{
+			return R::ProtectedExit;
+		}
+	}
+	if (bForward)
+	{
+		for (uint8 Other = 0; Other < MaxRealmSeats; ++Other)
+		{
+			const auto* Enemy = Registry->Find(Harvest->GetCore(Other));
+			if (Other != Seat && Enemy)
+			{
+				const FVector Delta = (Site - Enemy->GetActorLocation()).GetAbs();
+				const double X = FMath::Max(0., Delta.X - Grid.X * Pitch * .5);
+				const double Y = FMath::Max(0., Delta.Y - Grid.Y * Pitch * .5);
+				if (X * X + Y * Y <= FMath::Square(3600.))
+				{
+					return R::EnemyCore;
+				}
+			}
+		}
+	}
+	for (uint32 EntityId : VisibleIds)
+	{
+		const auto* Entity = Registry->Find(EntityId);
+		const auto* Building = Data.GetBuildings().Find(Entity->GetDefinitionId());
+		const auto* Unit = Data.GetUnits().Find(Entity->GetDefinitionId());
+		if (Unit && Unit->Movement == TEXT("空"))
+		{
+			continue;
+		}
+		const double Radius = Entity->GetPickRadius();
+		const FVector2D Half = Building ? FVector2D(Building->Grid) * (Pitch * .5) : FVector2D(Radius, Radius);
+		if (Overlap(Site, Grid, Entity->GetActorLocation(), Half))
+		{
+			return R::Occupied;
+		}
+	}
+	for (const auto& Pair : Pending)
+	{
+		if (Pair.Key != Seat)
+		{
+			const auto OtherGrid = Data.GetBuildings().FindChecked(Pair.Value.Definition).Grid;
+			if (Overlap(Site, Grid, FootprintCenter(Pair.Value.Cell, OtherGrid), FVector2D(OtherGrid) * (Pitch * .5)))
+			{
+				return R::Occupied;
+			}
+		}
+	}
+	return R::Allowed;
+}
+
+ERealmPlacementResult FRealmPlacement::Begin(uint8 Seat, FName Id, FIntPoint Cell)
+{
+	using R = ERealmPlacementResult;
+	if (!World.IsValid() || World->GetNetMode() == NM_Client)
+	{
+		return R::Unavailable;
+	}
+	if (Pending.Contains(Seat))
+	{
+		return R::Busy;
+	}
+	const auto Result = Check(Seat, Id, Cell);
+	if (Result == R::Allowed)
+	{
+		Pending.Add(Seat, FRealmConstruction{Id, Cell});
+	}
+	return Result;
+}
+
+bool FRealmPlacement::Cancel(uint8 Seat)
+{
+	FRealmConstruction Job;
+	if (!Harvest.IsValid() || !Pending.RemoveAndCopyValue(Seat, Job))
+	{
+		return false;
+	}
+	Harvest->GetEconomy(Seat)->Refund(Job.Paid);
+	return true;
+}
+
+bool FRealmPlacement::ToggleRepair(uint8 Seat, uint32 Id)
+{
+	const auto* Building = World.IsValid() ? Cast<ARealmBuilding>(World->GetSubsystem<URealmEntityRegistry>()->Find(Id)) : nullptr;
+	if (!Building || Building->GetOwnerSeat() != Seat || !Harvest.IsValid() || !Harvest->GetEconomy(Seat))
+	{
+		return false;
+	}
+	if (!Repairs.Remove(Id))
+	{
+		Repairs.Add(Id, 0);
+	}
+	return true;
+}
+
+void FRealmPlacement::UpdateRepairs()
+{
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (auto It = Repairs.CreateIterator(); It; ++It)
+	{
+		auto* Building = Cast<ARealmBuilding>(Registry->Find(It.Key()));
+		if (!Building || !Building->NeedsRepair() || !Registry->Find(Harvest->GetCore(Building->GetOwnerSeat())))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		if (Building->RepairLocked())
+		{
+			It.Value() = 0;
+			continue;
+		}
+		if (++It.Value() >= 20 && Harvest->GetEconomy(Building->GetOwnerSeat())->Spend(1))
+		{
+			Building->Repair();
+			It.Value() = 0;
+		}
+	}
+}
+
+void FRealmPlacement::AdvanceOneStep()
+{
+	if (!World.IsValid() || !Catalog.IsValid() || !Harvest.IsValid() || World->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		for (uint32 Id : Registry->VisibleIds(Seat))
+		{
+			auto* Building = Cast<ARealmBuilding>(Registry->Find(Id));
+			if (Building && Building->GetOwnerSeat() == Seat)
+			{
+				Building->AdvanceRepairLock();
+			}
+		}
+		auto* Job = Pending.Find(Seat);
+		if (!Job)
+		{
+			continue;
+		}
+		if (!Registry->Find(Harvest->GetCore(Seat)))
+		{
+			Pending.Remove(Seat);
+			continue;
+		}
+		const auto& Spec = Catalog->GetCatalog().GetBuildings().FindChecked(Job->Definition);
+		const int32 Total = Spec.Seconds * 20;
+		if (Job->Steps + 1 == Total && Check(Seat, Job->Definition, Job->Cell) != ERealmPlacementResult::Allowed)
+		{
+			continue;
+		}
+		const int32 Due = int64(Spec.Cost) * (Job->Steps + 1) / Total;
+		if (!Harvest->GetEconomy(Seat)->Spend(Due - Job->Paid))
+		{
+			continue;
+		}
+		Job->Paid = Due;
+		if (++Job->Steps == Total)
+		{
+			const FVector Site = FootprintCenter(Job->Cell, Spec.Grid);
+			auto* Building = World->SpawnActor<ARealmBuilding>(Site, FRotator::ZeroRotator);
+			if (!Building || !Building->Initialize(Seat, Job->Definition))
+			{
+				if (Building)
+				{
+					Building->Destroy();
+				}
+				Cancel(Seat);
+				continue;
+			}
+			Building->SetMaxHealth(Spec.Health);
+			Harvest->RegisterStation(Building->GetEntityId());
+			Pending.Remove(Seat);
+			OnBuilt.Broadcast(Building);
+		}
+	}
+	UpdateRepairs();
+}
+
+FString FRealmPlacement::Message(ERealmPlacementResult Result)
+{
+	using R = ERealmPlacementResult;
+	switch (Result)
+	{
+	case R::Allowed: return TEXT("左键确认施工");
+	case R::Unknown: return TEXT("区域未知");
+	case R::FixedCore: return TEXT("核心不可重建");
+	case R::OutOfRange: return TEXT("超出建设范围");
+	case R::Occupied: return TEXT("位置已占用");
+	case R::ProtectedRoad: return TEXT("须保留道路");
+	case R::ProtectedExit: return TEXT("须保留出口");
+	case R::ExpansionOnly: return TEXT("仅限扩张地");
+	case R::Unreachable: return TEXT("无法到达");
+	case R::Busy: return TEXT("施工队列忙碌");
+	case R::InvalidSurface: return TEXT("地表不可施工");
+	case R::EnemyCore: return TEXT("敌方核心保护区");
+	default: return TEXT("尚未满足建造条件");
+	}
+}
