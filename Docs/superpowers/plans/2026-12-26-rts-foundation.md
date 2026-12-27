@@ -60,11 +60,11 @@ G01–G05 来自[总计划](2026-12-26-development-master.md)。R04 可用小型
 
 **接口**　`void FRealmSelection::Replace(uint8 SeatId, const TArray<uint32>& Candidates)`、`TArray<uint32> GetLiveIds() const`。
 
-- [ ] 1. 设置测试场景。己方 20 个实体、敌军 2 个、死亡 ID 和重复 ID。关键断言为 `TestEqual(TEXT("LiveOwned"), Selected.Num(), 20)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Selection.SelectOwnedUnits`，确认用例已注册，在实现前复现风险。框选包含敌军、雾中目标或已销毁单位。
-- [ ] 3. 建立实体 ID 注册表、点击与拖框、双击同类、Shift 增减、Ctrl 数字编组与双按定位。只向可指挥实体发送命令。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Selection.SelectOwnedUnits`，确认用例通过并核对以下结果。混选、死亡后召回编组和取消选择不会出现失效对象。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add owned selection and control groups`。
+- [x] 1. 设置测试场景。己方 20 个实体、敌军 2 个、死亡 ID 和重复 ID。关键断言为 `TestEqual(TEXT("LiveOwned"), Selected.Num(), 20)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Selection.SelectOwnedUnits`，确认用例已注册，在实现前复现风险。框选包含敌军、雾中目标或已销毁单位。
+- [x] 3. 建立实体 ID 注册表、点击与拖框、双击同类、Shift 增减、Ctrl 数字编组与双按定位。只向可指挥实体发送命令。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Selection.SelectOwnedUnits`，确认用例通过并核对以下结果。混选、死亡后召回编组和取消选择不会出现失效对象。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add owned selection and control groups`。
 
 ### R03　统一命令入口
 

@@ -1,6 +1,7 @@
 #include "Practice/RealmPracticeBar.h"
 
 #include "Camera/RealmCameraPawn.h"
+#include "Commands/RealmPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -16,6 +17,22 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", 17);
 	return SNew(SOverlay)
 		.Visibility(EVisibility::SelfHitTestInvisible)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 24)
+		[
+			SNew(SBorder)
+			.Visibility(EVisibility::HitTestInvisible)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(Ink)
+			.Padding(FMargin(24, 12))
+			[
+				SNew(STextBlock).Font(Font).ColorAndOpacity(Gold)
+				.Text_Lambda([this]()
+				{
+					const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+					return Player ? FText::FromString(Player->GetSelectionMessage()) : FText::GetEmpty();
+				})
+			]
+		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 24)
 		[
 			SNew(SBorder)

@@ -1,0 +1,65 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Commands/RealmPlayerController.h"
+#include "Core/RealmEntity.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+#include "UnrealClient.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPracticeTest, "GardenOfRealms.Selection.PracticeMap",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckPracticeSelection, FAutomationTestBase*, Test);
+
+bool FCheckPracticeSelection::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Test->TestNotNull(TEXT("Practice controller"), Player))
+	{
+		return true;
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	Test->TestEqual(TEXT("Visible actors"), Registry->VisibleIds(0).Num(), 22);
+	int32 W, H;
+	Player->GetViewportSize(W, H);
+	Test->TestTrue(TEXT("Viewport"), W > 0 && H > 0);
+	Player->SelectScreen(FVector2D::ZeroVector, FVector2D(W, H), false, false);
+	Test->TestEqual(TEXT("Mixed group"), Player->GetSelectionCount(), 20);
+	Player->UseGroup(1, true, 1.);
+	Player->SelectScreen({2,2}, {2,2}, false, false);
+	Test->TestEqual(TEXT("Ground clears selection"), Player->GetSelectionCount(), 0);
+	Player->UseGroup(1, false, 2.);
+	Test->TestEqual(TEXT("Recall"), Player->GetSelectionCount(), 20);
+	FString Screenshot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmPracticeShot="), Screenshot))
+	{
+		FScreenshotRequest::RequestScreenshot(Screenshot, true, false);
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice);
+
+bool FReturnFromRealmPractice::Update()
+{
+	UGameplayStatics::OpenLevel(AutomationCommon::GetAnyGameWorld(), TEXT("/Game/Maps/L_Boot"));
+	return true;
+}
+
+bool FRealmPracticeTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Practice")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckPracticeSelection(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FReturnFromRealmPractice());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+#endif
