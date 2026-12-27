@@ -27,6 +27,10 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 Stock = 0;
 	UPROPERTY()
+	FName TowerElement;
+	UPROPERTY()
+	int32 AbilityCooldown = 0;
+	UPROPERTY()
 	uint8 Layer = 0;
 	UPROPERTY()
 	int64 ObservedAt = 0;
@@ -53,6 +57,23 @@ struct FRealmObservedEntity
 };
 
 USTRUCT()
+struct FRealmSurfaceView
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector Center = FVector::ZeroVector;
+	UPROPERTY()
+	uint8 Layer = 0;
+	UPROPERTY()
+	int32 Radius = 0;
+	UPROPERTY()
+	FName Effect;
+	UPROPERTY()
+	bool bFrozen = false;
+};
+
+USTRUCT()
 struct GARDENOFREALMS_API FRealmSeatView
 {
 	GENERATED_BODY()
@@ -65,6 +86,12 @@ struct GARDENOFREALMS_API FRealmSeatView
 	uint32 Core = 0;
 	UPROPERTY()
 	int32 Balance = 0;
+	UPROPERTY()
+	int32 Elements = 0;
+	UPROPERTY()
+	int32 ElementCapacity = 0;
+	UPROPERTY()
+	TArray<FRealmSurfaceView> Surfaces;
 	UPROPERTY()
 	int32 Age = 1;
 	int32 FreePopulation = 0;

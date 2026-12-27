@@ -17,6 +17,8 @@ URealmCivilizationComponent::URealmCivilizationComponent()
 	Federation = Profile.Object;
 	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Court(TEXT("/Game/Civilizations/Emerald/DA_EMR.DA_EMR"));
 	Emerald = Court.Object;
+	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Council(TEXT("/Game/Civilizations/Arcane/DA_ARC.DA_ARC"));
+	Arcane = Council.Object;
 }
 
 void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URealmProductionComponent* Lines)
@@ -27,12 +29,16 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 	}
 	bConfigured = true;
 	Production = Lines;
+	Elements.Configure(Lines);
+	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.AddWeakLambda(this,
+		[this](ARealmBuilding* Site) { Elements.RegisterTower(Site); });
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 	{
 		for (uint32 Id : Registry->VisibleIds(Seat))
 		{
 			WatchHunter(Cast<ARealmUnit>(Registry->Find(Id)));
+			Elements.RegisterTower(Cast<ARealmBuilding>(Registry->Find(Id)));
 		}
 	}
 	Lines->OnProduced.AddUObject(this, &URealmCivilizationComponent::WatchHunter);
@@ -47,6 +53,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 void URealmCivilizationComponent::AdvanceOneStep()
 {
 	Power.AdvanceOneStep();
+	Elements.AdvanceOneStep();
 	Workshops.AdvanceOneStep();
 	UpdateAmbushes();
 }
@@ -61,9 +68,10 @@ void URealmCivilizationComponent::AddWoodland(FVector Center, FVector Direction)
 
 double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 {
+	const double Surface = Elements.MovementRate(Unit);
 	if (Workshops.Find(Unit.GetEntityId()))
 	{
-		return .8;
+		return .8 * Surface;
 	}
 	if (Unit.GetDefinitionId() == TEXT("EMR_U01"))
 	{
@@ -73,11 +81,11 @@ double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 			if (FMath::Abs(D.Z) < 1. && FMath::Abs(D | Zone.Direction) <= 2000.
 				&& FMath::Abs((D ^ Zone.Direction).Z) <= 400.)
 			{
-				return Production->HasTechnology(Unit.GetOwnerSeat(), TEXT("EMR_T01")) ? 1.25 : 1.15;
+				return Surface * (Production->HasTechnology(Unit.GetOwnerSeat(), TEXT("EMR_T01")) ? 1.25 : 1.15);
 			}
 		}
 	}
-	return 1.;
+	return Surface;
 }
 
 void URealmCivilizationComponent::WatchHunter(ARealmUnit* Unit)
@@ -132,7 +140,11 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 		return R::InvalidKind;
 	}
 	const uint32 Id = Order.UnitIds[0];
-	const auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	if (Source && Arcane && Arcane->Orders.Contains(Order.DefinitionId))
+	{
+		return Elements.CastOrder(Order, *Source);
+	}
 	if (Source && Emerald && Emerald->Orders.Contains(Order.DefinitionId) && Order.DefinitionId == TEXT("EMR_A09")
 		&& !Order.bRepair && Order.RoadLayer == 0)
 	{

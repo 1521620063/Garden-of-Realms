@@ -31,7 +31,9 @@ bool FRealmSessionRetryTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No double host"), Flow.Begin(E::Host));
 	TestTrue(TEXT("Leave then recreate"), Flow.Begin(E::Leave) && Flow.Finish(E::Leave, true)
 		&& Flow.Begin(E::Host) && Flow.Finish(E::Host, true));
-	TestFalse(TEXT("Reject missing revision"), Flow.Accepts(TEXT("?GORRules=1")));
+	TestFalse(TEXT("Reject missing revision"), Flow.Accepts(FString::Printf(TEXT("?GORRules=%d"), RealmRulesVersion)));
+	TestFalse(TEXT("Reject previous battle view format"), Flow.Accepts(FString::Printf(
+		TEXT("?GORRules=%d?GORContent=%d"), RealmRulesVersion - 1, RealmContentRevision)));
 	TestTrue(TEXT("IPv4 direct"), Flow.Endpoint(TEXT(" 127.0.0.1 ")) == TEXT("127.0.0.1:7777")
 		&& Flow.Endpoint(Room.Address) == Room.Address);
 	for (const TCHAR* Bad : {TEXT(""), TEXT("1.2.3.4:0"), TEXT("localhost?listen"), TEXT("127.0.0.1:65536"),

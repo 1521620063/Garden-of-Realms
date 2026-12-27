@@ -4,6 +4,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Commands/RealmOrderRouter.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -57,6 +58,24 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 	const auto* Router = World->GetSubsystem<URealmOrderRouter>();
 	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Civ = Lines.Civilization.Get();
+	if (Civ)
+	{
+		View.Elements = Civ->Elements.Energy(SeatId);
+		View.ElementCapacity = Civ->Elements.Capacity(SeatId);
+		for (const auto& Zone : Civ->Elements.Zones())
+		{
+			if (Fog->Visible(SeatId, Zone.Cell.Center, Zone.Cell.Layer))
+			{
+				auto& Surface = View.Surfaces.AddDefaulted_GetRef();
+				Surface.Center = Zone.Cell.Center;
+				Surface.Layer = Zone.Cell.Layer;
+				Surface.Radius = FMath::RoundToInt(Zone.Radius);
+				Surface.Effect = Zone.Effect;
+				Surface.bFrozen = Zone.bFrozen;
+			}
+		}
+	}
 	for (const auto& Pair : Fog->Contacts(SeatId))
 	{
 		const auto& Marker = Pair.Value;
@@ -78,6 +97,14 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		}
 		Item.Definition = Entity->GetDefinitionId();
 		Item.Owner = Entity->GetOwnerSeat();
+		if (Civ && Item.Definition == TEXT("ARC_B04"))
+		{
+			Item.TowerElement = Civ->Elements.LastElement(Item.Owner);
+		}
+		if (Civ && Item.Owner == SeatId)
+		{
+			Item.AbilityCooldown = Civ->Elements.Cooldown(Item.Id);
+		}
 		if (const auto* Site = Cast<ARealmBuilding>(Entity))
 		{
 			Item.Health = Site->GetHealth();

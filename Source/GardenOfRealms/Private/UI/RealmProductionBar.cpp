@@ -64,6 +64,15 @@ FString URealmProductionBar::Status() const
 	const uint8 Seat = Building->GetOwnerSeat();
 	FString Info = FString::Printf(TEXT("%s　时代 %d\n人口 %d + %d / %d"), Spec ? *Spec->NameZh : TEXT(""),
 		Production->Age(Seat), Production->Population(Seat), Production->Reserved(Seat), Production->Capacity(Seat));
+	if (Building->GetDefinitionId() == TEXT("ARC_B04"))
+	{
+		const auto* Player = CastChecked<ARealmPlayerController>(GetOwningPlayer());
+		const auto* Council = Production->Civilization.Get();
+		const int32 Amount = Council ? Council->Elements.Energy(Seat) : Player->ObservedElements();
+		const int32 Limit = Council ? Council->Elements.Capacity(Seat) : Player->BattleView().ElementCapacity;
+		return Info + FString::Printf(TEXT("\n元素 %d / %d　·　每塔 %.1f 秒 +1\n雨幕 4　寒霜 5　引雷 6"), Amount, Limit,
+			Production->HasTechnology(Seat, TEXT("ARC_T10")) ? 2.5 : 3.);
+	}
 	if (const auto* Civ = Production->Civilization.Get())
 	{
 		const auto& Grid = Civ->Power;
@@ -183,6 +192,11 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				Add(Unit->ProducerId, Unit->Id, Title(*Unit));
 			}
 		}
+		if (Code == TEXT("ARC"))
+		{
+			const auto& Mage = Data.GetUnits().FindChecked(TEXT("ARC_U12"));
+			Add(Mage.ProducerId, Mage.Id, Title(Mage));
+		}
 		Add(Definition(TEXT("B"), 6), TEXT("Age2"), TEXT("第二时代　900　60 秒"));
 		Add(Definition(TEXT("B"), 6), TEXT("Age3"), TEXT("第三时代　1800　90 秒\n需建成重型生产设施"));
 		for (int32 I = 1; I <= 12; ++I)
@@ -191,6 +205,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			{
 				// Only expose research with a playable effect or a required unlock in the duel.
 				if (Tech->Id == TEXT("FED_T10") || Tech->Id == TEXT("FED_T11")
+					|| Tech->Id == TEXT("ARC_T04") || Tech->Id == TEXT("ARC_T10") || Tech->Id == TEXT("ARC_T11")
 					|| Tech->Id == TEXT("EMR_T01") || Tech->Id == TEXT("EMR_T11"))
 				{
 					Add(Tech->LabId, Tech->Id, Title(*Tech));
@@ -215,7 +230,8 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				{
 					const FString Id = Building->GetDefinitionId().ToString();
 					if (Id.EndsWith(TEXT("_B01")) || Id.EndsWith(TEXT("_B02")) || Id.EndsWith(TEXT("_B03"))
-						|| Id == TEXT("FED_B04") || Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07")))
+						|| Id == TEXT("FED_B04") || Id == TEXT("ARC_B04") || Id == TEXT("ARC_B11")
+						|| Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07")))
 					{
 						return EVisibility::Visible;
 					}

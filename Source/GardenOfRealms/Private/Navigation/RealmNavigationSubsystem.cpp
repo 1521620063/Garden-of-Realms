@@ -1,5 +1,6 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 
+#include "Buildings/RealmPlacement.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 
 #include "Commands/RealmOrderRouter.h"
@@ -160,6 +161,46 @@ uint8 URealmNavigationSubsystem::GetLayer(uint32 Id) const
 		}
 	}
 	return Layers.FindRef(Id);
+}
+
+bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer)
+{
+	auto* Entity = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	if (!Entity || !Entity->HasAuthority() || bFrozen || GetLayer(Id) != Layer
+		|| !GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.CanLand(Id, Goal, Layer))
+	{
+		return false;
+	}
+	const auto Path = Plan(Id, Goal, Layer);
+	if (Path.bUsedAlternate || Path.Points.IsEmpty() || !Path.Points.Last().Location.Equals(Goal, .01)
+		|| (bBay && !Graph.IsOldRoadOpen() && Corridors.FindRef(Id) == 1))
+	{
+		return false;
+	}
+	for (const auto& Point : Path.Points)
+	{
+		if (Point.Layer != Layer)
+		{
+			return false;
+		}
+	}
+	if (!Entity->SetActorLocation(Goal))
+	{
+		return false;
+	}
+	GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
+	Marches.Remove(Id);
+	if (bBay && FMath::Abs(Goal.Y) < FRealmRoadGraph::Bank)
+	{
+		Corridors.Add(Id, Layer);
+		Layers.Add(Id, Layer);
+	}
+	else
+	{
+		Corridors.Remove(Id);
+		Layers.Remove(Id);
+	}
+	return true;
 }
 
 void URealmNavigationSubsystem::Step()

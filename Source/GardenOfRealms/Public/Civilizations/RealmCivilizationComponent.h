@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Civilizations/RealmPowerGrid.h"
+#include "Civilizations/RealmElementField.h"
 #include "Civilizations/RealmMobileWorkshop.h"
 #include "Commands/RealmOrder.h"
 #include "Components/ActorComponent.h"
@@ -24,6 +25,7 @@ public:
 	double MovementRate(const class ARealmEntity& Unit) const;
 	void OnFire(uint32 Id);
 	FRealmPowerGrid Power;
+	FRealmElementField Elements;
 	FRealmMobileWorkshop Workshops;
 
 private:
@@ -31,6 +33,8 @@ private:
 	TObjectPtr<URealmFactionProfile> Federation;
 	UPROPERTY()
 	TObjectPtr<URealmFactionProfile> Emerald;
+	UPROPERTY()
+	TObjectPtr<URealmFactionProfile> Arcane;
 	struct FWoodland
 	{
 		FVector Center;

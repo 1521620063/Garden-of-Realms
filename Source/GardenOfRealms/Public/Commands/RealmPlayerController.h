@@ -41,6 +41,10 @@ public:
 	class URealmProductionComponent* GetProduction() const;
 	UFUNCTION(BlueprintPure, Category = Match)
 	int32 ObservedBalance() const { return LocalView.Balance; }
+	UFUNCTION(BlueprintPure, Category = Match)
+	int32 ObservedElements() const { return LocalView.Elements; }
+	UFUNCTION(BlueprintCallable, Category = Commands)
+	bool CastElementAt(FVector2D Pixel);
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool Surrender();
 	UFUNCTION(Server, Reliable)
@@ -100,6 +104,7 @@ public:
 	TOptional<FIntPoint> BuildCellAt(FVector2D Pixel) const;
 
 private:
+	ERealmOrderResult ElementOrder(FVector2D Pixel);
 	ERealmOrderResult SubmitFacilityOrder(ERealmOrderKind Kind, uint32 Facility, FName Definition, FVector Point = FVector::ZeroVector);
 	uint32 CoreId() const;
 	ERealmOrderResult SubmitLocal(const FRealmOrder& Order);

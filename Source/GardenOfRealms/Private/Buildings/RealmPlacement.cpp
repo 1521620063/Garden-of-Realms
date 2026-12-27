@@ -454,3 +454,47 @@ void FRealmPlacement::ApplyView(const FRealmSeatView& View)
 		}
 	}
 }
+
+bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer) const
+{
+	if (!World.IsValid() || !Catalog.IsValid() || Point.ContainsNaN() || FMath::Abs(Point.X) > HalfMap
+		|| FMath::Abs(Point.Y) > HalfMap || Blocked.Contains(Snap(Point)))
+	{
+		return false;
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Unit = Registry->Find(Id);
+	if (!Unit)
+	{
+		return false;
+	}
+	const FVector2D Radius(Unit->GetPickRadius(), Unit->GetPickRadius());
+	const auto& Buildings = Catalog->GetCatalog().GetBuildings();
+	for (const auto& Job : Pending)
+	{
+		const auto Grid = Buildings.FindChecked(Job.Value.Definition).Grid;
+		if (!Layer && Overlap(FootprintCenter(Job.Value.Cell, Grid), Grid, Point, Radius))
+		{
+			return false;
+		}
+	}
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		for (uint32 OtherId : Registry->VisibleIds(Seat))
+		{
+			const auto* Other = Registry->Find(OtherId);
+			if (!Other || Id == OtherId || Nav->GetLayer(OtherId) != Layer || Nav->IsAir(OtherId))
+			{
+				continue;
+			}
+			const auto* Site = Buildings.Find(Other->GetDefinitionId());
+			if (Site ? Overlap(Other->GetActorLocation(), Site->Grid, Point, Radius)
+				: Inside(Point, Other->GetActorLocation(), Radius.X + Other->GetPickRadius()))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}

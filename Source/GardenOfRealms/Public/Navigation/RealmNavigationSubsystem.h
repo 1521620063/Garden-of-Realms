@@ -39,6 +39,7 @@ public:
 	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
 	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
 	bool IsAir(uint32 Id) const;
+	bool Blink(uint32 Id, FVector Goal, uint8 Layer);
 	FVector FormationSlot(uint32 Id, FVector Goal, uint8 Layer, int32 Index, int32 Count, double HalfMap) const;
 	void AppendRoute(uint32 Id, uint32 Sequence, TArray<FVector>& Points) const;
 	FRealmPath Plan(uint32 UnitId, FVector Goal, uint8 RoadLayer) const;

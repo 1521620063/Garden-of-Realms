@@ -1,0 +1,72 @@
+C02 | d50a93b + Arcane | 2026-12-27 | UE 5.9 Win64 Development
+
+[C02-red]
+[2026.12.27-12.43.51:995][326]LogAutomationController: Error: Test Completed. Result={Fail} Name={WetChain} Path={GardenOfRealms.Arcane.WetChain}
+[2026.12.27-12.43.51:996][326]LogAutomationController: Error: Expected 'Tower pulse' to be 1, but it was 0.
+[2026.12.27-12.43.51:996][326]LogAutomationController: Error: Expected 'Two primary hits' to be 210, but it was 340.
+[2026.12.27-12.43.51:996][326]LogAutomationController: Error: Expected 'Chain' to be true.
+[2026.12.27-12.43.51:996][326]LogAutomationController: Error: Expected 'Dry speed' to be 0.850000, but it was 1.000000 and outside tolerance 0.000100.
+[2026.12.27-12.43.51:996][326]LogAutomationController: Error: Expected 'Wet speed' to be 0.650000, but it was 1.000000 and outside tolerance 0.000100.
+[2026.12.27-12.43.51:997][326]LogAutomationController: Error: Expected 'T04 extends rain' to be true.
+[2026.12.27-12.43.51:997][326]LogAutomationController: Error: Expected 'Blink 12 m' to be true.
+[2026.12.27-12.43.51:997][326]LogAutomationController: Error: Expected 'Both towers full' to be 60, but it was 0.
+[2026.12.27-12.43.51:998][327]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[C02-asset]
+[2026.12.27-12.44.14:834][  0]LogPython: GARDEN ARC profile saved
+[2026.12.27-12.44.14:834][  0]LogInit: Display: Success - 0 error(s), 0 warning(s)
+
+[C02-green]
+1/1 success
+[2026.12.27-12.50.47:987][327]LogAutomationController: Display: Test Completed. Result={Success} Name={WetChain} Path={GardenOfRealms.Arcane.WetChain}
+[2026.12.27-12.50.47:989][328]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[C02-full]
+1/1 success
+[2026.12.27-12.52.24:165][332]LogAutomationController: Display: Test Completed. Result={Success} Name={WetChain} Path={GardenOfRealms.Arcane.WetChain}
+[2026.12.27-12.52.24:167][333]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[C02-pie]
+[2026.12.27-12.53.03:957][171]LogPython: GARDEN PIE launching five seats
+[2026.12.27-12.53.08:521][355]LogPython: GARDEN ARC guest ordered tower
+[2026.12.27-12.53.08:545][357]LogTemp: Display: BattlePeer order seat=1 seq=1 result=0
+[2026.12.27-12.53.26:535][244]LogPython: GARDEN ARC guest ordered academy
+[2026.12.27-12.53.26:554][246]LogTemp: Display: BattlePeer order seat=1 seq=2 result=0
+[2026.12.27-12.53.42:540][ 26]LogPython: GARDEN ARC guest ordered apprentice, energy=5
+[2026.12.27-12.53.42:555][ 28]LogTemp: Display: BattlePeer order seat=1 seq=3 result=0
+[2026.12.27-12.53.48:541][333]LogPython: GARDEN ARC guest cast rain at 7 energy
+[2026.12.27-12.53.48:560][335]LogTemp: Display: BattlePeer order seat=1 seq=4 result=0
+[2026.12.27-12.53.48:830][353]LogPython: GARDEN PIE passed, guest energy=3, host energy=0
+
+[C02-editor]
+43/43 success
+[2026.12.27-12.54.42:376][345]LogAutomationController: Display: Test Completed. Result={Success} Name={WetChain} Path={GardenOfRealms.Arcane.WetChain}
+[2026.12.27-12.54.45:153][435]LogAutomationController: Display: Test Completed. Result={Success} Name={DiscoveryAndRetry} Path={GardenOfRealms.Session.DiscoveryAndRetry}
+[2026.12.27-12.54.45:254][444]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 43 tests performed.
+
+[C02-client]
+53/53 success
+[2026.12.27-12.55.19:048][482]LogAutomationController: Display: Test Completed. Result={Success} Name={WetChain} Path={GardenOfRealms.Arcane.WetChain}
+[2026.12.27-12.56.32:830][888]LogAutomationController: Display: Test Completed. Result={Success} Name={DiscoveryAndRetry} Path={GardenOfRealms.Session.DiscoveryAndRetry}
+[2026.12.27-12.56.36:133][341]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 53 tests performed.
+
+[C02-package]
+LogInit: Display: Success - 0 error(s), 0 warning(s)
+BUILD SUCCESSFUL
+AutomationTool exiting with ExitCode=0 (Success)
+
+[C02-packed]
+1/1 success
+[2026.12.27-13.02.02:107][ 98]LogAutomationController: Display: Test Completed. Result={Success} Name={WetChain} Path={GardenOfRealms.Arcane.WetChain}
+[2026.12.27-13.02.02:123][146]LogAutomationCommandLine: Display: ...Automation Test Queue Empty 1 tests performed.
+
+[Editor diagnostics]
+LAN-review-editor2 before first test: 13 Condition failed
+C02-editor before first test: 13 Condition failed
+C02-client before first test: 0 Condition failed
+[2026.12.27-12.52.24:165][332]LogAutomationController: Warning: LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_1.Untitled:PersistentLevel.RealmBuilding_4 [log]
+[2026.12.27-12.52.24:165][332]LogAutomationController: Warning: LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_1.Untitled:PersistentLevel.RealmBuilding_6 [log]
+
+[Packaged LAN | 100 ms, 2% packet loss | winner=4]
+round=1 step=9 revision=22 reports=5 returns=5 orders=5
+round=2 step=11 revision=29 reports=5 returns=5 orders=5

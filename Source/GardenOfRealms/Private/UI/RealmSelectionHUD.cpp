@@ -112,6 +112,46 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 			}
 		}
+		// Draw only confirmed, visible surfaces. Break the ring at the edge of current vision.
+		for (const auto& Surface : Player->BattleView().Surfaces)
+		{
+			const bool bFire = Surface.Effect == TEXT("ARC_A08");
+			const bool bIce = Surface.Effect == TEXT("ARC_A04");
+			const auto Tint = bFire ? FLinearColor(1.f,.38f,.08f) :
+				bIce ? FLinearColor(.81f,.97f,1.f) : FLinearColor(.14f,.62f,1.f);
+			FVector2D Previous;
+			bool bConnected = false;
+			for (int32 I = 0; I <= 64; ++I)
+			{
+				const double Angle = I * UE_DOUBLE_PI / 32.;
+				const double Radius = Surface.Radius * (I % 2 && Surface.bFrozen ? .88 : 1.);
+				const FVector Point = Surface.Center + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius;
+				FVector2D Pixel;
+				const bool bVisible = Fog->Visible(Seat, Point, Surface.Layer) && Player->ProjectWorldLocationToScreen(Point, Pixel);
+				if (bVisible && bConnected && (!bIce || Surface.bFrozen || I % 4 < 2))
+				{
+					DrawLine(Previous.X, Previous.Y, Pixel.X, Pixel.Y, Tint, 2.f);
+				}
+				if (bVisible)
+				{
+					Previous = Pixel;
+				}
+				bConnected = bVisible;
+			}
+		}
+		for (const auto& Tower : Player->BattleView().Entities)
+		{
+			FVector2D Pixel;
+			if (!Tower.TowerElement.IsNone() && Player->ProjectWorldLocationToScreen(Tower.Location + FVector(0,0,520), Pixel))
+			{
+				const bool bRain = Tower.TowerElement == TEXT("ARC_A03");
+				const bool bBolt = Tower.TowerElement == TEXT("ARC_A05");
+				const auto Color = bRain ? FLinearColor(.19f,.7f,1.f) :
+					bBolt ? FLinearColor(1.f,.77f,.17f) : FLinearColor::White;
+				DrawRect(FLinearColor(.025f,.03f,.08f,.94f), Pixel.X - 12, Pixel.Y - 12, 24, 24);
+				DrawText(bRain ? TEXT("雨") : bBolt ? TEXT("雷") : TEXT("冰"), Color, Pixel.X - 8, Pixel.Y - 10, nullptr, 1.2f);
+			}
+		}
 		auto DrawShot = [&](uint32 Source, uint32 Target)
 		{
 			const auto Start = Fog->CuePosition(Seat, Source);

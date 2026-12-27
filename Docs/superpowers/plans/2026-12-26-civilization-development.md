@@ -60,11 +60,11 @@
 
 **接口**　`FRealmReaction FRealmElementField::React(FName AbilityId, const FRealmSurfaceCell& Cell, int64 Step)`。
 
-- [ ] 1. 设置测试场景。一片雨幕、五个敌军、上下桥重叠、两次近同时施法和一次冰面到期。关键断言为 `TestTrue(TEXT("Chain"), ExtraHits == 3 && CrossLayerHits == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Arcane.WetChain`，确认用例已注册，在实现前复现风险。同一湿地区域重复消费、跨层传导或无法解除减速。
-- [ ] 3. 落实每塔 30 容量、每 3 秒 1 点、雨雷冰消耗 4/6/5。闪电不重复选取，雨火相消，冰面只减速，瞬移检查同层可达。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Arcane.WetChain`，确认用例通过并核对以下结果。能量不足无效果，塔被毁不超容，干地与湿地结果不同，T11 研究后允许四个额外命中。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Resolve layered elemental reactions`。
+- [x] 1. 设置测试场景。一片雨幕、五个敌军、上下桥重叠、两次近同时施法和一次冰面到期。关键断言为 `TestTrue(TEXT("Chain"), ExtraHits == 3 && CrossLayerHits == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Arcane.WetChain`，确认用例已注册，在实现前复现风险。同一湿地区域重复消费、跨层传导或无法解除减速。
+- [x] 3. 落实每塔 30 容量、每 3 秒 1 点、雨雷冰消耗 4/6/5。闪电不重复选取，雨火相消，冰面只减速，瞬移检查同层可达。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Arcane.WetChain`，确认用例通过并核对以下结果。能量不足无效果，塔被毁不超容，干地与湿地结果不同，T11 研究后允许四个额外命中。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Resolve layered elemental reactions`。
 
 ### C03　仙盟弟子培养与阵法
 

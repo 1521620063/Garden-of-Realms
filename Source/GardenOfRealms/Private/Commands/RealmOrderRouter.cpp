@@ -107,6 +107,11 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		{
 			return R::InvalidSource;
 		}
+		if (Order.Destination.ContainsNaN() || FMath::Abs(Order.Destination.X) > HalfMap
+			|| FMath::Abs(Order.Destination.Y) > HalfMap || Order.RoadLayer > 1)
+		{
+			return R::InvalidDestination;
+		}
 		return Civilization.IsValid() ? Civilization->ApplyOrder(Order) : R::Inactive;
 	}
 	if (Order.Kind > K::Interact || !Order.DefinitionId.IsNone() || Order.bRepair)

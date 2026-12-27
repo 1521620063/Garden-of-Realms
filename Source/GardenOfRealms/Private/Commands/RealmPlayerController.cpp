@@ -551,6 +551,17 @@ void ARealmPlayerController::UseGroup(uint8 Index, bool bStore, double Time)
 	LastGroupTime = Time;
 }
 
+namespace
+{
+const FRealmAbilityDefinition* ElementSkill(const ARealmEntity* Unit)
+{
+	const auto* Catalog = Unit ? Unit->GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData() : nullptr;
+	const auto* Spec = Catalog ? Catalog->GetCatalog().GetUnits().Find(Unit->GetDefinitionId()) : nullptr;
+	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A08"), TEXT("ARC_A12")};
+	return Spec && Supported.Contains(Spec->AbilityId) ? Catalog->GetCatalog().GetAbilities().Find(Spec->AbilityId) : nullptr;
+}
+}
+
 FString ARealmPlayerController::GetSelectionMessage() const
 {
 	if (!bEliminated && !Rejection.IsEmpty() && GetWorld()->GetRealTimeSeconds() < RejectionUntil)
@@ -561,6 +572,17 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	const int32 Count = Ids.Num();
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	if (const auto* Skill = ElementSkill(Unit))
+	{
+		const auto* Record = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		const int32 Time = Civ ? Civ->Elements.Cooldown(Ids[0]) : Record ? Record->AbilityCooldown : 0;
+		const FString Ready = Time ? FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) :
+			Skill->Id == TEXT("ARC_A05") ? TEXT("Ctrl + 右键敌军") : TEXT("Ctrl + 右键地面");
+		const int32 Cost = FRealmElementField::CostOf(Skill->Id);
+		const FString Price = Cost ? FString::Printf(TEXT(" −%d"), Cost) : FString();
+		return FString::Printf(TEXT("%s　%s%s　·　%s　·　元素 %d / %d"), *GroupMessage, *Skill->NameZh, *Price, *Ready,
+			Civ ? Civ->Elements.Energy(Seat) : LocalView.Elements, Civ ? Civ->Elements.Capacity(Seat) : LocalView.ElementCapacity);
+	}
 	if (Civ && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
 	{
 		if (const auto* Camp = Civ->Workshops.Find(Ids[0]))
@@ -592,9 +614,13 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.TargetEntityId = Target;
 	Order.Sequence = NextSequence++;
 	Order.bRepair = bRepair;
+	if (Order.UnitIds.Num() == 1 && Ability.ToString().StartsWith(TEXT("ARC_")))
+	{
+		Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Order.UnitIds[0]);
+	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Result == ERealmOrderResult::Pending)
+	if (Result == ERealmOrderResult::Pending || Ability.ToString().StartsWith(TEXT("ARC_")))
 	{
 		GroupMessage = RealmOrderMessage(Result, Order.Kind);
 	}
@@ -620,12 +646,62 @@ bool ARealmPlayerController::DeployWorkshop(FVector2D Pixel)
 	return Cell && UseAbility(TEXT("EMR_A09"), 0, false, FRealmPlacement::Center(*Cell)) == ERealmOrderResult::Accepted;
 }
 
+bool ARealmPlayerController::CastElementAt(FVector2D Pixel)
+{
+	const auto Result = ElementOrder(Pixel);
+	return Result == ERealmOrderResult::Pending || Result == ERealmOrderResult::Accepted;
+}
+
+ERealmOrderResult ARealmPlayerController::ElementOrder(FVector2D Pixel)
+{
+	const auto Ids = GetSelectedIds();
+	const auto* Skill = Ids.Num() == 1 ? ElementSkill(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0])) : nullptr;
+	if (!Skill)
+	{
+		return ERealmOrderResult::InvalidSource;
+	}
+	if (Skill->Id == TEXT("ARC_A05"))
+	{
+		const auto* Target = Pick(Pixel, false);
+		if (!Target)
+		{
+			GroupMessage = TEXT("请指定可见的敌军");
+			return ERealmOrderResult::InvalidTarget;
+		}
+		return UseAbility(Skill->Id, Target->GetEntityId());
+	}
+	FVector Origin, Ray;
+	if (!DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Ray) || FMath::IsNearlyZero(Ray.Z))
+	{
+		return ERealmOrderResult::InvalidDestination;
+	}
+	FVector Point = Origin - Ray * (Origin.Z / Ray.Z);
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	if (const auto* Bay = Nav->Bay())
+	{
+		const uint8 Layer = Nav->GetLayer(Ids[0]);
+		const auto Hit = Bay->TraceLayer(FRay(Origin, Ray), Layer);
+		if (!Hit.bHit || FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer) != Layer)
+		{
+			GroupMessage = TEXT("请选择同层地面");
+			return ERealmOrderResult::InvalidDestination;
+		}
+		Point = FVector(Hit.Position.X, Hit.Position.Y, 0.);
+	}
+	return UseAbility(Skill->Id, 0, false, Point);
+}
+
 ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove)
 {
 	using K = ERealmOrderKind;
 	const ARealmEntity* Target = Pick(Pixel, false);
 	const auto Ids = GetSelectedIds();
 	const auto* Unit = Ids.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
+	if (!bAttackMove && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown()
+		&& ElementSkill(Unit))
+	{
+		return ElementOrder(Pixel);
+	}
 	if (!bAttackMove && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
 	{
 		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())

@@ -56,6 +56,10 @@ void URealmCombatComponent::Configure(const URealmCatalogAsset* Data, URealmHarv
 	Harvest = Seats;
 	Production = Lines;
 	State = PublicState;
+	if (auto* Civ = Lines->Civilization.Get())
+	{
+		Civ->Elements.BindCombat(this);
+	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 	{
@@ -242,6 +246,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 	if (auto* Civ = Production->Civilization.Get())
 	{
 		Civ->Power.Remove(Id);
+		Civ->Elements.Remove(Id);
 		Civ->Workshops.Remove(Id);
 	}
 	Entity->Destroy();
