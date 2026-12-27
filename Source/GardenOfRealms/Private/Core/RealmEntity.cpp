@@ -81,6 +81,20 @@ TArray<uint32> URealmEntityRegistry::VisibleIds(uint8 Seat) const
 	return Ids;
 }
 
+TArray<uint32> URealmEntityRegistry::OwnedIds(uint8 Seat) const
+{
+	TArray<uint32> Ids;
+	for (const auto& Pair : Entities)
+	{
+		const ARealmEntity* Entity = Pair.Value.Get();
+		if (Entity && !Entity->IsActorBeingDestroyed() && Entity->GetOwnerSeat() == Seat)
+		{
+			Ids.Add(Pair.Key);
+		}
+	}
+	return Ids;
+}
+
 void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCatalogAsset* Data)
 {
 	if (GetWorld()->GetNetMode() != NM_Client || !Data)

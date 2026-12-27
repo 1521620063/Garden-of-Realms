@@ -30,6 +30,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 	bConfigured = true;
 	Production = Lines;
 	Elements.Configure(Lines);
+	Cultivation.Configure(Lines, nullptr);
 	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.AddWeakLambda(this,
 		[this](ARealmBuilding* Site) { Elements.RegisterTower(Site); });
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
@@ -53,6 +54,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 void URealmCivilizationComponent::AdvanceOneStep()
 {
 	Power.AdvanceOneStep();
+	Cultivation.AdvanceOneStep();
 	Elements.AdvanceOneStep();
 	Workshops.AdvanceOneStep();
 	UpdateAmbushes();
@@ -144,6 +146,11 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	if (Source && Arcane && Arcane->Orders.Contains(Order.DefinitionId))
 	{
 		return Elements.CastOrder(Order, *Source);
+	}
+	if (Source && (Source->GetDefinitionId().ToString().StartsWith(TEXT("TAI_U"))
+		|| Source->GetDefinitionId() == TEXT("TAI_B04") || Source->GetDefinitionId() == TEXT("TAI_B10")))
+	{
+		return Cultivation.ApplyOrder(Order, *Source);
 	}
 	if (Source && Emerald && Emerald->Orders.Contains(Order.DefinitionId) && Order.DefinitionId == TEXT("EMR_A09")
 		&& !Order.bRepair && Order.RoadLayer == 0)

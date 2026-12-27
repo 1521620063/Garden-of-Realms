@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Civilizations/RealmPowerGrid.h"
+#include "Civilizations/RealmCultivation.h"
 #include "Civilizations/RealmElementField.h"
 #include "Civilizations/RealmMobileWorkshop.h"
 #include "Commands/RealmOrder.h"
@@ -25,6 +26,7 @@ public:
 	double MovementRate(const class ARealmEntity& Unit) const;
 	void OnFire(uint32 Id);
 	FRealmPowerGrid Power;
+	FRealmCultivation Cultivation;
 	FRealmElementField Elements;
 	FRealmMobileWorkshop Workshops;
 

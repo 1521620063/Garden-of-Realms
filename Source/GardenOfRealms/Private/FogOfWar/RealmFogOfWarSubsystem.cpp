@@ -184,7 +184,7 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 			const uint8 Layer = Layers.FindRef(Id);
 			const FVector Position = Entity->GetActorLocation();
 			const bool bOwned = Entity->GetOwnerSeat() == Seat;
-			const bool bObserved = bOwned || (Visible(Seat, Position, Layer)
+			const bool bObserved = (bOwned && !Concealed.Contains(Id)) || (Visible(Seat, Position, Layer)
 				&& (!Concealed.Contains(Id) || Covered(Seat, Position, Layer, true)));
 			Entity->SetVisibleTo(Seat, bObserved);
 			if (bObserved)

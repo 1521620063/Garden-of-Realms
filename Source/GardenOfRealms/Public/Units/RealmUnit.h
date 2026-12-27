@@ -12,6 +12,7 @@ public:
 	ARealmUnit();
 	int32 GetHealth() const { return Health; }
 	void SetMaxHealth(int32 Amount);
+	void SetCultivationRank(int32 Rank);
 	void ApplyDamagePoints(int32 Amount);
 
 private:

@@ -59,6 +59,7 @@ void URealmCombatComponent::Configure(const URealmCatalogAsset* Data, URealmHarv
 	if (auto* Civ = Lines->Civilization.Get())
 	{
 		Civ->Elements.BindCombat(this);
+		Civ->Cultivation.BindCombat(this);
 	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
@@ -155,6 +156,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	const auto& Contacts = Fog->Contacts(Seat);
 	const auto* Origin = Contacts.Find(Id);
+	const uint8 SourceLayer = Origin ? Origin->Layer : Nav->GetLayer(Id);
 	const uint32 Requested = Kind == K::Attack ? Queue[0].TargetEntityId : 0;
 	ARealmEntity* Best = nullptr;
 	double Distance = FMath::Square(Weapon.Range);
@@ -169,7 +171,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		// A friendly spotter can see a different level without granting a shot through the deck.
 		const uint32 TargetId = Entity->GetEntityId();
 		const auto* Contact = Contacts.Find(TargetId);
-		if ((Fog->Active() && (!Origin || !Contact || Contact->bRemembered || Contact->Layer != Origin->Layer))
+		if ((Fog->Active() && (!Contact || Contact->bRemembered || Contact->Layer != SourceLayer))
 			|| !FRealmRoadGraph::CanStrike(Nav->GetLayer(Id), Nav->GetLayer(TargetId)))
 		{
 			continue;
@@ -223,7 +225,12 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		return;
 	}
-	const int32 Damage = FRealmDamage::Resolve({Weapon.Damage, Weapon.Kind, Armor});
+	double Bonus = 1.;
+	if (auto* Civ = Production->Civilization.Get())
+	{
+		Bonus = Civ->Cultivation.DamageFactor(Id);
+	}
+	const int32 Damage = FRealmDamage::Resolve({Weapon.Damage, Weapon.Kind, Armor, Bonus, 0.});
 	if (ScheduleImpact(Seat, Best->GetEntityId(), Damage, Step))
 	{
 		auto* Civ = Production->Civilization.Get();
@@ -247,6 +254,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 	{
 		Civ->Power.Remove(Id);
 		Civ->Elements.Remove(Id);
+		Civ->Cultivation.OnEntityRemoved(Id);
 		Civ->Workshops.Remove(Id);
 	}
 	Entity->Destroy();
@@ -263,13 +271,28 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	for (uint8 Seat : State->Alive)
 	{
 		TArray<ARealmEntity*> Seen;
+		TSet<uint32> SeenIds;
 		for (uint32 Id : Registry->VisibleIds(Seat))
 		{
-			Seen.Add(Registry->Find(Id));
+			SeenIds.Add(Id);
+		}
+		// Concealed friendly units stay in the authoritative combat simulation while
+		// remaining absent from the player's visible entity list.
+		for (uint32 Id : Registry->OwnedIds(Seat))
+		{
+			SeenIds.Add(Id);
+		}
+		for (uint32 Id : SeenIds)
+		{
+			if (ARealmEntity* Entity = Registry->Find(Id))
+			{
+				Seen.Add(Entity);
+			}
 		}
 		for (auto* Entity : Seen)
 		{
-			if (Entity->GetOwnerSeat() == Seat)
+			if (Entity->GetOwnerSeat() == Seat
+				&& (!Production->Civilization.IsValid() || !Production->Civilization->Cultivation.Retreating(Entity->GetEntityId())))
 			{
 				Aim(Entity, Step, Seen);
 			}
@@ -283,8 +306,16 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	{
 		if (Impact.Due == Step)
 		{
+			int32 Applied = Impact.Damage;
+			if (const auto* Victim = Registry->Find(Impact.Target))
+			{
+				if (auto* Civ = Production->Civilization.Get())
+				{
+					Applied = FMath::RoundToInt(Applied * (1. - Civ->Cultivation.Reduction(Impact.Target)));
+				}
+			}
 			auto& Total = Damage.FindOrAdd(Impact.Target);
-			Total = FMath::Min(Total, MAX_int32 - Impact.Damage) + Impact.Damage;
+			Total = FMath::Min(Total, MAX_int32 - Applied) + Applied;
 			// Credit the first confirmed hit that takes cumulative damage across remaining HP.
 			if (!Lethal.Contains(Impact.Target))
 			{

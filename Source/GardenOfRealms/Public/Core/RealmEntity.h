@@ -42,6 +42,7 @@ class GARDENOFREALMS_API URealmEntityRegistry : public UWorldSubsystem
 public:
 	ARealmEntity* Find(uint32 Id) const;
 	TArray<uint32> VisibleIds(uint8 Seat) const;
+	TArray<uint32> OwnedIds(uint8 Seat) const;
 	void ApplyView(const struct FRealmSeatView& View, const class URealmCatalogAsset* Data);
 
 private:
@@ -49,6 +50,7 @@ private:
 	friend class URealmFogOfWarSubsystem;
 	friend class URealmProductionComponent;
 	friend struct FRealmMobileWorkshop;
+	friend struct FRealmCultivation;
 	uint32 NextId = 1;
 	TMap<uint32, TWeakObjectPtr<ARealmEntity>> Entities;
 };

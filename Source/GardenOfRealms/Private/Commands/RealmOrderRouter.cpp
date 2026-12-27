@@ -127,7 +127,8 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	for (uint32 Id : Order.UnitIds)
 	{
 		const ARealmEntity* Source = Registry->Find(Id);
-		if (!Source || Source->GetOwnerSeat() != SeatId || !Source->IsVisibleTo(SeatId)
+		if (!Source || Source->GetOwnerSeat() != SeatId || (!Source->IsVisibleTo(SeatId) && Order.Kind != K::Stop)
+			|| (Order.Kind != K::Stop && Civilization.IsValid() && Civilization->Cultivation.Retreating(Id))
 			|| (Civilization.IsValid() && Civilization->Workshops.Busy(Id))
 			|| (Order.Kind == K::Rally ? !Source->IsA<ARealmBuilding>() : !Source->IsA<ARealmUnit>()))
 		{
@@ -191,6 +192,10 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		const uint32 Id = Sources[Index];
 		if (Order.Kind == K::Stop)
 		{
+			if (Civilization.IsValid())
+			{
+				Civilization->Cultivation.InterruptRetreat(Id);
+			}
 			Retire(Id);
 			continue;
 		}

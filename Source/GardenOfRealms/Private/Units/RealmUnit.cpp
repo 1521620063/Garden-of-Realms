@@ -14,6 +14,15 @@ void ARealmUnit::SetMaxHealth(int32 Amount)
 	}
 }
 
+void ARealmUnit::SetCultivationRank(int32 Rank)
+{
+	if (HasAuthority() && MaxHealth > 0)
+	{
+		const int32 NewMax = FMath::RoundToInt(MaxHealth * (1. + .1 * FMath::Clamp(Rank, 0, 2)));
+		Health = FMath::Max(Health, NewMax);
+	}
+}
+
 void ARealmUnit::ApplyDamagePoints(int32 Amount)
 {
 	if (HasAuthority() && Amount > 0)

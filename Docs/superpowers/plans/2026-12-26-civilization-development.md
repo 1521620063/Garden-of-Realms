@@ -76,11 +76,11 @@
 
 **接口**　`bool FRealmCultivation::BeginRetreat(uint32 UnitId, uint32 AnchorId)`、`void UpdateFormation(int64 Step)`。
 
-- [ ] 1. 设置测试场景。三名合格弟子，100 修为者闭关，19 秒后阵眼被毁并重新尝试。关键断言为 `TestTrue(TEXT("Abort"), Cultivation == 100 && Rank == 0 && !bFormationActive)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Taixu.RetreatInterrupted`，确认用例已注册，在实现前复现风险。闭关释放人口、被打断后重复突破或阵型缺员仍有增益。
-- [ ] 3. 实现修为、单人闭关、两次突破上限、阵眼容量与三个阵型，统一处理阵眼损毁、主动中断及出口阻塞。万剑归宗依赖运行剑阵。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Taixu.RetreatInterrupted`，确认用例通过并核对以下结果。闭关 20 秒后只消耗一次修为，全程占人口，三人恢复阵形后才获得增益。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add cultivation and formation rules`。
+- [x] 1. 设置测试场景。三名合格弟子，100 修为者闭关，19 秒后阵眼被毁并重新尝试。关键断言为 `TestTrue(TEXT("Abort"), Cultivation == 100 && Rank == 0 && !bFormationActive)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Taixu.RetreatInterrupted`，确认用例已注册，在实现前复现风险。闭关释放人口、被打断后重复突破或阵型缺员仍有增益。
+- [x] 3. 实现修为、单人闭关、两次突破上限、阵眼容量与三个阵型，统一处理阵眼损毁、主动中断及出口阻塞。万剑归宗依赖运行剑阵。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Taixu.RetreatInterrupted`，确认用例通过并核对以下结果。闭关 20 秒后只消耗一次修为，全程占人口，三人恢复阵形后才获得增益。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add cultivation and formation rules`。
 
 ### C04　王庭携带工坊
 
