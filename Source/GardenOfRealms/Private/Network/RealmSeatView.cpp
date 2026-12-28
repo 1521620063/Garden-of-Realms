@@ -207,6 +207,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			}
 			Item.RushSteps = Unit->RushSteps();
 			Item.bRushArmed = Unit->RushArmed();
+			Item.bSwordArmed = Unit->SwordArmed();
 			if (Item.Owner == SeatId && (Item.Definition == TEXT("EMR_U07") || Item.Definition == TEXT("EMR_U14")))
 			{
 				Item.AbilityCooldown = Unit->BeastCooldown();

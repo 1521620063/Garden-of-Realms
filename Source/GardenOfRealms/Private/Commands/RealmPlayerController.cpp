@@ -645,6 +645,17 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			: TEXT("Ctrl + 右键 19 米内敌方空军");
 		SelfSkillHint = FString::Printf(TEXT("%s　·　%s"), Detail, *Status);
 	}
+	if (const auto* Dash = Unit ? FRealmAbilityResolver::DashFor(Unit->GetDefinitionId()) : nullptr)
+	{
+		const auto* Actor = CastChecked<ARealmUnit>(Unit);
+		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		const int32 Left = HasAuthority() ? Actor->CombatSkillCooldown() : Row ? Row->AbilityCooldown : 0;
+		const bool bArmed = HasAuthority() ? Actor->SwordArmed() : Row && Row->bSwordArmed;
+		const TCHAR* Detail = Dash->Skill == TEXT("TAI_A07") ? (bArmed ? TEXT("御剑冲锋　·　双倍首击就绪") : TEXT("御剑冲锋　·　下一击伤害加倍"))
+			: Dash->Skill == TEXT("NGT_A07") ? TEXT("梦魇冲锋　·　首个敌军受到 45 伤害") : TEXT("闪电步");
+		const FString Status = Left ? FString::Printf(TEXT("冷却 %.1f 秒"), Left * .05) : TEXT("Ctrl + 右键同层空地");
+		SelfSkillHint = FString::Printf(TEXT("%s　·　%d 米　·　%s"), Detail, Dash->RangeCm / 100, *Status);
+	}
 	if (!SelfSkillHint.IsEmpty() && !FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) && Unit->GetDefinitionId() != TEXT("TAI_U14"))
 	{
 		return SelfSkillHint;

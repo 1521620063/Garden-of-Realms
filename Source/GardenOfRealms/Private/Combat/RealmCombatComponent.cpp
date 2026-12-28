@@ -361,6 +361,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	}
 	const bool bStarSlow = Definition == TEXT("ARC_B09") && Research && Research->HasCompleted(TEXT("ARC_T09"));
 	FRealmHit Hit{Weapon.Damage, Weapon.Kind, Armor, Bonus};
+	if (Shooter && Shooter->SwordArmed())
+	{
+		Hit.Bonus *= 2.;
+	}
 	if (Shooter && Shooter->RushArmed())
 	{
 		Hit.ExtraDamage = 35;
@@ -394,6 +398,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 			if (Shooter->RushArmed())
 			{
 				Shooter->SpendRush();
+			}
+			if (Shooter->SwordArmed())
+			{
+				Shooter->SpendSword();
 			}
 			Shooter->RecordCombat();
 		}

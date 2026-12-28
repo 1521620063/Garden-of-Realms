@@ -13,6 +13,7 @@ burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 salvo_test = "-RealmGroundSalvosPIE" in ue.SystemLibrary.get_command_line()
 siege_test = "-RealmSiegeDeployPIE" in ue.SystemLibrary.get_command_line()
+dash_test = "-RealmDashSkillsPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmDragonBreathPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
@@ -37,12 +38,12 @@ if mobile_test:
     guest_civ = "TAI"
 phase = 0
 last = 0
-home = original = plane_name = soldier_name = None
+home = original = plane_name = soldier_name = dash_goal = None
 start_age = 0
 
 
 def check():
-    global phase, last, home, original, start_age, plane_name, soldier_name
+    global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     if frames - last < 20:
         return False
     if phase < 5:
@@ -336,21 +337,50 @@ def check():
             if phase == 16:
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
-    elif siege_test:
+    elif siege_test or dash_test:
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 10:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
                 return False
-            click("FED_B07")
+            click(guest_civ + "_B07")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
-            if len(buildings) < 6 or guest.observed_balance() < 680:
+            if len(buildings) < 6 or guest.observed_balance() < (275 if dash_test else 680):
                 return False
             select(home + ue.Vector(0, -2600, 0))
         elif phase == 12:
-            click("FED_U08")
+            click("ARC_U07" if dash_test else "FED_U08")
+        elif dash_test:
+            walker = next((u for u in units if u.actor_has_tag("ARC_U07_Mesh")), None)
+            if not walker:
+                return False
+            if phase == 13:
+                original = walker.get_actor_location()
+                select(original)
+                message = guest.get_selection_message()
+                assert "闪电步" in message and "6 米" in message and "Ctrl" in message, message
+                ue.log("GARDEN dash " + message)
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                # The engine deprojects whole pixels. Measure against the clicked ray on the flat shore.
+                pixel = screen(original + ue.Vector(450, 0, 0))
+                origin, ray = ue.GameplayStatics.deproject_screen_to_world(guest, pixel)
+                dash_goal = origin - ray * (origin.z / ray.z)
+                aim = dash_goal - original
+                ue.log(f"GARDEN dash aim dx={aim.x:.1f} dy={aim.y:.1f}")
+                assert 400 < aim.x < 500 and abs(aim.y) < 50, aim
+                assert guest.cast_element_at(pixel)
+            elif phase == 14:
+                message = guest.get_selection_message()
+                if "冷却" not in message:
+                    return False
+                delta = walker.get_actor_location() - original
+                error = ue.MathLibrary.vector_distance(walker.get_actor_location(), dash_goal)
+                assert error < 5, (delta, error)
+                assert "闪电步" not in host.get_selection_message()
+                ue.log(f"GARDEN PIE passed, guest ARC_U07 dx={delta.x:.1f} dy={delta.y:.1f} error={error:.2f} " + message)
+                return True
         elif phase == 13:
             gun = next((u for u in units if u.actor_has_tag("FED_U08_Mesh")), None)
             if not gun:

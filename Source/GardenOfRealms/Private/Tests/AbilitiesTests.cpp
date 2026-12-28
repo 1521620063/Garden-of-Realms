@@ -1886,4 +1886,117 @@ bool FRealmSiegeDeploy::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDashSkills, "GardenOfRealms.Abilities.DashSkills",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmDashSkills::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("ARC"), TEXT("TAI"), TEXT("NGT")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bSword = M.Code == TEXT("TAI");
+		const bool bNight = M.Code == TEXT("NGT");
+		const int32 Range = bSword ? 800 : bNight ? 700 : 600;
+		const int32 Cooldown = bSword ? 400 : bNight ? 380 : 300;
+		const FVector Base(0,-9000,0);
+		const FVector End = Base + FVector(Range,0,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Point)
+		{
+			auto* Actor = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Actor->Initialize(Seat, Name);
+			Actor->SetMaxHealth(2000);
+			return Actor;
+		};
+		auto* Source = Spawn(0, M.Type(TEXT("_U07")), Base);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.UnitIds = {Source->GetEntityId()};
+		Order.Destination = Base + FVector(0,3000,0);
+		TestTrue(TEXT("Queue march"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = M.Type(TEXT("_A07"));
+		auto CastAt = [&](FVector Point)
+		{
+			Order.Destination = Point;
+			++Order.Sequence;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		TestFalse(TEXT("Cannot dash in place"), CastAt(Base));
+		TestFalse(TEXT("Over by one cm"), CastAt(End + FVector(1,0,0)));
+		Order.RoadLayer = 1;
+		TestFalse(TEXT("No layer change"), CastAt(End));
+		Order.RoadLayer = 0;
+		Order.TargetEntityId = Source->GetEntityId();
+		TestFalse(TEXT("Reject entity target"), CastAt(End));
+		Order.TargetEntityId = 0;
+		auto* Blocker = M.World->SpawnActor<ARealmBuilding>(Base + FVector(0,-Range,0), FRotator::ZeroRotator);
+		Blocker->Initialize(0, M.Type(TEXT("_B03")));
+		Blocker->SetMaxHealth(2000);
+		TestFalse(TEXT("No landing inside a building"), CastAt(Blocker->GetActorLocation()));
+		TestFalse(TEXT("No forged elevation"), CastAt(End + FVector(0,0,100)));
+		M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.BlockSurface(FRealmPlacement::Snap(Base + FVector(0,400,0)));
+		TestFalse(TEXT("No crossing blocked ground"), CastAt(Base + FVector(0,Range,0)));
+		TestTrue(TEXT("Rejected actions preserve march"), !M.Router->GetQueue(Source->GetEntityId()).IsEmpty());
+		TestEqual(TEXT("Rejections cost nothing"), Source->CombatSkillCooldown(), 0);
+		auto* Later = Spawn(1, TEXT("FED_U01"), Base + FVector(370,110,0));
+		auto* First = Spawn(1, TEXT("FED_U01"), Base + FVector(230,-110,0));
+		Fog->Advance();
+		TestFalse(TEXT("No landing on a unit"), CastAt(First->GetActorLocation()));
+		TestTrue(*FString::Printf(TEXT("%s dash"), Code), CastAt(End));
+		TestEqual(TEXT("Only the swordsman arms a strike"), Source->SwordArmed(), bSword);
+		TestTrue(TEXT("Reached legal endpoint"), Source->GetActorLocation().Equals(End, .01));
+		TestTrue(TEXT("Previous route retired"), M.Router->GetQueue(Source->GetEntityId()).IsEmpty());
+		TestEqual(TEXT("Full cooldown"), Source->CombatSkillCooldown(), Cooldown);
+		TestFalse(TEXT("Duplicate rejected"), CastAt(Base));
+		auto Advance = [&](int32 Until)
+		{
+			Fog->Advance();
+			for (int64 Step = M.State->Step() + 1; Step <= Until; ++Step)
+			{
+				M.Combat->ResolveStep(Step);
+			}
+		};
+		if (!bSword)
+		{
+			Order.Kind = ERealmOrderKind::Move;
+			Order.DefinitionId = NAME_None;
+			TestTrue(TEXT("Hold automatic fire"), CastAt(Base + FVector(0,3000,0)));
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = M.Type(TEXT("_A07"));
+		}
+		Advance(1);
+		TestEqual(TEXT("First contact by travel order"), First->GetHealth(), bNight ? 1955 : 2000);
+		const int32 FirstShot = 2000 - Later->GetHealth();
+		if (bSword)
+		{
+			TestTrue(TEXT("First weapon shot"), FirstShot > 0);
+			TestFalse(TEXT("Weapon fired, bonus spent"), Source->SwordArmed());
+			Advance(16);
+			const int32 SecondShot = 2000 - FirstShot - Later->GetHealth();
+			TestTrue(TEXT("Only first weapon shot doubled"), SecondShot > 0 && FMath::Abs(FirstShot - SecondShot * 2) <= 1);
+		}
+		else
+		{
+			TestEqual(TEXT("No second collision"), FirstShot, 0);
+		}
+		Advance(Cooldown - 1);
+		TestFalse(TEXT("One step early"), CastAt(Base));
+		Advance(Cooldown);
+		Source->BindGround();
+		TestFalse(TEXT("Cannot dash while rooted"), CastAt(Base));
+		TestEqual(TEXT("Root rejection preserved readiness"), Source->CombatSkillCooldown(), 0);
+		Advance(Cooldown + 40);
+		TestTrue(TEXT("Refresh after root expires"), CastAt(Base));
+	}
+	return true;
+}
+
 #endif

@@ -49,6 +49,9 @@ public:
 	void Stun(uint8 Steps = 20) { StunRemaining = FMath::Max(StunRemaining, Steps); }
 	uint8 RushSteps() const { return RushRemaining; }
 	bool RushArmed() const { return bRushArmed; }
+	bool SwordArmed() const { return bSwordArmed; }
+	void ArmSword() { bSwordArmed = true; }
+	void SpendSword() { bSwordArmed = false; }
 	void SpendRush() { bRushArmed = false; }
 	int32 BeastCooldown() const { return BeastRemaining; }
 	void StartBeastSkill(int32 Cooldown, bool bRush);
@@ -79,6 +82,7 @@ private:
 	uint8 DeployRemaining = 0;
 	uint8 RushRemaining = 0;
 	bool bRushArmed = false;
+	bool bSwordArmed = false;
 	int32 BeastRemaining = 0;
 	uint8 MobileRemaining = 0;
 	int32 MobileReadyIn = 0;

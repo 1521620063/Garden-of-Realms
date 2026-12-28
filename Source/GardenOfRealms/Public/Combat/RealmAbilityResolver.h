@@ -66,6 +66,12 @@ struct FRealmGroundBurst
 struct GARDENOFREALMS_API FRealmAbilityResolver
 {
 	static const FRealmGroundBurst* BurstFor(FName Unit);
+	struct FDash
+	{
+		FName Skill;
+		int32 RangeCm;
+	};
+	static const FDash* DashFor(FName Unit);
 	static bool IsDirectedSkill(FName Unit, FName Skill);
 	enum EField : uint8
 	{

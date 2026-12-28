@@ -127,10 +127,70 @@ bool FRealmGroundBurst::Contains(FVector Offset, FVector Forward) const
 		&& (Shape == EShape::Circle || Along + UE_KINDA_SMALL_NUMBER >= Across);
 }
 
+const FRealmAbilityResolver::FDash* FRealmAbilityResolver::DashFor(FName Unit)
+{
+	static const TMap<FName, FDash> Skills = {
+		{TEXT("ARC_U07"), {TEXT("ARC_A07"), 600}},
+		{TEXT("TAI_U07"), {TEXT("TAI_A07"), 800}},
+		{TEXT("NGT_U07"), {TEXT("NGT_A07"), 700}}
+	};
+	return Skills.Find(Unit);
+}
+
 bool FRealmAbilityResolver::IsDirectedSkill(FName Unit, FName Skill)
 {
 	const auto* Burst = BurstFor(Unit);
-	return Burst && Burst->Directed() && Burst->Skill == Skill;
+	const auto* Dash = DashFor(Unit);
+	return (Burst && Burst->Directed() && Burst->Skill == Skill) || (Dash && Dash->Skill == Skill);
+}
+
+namespace
+{
+uint32 FirstChargeContact(const ARealmUnit& Rider, FVector From, const FRealmPath& Path, const URealmCivilizationComponent& Civ)
+{
+	const auto* Registry = Rider.GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = Rider.GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Fog = Rider.GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	const uint8 Seat = Rider.GetOwnerSeat();
+	const auto Visible = Registry->VisibleIds(Seat);
+	for (const auto& Point : Path.Points)
+	{
+		const FVector Direction = (Point.Location - From).GetSafeNormal2D();
+		double Nearest = FVector::Dist2D(From, Point.Location);
+		uint32 First = 0;
+		for (uint32 Id : Visible)
+		{
+			const auto* Target = Cast<ARealmUnit>(Registry->Find(Id));
+			if (!Target || Target->GetOwnerSeat() == Seat || !Target->GetHealth() || Nav->IsAir(Id)
+				|| Nav->GetLayer(Id) != Point.Layer || Civ.Cultivation.Retreating(Id) || !Fog->CanObserve(Seat, Id))
+			{
+				continue;
+			}
+			// Compare circle entry distances, so a glancing hit can trail a head-on contact.
+			const FVector Offset = Target->GetActorLocation() - From;
+			const double Along = Offset | Direction;
+			const double ChordSquared = FMath::Square(Rider.GetPickRadius() + Target->GetPickRadius())
+				- (Offset - Direction * Along).SizeSquared2D();
+			if (ChordSquared < 0.)
+			{
+				continue;
+			}
+			const double HalfChord = FMath::Sqrt(ChordSquared);
+			const double Entry = FMath::Max(0., Along - HalfChord);
+			if (Along + HalfChord >= 0. && (Entry < Nearest || (Entry == Nearest && (!First || Id < First))))
+			{
+				First = Id;
+				Nearest = Entry;
+			}
+		}
+		if (First)
+		{
+			return First;
+		}
+		From = Point.Location;
+	}
+	return 0;
+}
 }
 
 const FRealmGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
@@ -235,12 +295,57 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 	{
 		return R::InvalidSource;
 	}
-	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
 	if ((!bEnemySkill && Order.TargetEntityId) || (!bDirected && !Order.Destination.IsZero()) || Order.RoadLayer != Nav->GetLayer(Id))
 	{
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+	if (const auto* Dash = DashFor(Unit->GetDefinitionId()))
+	{
+		const auto* Civ = Production->Civilization.Get();
+		if (!Civ || !Civ->Combat.IsValid() || Unit->BindSteps())
+		{
+			return R::InvalidSource;
+		}
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		const FVector Start = Unit->GetActorLocation();
+		FVector Goal = Order.Destination;
+		if (Goal.ContainsNaN() || !FMath::IsNearlyZero(Goal.Z, .01) || FVector::DistSquared2D(Start, Goal) < 1.
+			|| FVector::DistSquared2D(Start, Goal) > FMath::Square(Dash->RangeCm))
+		{
+			return R::InvalidDestination;
+		}
+		if (const auto* Bay = Nav->Bay())
+		{
+			const auto Hit = Bay->TraceLayer(FRay(Goal + FVector(0,0,2000), FVector::DownVector), Order.RoadLayer);
+			if (!Hit.bHit || FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer) != Order.RoadLayer)
+			{
+				return R::InvalidDestination;
+			}
+			Goal = Hit.Position;
+		}
+		FRealmPath Path;
+		const uint8 Seat = Unit->GetOwnerSeat();
+		if (!Fog->Visible(Seat, Goal, Order.RoadLayer) || !Nav->Blink(Id, Goal, Order.RoadLayer, Dash->RangeCm, &Path))
+		{
+			return R::InvalidDestination;
+		}
+		if (AbilityId == TEXT("TAI_A07"))
+		{
+			Unit->ArmSword();
+		}
+		else if (AbilityId == TEXT("NGT_A07"))
+		{
+			if (const uint32 First = FirstChargeContact(*Unit, Start, Path, *Civ))
+			{
+				Civ->Combat->ScheduleImpact(Seat, First, 45, Clock + 1);
+			}
+		}
+		Unit->StartCombatCooldown(Cooldown);
+		Fog->RefreshCurrent();
+		return R::Accepted;
+	}
 	if (AbilityId == TEXT("FED_A08"))
 	{
 		if (!Unit->SiegeLocked())

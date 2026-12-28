@@ -163,11 +163,10 @@ uint8 URealmNavigationSubsystem::GetLayer(uint32 Id) const
 	return Layers.FindRef(Id);
 }
 
-bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer)
+bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer, double DashRange, FRealmPath* OutPath)
 {
 	auto* Entity = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
-	if (!Entity || !Entity->HasAuthority() || bFrozen || GetLayer(Id) != Layer
-		|| !GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.CanLand(Id, Goal, Layer))
+	if (!Entity || !Entity->HasAuthority() || bFrozen || GetLayer(Id) != Layer || Goal.ContainsNaN())
 	{
 		return false;
 	}
@@ -177,16 +176,25 @@ bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer)
 	{
 		return false;
 	}
+	FVector From = Entity->GetActorLocation();
+	double Travel = 0.;
 	for (const auto& Point : Path.Points)
 	{
-		if (Point.Layer != Layer)
+		Travel += FVector::Dist2D(From, Point.Location);
+		From = Point.Location;
+		if (Point.Layer != Layer || (DashRange > 0. && Travel > DashRange))
 		{
 			return false;
 		}
 	}
-	if (!Entity->SetActorLocation(Goal))
+	if (!GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.CanLand(Id, Goal, Layer, DashRange > 0. ? &Path : nullptr)
+		|| !Entity->SetActorLocation(Goal))
 	{
 		return false;
+	}
+	if (OutPath)
+	{
+		*OutPath = Path;
 	}
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
 	Marches.Remove(Id);

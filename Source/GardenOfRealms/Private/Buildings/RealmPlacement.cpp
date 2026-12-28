@@ -456,7 +456,7 @@ void FRealmPlacement::ApplyView(const FRealmSeatView& View)
 	}
 }
 
-bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer) const
+bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer, const FRealmPath* Dash) const
 {
 	if (!World.IsValid() || !Catalog.IsValid() || Point.ContainsNaN() || FMath::Abs(Point.X) > HalfMap
 		|| FMath::Abs(Point.Y) > HalfMap || Blocked.Contains(Snap(Point)))
@@ -471,11 +471,45 @@ bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer) const
 		return false;
 	}
 	const FVector2D Radius(Unit->GetPickRadius(), Unit->GetPickRadius());
+	// A dash sweeps the footprint along the route. Units only block the landing.
+	auto Obstructed = [&](FVector CenterPoint, FIntPoint Grid)
+	{
+		if (!Dash)
+		{
+			return Overlap(CenterPoint, Grid, Point, Radius);
+		}
+		const FVector Half(Grid.X * Pitch * .5 + Radius.X, Grid.Y * Pitch * .5 + Radius.Y, 1.);
+		CenterPoint.Z = 0.;
+		const FBox Bounds(CenterPoint - Half, CenterPoint + Half);
+		FVector From = Unit->GetActorLocation();
+		From.Z = 0.;
+		for (const auto& Waypoint : Dash->Points)
+		{
+			FVector To = Waypoint.Location;
+			To.Z = 0.;
+			if (FMath::LineBoxIntersection(Bounds, From, To, To - From))
+			{
+				return true;
+			}
+			From = To;
+		}
+		return false;
+	};
+	if (Dash && !Layer)
+	{
+		for (const auto& Cell : Blocked)
+		{
+			if (Obstructed(Center(Cell), FIntPoint(1,1)))
+			{
+				return false;
+			}
+		}
+	}
 	const auto& Buildings = Catalog->GetCatalog().GetBuildings();
 	for (const auto& Job : Pending)
 	{
 		const auto Grid = Buildings.FindChecked(Job.Value.Definition).Grid;
-		if (!Layer && Overlap(FootprintCenter(Job.Value.Cell, Grid), Grid, Point, Radius))
+		if (!Layer && Obstructed(FootprintCenter(Job.Value.Cell, Grid), Grid))
 		{
 			return false;
 		}
@@ -490,7 +524,7 @@ bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer) const
 				continue;
 			}
 			const auto* Site = Buildings.Find(Other->GetDefinitionId());
-			if (Site ? Overlap(Other->GetActorLocation(), Site->Grid, Point, Radius)
+			if (Site ? Obstructed(Other->GetActorLocation(), Site->Grid)
 				: Inside(Point, Other->GetActorLocation(), Radius.X + Other->GetPickRadius()))
 			{
 				return false;

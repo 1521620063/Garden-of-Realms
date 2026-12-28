@@ -537,8 +537,24 @@ void ARealmSelectionHUD::DrawHUD()
 	{
 		const auto* Source = Registry->Find(Selected[0]);
 		const auto* Burst = Source ? FRealmAbilityResolver::BurstFor(Source->GetDefinitionId()) : nullptr;
+		const auto* Dash = Source ? FRealmAbilityResolver::DashFor(Source->GetDefinitionId()) : nullptr;
 		float MouseX, MouseY;
-		if (Burst && Burst->Directed() && Player->GetMousePosition(MouseX, MouseY))
+		if (Dash && Player->GetMousePosition(MouseX, MouseY))
+		{
+			const auto Goal = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
+			FVector2D Start;
+			const FVector Origin = Source->GetActorLocation();
+			if (Goal && Player->ProjectWorldLocationToScreen(Origin, Start))
+			{
+				const double Distance = FVector::Dist2D(Origin, *Goal);
+				const auto Color = Distance >= 1. && Distance <= Dash->RangeCm ? Mint : FLinearColor::Red;
+				DrawLine(Start.X, Start.Y, MouseX, MouseY, FLinearColor::Black, 4.f);
+				DrawLine(Start.X, Start.Y, MouseX, MouseY, Color, 2.f);
+				DrawRect(FLinearColor::Black, MouseX - 5, MouseY - 5, 10, 10);
+				DrawRect(Color, MouseX - 3, MouseY - 3, 6, 6);
+			}
+		}
+		else if (Burst && Burst->Directed() && Player->GetMousePosition(MouseX, MouseY))
 		{
 			const auto Aim = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
 			const FVector Base(Source->GetActorLocation().X, Source->GetActorLocation().Y, 0.);
