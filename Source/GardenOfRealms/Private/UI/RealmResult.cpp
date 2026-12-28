@@ -4,6 +4,7 @@
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
+#include "Core/RealmTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
 #include "Network/RealmLanSessionService.h"
@@ -15,6 +16,33 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
+
+FRealmResultSummary::FRealmResultSummary(const ARealmGameState& State)
+{
+	TArray<FString> Drawn;
+	TMap<int64, TArray<FString>> Losses;
+	for (uint8 Id = 0; Id < MaxRealmSeats; ++Id)
+	{
+		if (State.Drew(Id))
+		{
+			Drawn.Add(FString::FromInt(Id + 1));
+		}
+		else if (State.Eliminated(Id))
+		{
+			Losses.FindOrAdd(State.TimePlayed(Id)).Add(FString::FromInt(Id + 1));
+		}
+	}
+	Outcome = State.IsDraw()
+		? FString::Printf(TEXT("第 %s 席平局"), *FString::Join(Drawn, TEXT("、")))
+		: FString::Printf(TEXT("第 %d 席获胜"), State.Winner() + 1);
+	Losses.KeySort([](int64 A, int64 B) { return A < B; });
+	TArray<FString> Groups;
+	for (const auto& Loss : Losses)
+	{
+		Groups.Add(FString::Join(Loss.Value, TEXT("、")));
+	}
+	LossOrder = FString::Join(Groups, TEXT(" → "));
+}
 
 bool URealmResult::Rematch()
 {
@@ -91,11 +119,15 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center)[Label(Outcome, 40, Gold)];
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,12,0,18)[Label(Line, 17, Ivory)];
 	const auto NetMode = GetWorld()->GetNetMode();
-	if (NetMode != NM_Standalone)
+	if (!Config)
 	{
-		const FString Winner = State->IsDraw() ? FString(TEXT("末轮平局"))
-			: FString::Printf(TEXT("第 %d 席获胜"), State->Winner() + 1);
-		Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,14)[Label(Winner, 18, Mint)];
+		const FRealmResultSummary Summary(*State);
+		Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,14)[Label(Summary.Outcome, 18, Mint)];
+		if (!Summary.LossOrder.IsEmpty())
+		{
+			const FString Sequence = TEXT("出局顺序（席位）　") + Summary.LossOrder;
+			Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,14)[Label(Sequence, 15, Ivory)];
+		}
 	}
 	if (const auto* Stats = Combat ? Combat->Report(Seat) : Player->GetPrivateReport())
 	{

@@ -289,7 +289,7 @@ void ARealmGameMode::ResolveStep(int64 Step)
 	}
 	Disconnected.Reset();
 	auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
-	if (Local && GetNetMode() == NM_ListenServer && State->Eliminated(Local->GetSeatId()))
+	if (Local && State->Eliminated(Local->GetSeatId()))
 	{
 		Local->LoseCommand();
 	}

@@ -7,7 +7,8 @@ import unreal as ue
 levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 five = "-RealmFiveUltimatesPIE" in ue.SystemLibrary.get_command_line()
-siege = five and "-RealmSiegeInterceptPIE" in ue.SystemLibrary.get_command_line()
+finish = five and "-RealmSiegeFinishPIE" in ue.SystemLibrary.get_command_line()
+siege = finish or (five and "-RealmSiegeInterceptPIE" in ue.SystemLibrary.get_command_line())
 third_party = siege or (five and "-RealmThirdPartyPIE" in ue.SystemLibrary.get_command_line())
 phase = 0
 started = time.monotonic()
@@ -74,12 +75,33 @@ def check():
     elif phase == 10 and elapsed > 14.0:
         assert not pc.observed_areas()
         run("Realm.TestWarnings Observe")
-        counts = "4/2/1/0" if third_party else "4/3/2/0"
-        ue.log(f"GARDEN PIE passed, five seats local areas {counts}")
+        if not finish:
+            counts = "4/2/1/0" if third_party else "4/3/2/0"
+            ue.log(f"GARDEN PIE passed, five seats local areas {counts}")
+            return True
+        run("Realm.TestWarnings Finish")
+        mark = now
+    elif phase == 11 and elapsed > 5.0:
+        assert not pc.has_result()
+        run("Realm.TestWarnings Observer")
+        run("shot showui")
+    elif phase == 12 and pc.has_result():
+        state = ue.GameplayStatics.get_game_state(world)
+        assert state.is_finished() and state.winner() == 4 and state.alive_count() == 1
+        run("Realm.TestWarnings Result")
+        mark = now
+    elif phase == 13 and elapsed > 0.6:
+        panels = [w for w in ue.ObjectIterator(ue.RealmResult) if w.get_world() == world and w.is_in_viewport()]
+        assert pc.has_result() and len(panels) == 1
+        run("Realm.TestWarnings Frozen")
+        run("shot showui")
+        mark = now
+    elif phase == 14 and elapsed > 0.5:
+        ue.log("GARDEN PIE passed, five-seat siege result")
         return True
     else:
         return False
-    if five and phase >= 2:
+    if five and 2 <= phase < 10:
         run("Realm.TestWarnings Observe")
     ue.log(f"GARDEN warning phase {phase} time {now:.1f} areas {pc.observed_areas()}")
     phase += 1

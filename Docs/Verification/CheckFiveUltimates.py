@@ -9,7 +9,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify(log, third_party=False, siege=False):
+def verify(log, third_party=False, siege=False, finish=False):
+    siege = siege or finish
     third_party = third_party or siege
     def records(pattern):
         return re.findall(r"GARDEN " + pattern, log)
@@ -88,7 +89,30 @@ def verify(log, third_party=False, siege=False):
     # The idle preview seats receive the same base income.
     require(last[1][1] - last[4][1] - (samples[0][1][1] - samples[0][4][1]) == 270, "Incorrect total debit")
     counts = "4/2/1/0" if third_party else "4/3/2/0"
-    require(len(records("PIE passed, five seats local areas " + counts)) == 1 and "LogPython: Error" not in log,
+    if finish:
+        attacks = records(r"finish order step=(\d+) seat=4 victim=(\d+) target=(\d+) units=7 result=0 health=(\d+)")
+        require(len(attacks) == 3 and len({row[2] for row in attacks}) == 3, "Expected three distinct final targets")
+        final_start = start + max(samples)
+        require(all(int(row[0]) == final_start for row in attacks), "Final attacks were not simultaneous")
+        require({int(v): int(h) for _, v, _, h in attacks} == {0: 3035, 1: 6500, 3: 6500},
+                "Wrong surviving cores or health before the final attacks")
+        observer = records(r"observer eliminated=(\d+) alive=(\d+) result=(\d+) selected=(\d+)")
+        require(observer == [("1", "3", "0", "0")], "Early casualty retained command or got a premature result")
+        end = final_start + 169
+        summaries = records(r"outcome step=(\d+) winner=(\d+) alive=(\d+) active=(\d+)")
+        require(summaries == [(str(end), "4", "1", "0")] * 2, "Wrong winner or simulation did not freeze")
+        reports = records(r"report seat=(\d+) time=(\d+) drew=(\d+) lost=(\d+) destroyed=(\d+) produced=(\d+)")
+        require(len(reports) == 5 and len({row[0] for row in reports}) == 5, "Missing or duplicate battle report")
+        times = [final_start + 85, end, start + lost_at, end, end]
+        for row in reports:
+            seat, played, drew, lost, destroyed, produced = map(int, row)
+            require(seat in range(5) and played == times[seat] and not drew, "Incorrect survival time or false draw")
+            require(lost == int(seat != 4) and destroyed == (4 if seat == 4 else 0), "Cleanup counted as combat damage")
+            require(produced == (5 if seat == 4 else 0), "Incorrect training count")
+        require(len(records("PIE passed, five-seat siege result")) == 1, "Missing local result panel")
+    else:
+        require(len(records("PIE passed, five seats local areas " + counts)) == 1, "Missing warning sequence")
+    require("LogPython: Error" not in log,
             "PIE did not finish cleanly")
     return f"Step {start}, {len(views)} snapshots, 5 deployments, 270 crystals, core {last[0][0]}"
 
@@ -99,8 +123,9 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--third-party", action="store_true", help="Expect -RealmThirdPartyPIE elimination")
     mode.add_argument("--siege", action="store_true", help="Expect -RealmSiegeInterceptPIE weapon fire")
+    mode.add_argument("--finish", action="store_true", help="Verify -RealmSiegeFinishPIE through the result panel")
     args = parser.parse_args()
     try:
-        print(verify(args.log.read_text(encoding="utf-8-sig"), args.third_party, args.siege))
+        print(verify(args.log.read_text(encoding="utf-8-sig"), args.third_party, args.siege, args.finish))
     except ValueError as error:
         parser.error(str(error))

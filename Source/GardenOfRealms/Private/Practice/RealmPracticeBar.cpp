@@ -51,7 +51,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				{
 					const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 					const auto* State = GetWorld() ? GetWorld()->GetGameState<ARealmGameState>() : nullptr;
-					if (Player && State && Player->GetNetMode() != NM_Standalone)
+					if (Player && State && !State->IsFinished())
 					{
 						FString Message = Player->IsEliminated()
 							? FString(TEXT("已战败　·　会战仍在进行")) : Player->GetSelectionMessage();
@@ -81,6 +81,11 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
 					SNew(STextBlock).Font(Font)
+					.Visibility_Lambda([this, bNetwork]()
+					{
+						const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+						return !bNetwork && Player && Player->IsEliminated() ? EVisibility::Collapsed : EVisibility::Visible;
+					})
 					.Text(FText::FromString(bNetwork ? FString::Printf(TEXT("局域网　·　第 %d 席"), Controller ? Controller->GetSeatId() + 1 : 0) : bDuel ? TEXT("选中采集者，右键晶矿　·　右栏建造　·　A 攻击移动") : bCamp ? TEXT("选择金顶巨兽，右键兽背工坊装载") : bBay ? TEXT("右键过桥　·　Alt + 右键走旧路") : bCombat ? TEXT("派侦察车向东探路　·　为攻城炮车照亮敌方核心") : bBuild ? TEXT("右栏施工　·　点选建筑生产　·　右键设集结点") :
 						bRecon ? TEXT("侦察车向东移动　·　视野 24 米　·　探隐 8 米　·　灰框为旧影") :
 						bQuarry ? TEXT("框选金顶采晶车　·　右键晶矿　·　S 停止") :
@@ -98,13 +103,13 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 							const auto* Mine = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
 							const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 							const uint8 Seat = Player ? Player->GetSeatId() : MAX_uint8;
+							if (Player && Player->IsEliminated())
+							{
+								const auto* State = GetWorld()->GetGameState<ARealmGameState>();
+								return FText::FromString(FString::Printf(TEXT("剩余 %d 席"), State ? State->AliveCount() : 0));
+							}
 							if (Player && Player->GetNetMode() != NM_Standalone)
 							{
-								if (Player->IsEliminated())
-								{
-									const auto* State = GetWorld()->GetGameState<ARealmGameState>();
-									return FText::FromString(FString::Printf(TEXT("剩余 %d 席"), State ? State->AliveCount() : 0));
-								}
 								const auto& View = Player->BattleView();
 								return FText::FromString(View.bNeedsStation ? FString(TEXT("请重建处理站"))
 									: FString::Printf(TEXT("庭晶 %d　·　在途 %d"), View.Balance, View.Cargo));

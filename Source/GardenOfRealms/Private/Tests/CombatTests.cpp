@@ -13,6 +13,7 @@
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "UI/RealmResult.h"
 #include "Units/RealmUnit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCombatTest, "GardenOfRealms.Combat.SimultaneousCoreLoss",
@@ -98,6 +99,17 @@ bool FRealmCombatTest::RunTest(const FString& Parameters)
 			const bool bDraw = State->IsDraw();
 			TestTrue(TEXT("Draw"), Damage == 88 && AliveCount == 0 && bDraw);
 			TestTrue(TEXT("Only last two drew"), State->Drew(0) && State->Drew(1) && !State->Drew(2));
+		}
+		const FRealmResultSummary Summary(*State);
+		if (Pass == 2)
+		{
+			TestEqual(TEXT("Survivor seat"), Summary.Outcome, FString(TEXT("第 1 席获胜")));
+			TestEqual(TEXT("Earlier losses first"), Summary.LossOrder, FString(TEXT("3 → 2")));
+		}
+		else
+		{
+			TestEqual(TEXT("Draw participants"), Summary.Outcome, FString(TEXT("第 1、2 席平局")));
+			TestEqual(TEXT("Draw excludes the early loss"), Summary.LossOrder, FString(TEXT("3")));
 		}
 		Combat->ResolveStep(4);
 		TestEqual(TEXT("Final step frozen"), State->Step(), int64(3));

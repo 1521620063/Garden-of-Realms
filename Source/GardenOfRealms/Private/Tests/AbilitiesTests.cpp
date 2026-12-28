@@ -298,6 +298,24 @@ void RestorationFixture(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs RestorationProbe(TEXT("Realm.TestRestoration"), TEXT("Check eagle shield and restoration in two-player PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RestorationFixture));
 
+FRealmOrder SiegeOrder(UWorld* World, const URealmOrderRouter& Router, const ARealmBuilding* Core)
+{
+	const uint32 Target = Core->GetEntityId();
+	FRealmOrder Attack;
+	Attack.Kind = ERealmOrderKind::Attack;
+	Attack.Sequence = Router.LastConsumed(4) + 1;
+	Attack.TargetEntityId = Target;
+	for (int32 Index = -3; Index <= 3; ++Index)
+	{
+		const FVector PointOfFire = Core->GetActorLocation() + FVector(220. * Index, -1300, 0);
+		auto* Unit = World->SpawnActor<ARealmUnit>(PointOfFire, FRotator::ZeroRotator);
+		Attack.UnitIds.Add(Unit->Initialize(4, TEXT("NGT_U08")));
+		Unit->SetMaxHealth(268);
+	}
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	return Attack;
+}
+
 // BAY preview. The five-seat case uses the workshop layout with the player as EMR.
 // Orders still require normal vision, charging and server-side validation.
 void WarningFixture(const TArray<FString>& Args, UWorld* World)
@@ -317,7 +335,32 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bFive = FParse::Param(FCommandLine::Get(), TEXT("RealmFiveUltimatesPIE"));
-	const bool bSiege = bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmSiegeInterceptPIE"));
+	const bool bFinish = bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmSiegeFinishPIE"));
+	const bool bSiege = bFinish || (bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmSiegeInterceptPIE")));
+	if (bFinish && Args[0] == TEXT("Observer"))
+	{
+		const auto* Player = CastChecked<ARealmPlayerController>(World->GetFirstPlayerController());
+		UE_LOG(LogTemp, Display, TEXT("GARDEN observer eliminated=%d alive=%d result=%d selected=%d"),
+			Player->IsEliminated(), State->AliveCount(), Player->HasResult(), Player->GetSelectedIds().Num());
+		return;
+	}
+	if (bFinish && (Args[0] == TEXT("Result") || Args[0] == TEXT("Frozen")))
+	{
+		UE_LOG(LogTemp, Display, TEXT("GARDEN outcome step=%lld winner=%d alive=%d active=%d"),
+			State->Step(), State->Winner(), State->AliveCount(), Router->ActiveIds().Num());
+		if (Args[0] == TEXT("Result"))
+		{
+			for (uint8 Seat = 0; Seat < 5; ++Seat)
+			{
+				if (const auto* Report = Civ->Combat->Report(Seat))
+				{
+					UE_LOG(LogTemp, Display, TEXT("GARDEN report seat=%d time=%lld drew=%d lost=%d destroyed=%d produced=%d"),
+						Seat, State->TimePlayed(Seat), State->Drew(Seat), Report->BuildingsLost, Report->BuildingsDestroyed, Report->Produced);
+				}
+			}
+		}
+		return;
+	}
 	const bool bThirdParty = bSiege || (bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmThirdPartyPIE")));
 	const uint8 Count = bFive ? 5 : 4;
 	FName Factions[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
@@ -336,6 +379,10 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 				Bases[Seat] = Site;
 			}
 		}
+		if (bFinish && Args[0] == TEXT("Finish") && Seat == 2 && State->Eliminated(Seat))
+		{
+			continue;
+		}
 		if (bThirdParty && Args[0] == TEXT("Observe") && Seat == 2 && State->Eliminated(Seat))
 		{
 			UE_LOG(LogTemp, Display, TEXT("GARDEN eliminated step=%lld seat=2 lost=%lld remaining=%d alive=%d"),
@@ -346,6 +393,18 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 		{
 			return;
 		}
+	}
+	if (bFinish && Args[0] == TEXT("Finish"))
+	{
+		for (const uint8 Victim : {0, 1, 3})
+		{
+			const auto* Core = CastChecked<ARealmBuilding>(Bases[Victim]);
+			const auto Attack = SiegeOrder(World, *Router, Core);
+			const auto Accepted = Router->Submit(4, Attack);
+			UE_LOG(LogTemp, Display, TEXT("GARDEN finish order step=%lld seat=4 victim=%d target=%u units=%d result=%d health=%d"),
+				State->Step(), Victim, Core->GetEntityId(), Attack.UnitIds.Num(), int32(Accepted), Core->GetHealth());
+		}
+		return;
 	}
 	const FVector Home = Bases[0]->GetActorLocation();
 	const FVector Grove = Home + FVector(0,-1900,0);
@@ -462,18 +521,7 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			{
 				const auto* Core = CastChecked<ARealmBuilding>(Bases[2]);
 				const uint32 Target = Core->GetEntityId();
-				FRealmOrder Attack;
-				Attack.Kind = ERealmOrderKind::Attack;
-				Attack.Sequence = Router->LastConsumed(Seat) + 1;
-				Attack.TargetEntityId = Target;
-				for (int32 Index = -3; Index <= 3; ++Index)
-				{
-					const FVector PointOfFire = Core->GetActorLocation() + FVector(220. * Index, -1300, 0);
-					auto* Unit = World->SpawnActor<ARealmUnit>(PointOfFire, FRotator::ZeroRotator);
-					Attack.UnitIds.Add(Unit->Initialize(Seat, TEXT("NGT_U08")));
-					Unit->SetMaxHealth(268);
-				}
-				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				const FRealmOrder Attack = SiegeOrder(World, *Router, Core);
 				const auto Accepted = Router->Submit(Seat, Attack);
 				UE_LOG(LogTemp, Display, TEXT("GARDEN siege order step=%lld seat=%d target=%u units=%d result=%d health=%d"),
 					State->Step(), Seat, Target, Attack.UnitIds.Num(), int32(Accepted), Core->GetHealth());
