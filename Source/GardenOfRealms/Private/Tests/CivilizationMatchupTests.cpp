@@ -173,4 +173,106 @@ bool FRealmFederationArcaneTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFederationTaixuTest, "GardenOfRealms.Matchups.FederationTaixu",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFederationTaixuTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+
+	auto Run = [&](uint8 Fed, bool bPowered, int32 Delay)
+	{
+		const uint8 Tai = 1 - Fed;
+		FMatchup M(Data, Fed ? TEXT("TAI") : TEXT("FED"), Fed ? TEXT("FED") : TEXT("TAI"));
+		const uint32 Station = M.Site(Fed, TEXT("FED_B04"));
+		const uint32 Factory = M.Site(Fed, TEXT("FED_B07"));
+		const uint32 Anchor = M.Site(Tai, TEXT("TAI_B04"));
+		const FString Case = FString::Printf(TEXT("FED%d powered=%d delay=%d"), Fed, bPowered, Delay);
+		const double D = Fed ? -1. : 1.;
+		const FVector Center(7000, 8000, 0);
+		// A forward factory isolates build timing from path length and scout travel.
+		M.Registry->Find(Factory)->SetActorLocation(Center + FVector(-D * 1300, -650, 0));
+		M.Registry->Find(Anchor)->SetActorLocation(Center);
+		const uint32 Student = M.Spawn(Tai, TEXT("TAI_U03"), Center + FVector(D * 800,0,0))->GetEntityId();
+		TestTrue(Case + TEXT(" age two"), M.Lines->Queue(Fed, M.Site(Fed, TEXT("FED_B06")), TEXT("Age2")) != 0);
+		const int32 Start = 9700 + Delay;
+		M.Advance(Start);
+		auto* Wallet = M.Harvest->GetEconomy(Fed);
+		const int32 Balance = Wallet->GetBalance();
+		if (bPowered)
+		{
+			TestTrue(Case + TEXT(" connect"), M.Issue(Fed, Station, TEXT("FED_A16"), Factory));
+		}
+		TestEqual(Case + TEXT(" grid cost"), Wallet->GetBalance(), Balance);
+		TestTrue(Case + TEXT(" order artillery"), M.Lines->Queue(Fed, Factory, TEXT("FED_U08")) != 0);
+		M.Advance(10000 - Start);
+		auto& Cultivation = M.Civ->Cultivation;
+		const int32 Points = Cultivation.Points(Student);
+		TestEqual(Case + TEXT(" guard points"), Points, 100);
+		TestTrue(Case + TEXT(" retreat"), M.Issue(Tai, Student, TEXT("TAI_A16"), Anchor));
+		const int32 Exit = Start + (bPowered ? 448 : 560);
+		M.Advance(Exit - 10001);
+		TestEqual(Case + TEXT(" not deployed early"), M.Site(Fed, TEXT("FED_U08")), 0u);
+		M.Advance(1);
+		const uint32 Gun = M.Site(Fed, TEXT("FED_U08"));
+		if (!TestTrue(Case + TEXT(" deployed during retreat"), Gun && Cultivation.Retreating(Student)))
+		{
+			return;
+		}
+		const int32 Paid = Balance - Wallet->GetBalance();
+		TestEqual(Case + TEXT(" full price"), Paid, 680);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Refresh(M.State->Step(), M.Nav->RoadLayers());
+		TestTrue(Case + TEXT(" exposed anchor"), Fog->CanObserve(Fed, Anchor) && !Fog->CanObserve(Fed, Student));
+		FRealmOrder Attack;
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.Sequence = ++M.Sequence[Fed];
+		Attack.UnitIds = {Gun};
+		Attack.TargetEntityId = Anchor;
+		TestTrue(Case + TEXT(" fire"), M.Router->Submit(Fed, Attack) == ERealmOrderResult::Accepted);
+		auto Health = [&]()
+		{
+			const auto* Site = Cast<ARealmBuilding>(M.Registry->Find(Anchor));
+			return Site ? Site->GetHealth() : 0;
+		};
+		TestEqual(Case + TEXT(" intact before first shot"), Health(), 950);
+		M.Advance(1);
+		TestEqual(Case + TEXT(" first shot"), Health(), 626);
+		M.Advance(84);
+		TestEqual(Case + TEXT(" second shot"), Health(), 302);
+		const bool bBreak = bPowered && Delay == 0;
+		if (bBreak)
+		{
+			M.Advance(83);
+			TestTrue(Case + TEXT(" still inside"), Cultivation.Retreating(Student) && Health() == 302);
+			M.Advance(1);
+			TestTrue(Case + TEXT(" third shot expels disciple"), !M.Registry->Find(Anchor) && !Cultivation.Retreating(Student));
+		}
+		M.Advance(10400 - M.State->Step());
+		const int32 Spent = Points - Cultivation.Points(Student);
+		TestEqual(Case + TEXT(" remaining building health"), Health(), bBreak ? 0 : 302);
+		TestEqual(Case + TEXT(" breakthrough rank"), int32(Cultivation.Rank(Student)), bBreak ? 0 : 1);
+		TestEqual(Case + TEXT(" cultivation paid"), Spent, bBreak ? 0 : 100);
+		TestFalse(Case + TEXT(" disciple released"), Cultivation.Retreating(Student));
+		TestEqual(Case + TEXT(" FED core"), M.CoreLoss(Fed), 0);
+		TestEqual(Case + TEXT(" TAI core"), M.CoreLoss(Tai), 0);
+		AddInfo(FString::Printf(TEXT("%s start=%d FED_A16=%u->%u cost=0/0 FED_U08=%u cost=680/%d attack@%d target=%u ")
+			TEXT("TAI_A16@10000 %u->%u cost=%d/%d hp@10400=%d rank=%d cores=%d,%d"),
+			*Case, Start, bPowered ? Station : 0u, Factory, Gun, Paid, Exit, Anchor, Student, Anchor,
+			bBreak ? 0 : 100, Spent, Health(), int32(Cultivation.Rank(Student)), M.CoreLoss(Fed), M.CoreLoss(Tai)));
+	};
+	for (uint8 Fed = 0; Fed < 2; ++Fed)
+	{
+		Run(Fed, false, 0);
+		Run(Fed, true, 0);
+		Run(Fed, true, 100);
+	}
+	return true;
+}
+
 #endif
