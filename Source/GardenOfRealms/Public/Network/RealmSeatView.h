@@ -64,6 +64,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 FieldSteps = 0;
 	UPROPERTY()
+	uint8 CorrosionSteps = 0;
+	UPROPERTY()
 	uint8 StunSteps = 0;
 	UPROPERTY()
 	uint8 RushSteps = 0;

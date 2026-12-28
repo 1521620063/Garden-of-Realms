@@ -595,6 +595,19 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				continue;
 			}
+			if (Impact.Source && Target && Target->IsA<ARealmBuilding>() && Production->Civilization.IsValid())
+			{
+				auto* Catapult = Cast<ARealmUnit>(Registry->Find(Impact.Source));
+				if (Catapult && Catapult->GetDefinitionId() == TEXT("NGT_U08") && !Catapult->CombatSkillCooldown())
+				{
+					const auto* Skill = Catalog->GetCatalog().GetAbilities().Find(TEXT("NGT_A08"));
+					if (Skill && Skill->OwnerId == Catapult->GetDefinitionId())
+					{
+						Production->Civilization->Abilities.Corrode(Impact.Target, Impact.Seat);
+						Catapult->StartCombatCooldown(FMath::RoundToInt(Skill->CooldownS * 20.f));
+					}
+				}
+			}
 			if (Unit && Unit->RunesArmed())
 			{
 				Unit->TriggerRunes(Production->HasTechnology(Unit->GetOwnerSeat(), TEXT("ARC_T05")));

@@ -813,7 +813,8 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const FName Type = Unit->GetDefinitionId();
 		const auto* Lines = GetProduction();
 		const auto* Research = Lines ? Lines->ResearchFor(Seat) : nullptr;
-		if (Type == TEXT("FED_U05") || Type == TEXT("FED_U06") || Type == TEXT("EMR_U05") || Type == TEXT("EMR_U08"))
+		if (Type == TEXT("FED_U05") || Type == TEXT("FED_U06") || Type == TEXT("EMR_U05")
+			|| Type == TEXT("EMR_U08") || Type == TEXT("NGT_U08"))
 		{
 			const auto* Shooter = CastChecked<ARealmUnit>(Unit);
 			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
@@ -821,6 +822,7 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			const TCHAR* Detail = Type == TEXT("FED_U05") ? TEXT("双联追踪　·　另一空中目标受到 50% 基础伤害")
 				: Type == TEXT("FED_U06") ? TEXT("电容蓄能　·　静止 3 秒后下一击增伤 25%")
 				: Type == TEXT("EMR_U05") ? TEXT("穿羽　·　连续命中同一空中目标追加 24 伤害")
+				: Type == TEXT("NGT_U08") ? TEXT("腐蚀　·　命中建筑后每秒 22 伤害，持续 6 秒")
 				: TEXT("裂木弹　·　命中建筑追加 95 伤害");
 			FString Status = Time ? FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) : TEXT("自动触发");
 			if (!Time && Type == TEXT("FED_U06"))

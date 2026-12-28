@@ -34,7 +34,9 @@ const FRealmAbilityResolver::FFieldSkill* FRealmAbilityResolver::FieldFor(FName 
 		{TEXT("ARC_U15"), {TEXT("ARC_A15"), Rebuild, 1000, 200, TEXT("敌军减速 30%")}},
 		{TEXT("EMR_U06"), {TEXT("EMR_A06"), Roar, 600, 120, TEXT("己方单位减伤 15%")}},
 		{TEXT("EMR_U13"), {TEXT("EMR_A13"), Vines, 700, 120, TEXT("地面敌军减速 50%")}},
-		{TEXT("NGT_U13"), {TEXT("NGT_A13"), Wither, 700, 160, TEXT("敌军武器伤害降低 20%")}}
+		{TEXT("NGT_U13"), {TEXT("NGT_A13"), Wither, 700, 160, TEXT("敌军武器伤害降低 20%")}},
+		{TEXT("FED_U15"), {TEXT("FED_A15"), Escort, 1200, 200, TEXT("敌方空军每秒受到 45 伤害")}},
+		{TEXT("EMR_U15"), {TEXT("EMR_A15"), Shelter, 1200, 200, TEXT("己方单位每秒恢复 22 生命")}}
 	};
 	return Skills.Find(Unit);
 }
@@ -61,7 +63,8 @@ uint8 FRealmAbilityResolver::FieldEffects(const ARealmUnit& Unit) const
 			continue;
 		}
 		const auto* Source = Registry->Find(Field.Source);
-		if (!Source || (Source->GetOwnerSeat() == Unit.GetOwnerSeat()) != (Field.Effect == Law)
+		if (!Source || (Source->GetOwnerSeat() == Unit.GetOwnerSeat()) != (Field.Effect == Law || Field.Effect == Shelter)
+			|| (Field.Effect == Escort && !Nav->IsAir(Id))
 			|| Nav->GetLayer(Field.Source) != Nav->GetLayer(Id) || (Field.Effect == Vines && Nav->IsAir(Id)))
 		{
 			continue;
@@ -92,6 +95,7 @@ void FRealmAbilityResolver::FinishFields()
 void FRealmAbilityResolver::Remove(uint32 Id)
 {
 	Started.Remove(Id);
+	Corrosion.Remove(Id);
 	Recon.Remove(Id);
 	Fields.RemoveAll([Id](const auto& Field)
 	{
@@ -268,6 +272,7 @@ void FRealmAbilityResolver::Configure(URealmProductionComponent* Lines)
 	Started.Reset();
 	Recon.Reset();
 	Fields.Reset();
+	Corrosion.Reset();
 	Casts.Reset();
 	Wards.Reset();
 	Clock = 0;
@@ -359,9 +364,91 @@ void FRealmAbilityResolver::AppendCues(uint8 Seat, TArray<FRealmAreaCue>& Out) c
 	}
 }
 
+void FRealmAbilityResolver::AdvancePeriodic(URealmCombatComponent& Combat, int64 Step)
+{
+	if (!Production.IsValid() || (Fields.IsEmpty() && Corrosion.IsEmpty()))
+	{
+		return;
+	}
+	const auto* World = Production->GetWorld();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Civ = Production->Civilization.Get();
+	for (auto It = Corrosion.CreateIterator(); It; ++It)
+	{
+		auto& Status = It.Value();
+		if (Step >= Status.Next)
+		{
+			Combat.ScheduleImpact(Status.Owner, It.Key(), 22, Step);
+			Status.Next += 20;
+		}
+		if (Step >= Status.Until)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (const auto& Field : Fields)
+	{
+		if ((Field.Effect != Shelter && Field.Effect != Escort) || Field.Steps % 20 != 1)
+		{
+			continue;
+		}
+		const auto* Source = Registry->Find(Field.Source);
+		if (!Source)
+		{
+			continue;
+		}
+		const bool bHeal = Field.Effect == Shelter;
+		const uint8 Owner = Source->GetOwnerSeat();
+		for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+		{
+			if ((Seat == Owner) != bHeal)
+			{
+				continue;
+			}
+			for (uint32 Id : Registry->OwnedIds(Seat))
+			{
+				auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+				if (!Unit || (!bHeal && !Nav->IsAir(Id)) || Nav->GetLayer(Id) != Nav->GetLayer(Field.Source)
+					|| (Civ && Civ->Cultivation.Retreating(Id))
+					|| FVector::DistSquared2D(Source->GetActorLocation(), Unit->GetActorLocation()) > FMath::Square(Field.Radius))
+				{
+					continue;
+				}
+				if (bHeal)
+				{
+					Unit->RestoreHealth(22);
+				}
+				else
+				{
+					Combat.ScheduleImpact(Owner, Id, 45, Step);
+				}
+			}
+		}
+	}
+}
+
+void FRealmAbilityResolver::Corrode(uint32 Target, uint8 Owner)
+{
+	auto& Status = Corrosion.FindOrAdd(Target);
+	Status.Owner = Owner;
+	if (Status.Next <= Clock)
+	{
+		Status.Next = Clock + 20;
+	}
+	Status.Until = Clock + 120;
+}
+
+int32 FRealmAbilityResolver::CorrosionSteps(uint32 Target) const
+{
+	const auto* Status = Corrosion.Find(Target);
+	return Status ? int32(Status->Until - Clock) : 0;
+}
+
 void FRealmAbilityResolver::Advance(URealmCombatComponent& Combat, int64 Step)
 {
 	Clock = Step;
+	AdvancePeriodic(Combat, Step);
 	Wards.Reset();
 	if (Casts.IsEmpty() || !Production.IsValid())
 	{

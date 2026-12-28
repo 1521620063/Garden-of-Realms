@@ -7,6 +7,44 @@
 
 namespace
 {
+void CorrosionFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	if (World->GetNetMode() == NM_Client && Args[0] == TEXT("Observe"))
+	{
+		if (const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.Definition == TEXT("FED_B03") && Row.Owner == 0)
+				{
+					UE_LOG(LogTemp, Display, TEXT("Periodic guest health=%d steps=%d"), Row.Health, Row.CorrosionSteps);
+				}
+			}
+		}
+		return;
+	}
+	if (World->GetNetMode() == NM_ListenServer && Args[0] == TEXT("Spawn"))
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("NGT_U08"))
+			{
+				auto* Site = World->SpawnActor<ARealmBuilding>(It->GetActorLocation() + FVector(900,0,0), FRotator::ZeroRotator);
+				Site->Initialize(0, TEXT("FED_B03"));
+				Site->SetMaxHealth(3000);
+				return;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs CorrosionProbe(TEXT("Realm.TestCorrosion"), TEXT("Spawn or inspect a hostile barracks in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CorrosionFixture));
+
 void FeatherFixture(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
@@ -1141,6 +1179,160 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		TestFalse(TEXT("One step early"), Activate(Source));
 		Advance(1);
 		TestTrue(TEXT("Ready at boundary"), Activate(Source));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPeriodicSkills, "GardenOfRealms.Abilities.PeriodicSkills",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmPeriodicSkills::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("FED"), TEXT("EMR"), TEXT("NGT")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bHeal = M.Code == TEXT("EMR");
+		const bool bCorrode = M.Code == TEXT("NGT");
+		const FName Type = M.Type(bCorrode ? TEXT("_U08") : TEXT("_U15"));
+		const FVector Origin(0,-8000,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Offset)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Origin + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Name);
+			Unit->SetMaxHealth(10000);
+			return Unit;
+		};
+		auto* Source = Spawn(0, Type, FVector(0,0,M.Code == TEXT("FED") ? 1200 : 0));
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		auto Advance = [&](int32 Count)
+		{
+			Fog->Advance();
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Combat->ResolveStep(M.State->Step() + 1);
+			}
+		};
+		auto Cooldown = [&]()
+		{
+			const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			const auto* Row = View.Own(Type);
+			return Row ? Row->AbilityCooldown : -1;
+		};
+		uint32 Seq = 0;
+		auto CastSkill = [&](uint32 Target)
+		{
+			FRealmOrder Order;
+			Order.Sequence = ++Seq;
+			Order.UnitIds = {Source->GetEntityId()};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = Data->GetCatalog().FindUnit(Type)->AbilityId;
+			Order.TargetEntityId = Target;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		auto HoldFire = [&]()
+		{
+			FRealmOrder Move;
+			Move.UnitIds = {Source->GetEntityId()};
+			Move.Sequence = ++Seq;
+			Move.Destination = Origin + FVector(4000,0,0);
+			TestTrue(TEXT("Suppress ordinary shots during combat-only steps"), M.Router->Submit(0, Move) == ERealmOrderResult::Accepted);
+		};
+		if (bCorrode)
+		{
+			auto* Trooper = Spawn(1, TEXT("FED_U03"), FVector(800,0,0));
+			Advance(1);
+			TestEqual(TEXT("No corrosion against troops"), Cooldown(), 0);
+			Trooper->SetActorLocation(Origin + FVector(9000,0,0));
+			auto* Site = M.World->SpawnActor<ARealmBuilding>(Origin + FVector(800,0,0), FRotator::ZeroRotator);
+			Site->Initialize(1, TEXT("FED_B03"));
+			Site->SetMaxHealth(3000);
+			Fog->Advance();
+			TestFalse(TEXT("Cannot cast corrosion manually"), CastSkill(Site->GetEntityId()));
+			Advance(84);
+			TestEqual(TEXT("Direct siege hit"), Site->GetHealth(), 2695);
+			TestEqual(TEXT("Corrosion cooldown"), Cooldown(), 400);
+			const auto View = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+			const auto* Record = View.Own(TEXT("FED_B03"));
+			TestTrue(TEXT("Owner sees corrosion"), Record && Record->CorrosionSteps == 120);
+			Advance(19);
+			TestEqual(TEXT("No early tick"), Site->GetHealth(), 2695);
+			Advance(1);
+			TestEqual(TEXT("First tick"), Site->GetHealth(), 2673);
+			Advance(64);
+			TestEqual(TEXT("Second shot while cooling"), Site->GetHealth(), 2302);
+			HoldFire();
+			Advance(36);
+			TestEqual(TEXT("Sixth tick"), Site->GetHealth(), 2258);
+			Advance(20);
+			TestEqual(TEXT("No seventh tick"), Site->GetHealth(), 2258);
+
+			// Two fresh catapults hit half a second apart. Refresh the duration without a second damage stream.
+			Source = Spawn(0, Type, FVector(0,200,0));
+			Advance(1);
+			HoldFire();
+			Advance(9);
+			Source = Spawn(0, Type, FVector(0,-200,0));
+			Advance(1);
+			HoldFire();
+			Advance(110);
+			TestEqual(TEXT("Two hits, only six corrosion ticks"), Site->GetHealth(), 1516);
+			const auto Refresh = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+			const auto* Refreshed = Refresh.Own(TEXT("FED_B03"));
+			TestTrue(TEXT("Half a second left after last tick"), Refreshed && Refreshed->CorrosionSteps == 10);
+			Advance(10);
+			const auto Expired = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+			const auto* Finished = Expired.Own(TEXT("FED_B03"));
+			TestTrue(TEXT("Expires at refreshed deadline"), Finished && !Finished->CorrosionSteps);
+			Advance(10);
+			TestEqual(TEXT("No extra tick after refresh"), Site->GetHealth(), 1516);
+			continue;
+		}
+		const uint8 Seat = bHeal ? 0 : 1;
+		const auto AirType = bHeal ? TEXT("EMR_U11") : TEXT("ARC_U11");
+		auto* Edge = Spawn(Seat, AirType, FVector(1200,0,1200));
+		auto* Outside = Spawn(Seat, AirType, FVector(1201,0,1200));
+		auto* WrongSeat = Spawn(1-Seat, TEXT("FED_U11"), FVector(0,850,1200));
+		auto* Ground = Spawn(Seat, bHeal ? TEXT("EMR_U01") : TEXT("ARC_U01"), FVector(-700,0,0));
+		for (auto* Unit : {Edge, Outside, WrongSeat, Ground})
+		{
+			Unit->ApplyDamagePoints(500);
+		}
+		Fog->Advance();
+		for (auto* Unit : {Edge, Outside, WrongSeat})
+		{
+			FRealmOrder Move;
+			Move.UnitIds = {Unit->GetEntityId()};
+			Move.Sequence = ++Seq;
+			Move.Destination = Origin + FVector(4500,0,0);
+			TestTrue(TEXT("Keep aircraft from auto firing"), M.Router->Submit(Unit->GetOwnerSeat(), Move) == ERealmOrderResult::Accepted);
+		}
+		const int32 Roster = M.Registry->OwnedIds(0).Num();
+		HoldFire();
+		TestFalse(TEXT("Cannot pass a target"), CastSkill(Edge->GetEntityId()));
+		TestTrue(TEXT("Activate"), CastSkill(0));
+		TestFalse(TEXT("No duplicate"), CastSkill(0));
+		TestEqual(TEXT("Cast cooldown"), Cooldown(), bHeal ? 1000 : 1100);
+		Advance(19);
+		TestEqual(TEXT("No early pulse"), Edge->GetHealth(), 9500);
+		const int32 Delta = bHeal ? 22 : -45;
+		Advance(1);
+		TestEqual(TEXT("One second at boundary"), Edge->GetHealth(), 9500 + Delta);
+		TestEqual(TEXT("One cm outside"), Outside->GetHealth(), 9500);
+		TestEqual(TEXT("Ground eligibility"), Ground->GetHealth(), bHeal ? 9522 : 9500);
+		TestEqual(TEXT("Faction filter"), WrongSeat->GetHealth(), 9500);
+		Outside->SetActorLocation(Origin + FVector(900,0,1200));
+		Advance(180);
+		TestEqual(TEXT("Ten pulses"), Edge->GetHealth(), 9500 + 10 * Delta);
+		TestEqual(TEXT("Late entry"), Outside->GetHealth(), 9500 + 9 * Delta);
+		Advance(20);
+		TestEqual(TEXT("No eleventh pulse"), Edge->GetHealth(), 9500 + 10 * Delta);
+		TestEqual(TEXT("No extra controllable entities"), M.Registry->OwnedIds(0).Num(), Roster);
 	}
 	return true;
 }

@@ -242,7 +242,7 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			const double Radius = Scout.ScanRadius ? Scout.ScanRadius : 145.;
 			const FLinearColor Tint = Scout.ScanRadius ? Mint : FLinearColor(.62f,.8f,1.f);
-			FVector2D Prior;
+			FVector2D Prior = FVector2D::ZeroVector;
 			bool bConnected = false;
 			for (int32 I = 0; I <= 48; ++I)
 			{
@@ -305,6 +305,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Shield = Unit ? Unit->GetShield() : 0;
 			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
 			int32 Slow = Unit ? Unit->AirSlowSteps() : 0;
+			int32 Corrosion = Building && Conditions ? Conditions->Abilities.CorrosionSteps(Pair.Key) : 0;
 			int32 SlowPercent = Unit ? Unit->AirSlowPercent() : 0;
 			bool bShieldWall = Unit && Unit->InShieldWall();
 			bool bRunesArmed = Unit && Unit->RunesArmed();
@@ -328,6 +329,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Shield = Item ? Item->Shield : 0;
 				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
 				Slow = Item ? Item->AirSlowSteps : 0;
+				Corrosion = Item ? Item->CorrosionSteps : 0;
 				SlowPercent = Item ? Item->AirSlowPercent : 0;
 				bShieldWall = Item && Item->bShieldWall;
 				bRunesArmed = Item && Item->bRunesArmed;
@@ -347,7 +349,7 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
-				&& !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
+				&& !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
@@ -393,6 +395,10 @@ void ARealmSelectionHUD::DrawHUD()
 				const FString Speed = Rush ? FString::Printf(TEXT("» %.1f"), Rush * .05) : FString();
 				DrawText(Speed + (bRushArmed ? TEXT(" +35") : TEXT("")), Mint, P.X - 30.f, P.Y + (Bound ? 31.f : 10.f));
 			}
+			if (Corrosion)
+			{
+				DrawText(FString::Printf(TEXT("腐蚀 %.1f 秒"), Corrosion * .05), FLinearColor(.59f,.93f,.35f), P.X - 35.f, P.Y - 25.f);
+			}
 			if (Fields)
 			{
 				FString LabelText;
@@ -403,6 +409,14 @@ void ARealmSelectionHUD::DrawHUD()
 				if (Fields & F::Wither) { LabelText += TEXT(" 凋零"); }
 				if (Fields & F::Vines) { LabelText += TEXT(" 缠绕"); }
 				if (Fields & F::Rebuild) { LabelText += TEXT(" 重构"); }
+				if (Fields & F::Shelter)
+				{
+					LabelText += TEXT(" 庇护");
+				}
+				if (Fields & F::Escort)
+				{
+					LabelText += TEXT(" 护航火力");
+				}
 				DrawText(LabelText, FLinearColor(.95f,.83f,.53f), P.X - 35.f, P.Y + 53.f);
 			}
 			if (Shattered)

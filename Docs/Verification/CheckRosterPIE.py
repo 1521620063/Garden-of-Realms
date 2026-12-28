@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
 shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
@@ -26,7 +27,7 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test or shatter_test else "ARC"
+guest_civ = "EMR" if field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -295,6 +296,41 @@ def check():
             assert "短点射" in message and "剩余" in message, message
             ue.log("GARDEN PIE passed, guest " + message)
             return True
+    elif periodic_test:
+        if phase == 9:
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
+                return False
+            click("NGT_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 610:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("NGT_U08")
+        elif phase == 13:
+            catapult = next((u for u in units if u.actor_has_tag("NGT_U08_Mesh")), None)
+            if not catapult:
+                return False
+            select(catapult.get_actor_location())
+            message = guest.get_selection_message()
+            assert "腐蚀" in message and "每秒 22" in message and "自动触发" in message, message
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestCorrosion Spawn", host)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase in (14, 15, 16):
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (0.65, 1.65, 6.65)[phase-14]:
+                return False
+            message = guest.get_selection_message()
+            ue.log("GARDEN periodic " + message)
+            assert "腐蚀" in message and "冷却" in message, message
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestCorrosion Observe", guest)
+            if phase == 16:
+                ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
+                return True
     elif field_test:
         if phase == 9:
             click("Age2")
