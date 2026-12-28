@@ -83,6 +83,19 @@ bool FRealmCampTest::RunTest(const FString& Parameters)
 	const bool bCorePacked = Migrate(Harvest->GetCore(0));
 	TestTrue(TEXT("Pack"), Migrate(Workshop));
 	TestFalse(TEXT("No duplicate pack"), Migrate(Workshop));
+	auto* Archer = World->SpawnActor<ARealmUnit>();
+	auto* Enemy = World->SpawnActor<ARealmUnit>(FVector(600,0,0), FRotator::ZeroRotator);
+	FRealmOrder Attack;
+	Attack.Kind = ERealmOrderKind::Attack;
+	Attack.Sequence = ++Order.Sequence;
+	Attack.UnitIds = {Beast, Archer->Initialize(0, TEXT("EMR_U03"))};
+	Attack.TargetEntityId = Enemy->Initialize(1, TEXT("FED_U03"));
+	Fog->Advance();
+	TestTrue(TEXT("Packing carrier leaves archer free to attack"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted
+		&& Router->GetQueue(Beast).IsEmpty() && !Router->GetQueue(Archer->GetEntityId()).IsEmpty());
+	Router->Retire(Archer->GetEntityId());
+	Archer->Destroy();
+	Enemy->Destroy();
 	Step(119);
 	TestTrue(TEXT("Still on ground"), Registry->Find(Workshop) == Shop);
 	Step(1);

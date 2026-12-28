@@ -162,8 +162,9 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		return;
 	}
 	const bool bCourt = Id.ToString().StartsWith(TEXT("EMR_"));
-	if (const auto* Building = Data->GetCatalog().GetBuildings().Find(Id))
+	if (const auto* Building = Data->GetCatalog().FindBuilding(Id))
 	{
+		Entity->Tags.AddUnique(Building->MeshKey);
 		const double W = Building->Grid.X * 2. - .3;
 		const double D = Building->Grid.Y * 2. - .3;
 		auto* Shape = bCourt ? Round : Box;
@@ -178,10 +179,40 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		else
 		{
 			Part(Shape, Jade, {0,0,351}, {W*.5,D*.5,.7});
+			if (Id.ToString().EndsWith(TEXT("_B08")))
+			{
+				Part(Box, Iron, {0,0,411}, {W*.8,D*.25,.48});
+				for (double Side : {-1.,1.})
+				{
+					Part(Box, Gold, {Side * W * 30.,0,453}, {.26,D*.4,.36});
+				}
+			}
+			else if (Id.ToString().EndsWith(TEXT("_B09")))
+			{
+				for (double Side : {-1.,1.})
+				{
+					Part(Round, Iron, {0,Side * 54.,478}, {.7,.7,2.25});
+					Part(Cone, Ivory, {0,Side * 54.,623}, {.71,.71,.68});
+				}
+			}
 		}
 	}
-	else if (const auto* Unit = Data->GetCatalog().GetUnits().Find(Id))
+	else if (const auto* Unit = Data->GetCatalog().FindUnit(Id))
 	{
+		Entity->Tags.AddUnique(Unit->MeshKey);
+		if (Unit->Movement == TEXT("空"))
+		{
+			const double Span = Unit->Limit == 1 ? 6. : Unit->Targets == TEXT("空") ? 4. : 4.8;
+			Part(Box, Color, {0,0,90}, {Span,1.05,.3});
+			Part(Box, Iron, {0,0,96}, {1.1,3.2,.62});
+			Part(Box, Ivory, {0,103,142}, {.66,.83,.39});
+			Part(Box, Color, {0,-120,136}, {1.85,.42,.65});
+			for (double Side : {-1.,1.})
+			{
+				Part(Box, Gold, {Side * Span * 40.,-20,116}, {.41,1.7,.42});
+			}
+			return;
+		}
 		if (Unit->Armor == TEXT("步兵"))
 		{
 			Part(Round, Color, {0,0,75}, {1.1,1.1,1.5});

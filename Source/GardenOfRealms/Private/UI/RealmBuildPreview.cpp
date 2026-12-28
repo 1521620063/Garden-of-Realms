@@ -22,9 +22,9 @@ void URealmBuildPreview::Open(const URealmCatalogAsset* Data)
 
 TSharedRef<SWidget> URealmBuildPreview::Button(const FString& Title, FName Id)
 {
-	return SNew(SButton)
+	return SNew(SButton).Tag(Id)
 		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-		.ContentPadding(FMargin(8, 9))
+		.ContentPadding(FMargin(8, 5))
 		.Visibility_Lambda([this, Id]()
 		{
 			if (Catalog && Catalog->GetCatalog().GetBuildings().Contains(Id))
@@ -76,6 +76,10 @@ FString URealmBuildPreview::Status() const
 		const auto Cell = Player->BuildCell();
 		const FString Message = Cell ? FRealmPlacement::Message(Rules.Check(Player->GetSeatId(), Player->BlueprintId, *Cell))
 			: FString(TEXT("移至施工位置"));
+		if (Player->BlueprintId.ToString().EndsWith(TEXT("_B10")))
+		{
+			return FString::Printf(TEXT("侦察扩张矿旁的十字标记\n%s"), *Message);
+		}
 		return FString::Printf(TEXT("占地 %d × %d 格\n%s"), Spec->Grid.X, Spec->Grid.Y, *Message);
 	}
 	return TEXT("选择建筑后落位\n右键退出预览");
@@ -94,20 +98,7 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 	{
 		const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 		const FString Code = Player ? Player->CivilizationCode() : FString();
-		TArray<int32> Choices = {2, 3, 4, 5, 6, 7};
-		if (Code == TEXT("TAI"))
-		{
-			Choices.Append({8, 10, 11});
-		}
-		if (Code == TEXT("NGT"))
-		{
-			Choices.Append({8, 11, 12});
-		}
-		if (Code == TEXT("ARC"))
-		{
-			Choices.Add(11);
-		}
-		for (int32 Index : Choices)
+		for (int32 Index = 2; Index <= 12; ++Index)
 		{
 			const FName Id(*FString::Printf(TEXT("%s_B%02d"), *Code, Index));
 			const auto* Spec = Catalog->GetCatalog().GetBuildings().Find(Id);

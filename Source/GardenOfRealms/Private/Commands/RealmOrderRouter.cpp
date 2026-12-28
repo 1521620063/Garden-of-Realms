@@ -5,6 +5,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmTypes.h"
+#include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Units/RealmUnit.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
@@ -23,6 +24,8 @@ void URealmOrderRouter::Start(uint8 SeatCount, double MapHalfExtent)
 	EndMatch();
 	if (SeatCount >= 2 && SeatCount <= MaxRealmSeats && FMath::IsFinite(MapHalfExtent) && MapHalfExtent > 0.)
 	{
+		TArray<FString> Errors;
+		Catalog = URealmCatalogAsset::LoadValidated(Errors);
 		LastSequence.Init(0, SeatCount);
 		HalfMap = MapHalfExtent;
 	}
@@ -128,8 +131,6 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	{
 		const ARealmEntity* Source = Registry->Find(Id);
 		if (!Source || Source->GetOwnerSeat() != SeatId || (!Source->IsVisibleTo(SeatId) && Order.Kind != K::Stop)
-			|| (Order.Kind != K::Stop && Civilization.IsValid() && Civilization->Cultivation.Retreating(Id))
-			|| (Civilization.IsValid() && Civilization->Workshops.Busy(Id))
 			|| (Order.Kind == K::Rally ? !Source->IsA<ARealmBuilding>() : !Source->IsA<ARealmUnit>()))
 		{
 			return R::InvalidSource;
@@ -168,11 +169,40 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		{
 			return R::InvalidTarget;
 		}
+		else
+		{
+			if (!Catalog)
+			{
+				return R::Inactive;
+			}
+			// Validate every source and the visible target before filtering. Mixed
+			// groups leave support units and incompatible weapons on their old task.
+			const auto& Data = Catalog->GetCatalog();
+			const auto* Victim = Data.FindUnit(Target->GetDefinitionId());
+			const FName Category = Victim && Victim->Movement == TEXT("空") ? TEXT("空") : TEXT("地");
+			const bool bGroup = Sources.Num() > 1;
+			Sources.RemoveAll([&](uint32 Id)
+			{
+				const auto* Unit = Data.FindUnit(Registry->Find(Id)->GetDefinitionId());
+				return !Unit || !Unit->HasWeapon() || (bGroup && Unit->Targets != TEXT("地空") && Unit->Targets != Category);
+			});
+			if (Sources.IsEmpty())
+			{
+				return R::InvalidSource;
+			}
+		}
 		Validated.Destination = Fog->Active() ? Fog->Contacts(SeatId).FindChecked(Order.TargetEntityId).Position : Target->GetActorLocation();
 	}
 	else if (Order.TargetEntityId != 0)
 	{
 		return R::InvalidTarget;
+	}
+	if (Civilization.IsValid() && Sources.ContainsByPredicate([&](uint32 Id)
+	{
+		return (Order.Kind != K::Stop && Civilization->Cultivation.Retreating(Id)) || Civilization->Workshops.Busy(Id);
+	}))
+	{
+		return R::InvalidSource;
 	}
 	// Ground orders carry XY and a road layer. Elevation comes from the simulation.
 	if (Order.TargetEntityId == 0 && !FMath::IsNearlyZero(Validated.Destination.Z, .01))

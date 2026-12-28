@@ -266,13 +266,28 @@ void ARealmSelectionHUD::DrawHUD()
 		const auto* Spec = Rules.GetData()->GetCatalog().GetBuildings().Find(Building);
 		const auto Picked = bCampPreview ? (Camp->Phase == ERealmCampPhase::Deploying ? TOptional<FIntPoint>(Camp->Cell) : Player->BuildCell())
 			: Job ? TOptional<FIntPoint>(Job->Cell) : Player->BuildCell();
+		const bool bOutpost = Building.ToString().EndsWith(TEXT("_B10"));
+		if (bOutpost && !Job)
+		{
+			for (const auto& Site : Rules.ExpansionSites())
+			{
+				const FVector Point = FRealmPlacement::Center(Site.Key);
+				FVector2D Pixel;
+				if (Site.Value && Fog->Visible(Player->GetSeatId(), Point, 0) && Player->ProjectWorldLocationToScreen(Point, Pixel))
+				{
+					DrawLine(Pixel.X - 12, Pixel.Y, Pixel.X + 12, Pixel.Y, Mint, 3.f);
+					DrawLine(Pixel.X, Pixel.Y - 12, Pixel.X, Pixel.Y + 12, Mint, 3.f);
+					DrawText(TEXT("据点落位"), Mint, Pixel.X + 16, Pixel.Y - 9);
+				}
+			}
+		}
 		for (uint32 Id : Registry->VisibleIds(Player->GetSeatId()))
 		{
 			const auto* Entity = Registry->Find(Id);
 			const auto Name = Entity->GetDefinitionId().ToString();
 			const bool bHub = Entity->GetOwnerSeat() == Player->GetSeatId()
 				&& (Name.EndsWith(TEXT("_B01")) || Name.EndsWith(TEXT("_B10")));
-			if (bCampPreview ? Id != Selected[0] : !bHub)
+			if (bOutpost || (bCampPreview ? Id != Selected[0] : !bHub))
 			{
 				continue;
 			}

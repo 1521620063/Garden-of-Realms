@@ -190,7 +190,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 	{
 		List->AddSlot().AutoHeight()
 		[
-			SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(FMargin(8, 8))
+			SNew(SButton).Tag(Id).ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(FMargin(8, 8))
 			.Visibility_Lambda([this, Source, Id]()
 			{
 				const auto* Building = Selected();
@@ -245,25 +245,14 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			return FName(*FString::Printf(TEXT("%s_%s%02d"), *Code, Type, Index));
 		};
-		for (int32 I = 1; I <= (Code == TEXT("NGT") ? 15 : 9); ++I)
+		for (int32 I = 1; I <= 15; ++I)
 		{
 			if (const auto* Unit = Data.GetUnits().Find(Definition(TEXT("U"), I)))
 			{
-				Add(Unit->ProducerId, Unit->Id, Title(*Unit));
+				const auto* Extra = Data.FindBuilding(Unit->ExtraBuildingId);
+				const FString Requirement = Extra ? FString::Printf(TEXT("\n需建成%s · 限 1 名"), *Extra->NameZh) : FString();
+				Add(Unit->ProducerId, Unit->Id, Title(*Unit) + Requirement);
 			}
-		}
-		if (Code == TEXT("TAI"))
-		{
-			for (int32 I : {10, 12, 13})
-			{
-				const auto& Unit = Data.GetUnits().FindChecked(Definition(TEXT("U"), I));
-				Add(Unit.ProducerId, Unit.Id, Title(Unit));
-			}
-		}
-		if (Code == TEXT("ARC"))
-		{
-			const auto& Mage = Data.GetUnits().FindChecked(TEXT("ARC_U12"));
-			Add(Mage.ProducerId, Mage.Id, Title(Mage));
 		}
 		Add(Definition(TEXT("B"), 6), TEXT("Age2"), TEXT("第二时代　900　60 秒"));
 		Add(Definition(TEXT("B"), 6), TEXT("Age3"), TEXT("第三时代　1800　90 秒\n需建成重型生产设施"));
@@ -304,10 +293,9 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				{
 					const FString Id = Building->GetDefinitionId().ToString();
 					if (Id.EndsWith(TEXT("_B01")) || Id.EndsWith(TEXT("_B02")) || Id.EndsWith(TEXT("_B03"))
-						|| Id == TEXT("FED_B04") || Id == TEXT("ARC_B04") || Id == TEXT("ARC_B11")
-						|| Id == TEXT("NGT_B04") || Id == TEXT("NGT_B08") || Id == TEXT("NGT_B11") || Id == TEXT("NGT_B12")
-						|| Id == TEXT("TAI_B08") || Id == TEXT("TAI_B11")
-						|| Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07")))
+						|| Id == TEXT("FED_B04") || Id == TEXT("ARC_B04") || Id == TEXT("NGT_B04") || Id == TEXT("NGT_B12")
+						|| Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07"))
+						|| Id.EndsWith(TEXT("_B08")) || Id.EndsWith(TEXT("_B11")))
 					{
 						return EVisibility::Visible;
 					}

@@ -124,13 +124,15 @@
 
 **验收入口**　`Source/GardenOfRealms/Private/Tests/RosterTests.cpp` 中的 `GardenOfRealms.Roster.AllDefinitions`
 
-**接口**　`const FRealmUnitDef* FRealmCatalog::FindUnit(FName Id) const`、`const FRealmBuildingDef* FindBuilding(FName Id) const`。
+**接口**　`const FRealmUnitDefinition* FRealmCatalog::FindUnit(FName Id) const`、`const FRealmBuildingDefinition* FindBuilding(FName Id) const`。
 
-- [ ] 1. 设置测试场景。从基础核心逐级解锁每项，按合法科技、生产设施与人口遍历 135 条定义。关键断言为 `TestTrue(TEXT("Roster"), Trainable == 75 && Placeable == 55 && FixedCores == 5)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Roster.AllDefinitions`，确认用例已注册，在实现前复现风险。高阶兵种无法生产、建筑前置成环或非战斗单位试图用零间隔武器开火。
-- [ ] 3. 依照两表逐条连接生产者、护甲、通路、武器与模型键。B01 只从开局生成。U15 需 B11 与 B12，排队也计入同型上限。
+- [x] 1. 设置测试场景。从基础核心逐级解锁每项，按合法科技、生产设施与人口遍历 135 条定义。关键断言为 `TestTrue(TEXT("Roster"), Trainable == 75 && Placeable == 55 && FixedCores == 5)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Roster.AllDefinitions`，确认用例已注册，在实现前复现风险。高阶兵种无法生产、建筑前置成环或非战斗单位试图用零间隔武器开火。
+- [x] 3. 依照两表逐条连接生产者、护甲、通路、武器与模型键。B01 只从开局生成。U15 需 B11 与 B12，排队也计入同型上限。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Roster.AllDefinitions`，确认用例通过并核对以下结果。全部单位能选中、寻路、施行主职和死亡，所有设施有施工或出生、运行与摧毁路径。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete playable unit and building rosters`。
+
+[首轮验收记录](../../Verification/P4.md#c06五文明单位与建筑第一轮)覆盖全量出厂、实际移动、射击和摧毁。三类支援主职与设施运转仍待验收。
 
 ### C07　三时代与研究树
 

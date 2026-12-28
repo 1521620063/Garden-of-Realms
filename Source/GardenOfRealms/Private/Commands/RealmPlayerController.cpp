@@ -636,6 +636,18 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		return GroupMessage == TEXT("无法装载") ? TEXT("无法装载　·　请接近己方兽背工坊")
 			: TEXT("驮城巨兽　·　在 9 米内右键己方兽背工坊装载");
 	}
+	if (Unit)
+	{
+		const auto* Asset = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const FName Type = Unit->GetDefinitionId();
+		const auto* Spec = Asset ? Asset->GetCatalog().FindUnit(Type) : nullptr;
+		if (Spec)
+		{
+			return FString::Printf(TEXT("%s　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, *Spec->Role, *Spec->Armor.ToString(),
+				Spec->HasWeapon() ? *FString::Printf(TEXT("对%s %.0f 米"), *Spec->Targets.ToString(), Spec->RangeCm / 100.f) : TEXT("无普通攻击"),
+				*GroupMessage);
+		}
+	}
 	if (Count == 0 && GroupMessage.IsEmpty())
 	{
 		return TEXT("左键点选或框选　·　双击同类　·　Shift 增减");

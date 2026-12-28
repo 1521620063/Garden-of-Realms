@@ -299,7 +299,11 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (Entity->GetOwnerSeat() == Seat
 				&& (!Production->Civilization.IsValid() || !Production->Civilization->Cultivation.Retreating(Entity->GetEntityId())))
 			{
-				Aim(Entity, Step, Seen);
+				const auto* Spec = Catalog->GetCatalog().FindUnit(Entity->GetDefinitionId());
+				if (Spec ? Spec->HasWeapon() : Entity->IsA<ARealmBuilding>())
+				{
+					Aim(Entity, Step, Seen);
+				}
 			}
 		}
 	}

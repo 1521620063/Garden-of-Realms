@@ -29,6 +29,7 @@ struct GARDENOFREALMS_API FRealmPlacement
 	void ProtectRoad(FIntPoint Cell);
 	void ProtectExit(FIntPoint Cell);
 	void MarkExpansion(FIntPoint Cell, bool bReachable);
+	const TMap<FIntPoint, bool>& ExpansionSites() const { return Expansions; }
 	void SetTier(uint8 Seat, int32 Age);
 	void ApplyView(const struct FRealmSeatView& View);
 	ERealmPlacementResult Check(uint8 SeatId, FName BuildingId, FIntPoint Cell) const;

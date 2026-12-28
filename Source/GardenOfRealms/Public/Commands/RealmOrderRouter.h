@@ -34,6 +34,8 @@ private:
 	TMap<uint32, TArray<FRealmOrder>> Queues;
 	TMap<uint32, FVector> Approaches;
 	TArray<uint32> LastSequence;
+	UPROPERTY(Transient)
+	TObjectPtr<const class URealmCatalogAsset> Catalog;
 	TSet<uint32> Engaged;
 	double HalfMap = 0.;
 };

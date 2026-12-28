@@ -115,6 +115,8 @@ struct FRealmUnitDefinition : public FRealmEntityDefinition
 
 	UPROPERTY()
 	FString Counter;
+
+	bool HasWeapon() const { return Damage > 0 && IntervalS > 0.f && Targets != TEXT("无"); }
 };
 
 USTRUCT()
@@ -187,6 +189,8 @@ public:
 	const TMap<FName, FRealmBuildingDefinition>& GetBuildings() const { return Buildings; }
 	const TMap<FName, FRealmTechnologyDefinition>& GetTechnologies() const { return Technologies; }
 	const TMap<FName, FRealmAbilityDefinition>& GetAbilities() const { return Abilities; }
+	const FRealmUnitDefinition* FindUnit(FName Id) const { return Units.Find(Id); }
+	const FRealmBuildingDefinition* FindBuilding(FName Id) const { return Buildings.Find(Id); }
 
 	bool Validate(TArray<FString>& OutErrors) const;
 #if WITH_EDITOR

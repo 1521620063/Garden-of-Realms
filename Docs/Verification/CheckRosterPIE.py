@@ -1,0 +1,167 @@
+"""Run on a clean Development Editor instance with -ExecutePythonScript and D3D12."""
+import time
+import traceback
+
+import unreal as ue
+
+levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
+assert levels.load_level("/Game/Maps/L_Boot")
+
+
+phase = 0
+last = 0
+home = original = plane_name = None
+start_age = 0
+
+
+def check():
+    global phase, last, home, original, start_age, plane_name
+    if frames - last < 20:
+        return False
+    if phase < 5:
+        pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
+               if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_Boot')]
+        if len(pcs) != 2:
+            return False
+        host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
+        if phase == 0:
+            host.choose(0, 'FED')
+            for i, civ in enumerate(['EMR', 'NGT', 'TAI'], 2):
+                host.configure_ai(i, True)
+                host.choose(i, civ)
+        elif phase == 1:
+            assert str(guest.choice(4)) == 'TAI'
+            guest.choose(1, 'ARC')
+        elif phase == 2:
+            assert str(host.choice(1)) == 'ARC'
+            host.launch()
+            assert '准备' in host.notice()
+            guest.ready(True)
+        elif phase == 3:
+            assert host.is_seat_ready(1)
+            host.ready(True)
+        elif phase == 4:
+            assert guest.is_seat_ready(0)
+            ue.log("GARDEN PIE launching five seats")
+            host.launch()
+        phase += 1
+        last = frames
+        return False
+    pcs = [p for p in ue.ObjectIterator(ue.RealmPlayerController)
+           if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_BAY')]
+    if len(pcs) != 2:
+        return False
+    host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
+    if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
+        return False
+    assert host.observed_elements() == 0
+    buildings = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmBuilding)
+    units = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmUnit)
+
+    def screen(point):
+        return ue.GameplayStatics.project_world_to_screen(guest, point, False)
+
+    def click(tag):
+        ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestRosterChoice " + tag, guest)
+
+    def select(point):
+        pixel = screen(point)
+        guest.select_screen(pixel, pixel, False, False)
+        assert guest.get_selection_count() == 1
+
+    if phase == 5:
+        if len(buildings) != 2 or len(units) != 3:
+            return False
+        home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)
+        original = {u.get_name() for u in units}
+        # Only accelerate the PIE simulation. Construction, age costs and unit
+        # production use the ordinary wallet, work queues and server step.
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
+        mine = min(mines, key=lambda m: ue.MathLibrary.vector_distance(m.get_actor_location(), home))
+        for worker in units:
+            if worker.get_actor_location().y > home.y + 2000:
+                select(worker.get_actor_location())
+                guest.command_at(screen(mine.get_actor_location()), False, False)
+        click("ARC_B04")
+        assert guest.confirm_building(screen(home + ue.Vector(1400, -1400, 0)))
+    elif phase == 6:
+        if len(buildings) < 3:
+            return False
+        click("ARC_B03")
+        assert guest.confirm_building(screen(home + ue.Vector(-1400, -1400, 0)))
+    elif phase == 7:
+        if len(buildings) < 4:
+            return False
+        click("ARC_B06")
+        assert guest.confirm_building(screen(home + ue.Vector(-1800, 1000, 0)))
+    elif phase == 8:
+        if len(buildings) < 5:
+            return False
+        select(home + ue.Vector(-1900, 900, 0))
+    elif phase == 9:
+        click("Age2")
+        start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+    elif phase == 10:
+        if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 950:
+            return False
+        click("ARC_B08")
+        assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+    elif phase == 11:
+        if len(buildings) < 6:
+            return False
+        select(home + ue.Vector(1800, 1400, 0))
+    elif phase == 12:
+        click("ARC_U10")
+    elif phase == 13:
+        plane = next((u for u in units if u.get_name() not in original and u.actor_has_tag("ARC_U10_Mesh")), None)
+        if not plane:
+            return False
+        plane_name = plane.get_name()
+        assert plane.get_actor_location().z > 1100
+        select(plane.get_actor_location())
+        assert "风暴狮鹫" in guest.get_selection_message(), guest.get_selection_message()
+        guest.command_at(screen(home + ue.Vector(-800, -2500, 0)), False, False)
+    elif phase == 14:
+        plane = next(u for u in units if u.get_name() == plane_name)
+        point = plane.get_actor_location()
+        assert plane.actor_has_tag("ARC_U10_Mesh") and point.z > 1100
+        if abs(point.x - home.x + 800) > 60 or abs(point.y - home.y + 2500) > 60:
+            return False
+        assert host.battle_seat() == 0 and guest.battle_seat() == 1
+        ue.log("GARDEN PIE passed, guest built ARC_B08, trained and moved ARC_U10 at flight altitude")
+        return True
+    ue.log(f"GARDEN roster phase {phase} balance {guest.observed_balance()}")
+    phase += 1
+    last = frames
+    return False
+
+
+def tick(_dt):
+    global done, frames
+    try:
+        if done:
+            if not levels.is_in_play_in_editor():
+                ue.unregister_slate_post_tick_callback(handle)
+                ue.EditorPythonScripting.set_keep_python_script_alive(False)
+            return
+        if time.monotonic() - started > 155:
+            raise RuntimeError("PIE timeout in phase %s" % phase)
+        if levels.is_in_play_in_editor():
+            frames += 1
+            if frames >= 90 and check():
+                done = True
+                levels.editor_request_end_play()
+    except Exception:
+        ue.log_error(traceback.format_exc())
+        done = True
+        if levels.is_in_play_in_editor():
+            levels.editor_request_end_play()
+
+
+started = time.monotonic()
+frames = 0
+done = False
+ue.EditorPythonScripting.set_keep_python_script_alive(True)
+handle = ue.register_slate_post_tick_callback(tick)
+levels.editor_request_begin_play()
