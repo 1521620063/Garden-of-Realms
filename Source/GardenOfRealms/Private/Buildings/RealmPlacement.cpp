@@ -3,6 +3,7 @@
 #include "Buildings/RealmBuilding.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmLayout.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Engine/World.h"
@@ -93,6 +94,63 @@ FVector FRealmPlacement::ExitPoint(const FRealmBuildingDefinition& Building, FVe
 FIntPoint FRealmPlacement::Snap(FVector Point)
 {
 	return {FMath::RoundToInt32(Point.X / Pitch), FMath::RoundToInt32(Point.Y / Pitch)};
+}
+
+void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
+{
+	Roads.Reset();
+	Exits.Reset();
+	Expansions.Reset();
+	for (const FVector& Location : Sites.Expansions)
+	{
+		MarkExpansion(Snap(Location + FVector(1200, 0, 0)), true);
+	}
+	if (MapId == TEXT("BAY"))
+	{
+		const int32 Edge = FMath::FloorToInt32(Sites.HalfExtent / Pitch);
+		for (int32 X = -Edge; X <= Edge; ++X)
+		{
+			for (int32 Y = -16; Y <= 16; ++Y)
+			{
+				ProtectRoad({X, Y});
+			}
+		}
+	}
+	for (const FVector& Start : Sites.Starts)
+	{
+		const FIntPoint Home = Snap(Start);
+		// Reserve three 2 m cells across each flank, extending beyond the 36 m build radius.
+		for (int32 Side : {-1, 1})
+		{
+			for (int32 X = 3; X <= 19; ++X)
+			{
+				for (int32 Y = -1; Y <= 1; ++Y)
+				{
+					ProtectExit(Home + FIntPoint(Side * X, Y));
+				}
+			}
+		}
+
+		// The core produces on -Y. Join both flanks without encroaching on the refinery (+Y).
+		for (int32 X = -5; X <= 5; ++X)
+		{
+			for (int32 Y = -5; Y <= -2; ++Y)
+			{
+				if (Y <= -3 || FMath::Abs(X) >= 3)
+				{
+					ProtectExit(Home + FIntPoint(X, Y));
+				}
+			}
+		}
+		// Keep the unloading approach open and leave the original refinery site rebuildable.
+		for (int32 X = -1; X <= 1; ++X)
+		{
+			for (int32 Y = 10; Y <= 19; ++Y)
+			{
+				ProtectExit(Home + FIntPoint(X, Y));
+			}
+		}
+	}
 }
 
 void FRealmPlacement::ProtectRoad(FIntPoint Cell)

@@ -82,8 +82,12 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 			{
 				return R::InvalidDestination;
 			}
-			return Rules.Begin(SeatId, Order.DefinitionId, FRealmPlacement::Snap(Order.Destination))
-				== ERealmPlacementResult::Allowed ? R::Accepted : R::InvalidDestination;
+			const auto Result = Rules.Begin(SeatId, Order.DefinitionId, FRealmPlacement::Snap(Order.Destination));
+			if (Result == ERealmPlacementResult::ProtectedExit)
+			{
+				return R::ProtectedExit;
+			}
+			return Result == ERealmPlacementResult::Allowed ? R::Accepted : R::InvalidDestination;
 		}
 		if (!Production.IsValid())
 		{

@@ -522,6 +522,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 #endif
 	auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
 	Construction->Start(Catalog, Harvest, Boundary);
+	Construction->Rules.ApplyLayout(Config.MapId, Sites);
 	for (const auto& Forest : Sites.Woodlands)
 	{
 		Civilization->AddWoodland(Forest.Center, Forest.Direction);
@@ -530,21 +531,10 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	for (const FVector& Location : Sites.Expansions)
 	{
 		Harvest->AddDeposit(Location, 9000, MAX_uint8);
-		Construction->Rules.MarkExpansion(FRealmPlacement::Snap(Location + FVector(1200,0,0)), true);
 	}
 	for (const FVector& Location : Sites.RichMines)
 	{
 		Harvest->AddDeposit(Location, 18000, MAX_uint8);
-	}
-	if (bBay)
-	{
-		for (int32 X = -int32(Boundary / 200.); X <= int32(Boundary / 200.); ++X)
-		{
-			for (int32 Y = -16; Y <= 16; ++Y)
-			{
-				Construction->Rules.ProtectRoad({X,Y});
-			}
-		}
 	}
 	FRealmBlockout::Populate(GetWorld(), Catalog, Production);
 	auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();

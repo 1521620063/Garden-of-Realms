@@ -1,5 +1,7 @@
 #include "Commands/RealmOrder.h"
 
+#include "Buildings/RealmPlacement.h"
+
 FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind)
 {
 	switch (Result)
@@ -8,6 +10,7 @@ FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind)
 	case ERealmOrderResult::Replay: return TEXT("指令已处理");
 	case ERealmOrderResult::InvalidSource: return TEXT("请选择可指挥的单位");
 	case ERealmOrderResult::InvalidTarget: return TEXT("目标不可用");
+	case ERealmOrderResult::ProtectedExit: return FRealmPlacement::Message(ERealmPlacementResult::ProtectedExit);
 	case ERealmOrderResult::InvalidDestination: return TEXT("目的地不可用");
 	case ERealmOrderResult::InvalidKind: return TEXT("暂不支持此指令");
 	case ERealmOrderResult::InsufficientElements: return TEXT("元素不足");

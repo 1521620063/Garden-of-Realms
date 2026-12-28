@@ -55,6 +55,7 @@ ERealmOrderResult ARealmPlayerController::SubmitLocal(const FRealmOrder& Order)
 	if (Order.Kind == ERealmOrderKind::Build)
 	{
 		PendingBuild = Order.Sequence;
+		Rejection.Reset();
 	}
 	ServerSubmitOrder(Order);
 	return ERealmOrderResult::Pending;

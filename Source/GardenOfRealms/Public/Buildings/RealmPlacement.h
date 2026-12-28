@@ -26,6 +26,7 @@ struct FRealmConstruction
 struct GARDENOFREALMS_API FRealmPlacement
 {
 	void Configure(UWorld* InWorld, const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, double Boundary);
+	void ApplyLayout(FName MapId, const struct FRealmLayoutData& Sites);
 	void ProtectRoad(FIntPoint Cell);
 	void ProtectExit(FIntPoint Cell);
 	void MarkExpansion(FIntPoint Cell, bool bReachable);

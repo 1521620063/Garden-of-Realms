@@ -38,7 +38,8 @@ enum class ERealmOrderResult : uint8
 	NoSoulTower,
 	NoStoredSoul,
 	NoPopulation,
-	Charging
+	Charging,
+	ProtectedExit
 };
 
 USTRUCT()

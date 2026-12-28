@@ -249,18 +249,10 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 			}
 			auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 			Rules.Configure(GetWorld(), RemoteCatalog, nullptr, Sites.HalfExtent);
-			for (int32 X = -int32(Sites.HalfExtent / 200.); X <= int32(Sites.HalfExtent / 200.); ++X)
+			Rules.ApplyLayout(TEXT("BAY"), Sites);
+			for (const auto& Forest : Sites.Woodlands)
 			{
-				for (int32 Y = -16; Y <= 16; ++Y)
-				{
-					Rules.ProtectRoad({X,Y});
-				}
-			}
-			for (int32 I = 0; I < Count; ++I)
-			{
-				const auto& Forest = Sites.Woodlands[I];
 				FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
-				Rules.MarkExpansion(FRealmPlacement::Snap(Sites.Expansions[I] + FVector(1200,0,0)), true);
 			}
 		}
 		InitialFocus = Sites.Starts[Spawn];

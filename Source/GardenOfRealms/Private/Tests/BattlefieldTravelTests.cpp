@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Buildings/RealmPlacement.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
@@ -108,6 +109,27 @@ bool FCheckBattlefield::Update()
 		Test->TestTrue(TEXT("Woodland at expansion approach"), Civ->InWoodland(Sites.Woodlands[I].Center, 0));
 		Test->TestEqual(TEXT("Near deposit"), Deposits.FindRef(Sites.NearMines[I]), 12000);
 		Test->TestEqual(TEXT("Expansion deposit"), Deposits.FindRef(Sites.Expansions[I]), 9000);
+		auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		const FIntPoint Home = FRealmPlacement::Snap(Sites.Starts[I]);
+		const FName Barracks(*(Seat.CivilizationId.ToString() + TEXT("_B03")));
+		for (int32 Side : {-1, 1})
+		{
+			const auto Result = Rules.Check(Seat.SeatId, Barracks, Home + FIntPoint(Side * 8, 0));
+			Test->TestTrue(*FString::Printf(TEXT("%s exit %d side %d result %d"), *Id, I, Side, int32(Result)),
+				Result == ERealmPlacementResult::ProtectedExit);
+		}
+		if (Seat.SeatId == 0)
+		{
+			const auto* Previous = Rules.Current(0);
+			const FIntPoint Edge = Home + FIntPoint(-8, 2);
+			Test->TestTrue(TEXT("Footprint touches exit even with anchor outside"),
+				!Previous && Rules.Check(0, Barracks, Edge) == ERealmPlacementResult::ProtectedExit
+				&& Rules.Begin(0, Barracks, Edge) == ERealmPlacementResult::ProtectedExit && !Rules.Current(0));
+			Test->TestTrue(TEXT("Unloading approach stays open"),
+				Rules.Check(0, Barracks, Home + FIntPoint(0, 13)) == ERealmPlacementResult::ProtectedExit);
+			Test->TestTrue(*FString::Printf(TEXT("%s retains space for barracks"), *Id),
+				Rules.Check(0, Barracks, Home + FIntPoint(-7, -7)) == ERealmPlacementResult::Allowed);
+		}
 	}
 	for (const auto& Mine : Sites.RichMines)
 	{
