@@ -325,6 +325,121 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs DetectionProbe(TEXT("Realm.TestDetection"), TEXT("Check visibility of a concealed test contact in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ProbeDetection));
 
+void ProbeOpticalCloak(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmOpticalCloakPIE")))
+	{
+		return;
+	}
+	auto Set = [](int32 Value) { CloakSample.AsVariable()->Set(Value, ECVF_SetByCode); };
+	Set(-1);
+	const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Player || !Player->IsLocalController())
+	{
+		return;
+	}
+	const uint8 Seat = Player->GetSeatId();
+	const auto& View = Player->BattleView();
+	const auto* Agent = View.Entities.FindByPredicate([](const auto& Row)
+	{
+		return Row.Owner == 0 && Row.Definition == TEXT("FED_U12");
+	});
+	const auto* Scout = View.Entities.FindByPredicate([](const auto& Row)
+	{
+		return Row.Owner == 1 && Row.Definition == TEXT("ARC_U02");
+	});
+	if (Args[0] == TEXT("Read"))
+	{
+		if (!Agent)
+		{
+			if (Seat == 1 && Scout && !Scout->ScanRadius && Scout->Health == 125)
+			{
+				Set(100);
+			}
+			return;
+		}
+		if (!Scout || Agent->bRemembered || Scout->bRemembered)
+		{
+			return;
+		}
+		const FString Caption = ARealmSelectionHUD::ReconCaption(*Agent, Seat);
+		UE_LOG(LogTemp, Display, TEXT("GARDEN optical seat=%d id=%u concealed=%d left=%d cooldown=%d scan=%d hp=%d"),
+			Seat, Agent->Id, Agent->bConcealed, Agent->ReconSteps, Agent->AbilityCooldown, Scout->ScanRadius, Scout->Health);
+		if (Seat == 1 ? (Agent->ReconSteps || Agent->AbilityCooldown || Scout->ScanRadius != 1200)
+			: (Agent->AbilityCooldown <= 600 || Scout->ScanRadius || Scout->ReconSteps))
+		{
+			return;
+		}
+		if (Agent->bConcealed && Scout->Health == 125
+			&& (Seat ? Caption == TEXT("已探测") : Agent->ReconSteps > 0 && Caption.StartsWith(TEXT("隐形"))))
+		{
+			Set(100 * Seat + 1);
+		}
+		else if (!Agent->bConcealed && !Agent->ReconSteps && Caption.IsEmpty() && Scout->Health > 0 && Scout->Health < 125)
+		{
+			Set(100 * Seat + 2);
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer || Seat != 0)
+	{
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	uint32 Id = Agent ? Agent->Id : 0;
+	auto Submit = [&](ERealmOrderKind Kind, FVector Destination, uint32 Target)
+	{
+		FRealmOrder Order;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.Kind = Kind;
+		Order.UnitIds = {Id};
+		Order.TargetEntityId = Target;
+		Order.Destination = Destination;
+		if (Kind == ERealmOrderKind::Ability)
+		{
+			Order.DefinitionId = TEXT("FED_A12");
+		}
+		const auto Result = Router->Submit(0, Order);
+		UE_LOG(LogTemp, Display, TEXT("GARDEN optical action=%s step=%lld id=%u target=%u result=%d"),
+			*Args[0], World->GetGameState<ARealmGameState>()->Step(), Id, Target, int32(Result));
+		return Result;
+	};
+	if (Args[0] == TEXT("March") && !Id)
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("ARC_U02"))
+			{
+				continue;
+			}
+			// March past the scout outside passive detection and inside the 12 m scan.
+			const FVector Start = It->GetActorLocation() + FVector(-650,-990,0);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+			Id = Unit->Initialize(0, TEXT("FED_U12"));
+			Unit->SetMaxHealth(215);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			if (Submit(ERealmOrderKind::Move, FVector(Start.X + 2400, Start.Y, 0), 0) == ERealmOrderResult::Accepted
+				&& Submit(ERealmOrderKind::Ability, FVector::ZeroVector, 0) == ERealmOrderResult::Accepted)
+			{
+				Set(1);
+			}
+			return;
+		}
+	}
+	else if (Args[0] == TEXT("Attack") && Id && Scout)
+	{
+		Set(Submit(ERealmOrderKind::Attack, FVector::ZeroVector, Scout->Id) == ERealmOrderResult::Accepted ? 1 : 0);
+	}
+	else if (Args[0] == TEXT("Retry") && Id)
+	{
+		Set(Submit(ERealmOrderKind::Ability, FVector::ZeroVector, 0) == ERealmOrderResult::InvalidSource ? 1 : 0);
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs OpticalProbe(TEXT("Realm.TestCloak"), TEXT("Observe a moving cloaked unit before and after firing in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ProbeOpticalCloak));
+
 void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
@@ -333,7 +448,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 	}
 	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling") || Args[0] == TEXT("Occupied");
 	const bool bSalvo = Args[0] == TEXT("Salvo") || Args[0] == TEXT("Retreat");
-	if (bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
+	const bool bOptical = Args[0] == TEXT("Cloak") || Args[0] == TEXT("Fired");
+	if (bOptical || bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
@@ -353,6 +469,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
 			const FString Prefix = bSalvo ? TEXT("Aim") : bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
 				: Args[0] == TEXT("Load") ? TEXT("Harvest")
+				: bOptical ? TEXT("Optical")
 				: Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd") ? TEXT("Recon")
 				: Args[0] == TEXT("Factory") || Args[0] == TEXT("Power") ? TEXT("Grid") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));

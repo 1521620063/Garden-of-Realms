@@ -24,6 +24,7 @@ shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
 air_control_test = "-RealmAirControlPIE" in ue.SystemLibrary.get_command_line()
 mobile_test = air_control_test or "-RealmMobilePIE" in ue.SystemLibrary.get_command_line()
 scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
+cloak_test = "-RealmOpticalCloakPIE" in ue.SystemLibrary.get_command_line()
 ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
@@ -183,6 +184,41 @@ def check():
                     ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
         elif phase == 16:
             ue.log("GARDEN PIE passed, eagle shield expired before restoration")
+            return True
+    elif cloak_test:
+        def probe(player, action):
+            ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestCloak " + action, player)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.TestCloakSample")
+
+        def check_pair(stage, expected):
+            pair = (probe(host, "Read"), probe(guest, "Read"))
+            assert pair == expected, (stage, pair, expected)
+            ue.log(f"GARDEN optical {stage} host={pair[0]} guest={pair[1]}")
+
+        if phase == 5:
+            scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
+            if not scout:
+                return False
+            original = scout.get_actor_location()
+            select(original)
+            ue.GameplayStatics.get_player_pawn(host.get_world(), 0).focus_ground(original)
+            assert probe(host, "March") == 1
+        elif phase == 6:
+            check_pair("hidden", (1, 100))
+            click("CastSelf")
+        elif phase == 7:
+            if "生效中" not in guest.get_selection_message():
+                return False
+            check_pair("detected", (1, 101))
+            for player in (host, guest):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Cloak", player)
+            assert probe(host, "Attack") == 1
+        elif phase == 8:
+            check_pair("fired", (2, 102))
+            assert "生效中" in guest.get_selection_message()
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Fired", guest)
+            assert probe(host, "Retry") == 1
+            ue.log("GARDEN PIE passed, moving cloak detected, attack revealed shooter, immediate recloak rejected")
             return True
     elif scout_test:
         def sample(player, action="Read"):
