@@ -19,6 +19,7 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "UI/RealmBuildPreview.h"
 #include "UI/RealmProductionBar.h"
+#include "UI/RealmAbilityBar.h"
 #include "Units/RealmUnit.h"
 #include "Widgets/Input/SButton.h"
 
@@ -53,7 +54,7 @@ void ClickRosterChoice(const TArray<FString>& Args, UWorld* World)
 	{
 		return;
 	}
-	for (auto* Panel : {URealmBuildPreview::StaticClass(), URealmProductionBar::StaticClass()})
+	for (auto* Panel : {URealmBuildPreview::StaticClass(), URealmProductionBar::StaticClass(), URealmAbilityBar::StaticClass()})
 	{
 		TArray<UUserWidget*> Widgets;
 		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, Panel, true);

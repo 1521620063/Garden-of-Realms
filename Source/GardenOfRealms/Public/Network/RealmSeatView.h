@@ -94,6 +94,14 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 AbilityCooldown = 0;
 	UPROPERTY()
+	uint32 PowerTarget = 0;
+	UPROPERTY()
+	bool bPowerRepair = false;
+	UPROPERTY()
+	bool bHeavyLine = false;
+	UPROPERTY()
+	bool bPowered = false;
+	UPROPERTY()
 	int32 ScanRadius = 0;
 	UPROPERTY()
 	uint8 ReconSteps = 0;

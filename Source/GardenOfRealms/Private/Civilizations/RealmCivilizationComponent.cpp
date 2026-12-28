@@ -211,6 +211,65 @@ int32 URealmCivilizationComponent::RootSteps(uint32 Id) const
 	return Root ? Root->Remaining : 0;
 }
 
+bool URealmCivilizationComponent::HasAbilityOrder(FName Skill) const
+{
+	for (const auto* Profile : {Federation.Get(), Arcane.Get(), Taixu.Get(), Emerald.Get(), EternalNight.Get()})
+	{
+		if (Profile && Profile->Orders.Contains(Skill))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 URealmCivilizationComponent::AbilityCooldown(const ARealmEntity& Source) const
+{
+	const FName Type = Source.GetDefinitionId();
+	const uint32 Id = Source.GetEntityId();
+	if (Type == TEXT("FED_B04"))
+	{
+		return Power.Cooldown(Id);
+	}
+	if (Type == TEXT("FED_B07"))
+	{
+		return Power.Switching(Id);
+	}
+	if (Type == TEXT("NGT_B12") || Type == TEXT("NGT_U09") || Type == TEXT("NGT_B04"))
+	{
+		return Souls.Cooldown(Id);
+	}
+	if (const auto* Unit = Cast<ARealmUnit>(&Source))
+	{
+		if (Type == TEXT("EMR_U04"))
+		{
+			return RootCooldown(Id);
+		}
+		if (Type == TEXT("EMR_U07") || Type == TEXT("EMR_U14"))
+		{
+			return Unit->BeastCooldown();
+		}
+		if (Type == TEXT("NGT_U06"))
+		{
+			return Unit->GuardCooldown();
+		}
+		if (Type == TEXT("TAI_U09"))
+		{
+			return Support.Cooldown(Id);
+		}
+		if (Type == TEXT("TAI_U03") || Type == TEXT("TAI_U04") || Type == TEXT("TAI_U13"))
+		{
+			return Cultivation.Cooldown(Id);
+		}
+		if (FRealmAbilityResolver::ReconFor(Type))
+		{
+			return Abilities.ReconCooldown(Id);
+		}
+		return FMath::Max3<int32>(Unit->CombatSkillCooldown(), Unit->MobileCooldown(), Elements.Cooldown(Id));
+	}
+	return FRealmAbilityResolver::UltimateFor(Type).IsNone() ? 0 : Abilities.Remaining(Id);
+}
+
 int32 URealmCivilizationComponent::RootCooldown(uint32 Id) const
 {
 	const auto* Root = Roots.Find(Id);
@@ -249,14 +308,8 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 		|| FRealmAbilityResolver::IsDirectedSkill(Caster->GetDefinitionId(), Order.DefinitionId)
 		|| FRealmAbilityResolver::SelfSkillFor(Caster->GetDefinitionId()) == Order.DefinitionId))
 	{
-		for (const auto* Profile : {Federation.Get(), Arcane.Get(), Taixu.Get(), Emerald.Get(), EternalNight.Get()})
-		{
-			if (Profile && Profile->Orders.Contains(Order.DefinitionId))
-			{
-				return Combat.IsValid() && !Cultivation.Retreating(Id) ? Abilities.TryActivate(Order.DefinitionId, Order) : R::InvalidSource;
-			}
-		}
-		return R::InvalidSource;
+		return HasAbilityOrder(Order.DefinitionId) && Combat.IsValid() && !Cultivation.Retreating(Id)
+			? Abilities.TryActivate(Order.DefinitionId, Order) : R::InvalidSource;
 	}
 	if (Source && FRealmFieldSupport::AbilityFor(Source->GetDefinitionId()) == Order.DefinitionId && !Order.DefinitionId.IsNone())
 	{

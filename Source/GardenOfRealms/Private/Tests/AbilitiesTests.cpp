@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/RealmResearchMatch.h"
+#include "UI/RealmAbilityBar.h"
 #include "Civilizations/RealmFactionProfile.h"
 #include "Commands/RealmPlayerController.h"
 #include "EngineUtils.h"
@@ -2273,6 +2274,7 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 		TEXT("EMR_A08"), TEXT("EMR_A12"), TEXT("EMR_A16"), TEXT("NGT_A03"), TEXT("NGT_A08")
 	};
 	TSet<FName> Checked;
+	TSet<FName> Owners;
 	int32 Manual = 0;
 	for (const TCHAR* Path : {
 		TEXT("/Game/Civilizations/Federation/DA_FED.DA_FED"),
@@ -2300,6 +2302,28 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 			}
 			const FName Owner = Pair.Value.OwnerId;
 			const bool bAutomatic = Automatic.Contains(Skill);
+			TestFalse(Label + TEXT(" one card per owner"), Owners.Contains(Owner));
+			Owners.Add(Owner);
+			const auto Card = FRealmAbilityCard::Describe(Pair.Value, *M.Lines, 0, 0, 0);
+			TestTrue(Label + TEXT(" named ability and effect"), Card.Title.Contains(Pair.Value.NameZh) && !Card.Detail.IsEmpty());
+			TestTrue(Label + TEXT(" actual command type"), bAutomatic
+				? Card.Title.Contains(TEXT("自动")) && Card.Action.IsEmpty() && Card.Direct.IsNone()
+				: Card.Title.Contains(TEXT("主动")) && !Card.Action.IsEmpty() && Card.Detail.Contains(TEXT("秒")));
+			if (Pair.Value.TelegraphS > 0)
+			{
+				TestTrue(Label + TEXT(" enemy response window"), Card.Detail.Contains(TEXT("敌方预警 8 秒")));
+			}
+			if (Skill == TEXT("ARC_A05"))
+			{
+				TestTrue(TEXT("Bolt needs elements and target"), Card.bWaiting && Card.Detail.Contains(TEXT("6 元素"))
+					&& Card.Action.Contains(TEXT("敌军")) && Card.Direct.IsNone());
+			}
+			if (Skill == TEXT("ARC_A02"))
+			{
+				const auto Busy = FRealmAbilityCard::Describe(Pair.Value, *M.Lines, 0, 31, 0);
+				TestTrue(TEXT("Scout button cooldown"), Card.Direct == Skill && !Card.bWaiting && Busy.bWaiting
+					&& Busy.Title.Contains(TEXT("1.6 秒")));
+			}
 			TestTrue(Label + TEXT(" profile membership"), Profile->Orders.Contains(Skill) == !bAutomatic);
 			if (!bAutomatic)
 			{
@@ -2382,6 +2406,25 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 				TestTrue(Label + TEXT(" accepted replay"), M.Router->Submit(0, Order) == R::Replay);
 				TestTrue(Label + TEXT(" applied once"), bGrid ? M.Civ->Power.Links().FindRef(Source) == Order.TargetEntityId
 					: M.Civ->Power.Switching(Source) == 100);
+				const auto OwnView = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+				const auto* OwnSite = OwnView.Entities.FindByPredicate([Source](const auto& Row) { return Row.Id == Source; });
+				TestTrue(Label + TEXT(" owner sees full facility timer"), OwnSite && OwnSite->AbilityCooldown == 100);
+				const FVector NearSite = M.Registry->Find(Source)->GetActorLocation() + FVector(450,0,0);
+				auto* Scout = M.World->SpawnActor<ARealmUnit>(NearSite, FRotator::ZeroRotator);
+				Scout->Initialize(1, TEXT("ARC_U02"));
+				Scout->SetMaxHealth(1000);
+				M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+				const auto OtherView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+				const auto* OtherSite = OtherView.Entities.FindByPredicate([Source](const auto& Row) { return Row.Id == Source; });
+				TestTrue(Label + TEXT(" visible facility state stays private"), OtherSite && !OtherSite->bRemembered
+					&& !OtherSite->AbilityCooldown && !OtherSite->PowerTarget && !OtherSite->bPowered
+					&& !OtherSite->bHeavyLine && !OtherSite->bPowerRepair);
+				if (bGrid)
+				{
+					const auto* Powered = OwnView.Entities.FindByPredicate([&](const auto& Row) { return Row.Id == Order.TargetEntityId; });
+					TestTrue(TEXT("Owner sees connected target"), OwnSite && OwnSite->PowerTarget == Order.TargetEntityId
+						&& !OwnSite->bPowerRepair && Powered && Powered->bPowered);
+				}
 			}
 			TestFalse(Label + TEXT(" duplicate faction binding"), Checked.Contains(Skill));
 			Checked.Add(Skill);
@@ -2391,6 +2434,7 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 	TestEqual(TEXT("All catalog rows checked"), Checked.Num(), Catalog.GetAbilities().Num());
 	TestEqual(TEXT("Ability count"), Checked.Num(), 86);
 	TestEqual(TEXT("Command count"), Manual, 71);
+	TestNotNull(TEXT("Ability bar widget"), LoadClass<URealmAbilityBar>(nullptr, TEXT("/Game/UI/WBP_AbilityBar.WBP_AbilityBar_C")));
 	return true;
 }
 

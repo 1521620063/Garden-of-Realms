@@ -13,10 +13,14 @@ class URealmProductionBar : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	URealmProductionBar(const FObjectInitializer& Initializer);
 	void Open(const URealmCatalogAsset* Data, URealmProductionComponent* Lines);
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
+	const struct FRealmObservedEntity* Observed(uint32 Id) const;
+	UPROPERTY()
+	TSubclassOf<class URealmAbilityBar> AbilityClass;
 	UPROPERTY()
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	UPROPERTY()

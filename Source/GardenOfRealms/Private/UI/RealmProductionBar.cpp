@@ -1,4 +1,6 @@
 #include "UI/RealmProductionBar.h"
+#include "UI/RealmAbilityBar.h"
+#include "UObject/ConstructorHelpers.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -12,12 +14,29 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+URealmProductionBar::URealmProductionBar(const FObjectInitializer& Initializer) : Super(Initializer)
+{
+	static ConstructorHelpers::FClassFinder<URealmAbilityBar> Bar(TEXT("/Game/UI/WBP_AbilityBar"));
+	AbilityClass = Bar.Class;
+}
+
+const FRealmObservedEntity* URealmProductionBar::Observed(uint32 Id) const
+{
+	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	return Player && !Player->HasAuthority() ? Player->BattleView().Entities.FindByPredicate(
+		[Id, Player](const auto& Row) { return Row.Id == Id && Row.Owner == Player->GetSeatId(); }) : nullptr;
+}
+
 void URealmProductionBar::Open(const URealmCatalogAsset* Data, URealmProductionComponent* Lines)
 {
 	Catalog = Data;
 	Production = Lines;
 	AddToViewport(3);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (AbilityClass)
+	{
+		CreateWidget<URealmAbilityBar>(GetOwningPlayer(), AbilityClass)->Open(Data, Lines);
+	}
 }
 
 const ARealmBuilding* URealmProductionBar::Selected() const
@@ -53,8 +72,9 @@ bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
 	}
 	if (Id == TEXT("FED_A18"))
 	{
-		return GetWorld()->GetNetMode() == NM_Client
-			|| (Production->Civilization.IsValid() && !Production->Civilization->Power.Switching(Building->GetEntityId()));
+		const uint32 Facility = Building->GetEntityId();
+		const auto* Row = Observed(Facility);
+		return Row ? !Row->AbilityCooldown : Production->Civilization.IsValid() && !Production->Civilization->Power.Switching(Facility);
 	}
 	if (const auto* Unit = Catalog->GetCatalog().GetUnits().Find(Id))
 	{
@@ -127,17 +147,18 @@ FString URealmProductionBar::Status() const
 		return Info + FString::Printf(TEXT("\n元素 %d / %d　·　每塔 %.1f 秒 +1\n雨幕 4　寒霜 5　引雷 6"), Amount, Limit,
 			Production->HasTechnology(Seat, TEXT("ARC_T10")) ? 2.5 : 3.);
 	}
-	if (const auto* Civ = Production->Civilization.Get())
+	const auto* Civ = Production->Civilization.Get();
+	const uint32 Facility = Building->GetEntityId();
+	const auto* Row = Observed(Facility);
+	if (Civ || Row)
 	{
-		const auto& Grid = Civ->Power;
-		const uint32 Facility = Building->GetEntityId();
 		if (Building->GetDefinitionId() == TEXT("FED_B04"))
 		{
-			const auto* Target = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Grid.Links().FindRef(Facility));
+			const auto* Target = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Civ ? Civ->Power.Links().FindRef(Facility) : Row->PowerTarget);
 			const auto* Item = Target ? Data.GetBuildings().Find(Target->GetDefinitionId()) : nullptr;
-			Info += Item ? FString::Printf(TEXT("\n%s · %s"), Grid.IsRepairing(Target->GetEntityId()) ? TEXT("维修") : TEXT("供电"), *Item->NameZh)
+			Info += Item ? FString::Printf(TEXT("\n%s · %s"), (Civ ? Civ->Power.IsRepairing(Target->GetEntityId()) : Row->bPowerRepair) ? TEXT("维修") : TEXT("供电"), *Item->NameZh)
 				: TEXT("\n未接入回路");
-			const int32 Steps = Grid.Cooldown(Facility);
+			const int32 Steps = Civ ? Civ->Power.Cooldown(Facility) : Row->AbilityCooldown;
 			if (Steps)
 			{
 				Info += FString::Printf(TEXT("\n调度冷却 %.1f 秒"), Steps * .05);
@@ -146,13 +167,13 @@ FString URealmProductionBar::Status() const
 		}
 		if (Building->GetDefinitionId() == TEXT("FED_B07"))
 		{
-			Info += Grid.IsHeavy(Facility) ? TEXT("\n重装线 · 炮车与无人机 +10%") : TEXT("\n常规线 · 战车与护卫车 +10%");
-			if (const int32 Time = Grid.Switching(Facility))
+			Info += (Civ ? Civ->Power.IsHeavy(Facility) : Row->bHeavyLine) ? TEXT("\n重装线 · 炮车与无人机 +10%") : TEXT("\n常规线 · 战车与护卫车 +10%");
+			if (const int32 Time = Civ ? Civ->Power.Switching(Facility) : Row->AbilityCooldown)
 			{
 				Info += FString::Printf(TEXT("\n切换停产 %.1f 秒"), Time * .05);
 			}
 		}
-		if (Grid.Rate(Facility) > 1.f)
+		if (Civ ? Civ->Power.Rate(Facility) > 1.f : Row->bPowered)
 		{
 			Info += TEXT("\n已供电 · 生产速率 +25%");
 		}

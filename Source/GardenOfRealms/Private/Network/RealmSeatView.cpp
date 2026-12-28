@@ -121,15 +121,16 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.bInWoodland = Item.Definition == TEXT("EMR_U03") && Civ->InWoodland(Entity->GetActorLocation(), Item.Layer);
 			const auto& Training = Civ->Cultivation;
-			const bool bSword = Item.Definition == TEXT("TAI_U03") || Item.Definition == TEXT("TAI_U04") || Item.Definition == TEXT("TAI_U13");
-			Item.AbilityCooldown = bSword ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
-			if (Item.bBuilding && !FRealmAbilityResolver::UltimateFor(Item.Definition).IsNone())
+			Item.AbilityCooldown = Civ->AbilityCooldown(*Entity);
+			if (Item.Definition == TEXT("FED_B04"))
 			{
-				Item.AbilityCooldown = Civ->Abilities.Remaining(Item.Id);
+				Item.PowerTarget = Civ->Power.Links().FindRef(Item.Id);
+				Item.bPowerRepair = Item.PowerTarget && Civ->Power.IsRepairing(Item.PowerTarget);
 			}
-			if (Item.Definition == TEXT("NGT_B12") || Item.Definition == TEXT("NGT_U09") || Item.Definition == TEXT("NGT_B04"))
+			if (Item.bBuilding)
 			{
-				Item.AbilityCooldown = Civ->Souls.Cooldown(Item.Id);
+				Item.bHeavyLine = Civ->Power.IsHeavy(Item.Id);
+				Item.bPowered = Civ->Power.Rate(Item.Id) > 1.f;
 			}
 			if (Item.Definition == TEXT("EMR_U09"))
 			{
@@ -139,19 +140,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 					Item.CampSteps = Camp->Phase == ERealmCampPhase::Travelling ? 0 : Camp->Remaining;
 				}
 			}
-			if (Item.Definition == TEXT("EMR_U04"))
-			{
-				Item.AbilityCooldown = Civ->RootCooldown(Item.Id);
-			}
-			if (Item.Definition == TEXT("TAI_U09"))
-			{
-				Item.AbilityCooldown = Civ->Support.Cooldown(Item.Id);
-			}
 			if (FRealmAbilityResolver::ReconFor(Item.Definition))
 			{
 				Item.ReconSteps = Civ->Abilities.ReconSteps(Item.Id);
 				Item.ScanRadius = Civ->Abilities.DetectionRadius(Item.Id);
-				Item.AbilityCooldown = Civ->Abilities.ReconCooldown(Item.Id);
 			}
 			Item.Cultivation = Training.Points(Item.Id);
 			Item.Rank = Training.Rank(Item.Id);
@@ -180,10 +172,6 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.DeploySteps = Unit->DeploySteps();
 			Item.LockSteps = Unit->LockSteps();
 			Item.AirSlowPercent = Unit->AirSlowPercent();
-			if (Item.Owner == SeatId && Unit->CombatSkillCooldown())
-			{
-				Item.AbilityCooldown = Unit->CombatSkillCooldown();
-			}
 			Item.bShieldWall = Unit->InShieldWall();
 			Item.bRunesArmed = Unit->RunesArmed();
 			Item.RuneSteps = Unit->RuneSteps();
@@ -204,21 +192,12 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			}
 			Item.StunSteps = Unit->StunSteps();
 			Item.MobileSteps = Unit->MobileSteps();
-			if (Item.Owner == SeatId && Unit->MobileCooldown())
-			{
-				Item.AbilityCooldown = Unit->MobileCooldown();
-			}
 			Item.RushSteps = Unit->RushSteps();
 			Item.bRushArmed = Unit->RushArmed();
 			Item.bSwordArmed = Unit->SwordArmed();
-			if (Item.Owner == SeatId && (Item.Definition == TEXT("EMR_U07") || Item.Definition == TEXT("EMR_U14")))
-			{
-				Item.AbilityCooldown = Unit->BeastCooldown();
-			}
 			if (Item.Owner == SeatId && Item.Definition == TEXT("NGT_U06"))
 			{
 				Item.GuardSteps = Unit->GuardSteps();
-				Item.AbilityCooldown = Unit->GuardCooldown();
 			}
 			const auto& Spec = Data.GetUnits().FindChecked(Item.Definition);
 			Item.MaxHealth = Unit->GetMaxHealth() ? Unit->GetMaxHealth() : Spec.Health;

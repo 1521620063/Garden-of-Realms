@@ -101,6 +101,12 @@ def check():
         guest.select_screen(pixel, pixel, False, False)
         assert guest.get_selection_count() == 1
 
+    def ability_bar(player):
+        bars = [bar for bar in ue.ObjectIterator(ue.RealmAbilityBar)
+                if bar.get_world() == player.get_world() and bar.is_in_viewport()]
+        assert len(bars) == 1, len(bars)
+        return bars[0].ability_summary()
+
     if scout_test:
         if phase == 5:
             scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
@@ -109,26 +115,44 @@ def check():
             select(scout.get_actor_location())
             message = guest.get_selection_message()
             assert "星辉照明" in message and "反隐 12 米" in message and "持续 8 秒" in message, message
-            guest.command_at(screen(scout.get_actor_location()), False, False)
+            card = ability_bar(guest)
+            assert "星辉照明" in card and "无消耗" in card and "冷却 26 秒" in card, card
+            assert not ability_bar(host)
         elif phase == 6:
+            # Let Slate update button visibility after selection.
+            click("CastSelf")
+        elif phase == 7:
             message = guest.get_selection_message()
             if "生效中" not in message:
                 return False
             assert "星辉照明" not in host.get_selection_message()
+            card = ability_bar(guest)
+            assert "冷却剩余" in card and not ability_bar(host), card
+            ue.log("GARDEN ability bar " + card.replace("\n", " "))
+            for unit in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit):
+                if unit.actor_has_tag("FED_U02_Mesh"):
+                    pixel = ue.GameplayStatics.project_world_to_screen(host, unit.get_actor_location(), False)
+                    if pixel is not None:
+                        host.select_screen(pixel, pixel, False, False)
+                        if "光学扫描" in ability_bar(host):
+                            break
+            assert "光学扫描" in ability_bar(host) and "星辉照明" in ability_bar(guest)
             ue.log("GARDEN scout " + message)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
-        elif phase == 7:
+        elif phase == 8:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 8.1:
                 return False
             message = guest.get_selection_message()
             assert "冷却" in message and "生效中" not in message, message
+            ue.log("GARDEN host " + ability_bar(host).replace("\n", " "))
+            ue.SystemLibrary.execute_console_command(host.get_world(), "shot showui", host)
             ue.log("GARDEN scout " + message)
-        elif phase == 8:
+        elif phase == 9:
             if "右键自身" not in guest.get_selection_message():
                 return False
             scout = next(u for u in units if u.actor_has_tag("ARC_U02_Mesh"))
             guest.command_at(screen(scout.get_actor_location()), False, False)
-        elif phase == 9:
+        elif phase == 10:
             if "生效中" not in guest.get_selection_message():
                 return False
             ue.log("GARDEN PIE passed, guest " + guest.get_selection_message())
@@ -387,16 +411,28 @@ def check():
             select(home + ue.Vector(0, -2600, 0))
         elif facility_test:
             if phase == 12:
+                assert "切换生产线" in ability_bar(guest)
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
                 click("FED_A18")
                 ue.log("GARDEN facility switch requested")
             elif phase == 13:
+                if "停产剩余" not in ability_bar(guest):
+                    return False
+                ue.log("GARDEN ability bar " + ability_bar(guest).replace("\n", " "))
                 select(home + ue.Vector(1400, -1400, 0))
             elif phase == 14:
+                assert "电力调度" in ability_bar(guest)
                 guest.command_at(screen(home + ue.Vector(0, -2600, 0)), False, False)
                 ue.log("GARDEN facility power requested")
             elif phase == 15:
+                if "冷却剩余" not in ability_bar(guest):
+                    return False
+                ue.log("GARDEN ability bar " + ability_bar(guest).replace("\n", " "))
                 select(home + ue.Vector(0, -2600, 0))
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
             elif phase == 16:
+                if "停产剩余" in ability_bar(guest):
+                    return False
                 click("FED_U08")
             elif phase == 17:
                 if not any(u.actor_has_tag("FED_U08_Mesh") for u in units):

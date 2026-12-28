@@ -31,6 +31,8 @@ public:
 	void OnFire(uint32 Id);
 	int32 RootSteps(uint32 Id) const;
 	int32 RootCooldown(uint32 Id) const;
+	int32 AbilityCooldown(const ARealmEntity& Source) const;
+	bool HasAbilityOrder(FName Skill) const;
 	void AdvanceRoots(const TSet<uint32>& Dead);
 	TWeakObjectPtr<class URealmCombatComponent> Combat;
 	FRealmAbilityResolver Abilities;

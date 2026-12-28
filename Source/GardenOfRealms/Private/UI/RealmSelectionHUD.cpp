@@ -583,7 +583,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Preview.Center = *Aim;
 				Preview.Radius = FRealmAbilityResolver::NightfallRadius;
 				const auto Color = FVector::Dist2D(*Aim, Source->GetActorLocation()) <= 1300. ? Mint : FLinearColor::Red;
-				FVector2D Previous;
+				FVector2D Previous = FVector2D::ZeroVector;
 				for (int32 Index = 0; Index <= 32; ++Index)
 				{
 					FVector2D Pixel;
