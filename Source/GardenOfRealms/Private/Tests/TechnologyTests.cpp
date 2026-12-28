@@ -11,7 +11,9 @@
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Network/RealmSeatView.h"
@@ -19,6 +21,31 @@
 
 namespace
 {
+void SpawnCanopyTarget(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Plane = Data ? Data->GetCatalog().FindUnit(TEXT("FED_U10")) : nullptr;
+	for (TActorIterator<ARealmBuilding> It(World); Plane && It; ++It)
+	{
+		if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("NGT_B09"))
+		{
+			const FVector Position = It->GetActorLocation() + FVector(0,600,1200);
+			auto* Air = World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
+			Air->Initialize(0, TEXT("FED_U10"));
+			Air->SetMaxHealth(Plane->Health);
+			UE_LOG(LogTemp, Display, TEXT("Canopy PIE target %u health %d"), Air->GetEntityId(), Air->GetHealth());
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld CanopyTarget(TEXT("Realm.TestCanopyTarget"), TEXT("Spawn a Federation interceptor near the guest spire in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&SpawnCanopyTarget));
+
 struct FResearchMatch
 {
 	UWorld* World;
@@ -1010,6 +1037,118 @@ bool FRealmTaixuDefenses::RunTest(const FString& Parameters)
 	Air->ApplyStarSlow();
 	TestEqual(TEXT("Refreshed slow"), Flak(20), 86);
 	TestEqual(TEXT("Slow expiring on this shot cannot amplify it"), Flak(20), 69);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightCanopy, "GardenOfRealms.Technology.NightCanopy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmNightCanopy::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+
+	FResearchMatch M(Data, TEXT("NGT"));
+	const FVector Center(0,-8000,0);
+	// Force the newer tower into an earlier registry slot. This test world never begins play.
+	auto* Placeholder = M.Registry->Find(M.Building(TEXT("_B03"), Center + FVector(0,-2000,0)));
+	const uint32 Left = M.Building(TEXT("_B09"), Center + FVector(-300,0,0));
+	Placeholder->EndPlay(EEndPlayReason::Destroyed);
+	Placeholder->Destroy();
+	const uint32 Right = M.Building(TEXT("_B09"), Center + FVector(300,0,0));
+	auto Spawn = [&](int32 Health)
+	{
+		auto* Air = M.World->SpawnActor<ARealmUnit>(Center + FVector(0,600,1200), FRotator::ZeroRotator);
+		Air->Initialize(1, TEXT("FED_U10"));
+		Air->SetMaxHealth(Health);
+		return Air;
+	};
+	auto AdvanceTo = [&](int64 End)
+	{
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		while (M.State->Step() < End)
+		{
+			M.Civ->AdvanceOneStep();
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+	};
+	auto Fired = [&](uint32 Id)
+	{
+		return M.Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+		{
+			return Shot.Step == M.State->Step() && Shot.Source == Id;
+		});
+	};
+	Spawn(1);
+	AdvanceTo(1);
+	TestTrue(TEXT("Unresearched simultaneous volley"), Fired(Left) && Fired(Right));
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	Study(TEXT("NGT_T07"), 400);
+	Study(TEXT("Age2"), 1200);
+	Study(TEXT("NGT_T08"), 700);
+	Study(TEXT("Age3"), 1800);
+	Study(TEXT("NGT_T09"), 1100);
+	auto* Plane = Spawn(1);
+	AdvanceTo(20);
+	if (!TestTrue(TEXT("No retroactive acceleration"), IsValid(Plane)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Other source has lethal hit first"), M.Combat->ScheduleImpact(0, Plane->GetEntityId(), 1, 21));
+	AdvanceTo(21);
+	TestTrue(TEXT("Towers also hit the doomed plane"), Fired(Left) && Fired(Right));
+	Spawn(70);
+	AdvanceTo(41);
+	TestTrue(TEXT("No credit for overkill"), Fired(Left) && Fired(Right));
+	Spawn(1);
+	AdvanceTo(55);
+	TestFalse(TEXT("Neither tower ready after 14 steps"), Fired(Left) || Fired(Right));
+	AdvanceTo(56);
+	// The first shot leaves 1 HP. The higher-ID tower should land the lethal shot.
+	const uint32 Killer = Right;
+	const uint32 Other = Left;
+	if (!TestTrue(TEXT("Only the second tower shortens its interval to 15"), Fired(Killer) && !Fired(Other)))
+	{
+		return false;
+	}
+	auto CheckTimers = [&](int32 Remaining)
+	{
+		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Fast = View.Entities.FindByPredicate([Killer](const auto& E) { return E.Id == Killer; });
+		const auto* Slow = View.Entities.FindByPredicate([Other](const auto& E) { return E.Id == Other; });
+		TestTrue(TEXT("Only killer shows remaining time"), Fast && Slow && Fast->CanopySteps == Remaining && !Slow->CanopySteps);
+	};
+	CheckTimers(100);
+	auto* Target = Spawn(315);
+	AdvanceTo(61);
+	TestTrue(TEXT("Other tower still needs 20 steps"), Fired(Other) && !Fired(Killer));
+	CheckTimers(95);
+	const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Seen = Enemy.Entities.FindByPredicate([Killer](const auto& E) { return E.Id == Killer; });
+	TestTrue(TEXT("Enemy cannot read canopy timer"), Seen && !Seen->CanopySteps);
+	Target->Destroy();
+	AdvanceTo(141);
+	Spawn(315);
+	AdvanceTo(142);
+	TestTrue(TEXT("Both ready after idle"), Fired(Killer) && Fired(Other));
+	AdvanceTo(155);
+	CheckTimers(1);
+	AdvanceTo(156);
+	CheckTimers(0);
+	AdvanceTo(157);
+	TestTrue(TEXT("Second kill refreshed duration without stacking"), Fired(Killer) && !Fired(Other));
+	AdvanceTo(172);
+	TestFalse(TEXT("No accelerated interval for a shot after expiry"), Fired(Killer));
+	AdvanceTo(177);
+	TestTrue(TEXT("Normal 20-step interval restored"), Fired(Killer));
 	return true;
 }
 

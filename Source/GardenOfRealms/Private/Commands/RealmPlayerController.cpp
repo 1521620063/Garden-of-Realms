@@ -706,6 +706,18 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			return FString::Printf(TEXT("藤桥卫士 %d/%d　·　对地 %.0f 米　·　%s　·　扎根减伤 %d%%"),
 				HP, MaxHP, Spec ? Spec->RangeCm / 100. : 0., *Status, Percent);
 		}
+		if (Type == TEXT("NGT_B09"))
+		{
+			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+			const int32 Steps = HasAuthority() ? CastChecked<ARealmBuilding>(Unit)->GetCanopySteps() : Row ? Row->CanopySteps : 0;
+			if (Steps)
+			{
+				return FString::Printf(TEXT("灵魂尖塔　·　对空 23 米　·　间隔 0.75 秒　·　永夜天幕剩余 %.2f 秒"), Steps * .05);
+			}
+			return Lines && Lines->HasTechnology(Seat, TEXT("NGT_T09"))
+				? TEXT("灵魂尖塔　·　对空 23 米　·　间隔 1 秒　·　击毁空军后加速 5 秒")
+				: TEXT("灵魂尖塔　·　对空 23 米　·　间隔 1 秒　·　未研究永夜天幕");
+		}
 		if (Type == TEXT("TAI_B05"))
 		{
 			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });

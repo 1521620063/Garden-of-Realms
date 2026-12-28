@@ -8,7 +8,8 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
-health_test = "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
+canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
+health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
 weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
 barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
@@ -375,7 +376,50 @@ def check():
             assert host.observed_studies() == 0
             select(home + ue.Vector(1400, -1400, 0))
             assert "1140/1140" in guest.get_selection_message(), guest.get_selection_message()
-            ue.log("GARDEN PIE passed, guest NGT_U03 123/123 to 141/141 and NGT_B04 950/950 to 1140/1140")
+            if not canopy_test:
+                ue.log("GARDEN PIE passed, guest NGT_U03 123/123 to 141/141 and NGT_B04 950/950 to 1140/1140")
+                return True
+        elif phase == 14:
+            if guest.observed_balance() < 800:
+                return False
+            click("NGT_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 15:
+            if len(buildings) < 6 or guest.observed_balance() < 490:
+                return False
+            click("NGT_B09")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 16:
+            if len(buildings) < 7 or guest.observed_balance() < 1800:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+            assert "未研究永夜天幕" in guest.get_selection_message(), guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 17:
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 18:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("NGT_T09")
+        elif phase == 19:
+            if guest.observed_studies() != 3:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+            assert "击毁空军后加速 5 秒" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestCanopyTarget", host)
+        elif phase == 20:
+            if "间隔 0.75 秒" not in guest.get_selection_message():
+                return False
+            ue.log("GARDEN canopy " + guest.get_selection_message())
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 21:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 5.3:
+                return False
+            assert "间隔 1 秒" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest NGT_B09 interval 1 to 0.75 to 1 after interceptor kill")
             return True
     elif phase == 9:
         assert guest.observed_studies() == 0

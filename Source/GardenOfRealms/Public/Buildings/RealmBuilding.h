@@ -19,10 +19,14 @@ public:
 	bool RepairLocked() const { return LockSteps > 0; }
 	void AdvanceRepairLock() { LockSteps = FMath::Max(LockSteps - 1, 0); }
 	void Repair(int32 Amount = 10);
+	uint8 GetCanopySteps() const { return CanopySteps; }
+	void RefreshCanopy() { CanopySteps = 100; }
+	void AdvanceCanopy() { CanopySteps = FMath::Max(int32(CanopySteps) - 1, 0); }
 
 private:
 	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;
 	int32 LockSteps = 0;
+	uint8 CanopySteps = 0;
 };

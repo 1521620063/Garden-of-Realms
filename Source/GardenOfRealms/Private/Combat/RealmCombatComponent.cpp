@@ -16,6 +16,9 @@
 
 namespace
 {
+constexpr int32 AirDefenseInterval = 20;
+constexpr int32 CanopyInterval = AirDefenseInterval * 3 / 4;
+
 struct FWeapon
 {
 	FName Kind;
@@ -39,7 +42,7 @@ FWeapon WeaponFor(const FRealmCatalog& Data, FName Id)
 	}
 	if (Name.EndsWith(TEXT("_B09")))
 	{
-		return {TEXT("对空"), TEXT("空"), 55, 20, 2300.};
+		return {TEXT("对空"), TEXT("空"), 55, AirDefenseInterval, 2300.};
 	}
 	return {};
 }
@@ -110,7 +113,7 @@ bool URealmCombatComponent::ScheduleImpact(uint8 Seat, uint32 Target, int32 Dama
 	return QueueHit(Seat, Target, {Damage, NAME_None, NAME_None, 1., 0., true}, Due);
 }
 
-bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, bool bStarSlow)
+bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, uint32 Source, bool bStarSlow)
 {
 	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Hit.Base <= 0 || Due <= State->Step())
 	{
@@ -121,7 +124,7 @@ bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit&
 	{
 		return false;
 	}
-	Impacts.Add({Seat, Target, Hit, Due, bStarSlow});
+	Impacts.Add({Seat, Source, Target, Hit, Due, bStarSlow});
 	return true;
 }
 
@@ -270,7 +273,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		Bonus *= 1.15;
 	}
 	const bool bStarSlow = Definition == TEXT("ARC_B09") && Research && Research->HasCompleted(TEXT("ARC_T09"));
-	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step, bStarSlow))
+	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step, Id, bStarSlow))
 	{
 		if (auto* Shooter = Cast<ARealmUnit>(Source))
 		{
@@ -285,7 +288,12 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		{
 			Civ->OnFire(Id);
 		}
-		const int32 Interval = Civ && Source->IsA<ARealmBuilding>() ? Civ->Power.ShotInterval(Id, Weapon.Cooldown) : Weapon.Cooldown;
+		const auto* Site = Cast<ARealmBuilding>(Source);
+		int32 Interval = Civ && Site ? Civ->Power.ShotInterval(Id, Weapon.Cooldown) : Weapon.Cooldown;
+		if (Site && Site->GetCanopySteps())
+		{
+			Interval = CanopyInterval;
+		}
 		ReadyAt.Add(Id, Step + Interval);
 		Shots.Add({Id, Best->GetEntityId(), Step});
 	}
@@ -325,37 +333,34 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		Owned[Seat] = Registry->OwnedIds(Seat);
 		for (uint32 Id : Owned[Seat])
 		{
-			if (auto* Unit = Cast<ARealmUnit>(Registry->Find(Id)))
+			auto* Entity = Registry->Find(Id);
+			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
+			}
+			else if (auto* Site = Cast<ARealmBuilding>(Entity))
+			{
+				Site->AdvanceCanopy();
 			}
 		}
 	}
 	for (uint8 Seat : State->Alive)
 	{
 		TArray<ARealmEntity*> Seen;
-		TSet<uint32> SeenIds;
 		for (uint32 Id : Registry->VisibleIds(Seat))
-		{
-			SeenIds.Add(Id);
-		}
-		// Concealed friendly units stay in the authoritative combat simulation while
-		// remaining absent from the player's visible entity list.
-		for (uint32 Id : Owned[Seat])
-		{
-			SeenIds.Add(Id);
-		}
-		for (uint32 Id : SeenIds)
 		{
 			if (ARealmEntity* Entity = Registry->Find(Id))
 			{
 				Seen.Add(Entity);
 			}
 		}
-		for (auto* Entity : Seen)
+		// Include concealed shooters and settle simultaneous shots in stable ID order,
+		// independent of slots reused by the registry. Earlier scheduled impacts stay first.
+		Owned[Seat].Sort();
+		for (uint32 Id : Owned[Seat])
 		{
-			if (Entity->GetOwnerSeat() == Seat
-				&& (!Production->Civilization.IsValid() || !Production->Civilization->Cultivation.Retreating(Entity->GetEntityId())))
+			auto* Entity = Registry->Find(Id);
+			if (Entity && (!Production->Civilization.IsValid() || !Production->Civilization->Cultivation.Retreating(Id)))
 			{
 				const auto* Spec = Catalog->GetCatalog().FindUnit(Entity->GetDefinitionId());
 				if (Spec ? Spec->HasWeapon() : Entity->IsA<ARealmBuilding>())
@@ -420,6 +425,13 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if ((Unit && Total >= int64(Unit->GetHealth()) + Unit->GetShield()) || (Site && Total >= Site->GetHealth()))
 				{
 					Lethal.Add(Impact.Target, Impact.Seat);
+					// Only direct attacks carry a source. A spire can target aircraft only.
+					auto* Spire = Impact.Source && Unit ? Cast<ARealmBuilding>(Registry->Find(Impact.Source)) : nullptr;
+					if (Spire && Spire->GetDefinitionId() == TEXT("NGT_B09") && Production->HasTechnology(Impact.Seat, TEXT("NGT_T09")))
+					{
+						Spire->RefreshCanopy();
+						ReadyAt.Add(Impact.Source, Step + CanopyInterval);
+					}
 				}
 			}
 		}

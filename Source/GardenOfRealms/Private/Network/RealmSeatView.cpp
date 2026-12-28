@@ -151,6 +151,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.Health = Site->GetHealth();
 			Item.MaxHealth = Site->GetMaxHealth();
+			Item.CanopySteps = Item.Owner == SeatId ? Site->GetCanopySteps() : 0;
 		}
 		else if (const auto* Unit = Cast<ARealmUnit>(Entity))
 		{

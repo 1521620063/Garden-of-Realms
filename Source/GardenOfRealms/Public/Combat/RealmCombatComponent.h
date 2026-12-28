@@ -14,6 +14,7 @@ class URealmEntityRegistry;
 struct FRealmImpact
 {
 	uint8 Seat;
+	uint32 Source;
 	uint32 Target;
 	FRealmHit Hit;
 	int64 Due;
@@ -80,7 +81,7 @@ private:
 	TArray<FRealmImpact> Impacts;
 	TArray<FRealmShot> Shots;
 	TSet<uint8> Surrenders;
-	bool QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, bool bStarSlow = false);
+	bool QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, uint32 Source = 0, bool bStarSlow = false);
 	void Arm(ARealmEntity* Entity);
 	void Aim(ARealmEntity* Source, int64 Step, const TArray<ARealmEntity*>& Seen);
 	void RemoveEntity(ARealmEntity* Entity);
