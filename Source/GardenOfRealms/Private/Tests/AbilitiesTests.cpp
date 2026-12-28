@@ -275,7 +275,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling") || Args[0] == TEXT("Occupied");
-	const bool bSalvo = Args[0] == TEXT("Salvo");
+	const bool bSalvo = Args[0] == TEXT("Salvo") || Args[0] == TEXT("Retreat");
 	if (bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
@@ -3314,9 +3314,35 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 				TestTrue(Label + TEXT(" distinguishes advancing from repeated strikes"),
 					Card.Detail.Contains(Skill == TEXT("FED_A11") ? TEXT("沿直线") : TEXT("同一落区")));
 			}
-			if (Pair.Value.TelegraphS > 0)
+			if (!bAutomatic)
 			{
-				TestTrue(Label + TEXT(" enemy response window"), Card.Detail.Contains(TEXT("敌方预警 8 秒")));
+				// Base prices and interrupt windows are design expectations independent of the widget.
+				static const TMap<FName, FString> Prices = {
+					{TEXT("ARC_A03"), TEXT("4 元素")}, {TEXT("ARC_A04"), TEXT("5 元素")}, {TEXT("ARC_A05"), TEXT("6 元素")},
+					{TEXT("FED_A09"), TEXT("每秒 2 庭晶")}, {TEXT("FED_A16"), TEXT("供电免费，维修每秒至多 2 庭晶")},
+					{TEXT("TAI_A16"), TEXT("切阵免费，闭关完成消耗 100 修为")},
+					{TEXT("NGT_A16"), TEXT("原价 60% 庭晶")}, {TEXT("NGT_A17"), TEXT("原价 60% 庭晶")}
+				};
+				static const TMap<FName, FString> Windows = {
+					{TEXT("FED_A04"), TEXT("引导 2 秒可打断")}, {TEXT("FED_A08"), TEXT("展开 3 秒")},
+					{TEXT("TAI_A16"), TEXT("闭关 20 秒可中断")}, {TEXT("EMR_A09"), TEXT("装卸各 6 秒")}
+				};
+				const auto* Price = Prices.Find(Skill);
+				const auto* Window = Windows.Find(Skill);
+				const bool bWarning = Skill == TEXT("FED_A17") || Skill == TEXT("ARC_A17") || Skill == TEXT("TAI_A17");
+				const TCHAR* Clock = Skill == TEXT("NGT_A16") ? TEXT("收灯") : Skill == TEXT("FED_A18") ? TEXT("停产")
+					: Pair.Value.Kind == TEXT("终极能力") ? TEXT("充能") : TEXT("冷却");
+				const FString Timer = FString::Printf(TEXT("%s %.0f 秒"), Clock, double(Pair.Value.CooldownS));
+				const TCHAR* Response = Window ? **Window : bWarning ? TEXT("敌方预警 8 秒") : TEXT("无预警");
+				TestTrue(Label + TEXT(" base price"), Card.Detail.StartsWith(Price ? **Price : TEXT("无消耗")));
+				TestTrue(Label + TEXT(" base timer"), Card.Detail.Contains(Timer));
+				TestTrue(Label + TEXT(" response window"), Card.Detail.Contains(Response));
+				if (Skill == TEXT("TAI_A16"))
+				{
+					TestTrue(TEXT("Retreat cancellation retains progress"), Card.Detail.Contains(TEXT("中断闭关保留修为")));
+				}
+				TestTrue(Label + TEXT(" action shown in title"), !Card.Action.IsEmpty() && Card.Title.Contains(Card.Action));
+				TestEqual(Label + TEXT(" public warning seconds"), double(Pair.Value.TelegraphS), bWarning ? 8. : 0.);
 			}
 			if (Skill == TEXT("ARC_A05"))
 			{

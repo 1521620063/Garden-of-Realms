@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+retreat_card_test = "-RealmRetreatCardPIE" in ue.SystemLibrary.get_command_line()
 defense_test = "-RealmTaixuDefensePIE" in ue.SystemLibrary.get_command_line()
 military_test = "-RealmTaixuMilitaryPIE" in ue.SystemLibrary.get_command_line()
 start_age = 0
@@ -78,7 +79,9 @@ def check():
             return False
         home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)
         original = {u.get_name() for u in units}
-        if defense_test or military_test:
+        if retreat_card_test:
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        elif defense_test or military_test:
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
             mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
             mine = min(mines, key=lambda m: ue.MathLibrary.vector_distance(m.get_actor_location(), home))
@@ -88,6 +91,26 @@ def check():
                     guest.command_at(screen(mine.get_actor_location()), False, False)
         guest.choose_building('TAI_B04')
         assert guest.confirm_building(screen(home + ue.Vector(1400, -1400, 0)))
+    elif retreat_card_test:
+        if phase == 6:
+            if len(buildings) < 3:
+                return False
+            select(home + ue.Vector(1400, -1400, 0))
+        elif phase == 7:
+            def summary(player):
+                bars = [bar for bar in ue.ObjectIterator(ue.RealmAbilityBar)
+                        if bar.get_world() == player.get_world() and bar.is_in_viewport()]
+                assert len(bars) == 1, len(bars)
+                return bars[0].ability_summary()
+
+            card = summary(guest)
+            ue.log("GARDEN retreat card " + card.replace("\n", " "))
+            assert "切阵免费" in card and "闭关完成消耗 100 修为" in card, card
+            assert "闭关 20 秒可中断" in card and "中断闭关保留修为" in card, card
+            assert "无消耗" not in card and "闭关" not in summary(host), card
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Retreat", guest)
+            ue.log("GARDEN PIE passed, guest retreat cost and interruption")
+            return True
     elif phase == 6:
         if len(buildings) < 3:
             return False

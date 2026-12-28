@@ -252,6 +252,10 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	{
 		Price = TEXT("供电免费，维修每秒至多 2 庭晶");
 	}
+	if (Id == TEXT("TAI_A16"))
+	{
+		Price = TEXT("切阵免费，闭关完成消耗 100 修为");
+	}
 	if (Id == TEXT("NGT_A16") || Id == TEXT("NGT_A17"))
 	{
 		Price = Lines.HasTechnology(Seat, TEXT("NGT_T12")) ? TEXT("原价 55% 庭晶") : TEXT("原价 60% 庭晶");
@@ -283,7 +287,8 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	}
 	Card.Action = AbilityTarget(Skill, Card.Direct);
 	Card.Title = Skill.NameZh + TEXT("　·　主动　·　") + Card.Action;
-	Card.Detail = FString::Printf(TEXT("%s　·　%s %d 秒　·　%s"), *Price, Timer, Seconds, *Window);
+	const TCHAR* PriceSeparator = Id == TEXT("TAI_A16") ? TEXT("\n") : TEXT("　·　");
+	Card.Detail = FString::Printf(TEXT("%s%s%s %d 秒　·　%s"), *Price, PriceSeparator, Timer, Seconds, *Window);
 	if (Id == TEXT("FED_A16"))
 	{
 		Card.Detail += TEXT("\n每站一条回路，生产加速 25% 或射击间隔缩短 20%")
@@ -305,7 +310,7 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	else if (Id == TEXT("TAI_A16"))
 	{
 		const int32 Radius = Lines.HasTechnology(Seat, TEXT("TAI_T11")) ? 12 : 10;
-		Card.Detail += FString::Printf(TEXT("\n阵眼 %d 米内至少 3 人结阵，每次仅供一人闭关"), Radius);
+		Card.Detail += FString::Printf(TEXT("\n阵眼 %d 米内至少 3 人结阵，每次仅供一人闭关\n中断闭关保留修为"), Radius);
 	}
 	else if (Id == TEXT("NGT_A16"))
 	{
