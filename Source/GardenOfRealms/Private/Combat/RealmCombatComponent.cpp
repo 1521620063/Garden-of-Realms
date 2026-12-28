@@ -202,11 +202,15 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const auto* Research = Production->ResearchFor(Seat);
 	const bool bInWoodland = Definition == TEXT("EMR_U03") && Production->Civilization.IsValid()
 		&& Production->Civilization->InWoodland(Source->GetActorLocation(), Nav->GetLayer(Id));
-	double Distance = FMath::Square(Research ? Research->WeaponRange(Definition, Weapon.Range, bInWoodland) : Weapon.Range);
+	const double MaxDistance = FMath::Square(Research ? Research->WeaponRange(Definition, Weapon.Range, bInWoodland) : Weapon.Range);
+	double Distance = MaxDistance;
+	const bool bDual = Shooter && Definition == TEXT("FED_U05") && !Shooter->CombatSkillCooldown();
+	ARealmEntity* OtherAir = nullptr;
+	double OtherDistance = MaxDistance;
 	FName Armor;
 	for (auto* Entity : Seen)
 	{
-		if ((Requested && Requested != Entity->GetEntityId()) || Entity->GetOwnerSeat() == Seat
+		if ((!bDual && Requested && Requested != Entity->GetEntityId()) || Entity->GetOwnerSeat() == Seat
 			|| !State->IsAlive(Entity->GetOwnerSeat()) || (!Requested && Entity->IsA<ARealmSoulLamp>()))
 		{
 			continue;
@@ -221,6 +225,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		}
 		const auto* Unit = Data.GetUnits().Find(Entity->GetDefinitionId());
 		const bool bAir = Unit && Unit->Movement == TEXT("空");
+		if (bDual && Requested && TargetId != Requested && !bAir)
+		{
+			continue;
+		}
 		if (Weapon.Targets != TEXT("地空") && Weapon.Targets != (bAir ? TEXT("空") : TEXT("地")))
 		{
 			if (Requested)
@@ -232,6 +240,20 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 			continue;
 		}
 		const double Range = FVector::DistSquared2D(Source->GetActorLocation(), Entity->GetActorLocation());
+		if (bDual && Range <= MaxDistance && ((Requested && TargetId != Requested)
+			|| (!Requested && Best && (Range > Distance || (Range == Distance && TargetId > Best->GetEntityId())))))
+		{
+			if (!OtherAir || Range < OtherDistance || (Range == OtherDistance && TargetId < OtherAir->GetEntityId()))
+			{
+				OtherAir = Entity;
+				OtherDistance = Range;
+			}
+			continue;
+		}
+		if (Requested && TargetId != Requested)
+		{
+			continue;
+		}
 		if (Range > Distance)
 		{
 			if (Requested)
@@ -245,6 +267,11 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		}
 		if (!Best || Range < Distance || Entity->GetEntityId() < Best->GetEntityId())
 		{
+			if (bDual && Best)
+			{
+				OtherAir = Best;
+				OtherDistance = Distance;
+			}
 			Distance = Range;
 			Best = Entity;
 			Armor = Unit ? Unit->Armor : FName(TEXT("建筑"));
@@ -271,7 +298,8 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		Production->Civilization->Cultivation.RecordEngagement(Id);
 	}
 	const bool bPulse = Definition == TEXT("FED_U03") && Research && Research->HasCompleted(TEXT("FED_T04"));
-	if (bPulse && (!Best || PulseTargets.FindRef(Id) != Best->GetEntityId()))
+	const bool bFeather = Definition == TEXT("EMR_U05");
+	if ((bPulse || bFeather) && (!Best || PulseTargets.FindRef(Id) != Best->GetEntityId()))
 	{
 		PulseTargets.Remove(Id);
 	}
@@ -317,17 +345,39 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Hit.ExtraDamage = 35;
 	}
+	const auto* Spec = Shooter && !Shooter->CombatSkillCooldown() ? Data.FindUnit(Definition) : nullptr;
+	const auto* Passive = Spec ? Data.GetAbilities().Find(Spec->AbilityId) : nullptr;
+	const int32 Cooldown = Passive && Passive->OwnerId == Definition ? FMath::RoundToInt(Passive->CooldownS * 20.f) : 0;
+	const bool bCharged = Cooldown && Definition == TEXT("FED_U06") && Shooter->ChargeSteps() >= 60;
+	const bool bPierce = Cooldown && bFeather && PulseTargets.Contains(Id);
+	const bool bSplinter = Cooldown && Definition == TEXT("EMR_U08") && Best->IsA<ARealmBuilding>();
+	if (bCharged)
+	{
+		Hit.Bonus *= 1.25;
+	}
+	if (bPierce || bSplinter)
+	{
+		Hit.ExtraDamage = bPierce ? 24 : 95;
+	}
 	if (QueueHit(Seat, Best->GetEntityId(), Hit, Step, Id, bStarSlow))
 	{
 		if (Shooter)
 		{
-			if (Hit.ExtraDamage)
+			if (bCharged || bPierce || bSplinter)
+			{
+				Shooter->StartCombatCooldown(Cooldown);
+				if (bCharged)
+				{
+					Shooter->Discharge();
+				}
+			}
+			if (Shooter->RushArmed())
 			{
 				Shooter->SpendRush();
 			}
 			Shooter->RecordCombat();
 		}
-		if (bPulse)
+		if (bPulse || bFeather)
 		{
 			PulseTargets.Add(Id, Best->GetEntityId());
 		}
@@ -351,6 +401,15 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		}
 		ReadyAt.Add(Id, Step + Interval);
 		Shots.Add({Id, Best->GetEntityId(), Step});
+		if (bDual && OtherAir && Cooldown)
+		{
+			const FRealmHit Secondary{Weapon.Damage, Weapon.Kind, TEXT("航空"), Bonus * .5};
+			if (QueueHit(Seat, OtherAir->GetEntityId(), Secondary, Step, Id))
+			{
+				Shots.Add({Id, OtherAir->GetEntityId(), Step});
+				Shooter->StartCombatCooldown(Cooldown);
+			}
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
 shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
 air_control_test = "-RealmAirControlPIE" in ue.SystemLibrary.get_command_line()
 mobile_test = air_control_test or "-RealmMobilePIE" in ue.SystemLibrary.get_command_line()
@@ -24,7 +25,7 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test or shatter_test else "ARC"
+guest_civ = "EMR" if weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -150,10 +151,33 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test:
+        if health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test or weapon_skills_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif weapon_skills_test:
+        if phase == 9:
+            click("EMR_U05")
+        elif phase == 10:
+            archer = next((u for u in units if u.actor_has_tag("EMR_U05_Mesh")), None)
+            if not archer:
+                return False
+            select(archer.get_actor_location())
+            message = guest.get_selection_message()
+            assert "穿羽" in message and "追加 24" in message and "自动触发" in message, message
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestFeather Spawn", host)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase in (11, 12, 13):
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (phase - 11) * 1.6 + 0.65:
+                return False
+            message = guest.get_selection_message()
+            ue.log("GARDEN feather " + message)
+            assert "穿羽" in message and ("自动触发" if phase == 11 else "冷却") in message, message
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestFeather Observe", guest)
+            if phase == 13:
+                ue.log("GARDEN PIE passed, guest 穿羽 on Federation aircraft")
+                return True
     elif shatter_test:
         if phase == 9:
             click("NGT_U04")

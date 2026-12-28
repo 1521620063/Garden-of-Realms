@@ -7,6 +7,44 @@
 
 namespace
 {
+void FeatherFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	if (World->GetNetMode() == NM_Client && Args[0] == TEXT("Observe"))
+	{
+		if (const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.Definition == TEXT("FED_U10") && Row.Owner == 0)
+				{
+					UE_LOG(LogTemp, Display, TEXT("Feather guest health=%d"), Row.Health);
+				}
+			}
+		}
+		return;
+	}
+	if (World->GetNetMode() == NM_ListenServer && Args[0] == TEXT("Spawn"))
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("EMR_U05"))
+			{
+				auto* Plane = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(850,0,1200), FRotator::ZeroRotator);
+				Plane->Initialize(0, TEXT("FED_U10"));
+				Plane->SetMaxHealth(3000);
+				return;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs FeatherProbe(TEXT("Realm.TestFeather"), TEXT("Spawn or inspect a hostile interceptor in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FeatherFixture));
+
 void ShatterFixture(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
@@ -831,6 +869,143 @@ bool FRealmShatterArmor::RunTest(const FString& Parameters)
 	TestFalse(TEXT("One step early"), CastSkill(Tank));
 	Advance(1);
 	TestTrue(TEXT("Ready at twenty seconds"), CastSkill(Tank));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWeaponSkills, "GardenOfRealms.Abilities.WeaponSkills",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmWeaponSkills::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("FED_U05"), TEXT("FED_U06"), TEXT("EMR_U05"), TEXT("EMR_U08")})
+	{
+		const FName Type(Code);
+		const auto* Spec = Data->GetCatalog().FindUnit(Type);
+		FResearchMatch M(Data, FString(Code).StartsWith(TEXT("FED")) ? TEXT("FED") : TEXT("EMR"));
+		const FVector Origin(0,-8000,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Offset)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Origin + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Name);
+			Unit->SetMaxHealth(30000);
+			return Unit;
+		};
+		auto* Shooter = Spawn(0, Type, FVector::ZeroVector);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		auto Advance = [&](int32 Steps)
+		{
+			Fog->Advance();
+			for (int32 I = 0; I < Steps; ++I)
+			{
+				M.Combat->ResolveStep(M.State->Step() + 1);
+			}
+		};
+		auto Cooldown = [&]()
+		{
+			const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			const auto* Row = View.Own(Type);
+			return Row ? Row->AbilityCooldown : -1;
+		};
+		const int32 Interval = FMath::RoundToInt(Spec->IntervalS * 20.f);
+		Advance(1);
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Shooter->GetEntityId()};
+		Order.DefinitionId = Spec->AbilityId;
+		TestFalse(TEXT("Cannot manually activate a weapon passive"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		TestEqual(TEXT("No target does not spend cooldown"), Cooldown(), 0);
+		if (Type == TEXT("FED_U05"))
+		{
+			auto* First = Spawn(1, TEXT("ARC_U10"), FVector(800,0,1200));
+			Advance(1);
+			TestEqual(TEXT("Single aircraft hit once"), First->GetHealth(), 29940);
+			TestEqual(TEXT("No secondary no cooldown"), Cooldown(), 0);
+			auto* Hidden = Spawn(1, TEXT("ARC_U10"), FVector(950,0,1200));
+			Fog->SetConcealed(Hidden->GetEntityId(), true);
+			auto* Second = Spawn(1, TEXT("ARC_U10"), FVector(1100,0,1200));
+			auto* Third = Spawn(1, TEXT("ARC_U10"), FVector(-1100,0,1200));
+			auto* Ally = Spawn(0, TEXT("FED_U11"), FVector(500,0,1200));
+			Advance(Interval);
+			TestEqual(TEXT("Primary takes full damage"), First->GetHealth(), 29880);
+			TestEqual(TEXT("Secondary takes half damage"), Second->GetHealth(), 29970);
+			TestEqual(TEXT("No third hit"), Third->GetHealth(), 30000);
+			TestEqual(TEXT("Hidden aircraft excluded"), Hidden->GetHealth(), 30000);
+			TestFalse(TEXT("Ally excluded"), M.Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+			{
+				return Shot.Source == Shooter->GetEntityId() && Shot.Target == Ally->GetEntityId();
+			}));
+			TestEqual(TEXT("Dual cooldown"), Cooldown(), 160);
+			Advance(Interval);
+			TestEqual(TEXT("No follow-up during cooldown"), Second->GetHealth(), 29970);
+			Advance(160 - Interval);
+			TestEqual(TEXT("Dual rearmed"), Second->GetHealth(), 29940);
+			FRealmOrder Attack;
+			Attack.Kind = ERealmOrderKind::Attack;
+			Attack.Sequence = 2;
+			Attack.UnitIds = Order.UnitIds;
+			Attack.TargetEntityId = Third->GetEntityId();
+			TestTrue(TEXT("Order distant primary"), M.Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+			const int32 Before = First->GetHealth();
+			Advance(160);
+			TestEqual(TEXT("Explicit target takes full shots"), Third->GetHealth(), 29700);
+			TestEqual(TEXT("Nearest other aircraft takes half"), Before - First->GetHealth(), 30);
+		}
+		else if (Type == TEXT("EMR_U05"))
+		{
+			auto* First = Spawn(1, TEXT("FED_U10"), FVector(900,0,1200));
+			Advance(1);
+			TestEqual(TEXT("No bonus on first hit"), First->GetHealth(), 29945);
+			auto* Second = Spawn(1, TEXT("FED_U10"), FVector(600,0,1200));
+			Advance(Interval);
+			TestEqual(TEXT("Switch target resets streak"), Second->GetHealth(), 29945);
+			Advance(Interval);
+			TestEqual(TEXT("Second consecutive hit adds 24"), Second->GetHealth(), 29866);
+			TestEqual(TEXT("Feather cooldown"), Cooldown(), 160);
+			Advance(Interval);
+			TestEqual(TEXT("Ordinary attack while cooling"), Second->GetHealth(), 29811);
+		}
+		else if (Type == TEXT("FED_U06"))
+		{
+			Advance(59);
+			Shooter->SetActorLocation(Origin + FVector(100,0,0));
+			Advance(1);
+			auto* Enemy = Spawn(1, TEXT("ARC_U03"), FVector(900,0,0));
+			Advance(59);
+			TestEqual(TEXT("Movement interrupts charge"), Enemy->GetHealth(), 29910);
+			TestEqual(TEXT("Not ready before three seconds"), Cooldown(), 0);
+			const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			const auto* Tank = View.Own(Type);
+			TestTrue(TEXT("One step short of charge"), Tank && Tank->ChargeSteps == 59);
+			Advance(22);
+			TestEqual(TEXT("Charged shot adds 25 percent"), Enemy->GetHealth(), 29854);
+			TestEqual(TEXT("Capacitor cooldown"), Cooldown(), 160);
+			Advance(Interval);
+			TestEqual(TEXT("Next shot ordinary"), Enemy->GetHealth(), 29809);
+		}
+		else
+		{
+			auto* Infantry = Spawn(1, TEXT("FED_U03"), FVector(900,0,0));
+			Advance(1);
+			TestEqual(TEXT("Siege versus infantry"), Infantry->GetHealth(), 29864);
+			TestEqual(TEXT("No building no cooldown"), Cooldown(), 0);
+			Infantry->SetActorLocation(Origin + FVector(8000,0,0));
+			auto* Site = M.World->SpawnActor<ARealmBuilding>(Origin + FVector(1000,0,0), FRotator::ZeroRotator);
+			Site->Initialize(1, TEXT("FED_B03"));
+			Site->SetMaxHealth(30000);
+			Advance(Interval);
+			TestEqual(TEXT("Siege building hit adds 95"), Site->GetHealth(), 29607);
+			TestEqual(TEXT("Splinter cooldown"), Cooldown(), 360);
+			Advance(Interval);
+			TestEqual(TEXT("Normal siege damage"), Site->GetHealth(), 29309);
+		}
+	}
 	return true;
 }
 

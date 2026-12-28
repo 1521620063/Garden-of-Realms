@@ -162,6 +162,20 @@ void ARealmUnit::AdvanceDefenses()
 	{
 		--CombatSkillReadyIn;
 	}
+	if (GetDefinitionId() == TEXT("FED_U06"))
+	{
+		const FVector Position = GetActorLocation();
+		if (!bTrackingCharge || !Position.Equals(LastChargePosition, .01))
+		{
+			StationarySteps = 0;
+			bTrackingCharge = true;
+		}
+		else if (StationarySteps < 60)
+		{
+			++StationarySteps;
+		}
+		LastChargePosition = Position;
+	}
 	if (ThunderSteps)
 	{
 		--ThunderSteps;

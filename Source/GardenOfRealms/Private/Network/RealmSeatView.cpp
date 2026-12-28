@@ -183,6 +183,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.BindSteps = Unit->BindSteps();
 			Item.ArmorBreakSteps = Unit->ArmorBreakSteps();
 			Item.ShatterSteps = Unit->ShatterSteps();
+			if (Item.Owner == SeatId)
+			{
+				Item.ChargeSteps = Unit->ChargeSteps();
+			}
 			Item.StunSteps = Unit->StunSteps();
 			Item.MobileSteps = Unit->MobileSteps();
 			if (Item.Owner == SeatId && Unit->MobileCooldown())

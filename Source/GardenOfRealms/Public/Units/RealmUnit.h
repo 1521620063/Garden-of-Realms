@@ -19,6 +19,8 @@ public:
 	uint8 AirSlowSteps() const { return ThunderSteps ? ThunderSteps : WingLockSteps ? WingLockSteps : StarSlowSteps; }
 	void SlowFlight(bool bThunder);
 	int32 CombatSkillCooldown() const { return CombatSkillReadyIn; }
+	uint8 ChargeSteps() const { return StationarySteps; }
+	void Discharge() { StationarySteps = 0; }
 	void StartCombatCooldown(int32 Steps) { CombatSkillReadyIn = Steps; }
 	bool InShieldWall() const { return bInShieldWall; }
 	void UpdateShieldWall(const TArray<ARealmUnit*>& Soldiers, const class URealmNavigationSubsystem& Nav);
@@ -78,6 +80,9 @@ private:
 	uint8 ThunderSteps = 0;
 	uint8 WingLockSteps = 0;
 	int32 CombatSkillReadyIn = 0;
+	FVector LastChargePosition = FVector::ZeroVector;
+	uint8 StationarySteps = 0;
+	bool bTrackingCharge = false;
 	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;
