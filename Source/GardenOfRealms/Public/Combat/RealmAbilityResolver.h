@@ -27,10 +27,22 @@ struct FRealmAreaCue
 
 struct GARDENOFREALMS_API FRealmAbilityResolver
 {
+	struct FRecon
+	{
+		FName Skill;
+		int32 Radius;
+		int32 Duration;
+	};
+	static const FRecon* ReconFor(FName Unit);
+	ERealmOrderResult TryActivate(FName AbilityId, const FRealmOrder& Order);
+	int32 ReconSteps(uint32 Id) const;
+	int32 ReconCooldown(uint32 Id) const;
+	int32 DetectionRadius(uint32 Id) const;
+	void OnFire(uint32 Id);
 	static FName UltimateFor(FName Building);
 	void Configure(URealmProductionComponent* Lines);
 	void Register(ARealmBuilding* Site, bool bNew);
-	void Remove(uint32 Id) { Started.Remove(Id); }
+	void Remove(uint32 Id) { Started.Remove(Id); Recon.Remove(Id); }
 	int32 Remaining(uint32 Id) const;
 	ERealmOrderResult Launch(const FRealmOrder& Order, const ARealmBuilding& Source);
 	void Advance(URealmCombatComponent& Combat, int64 Step);
@@ -47,6 +59,13 @@ private:
 		TMap<uint32, int32> Spent;
 	};
 	TWeakObjectPtr<URealmProductionComponent> Production;
+	struct FReconState
+	{
+		int64 Until;
+		int64 Ready;
+		int32 Radius;
+	};
+	TMap<uint32, FReconState> Recon;
 	TMap<uint32, int64> Started;
 	TArray<FCast> Casts;
 	TSet<uint32> Wards;

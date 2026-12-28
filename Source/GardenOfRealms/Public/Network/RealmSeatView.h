@@ -68,6 +68,10 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 AbilityCooldown = 0;
 	UPROPERTY()
+	int32 ScanRadius = 0;
+	UPROPERTY()
+	uint8 ReconSteps = 0;
+	UPROPERTY()
 	int32 Cultivation = 0;
 	UPROPERTY()
 	uint8 Rank = 0;

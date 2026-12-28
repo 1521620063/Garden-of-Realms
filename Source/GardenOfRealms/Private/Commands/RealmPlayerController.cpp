@@ -577,6 +577,19 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	const int32 Count = Ids.Num();
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	if (const auto* Recon = Unit ? FRealmAbilityResolver::ReconFor(Unit->GetDefinitionId()) : nullptr)
+	{
+		const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const auto* Ability = Data ? Data->GetCatalog().GetAbilities().Find(Recon->Skill) : nullptr;
+		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		const int32 Left = Civ ? Civ->Abilities.ReconSteps(Ids[0]) : Row ? Row->ReconSteps : 0;
+		const int32 Cooldown = Civ ? Civ->Abilities.ReconCooldown(Ids[0]) : Row ? Row->AbilityCooldown : 0;
+		const FString Detail = Recon->Radius ? FString::Printf(TEXT("反隐 %d 米"), Recon->Radius / 100) : TEXT("隐形，开火显形");
+		const FString Status = Left ? FString::Printf(TEXT("生效中 %.1f 秒"), Left * .05)
+			: Cooldown ? FString::Printf(TEXT("冷却 %.1f 秒"), Cooldown * .05)
+			: FString::Printf(TEXT("右键自身施放，持续 %d 秒"), Recon->Duration / 20);
+		return FString::Printf(TEXT("%s　·　%s　·　%s"), Ability ? *Ability->NameZh : TEXT("侦察"), *Detail, *Status);
+	}
 	if (Unit && !FRealmFieldSupport::AbilityFor(Unit->GetDefinitionId()).IsNone())
 	{
 		const uint32 Id = Unit->GetEntityId();
@@ -872,7 +885,10 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.TargetEntityId = Target;
 	Order.Sequence = NextSequence++;
 	Order.bRepair = bRepair;
-	if (Order.UnitIds.Num() == 1 && (Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
+	const auto* Source = Order.UnitIds.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Order.UnitIds[0]) : nullptr;
+	const auto* Recon = Source ? FRealmAbilityResolver::ReconFor(Source->GetDefinitionId()) : nullptr;
+	const bool bRecon = Recon && Recon->Skill == Ability;
+	if (Order.UnitIds.Num() == 1 && (bRecon || Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
 		|| Ability.ToString().StartsWith(TEXT("ARC_"))
 		|| Ability.ToString().StartsWith(TEXT("TAI_"))))
 	{
@@ -880,7 +896,7 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
+	if (bRecon || Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
 		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
 		|| (Ability.ToString().EndsWith(TEXT("_A17")) && Ability != TEXT("NGT_A17")))
 	{
@@ -1009,6 +1025,13 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		if (Target && Target->IsA<ARealmSoulLamp>() && Target->GetOwnerSeat() == Seat && Unit->GetDefinitionId() == TEXT("NGT_U09"))
 		{
 			return UseAbility(TEXT("NGT_A09"), Target->GetEntityId());
+		}
+		if (Target == Unit && !bAppend)
+		{
+			if (const auto* Recon = FRealmAbilityResolver::ReconFor(Unit->GetDefinitionId()))
+			{
+				return UseAbility(Recon->Skill);
+			}
 		}
 		if (Target == Unit && Unit->GetDefinitionId() == TEXT("ARC_U06") && !bAppend)
 		{

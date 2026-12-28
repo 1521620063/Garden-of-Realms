@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
 ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
@@ -82,7 +83,39 @@ def check():
         guest.select_screen(pixel, pixel, False, False)
         assert guest.get_selection_count() == 1
 
-    if phase == 5:
+    if scout_test:
+        if phase == 5:
+            scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
+            if not scout:
+                return False
+            select(scout.get_actor_location())
+            message = guest.get_selection_message()
+            assert "星辉照明" in message and "反隐 12 米" in message and "持续 8 秒" in message, message
+            guest.command_at(screen(scout.get_actor_location()), False, False)
+        elif phase == 6:
+            message = guest.get_selection_message()
+            if "生效中" not in message:
+                return False
+            assert "星辉照明" not in host.get_selection_message()
+            ue.log("GARDEN scout " + message)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 7:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 8.1:
+                return False
+            message = guest.get_selection_message()
+            assert "冷却" in message and "生效中" not in message, message
+            ue.log("GARDEN scout " + message)
+        elif phase == 8:
+            if "右键自身" not in guest.get_selection_message():
+                return False
+            scout = next(u for u in units if u.actor_has_tag("ARC_U02_Mesh"))
+            guest.command_at(screen(scout.get_actor_location()), False, False)
+        elif phase == 9:
+            if "生效中" not in guest.get_selection_message():
+                return False
+            ue.log("GARDEN PIE passed, guest " + guest.get_selection_message())
+            return True
+    elif phase == 5:
         if len(buildings) != 2 or len(units) != 3:
             return False
         home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)

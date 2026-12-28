@@ -120,6 +120,11 @@ const TMap<uint32, FRealmContact>& URealmFogOfWarSubsystem::Contacts(uint8 Seat)
 	return Views.IsValidIndex(Seat) ? Views[Seat].Markers : Empty;
 }
 
+void URealmFogOfWarSubsystem::RefreshCurrent()
+{
+	Refresh(CurrentStep, GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->RoadLayers());
+}
+
 void URealmFogOfWarSubsystem::Advance()
 {
 	if (Active())
@@ -176,7 +181,11 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 		}
 		FRealmVision& View = Views[Owner];
 		const bool bWindWatch = Definition == TEXT("EMR_B09") && Lines && Lines->HasTechnology(Owner, TEXT("EMR_T09"));
-		const auto Observer = ObserverFor(Definition, Unit, Entity->GetActorLocation(), Layers.FindRef(Pair.Key), bWindWatch);
+		auto Observer = ObserverFor(Definition, Unit, Entity->GetActorLocation(), Layers.FindRef(Pair.Key), bWindWatch);
+		if (Civ && Unit)
+		{
+			Observer.Detection = FMath::Max(Observer.Detection, double(Civ->Abilities.DetectionRadius(Pair.Key)));
+		}
 		View.Observers.Add(Observer);
 		Explore(View, Observer);
 	}
@@ -205,8 +214,9 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 			const uint8 Layer = Layers.FindRef(Id);
 			const FVector Position = Entity->GetActorLocation();
 			const bool bOwned = Entity->GetOwnerSeat() == Seat;
-			const bool bObserved = (bOwned && !Concealed.Contains(Id)) || (Visible(Seat, Position, Layer)
-				&& (!Concealed.Contains(Id) || Covered(Seat, Position, Layer, true)));
+			const bool bHidden = Concealed.Contains(Id) || (Civ && Civ->Abilities.ReconSteps(Id) && !Civ->Abilities.DetectionRadius(Id));
+			const bool bObserved = bOwned || (Visible(Seat, Position, Layer)
+				&& (!bHidden || Covered(Seat, Position, Layer, true)));
 			Entity->SetVisibleTo(Seat, bObserved);
 			if (bObserved)
 			{
@@ -241,7 +251,8 @@ void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealm
 		if (bOwn && !Item.bRemembered && Item.Definition != TEXT("SoulLamp"))
 		{
 			const auto* Unit = Data->GetCatalog().GetUnits().Find(Item.Definition);
-			const auto Observer = ObserverFor(Item.Definition, Unit, Item.Location, Item.Layer, bWindWatch);
+			auto Observer = ObserverFor(Item.Definition, Unit, Item.Location, Item.Layer, bWindWatch);
+			Observer.Detection = FMath::Max(Observer.Detection, double(Item.ScanRadius));
 			Local.Observers.Add(Observer);
 			Explore(Local, Observer);
 		}

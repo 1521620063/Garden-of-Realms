@@ -10,6 +10,78 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Units/RealmUnit.h"
 
+const FRealmAbilityResolver::FRecon* FRealmAbilityResolver::ReconFor(FName Unit)
+{
+	// A zero radius denotes personal concealment. Durations use the 20 Hz clock.
+	static const TMap<FName, FRecon> Specs = {
+		{TEXT("FED_U02"), {TEXT("FED_A02"), 1400, 120}},
+		{TEXT("ARC_U02"), {TEXT("ARC_A02"), 1200, 160}},
+		{TEXT("TAI_U02"), {TEXT("TAI_A02"), 1300, 140}},
+		{TEXT("EMR_U02"), {TEXT("EMR_A02"), 1300, 160}},
+		{TEXT("NGT_U02"), {TEXT("NGT_A02"), 1200, 180}},
+		{TEXT("FED_U12"), {TEXT("FED_A12"), 0, 160}},
+		{TEXT("TAI_U12"), {TEXT("TAI_A12"), 0, 200}},
+		{TEXT("NGT_U12"), {TEXT("NGT_A12"), 0, 180}}
+	};
+	return Specs.Find(Unit);
+}
+
+int32 FRealmAbilityResolver::ReconSteps(uint32 Id) const
+{
+	const auto* State = Recon.Find(Id);
+	return State ? FMath::Max<int64>(0, State->Until - Clock) : 0;
+}
+
+int32 FRealmAbilityResolver::ReconCooldown(uint32 Id) const
+{
+	const auto* State = Recon.Find(Id);
+	return State ? FMath::Max<int64>(0, State->Ready - Clock) : 0;
+}
+
+int32 FRealmAbilityResolver::DetectionRadius(uint32 Id) const
+{
+	const auto* State = Recon.Find(Id);
+	return State && State->Until > Clock ? State->Radius : 0;
+}
+
+void FRealmAbilityResolver::OnFire(uint32 Id)
+{
+	if (auto* State = Recon.Find(Id); State && !State->Radius)
+	{
+		State->Until = Clock;
+	}
+}
+
+ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRealmOrder& Order)
+{
+	using R = ERealmOrderResult;
+	if (!Production.IsValid() || Order.UnitIds.Num() != 1 || Order.Kind != ERealmOrderKind::Ability
+		|| AbilityId != Order.DefinitionId || Order.bAppend || Order.JobId || Order.bRepair)
+	{
+		return R::InvalidKind;
+	}
+	auto* World = Production->GetWorld();
+	const uint32 Id = Order.UnitIds[0];
+	const auto* Unit = Cast<ARealmUnit>(World->GetSubsystem<URealmEntityRegistry>()->Find(Id));
+	const auto* Spec = Unit ? ReconFor(Unit->GetDefinitionId()) : nullptr;
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(AbilityId) : nullptr;
+	if (!Spec || !Skill || Skill->OwnerId != Unit->GetDefinitionId() || Spec->Skill != AbilityId
+		|| Unit->StunSteps() || ReconCooldown(Id) || !Unit->IsVisibleTo(Unit->GetOwnerSeat()))
+	{
+		return R::InvalidSource;
+	}
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	if (Order.TargetEntityId || !Order.Destination.IsZero() || Order.RoadLayer != Nav->GetLayer(Id))
+	{
+		return R::InvalidTarget;
+	}
+	Recon.Add(Id, FReconState{Clock + Spec->Duration, Clock + FMath::RoundToInt(Skill->CooldownS * 20.f), Spec->Radius});
+	// Recompute current contacts before the next targeting decision, without advancing time.
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	return R::Accepted;
+}
+
 FName FRealmAbilityResolver::UltimateFor(FName Building)
 {
 	static const TMap<FName, FName> Skills = {
@@ -23,6 +95,7 @@ void FRealmAbilityResolver::Configure(URealmProductionComponent* Lines)
 {
 	Production = Lines;
 	Started.Reset();
+	Recon.Reset();
 	Casts.Reset();
 	Wards.Reset();
 	Clock = 0;

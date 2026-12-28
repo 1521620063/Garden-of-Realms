@@ -154,6 +154,7 @@ void URealmCivilizationComponent::WatchHunter(ARealmUnit* Unit)
 
 void URealmCivilizationComponent::OnFire(uint32 Id)
 {
+	Abilities.OnFire(Id);
 	if (auto* Hunter = Hunters.Find(Id))
 	{
 		Hunter->Cooldown = 160;
@@ -232,6 +233,18 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	auto* Caster = Cast<ARealmUnit>(Source);
 	if (Caster && Caster->StunSteps())
 	{
+		return R::InvalidSource;
+	}
+	if (const auto* Recon = Caster ? FRealmAbilityResolver::ReconFor(Caster->GetDefinitionId()) : nullptr;
+		Recon && Recon->Skill == Order.DefinitionId)
+	{
+		for (const auto* Profile : {Federation.Get(), Arcane.Get(), Taixu.Get(), Emerald.Get(), EternalNight.Get()})
+		{
+			if (Profile && Profile->Orders.Contains(Order.DefinitionId))
+			{
+				return Combat.IsValid() && !Cultivation.Retreating(Id) ? Abilities.TryActivate(Order.DefinitionId, Order) : R::InvalidSource;
+			}
+		}
 		return R::InvalidSource;
 	}
 	if (Source && FRealmFieldSupport::AbilityFor(Source->GetDefinitionId()) == Order.DefinitionId && !Order.DefinitionId.IsNone())

@@ -145,6 +145,12 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			{
 				Item.AbilityCooldown = Civ->Support.Cooldown(Item.Id);
 			}
+			if (FRealmAbilityResolver::ReconFor(Item.Definition))
+			{
+				Item.ReconSteps = Civ->Abilities.ReconSteps(Item.Id);
+				Item.ScanRadius = Civ->Abilities.DetectionRadius(Item.Id);
+				Item.AbilityCooldown = Civ->Abilities.ReconCooldown(Item.Id);
+			}
 			Item.Cultivation = Training.Points(Item.Id);
 			Item.Rank = Training.Rank(Item.Id);
 			Item.Formation = static_cast<uint8>(Training.Formation(Item.Id));

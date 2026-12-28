@@ -234,6 +234,42 @@ void ARealmSelectionHUD::DrawHUD()
 				DrawShot(Shot.Source, Shot.Target);
 			}
 		}
+		for (const auto& Scout : Player->BattleView().Entities)
+		{
+			if (Scout.Owner != Seat || !Scout.ReconSteps || Scout.bRemembered)
+			{
+				continue;
+			}
+			const double Radius = Scout.ScanRadius ? Scout.ScanRadius : 145.;
+			const FLinearColor Tint = Scout.ScanRadius ? Mint : FLinearColor(.62f,.8f,1.f);
+			FVector2D Prior;
+			bool bConnected = false;
+			for (int32 I = 0; I <= 48; ++I)
+			{
+				const double Angle = I * UE_DOUBLE_PI / 24.;
+				const FVector P = Scout.Location + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius;
+				FVector2D Pixel;
+				if (Player->ProjectWorldLocationToScreen(P, Pixel))
+				{
+					if (bConnected && (Scout.ScanRadius || I % 2))
+					{
+						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, Tint, 2.f);
+					}
+					Prior = Pixel;
+					bConnected = true;
+				}
+				else
+				{
+					bConnected = false;
+				}
+			}
+			FVector2D Label;
+			if (Player->ProjectWorldLocationToScreen(Scout.Location + FVector(0,0,460), Label))
+			{
+				DrawText(FString::Printf(TEXT("%s %.1f 秒"), Scout.ScanRadius ? TEXT("探测") : TEXT("隐形"),
+					Scout.ReconSteps * .05), Tint, Label.X - 32., Label.Y - 16.);
+			}
+		}
 		const auto* Production = Player->GetProduction();
 		const auto* Conditions = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr;
 		const bool bBulwark = Production && Production->HasTechnology(Seat, TEXT("ARC_T08"));
