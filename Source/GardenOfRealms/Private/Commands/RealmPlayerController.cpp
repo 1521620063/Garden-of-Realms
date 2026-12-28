@@ -572,6 +572,30 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	const int32 Count = Ids.Num();
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	if (Unit && (FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) || FRealmCultivation::IsAnchor(Unit->GetDefinitionId())
+		|| Unit->GetDefinitionId() == TEXT("TAI_U13")))
+	{
+		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		const uint32 Id = Unit->GetEntityId();
+		const auto Kind = Civ ? Civ->Cultivation.Formation(Id) : Row ? static_cast<ERealmFormationKind>(Row->Formation) : ERealmFormationKind::None;
+		const TCHAR* Mode = Kind == ERealmFormationKind::Sword ? TEXT("剑阵") : Kind == ERealmFormationKind::Defense ? TEXT("防御阵")
+			: Kind == ERealmFormationKind::Gathering ? TEXT("聚灵阵") : TEXT("未结阵");
+		if (FRealmCultivation::IsAnchor(Unit->GetDefinitionId()))
+		{
+			const int32 Left = Civ ? Civ->Cultivation.Remaining(Id) : Row ? Row->RetreatSteps : 0;
+			const FString Slot = Left < 0 ? TEXT("出口受阻") : Left ? FString::Printf(TEXT("闭关 %.1f 秒　·　Ctrl + 右键阵眼中断"), Left * .05) : TEXT("闭关位空闲");
+			return FString::Printf(TEXT("%s　·　右键本阵眼切阵　·　%s"), Mode, *Slot);
+		}
+		if (Unit->GetDefinitionId() == TEXT("TAI_U13"))
+		{
+			const int32 Time = Civ ? Civ->Cultivation.Cooldown(Id) : Row ? Row->AbilityCooldown : 0;
+			return FString::Printf(TEXT("%s　·　万剑归宗　·　%s"), Mode, Time ? *FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) : TEXT("剑阵中 Ctrl + 右键施放"));
+		}
+		const int32 Rank = Civ ? Civ->Cultivation.Rank(Id) : Row ? Row->Rank : 0;
+		const int32 Points = Civ ? Civ->Cultivation.Points(Id) : Row ? Row->Cultivation : 0;
+		return FString::Printf(TEXT("%s　·　突破 %d / 2　·　修为 %d　·　%s"), Mode, Rank, Points,
+			Rank >= 2 ? TEXT("境界已满") : TEXT("满 100 右键附近阵眼闭关"));
+	}
 	if (const auto* Skill = ElementSkill(Unit))
 	{
 		const auto* Record = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
@@ -614,13 +638,13 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.TargetEntityId = Target;
 	Order.Sequence = NextSequence++;
 	Order.bRepair = bRepair;
-	if (Order.UnitIds.Num() == 1 && Ability.ToString().StartsWith(TEXT("ARC_")))
+	if (Order.UnitIds.Num() == 1 && (Ability.ToString().StartsWith(TEXT("ARC_")) || Ability.ToString().StartsWith(TEXT("TAI_"))))
 	{
 		Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Order.UnitIds[0]);
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Result == ERealmOrderResult::Pending || Ability.ToString().StartsWith(TEXT("ARC_")))
+	if (Result == ERealmOrderResult::Pending || Ability.ToString().StartsWith(TEXT("ARC_")) || Ability.ToString().StartsWith(TEXT("TAI_")))
 	{
 		GroupMessage = RealmOrderMessage(Result, Order.Kind);
 	}
@@ -701,6 +725,19 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		&& ElementSkill(Unit))
 	{
 		return ElementOrder(Pixel);
+	}
+	if (!bAttackMove && Unit)
+	{
+		const bool bCtrl = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+		if (bCtrl && Unit->GetDefinitionId() == TEXT("TAI_U13"))
+		{
+			return UseAbility(TEXT("TAI_A13"));
+		}
+		if (Target && Target->GetOwnerSeat() == Seat && FRealmCultivation::IsAnchor(Target->GetDefinitionId())
+			&& (Unit == Target || FRealmCultivation::IsDisciple(Unit->GetDefinitionId())))
+		{
+			return UseAbility(TEXT("TAI_A16"), Unit == Target && !bCtrl ? 0 : Target->GetEntityId());
+		}
 	}
 	if (!bAttackMove && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
 	{

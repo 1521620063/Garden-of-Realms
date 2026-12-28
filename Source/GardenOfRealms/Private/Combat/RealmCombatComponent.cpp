@@ -221,6 +221,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Router->SetEngaged(Id, Best != nullptr);
 	}
+	if (Best && Production->Civilization.IsValid())
+	{
+		Production->Civilization->Cultivation.RecordEngagement(Id);
+	}
 	if (!Best || Step < ReadyAt.FindRef(Id))
 	{
 		return;
@@ -311,6 +315,11 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				if (auto* Civ = Production->Civilization.Get())
 				{
+					if (Civ->Cultivation.Retreating(Impact.Target))
+					{
+						continue;
+					}
+					Civ->Cultivation.RecordEngagement(Impact.Target);
 					Applied = FMath::RoundToInt(Applied * (1. - Civ->Cultivation.Reduction(Impact.Target)));
 				}
 			}
@@ -380,7 +389,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	for (uint8 Seat : Lost)
 	{
 		Construction.LoseSeat(Seat);
-		for (uint32 Id : Registry->VisibleIds(Seat))
+		for (uint32 Id : Registry->OwnedIds(Seat))
 		{
 			if (Registry->Find(Id)->GetOwnerSeat() == Seat)
 			{

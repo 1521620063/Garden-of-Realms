@@ -10,7 +10,7 @@ void ARealmUnit::SetMaxHealth(int32 Amount)
 {
 	if (HasAuthority() && Amount > 0 && !MaxHealth)
 	{
-		Health = MaxHealth = Amount;
+		Health = MaxHealth = BaseHealth = Amount;
 	}
 }
 
@@ -18,8 +18,9 @@ void ARealmUnit::SetCultivationRank(int32 Rank)
 {
 	if (HasAuthority() && MaxHealth > 0)
 	{
-		const int32 NewMax = FMath::RoundToInt(MaxHealth * (1. + .1 * FMath::Clamp(Rank, 0, 2)));
-		Health = FMath::Max(Health, NewMax);
+		const int32 NewMax = FMath::RoundToInt(BaseHealth * (1. + .1 * FMath::Clamp(Rank, 0, 2)));
+		Health = FMath::RoundToInt(double(Health) * NewMax / MaxHealth);
+		MaxHealth = NewMax;
 	}
 }
 

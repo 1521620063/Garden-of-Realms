@@ -27,11 +27,12 @@ TSharedRef<SWidget> URealmBuildPreview::Button(const FString& Title, FName Id)
 		.ContentPadding(FMargin(8, 9))
 		.Visibility_Lambda([this, Id]()
 		{
-			if (Id.ToString().EndsWith(TEXT("_B07")) || Id == TEXT("ARC_B11"))
+			if (Catalog && Catalog->GetCatalog().GetBuildings().Contains(Id))
 			{
 				const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 				const auto* Lines = Player ? Player->GetProduction() : nullptr;
-				if (!Player || !Lines || Lines->Age(Player->GetSeatId()) < (Id == TEXT("ARC_B11") ? 3 : 2))
+				const auto& Spec = Catalog->GetCatalog().GetBuildings().FindChecked(Id);
+				if (Spec.Tier > 1 && (!Player || !Lines || Lines->Age(Player->GetSeatId()) < Spec.Tier))
 				{
 					return EVisibility::Collapsed;
 				}
@@ -94,6 +95,10 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 		const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 		const FString Code = Player ? Player->CivilizationCode() : FString();
 		TArray<int32> Choices = {2, 3, 4, 5, 6, 7};
+		if (Code == TEXT("TAI"))
+		{
+			Choices.Append({8, 10, 11});
+		}
 		if (Code == TEXT("ARC"))
 		{
 			Choices.Add(11);

@@ -31,6 +31,14 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 AbilityCooldown = 0;
 	UPROPERTY()
+	int32 Cultivation = 0;
+	UPROPERTY()
+	uint8 Rank = 0;
+	UPROPERTY()
+	uint8 Formation = 0;
+	UPROPERTY()
+	int32 RetreatSteps = 0;
+	UPROPERTY()
 	uint8 Layer = 0;
 	UPROPERTY()
 	int64 ObservedAt = 0;
@@ -94,6 +102,7 @@ struct GARDENOFREALMS_API FRealmSeatView
 	TArray<FRealmSurfaceView> Surfaces;
 	UPROPERTY()
 	int32 Age = 1;
+	UPROPERTY()
 	int32 FreePopulation = 0;
 	UPROPERTY()
 	FName Construction;

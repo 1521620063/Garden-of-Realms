@@ -1,40 +1,50 @@
 #include "Civilizations/RealmCultivation.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmCombatComponent.h"
+#include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
-#include "Core/RealmEntity.h"
-#include "Core/RealmTypes.h"
-#include "Economy/RealmHarvestComponent.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
-#include "Buildings/RealmProductionComponent.h"
-#include "Commands/RealmOrderRouter.h"
 #include "Units/RealmUnit.h"
 
 namespace
 {
-const FName Mechanic(TEXT("TAI_A16"));
-const FName Storm(TEXT("TAI_A13"));
-const FName B04(TEXT("TAI_B04"));
-const FName B10(TEXT("TAI_B10"));
+using EKind = ERealmFormationKind;
+const FName MasterId(TEXT("TAI_U13"));
+const FName StormId(TEXT("TAI_A13"));
 
-bool IsTaiUnit(FName Id)
+const TArray<FVector>& ExitOffsets()
 {
-	const FString Name = Id.ToString();
-	if (!Name.StartsWith(TEXT("TAI_U")))
+	// Try the doorway first, then nearby points in stable distance order.
+	static const TArray<FVector> Offsets = []
 	{
-		return false;
-	}
-	const int32 Number = FCString::Atoi(*Name.Right(2));
-	return Number >= 3 && Number <= 14;
+		TArray<FVector> Result;
+		for (int32 X = -12; X <= 12; ++X)
+		{
+			for (int32 Y = -12; Y <= 12; ++Y)
+			{
+				Result.Emplace(X * 100., Y * 100., 0.);
+			}
+		}
+		Result.StableSort([](const FVector& A, const FVector& B) { return A.SizeSquared() < B.SizeSquared(); });
+		return Result;
+	}();
+	return Offsets;
+}
 }
 
-bool IsCultivationUnit(FName Id)
+bool FRealmCultivation::IsDisciple(FName Id)
 {
 	return Id == TEXT("TAI_U03") || Id == TEXT("TAI_U04") || Id == TEXT("TAI_U05")
 		|| Id == TEXT("TAI_U06") || Id == TEXT("TAI_U07") || Id == TEXT("TAI_U10") || Id == TEXT("TAI_U12");
 }
+
+bool FRealmCultivation::IsAnchor(FName Id)
+{
+	return Id == TEXT("TAI_B04") || Id == TEXT("TAI_B10");
 }
 
 void FRealmCultivation::Configure(URealmProductionComponent* Lines, URealmCombatComponent* InCombat)
@@ -43,7 +53,9 @@ void FRealmCultivation::Configure(URealmProductionComponent* Lines, URealmCombat
 	Combat = InCombat;
 	Clock = 0;
 	Disciples.Reset();
-	Anchors.Reset();
+	Modes.Reset();
+	Active.Reset();
+	Guarding.Reset();
 	AbilityReady.Reset();
 }
 
@@ -52,91 +64,10 @@ void FRealmCultivation::BindCombat(URealmCombatComponent* InCombat)
 	Combat = InCombat;
 }
 
-void FRealmCultivation::OnEntityRemoved(uint32 Id)
-{
-	if (auto* Removed = Disciples.Find(Id))
-	{
-		const uint32 Anchor = Removed->Anchor;
-		Disciples.Remove(Id);
-		if (Anchor)
-		{
-			UpdateFormation(Anchor);
-		}
-	}
-	if (Anchors.Contains(Id))
-	{
-		TArray<uint32> Members;
-		for (uint32 Member : Anchors.FindChecked(Id))
-		{
-			Members.Add(Member);
-		}
-		for (uint32 Member : Members)
-		{
-			if (auto* State = Disciples.Find(Member))
-			{
-				State->Formation = EFormation::None;
-				if (State->ReadyAt > Clock)
-				{
-					CancelRetreat(Member, true);
-				}
-			}
-			if (Production.IsValid())
-			{
-				Production->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->SetConcealed(Member, false);
-			}
-		}
-		Anchors.Remove(Id);
-	}
-}
-
-bool FRealmCultivation::InterruptRetreat(uint32 Id)
-{
-	const auto* State = Disciples.Find(Id);
-	if (!State || State->ReadyAt <= Clock)
-	{
-		return false;
-	}
-	const uint32 Anchor = State->Anchor;
-	CancelRetreat(Id, true);
-	if (Production.IsValid())
-	{
-		Production->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->SetConcealed(Id, false);
-		if (const auto* Entity = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id))
-		{
-			const_cast<ARealmEntity*>(Entity)->SetVisibleTo(Entity->GetOwnerSeat(), true);
-		}
-	}
-	if (Anchor)
-	{
-		UpdateFormation(Anchor);
-	}
-	return true;
-}
-
-bool FRealmCultivation::IsCultivable(const ARealmEntity& Unit) const
-{
-	return IsCultivationUnit(Unit.GetDefinitionId());
-}
-
-bool FRealmCultivation::IsFormationMember(const ARealmEntity& Unit) const
-{
-	return IsTaiUnit(Unit.GetDefinitionId());
-}
-
-bool FRealmCultivation::ValidAnchor(uint8 Seat, uint32 Id) const
-{
-	if (!Production.IsValid())
-	{
-		return false;
-	}
-	const auto* Entity = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
-	return Entity && Entity->GetOwnerSeat() == Seat && (Entity->GetDefinitionId() == B04 || Entity->GetDefinitionId() == B10);
-}
-
 bool FRealmCultivation::Retreating(uint32 Id) const
 {
 	const auto* State = Disciples.Find(Id);
-	return State && State->ReadyAt > Clock;
+	return State && State->RetreatSite != 0;
 }
 
 int32 FRealmCultivation::Points(uint32 Id) const
@@ -151,261 +82,359 @@ int32 FRealmCultivation::Rank(uint32 Id) const
 	return State ? State->Rank : 0;
 }
 
+int32 FRealmCultivation::Remaining(uint32 Anchor) const
+{
+	for (const auto& Pair : Disciples)
+	{
+		if (Pair.Value.RetreatSite == Anchor && Anchor)
+		{
+			return Pair.Value.bInterrupted || Pair.Value.ReadyAt <= Clock ? -1 : int32(Pair.Value.ReadyAt - Clock);
+		}
+	}
+	return 0;
+}
+
+int32 FRealmCultivation::Cooldown(uint32 Id) const
+{
+	return FMath::Max<int64>(0, AbilityReady.FindRef(Id) - Clock);
+}
+
+ERealmFormationKind FRealmCultivation::Formation(uint32 Id) const
+{
+	return Active.FindRef(Id);
+}
+
 double FRealmCultivation::DamageFactor(uint32 Id) const
 {
-	const auto* State = Disciples.Find(Id);
-	if (!State)
-	{
-		return 1.;
-	}
-	const double RankFactor = 1. + .1 * State->Rank;
-	const bool bSword = State->Formation == EFormation::Sword && Anchors.FindRef(State->Anchor).Num() >= 3;
-	return RankFactor * (bSword ? 1.15 : 1.);
+	return Disciples.Contains(Id) ? (1. + .1 * Rank(Id)) * (InSwordFormation(Id) ? 1.15 : 1.) : 1.;
 }
 
 double FRealmCultivation::Reduction(uint32 Id) const
 {
-	const auto* State = Disciples.Find(Id);
-	return State && State->Formation == EFormation::Defense && Anchors.FindRef(State->Anchor).Num() >= 3 ? .15 : 0.;
+	return Disciples.Contains(Id) && Formation(Id) == EKind::Defense ? .15 : 0.;
 }
 
 bool FRealmCultivation::InSwordFormation(uint32 Id) const
 {
-	const auto* State = Disciples.Find(Id);
-	return State && State->Formation == EFormation::Sword && Anchors.FindRef(State->Anchor).Num() >= 3;
+	return Formation(Id) == EKind::Sword;
 }
 
-void FRealmCultivation::CancelRetreat(uint32 Id, bool bKeepPoints)
+bool FRealmCultivation::InRange(const ARealmEntity& Unit, const ARealmEntity& Site) const
 {
-	if (auto* State = Disciples.Find(Id))
+	const auto* Nav = Production->GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const double Radius = Production->HasTechnology(Unit.GetOwnerSeat(), TEXT("TAI_T11")) ? 1200. : 1000.;
+	return Unit.GetOwnerSeat() == Site.GetOwnerSeat() && Nav->GetLayer(Unit.GetEntityId()) == Nav->GetLayer(Site.GetEntityId())
+		&& FVector::DistSquared2D(Unit.GetActorLocation(), Site.GetActorLocation()) <= Radius * Radius;
+}
+
+void FRealmCultivation::UpdateFormations(uint32 Removed)
+{
+	const auto* Registry = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	Active.Reset();
+	Guarding.Reset();
+	TArray<uint32> Sites;
+	TArray<uint32> Candidates;
+	for (const auto& Pair : Registry->Entities)
 	{
-		State->ReadyAt = 0;
-		State->Anchor = 0;
-		State->Progress = 0;
-		if (!bKeepPoints)
+		const auto* Entity = Registry->Find(Pair.Key);
+		if (!Entity || Pair.Key == Removed)
 		{
-			State->Points = 0;
+			continue;
+		}
+		const FName Id = Entity->GetDefinitionId();
+		if (IsAnchor(Id))
+		{
+			Sites.Add(Pair.Key);
+		}
+		else if (IsDisciple(Id) || Id == MasterId)
+		{
+			if (Id != MasterId)
+			{
+				Disciples.FindOrAdd(Pair.Key);
+			}
+			if (!Retreating(Pair.Key))
+			{
+				Candidates.Add(Pair.Key);
+			}
 		}
 	}
+
+	// Older running sites have priority. A master may cast inside a formation
+	// but cannot substitute for any of the three trained disciples.
+	Sites.Sort();
+	for (uint32 SiteId : Sites)
+	{
+		const auto* Site = Registry->Find(SiteId);
+		TArray<uint32> Members;
+		int32 Count = 0;
+		for (uint32 Id : Candidates)
+		{
+			const auto* Unit = Registry->Find(Id);
+			if (!Active.Contains(Id) && InRange(*Unit, *Site))
+			{
+				Guarding.Add(Id);
+				Members.Add(Id);
+				Count += Unit->GetDefinitionId() != MasterId;
+			}
+		}
+		if (Count >= 3 && Modes.Contains(SiteId))
+		{
+			const auto Mode = Modes.FindChecked(SiteId);
+			Active.Add(SiteId, Mode);
+			for (uint32 Id : Members)
+			{
+				Active.Add(Id, Mode);
+			}
+		}
+	}
+}
+
+bool FRealmCultivation::ToggleFormation(uint32 Anchor)
+{
+	const EKind Old = Modes.FindRef(Anchor);
+	Modes.Add(Anchor, Old == EKind::Sword ? EKind::Defense : Old == EKind::Defense ? EKind::Gathering : EKind::Sword);
+	UpdateFormations();
+	if (Active.Contains(Anchor))
+	{
+		return true;
+	}
+	if (Old == EKind::None)
+	{
+		Modes.Remove(Anchor);
+	}
+	else
+	{
+		Modes.Add(Anchor, Old);
+	}
+	return false;
 }
 
 bool FRealmCultivation::BeginRetreat(uint32 Id, uint32 Anchor)
 {
-	const auto* Registry = Production.IsValid() ? Production->GetWorld()->GetSubsystem<URealmEntityRegistry>() : nullptr;
-	const auto* Source = Registry ? Registry->Find(Id) : nullptr;
-	if (!Source || !Source->IsA<ARealmUnit>() || !IsCultivable(*Source) || !ValidAnchor(Source->GetOwnerSeat(), Anchor))
-	{
-		return false;
-	}
+	auto* World = Production->GetWorld();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Unit = Registry->Find(Id);
+	const auto* Site = Cast<ARealmBuilding>(Registry->Find(Anchor));
 	auto* State = Disciples.Find(Id);
-	if (!State || State->Points < 100 || State->Rank >= 2 || Retreating(Id))
+	if (!State || State->Points < 100 || State->Rank >= 2 || State->RetreatSite || !Unit
+		|| !Site || !IsAnchor(Site->GetDefinitionId()) || !InRange(*Unit, *Site) || Remaining(Anchor))
 	{
 		return false;
 	}
-	for (const auto& Pair : Disciples)
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	if (!Data)
 	{
-		if (Pair.Value.Anchor == Anchor && Pair.Value.ReadyAt > Clock)
-		{
-			return false;
-		}
+		return false;
 	}
-	State->Anchor = Anchor;
-	State->ReadyAt = Clock + (Production->HasTechnology(Source->GetOwnerSeat(), TEXT("TAI_T10")) ? 340 : 400);
-	State->Progress = 0;
-	State->Formation = EFormation::None;
-	Production->GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
-	Production->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->SetConcealed(Id, true);
-	UpdateFormation(Anchor);
+	const auto& Spec = Data->GetCatalog().GetBuildings().FindChecked(Site->GetDefinitionId());
+	State->Exit = FRealmPlacement::ExitPoint(Spec, Site->GetActorLocation());
+	if (World->GetSubsystem<URealmNavigationSubsystem>()->IsAir(Id))
+	{
+		State->Exit.Z = Unit->GetActorLocation().Z;
+	}
+	State->RetreatSite = Anchor;
+	State->ReadyAt = Clock + (Production->HasTechnology(Unit->GetOwnerSeat(), TEXT("TAI_T10")) ? 340 : 400);
+	State->GuardSteps = State->CombatSteps = 0;
+	State->EngagedUntil = 0;
+	State->bInterrupted = false;
+	World->GetSubsystem<URealmOrderRouter>()->Retire(Id);
+	UpdateFormations();
 	return true;
 }
 
-void FRealmCultivation::UpdateFormation(uint32 Anchor)
+bool FRealmCultivation::TryExit(uint32 Id, FDisciple& State)
 {
-	if (!Production.IsValid())
+	auto* World = Production->GetWorld();
+	auto* Unit = Cast<ARealmUnit>(World->GetSubsystem<URealmEntityRegistry>()->Find(Id));
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	if (!Unit)
 	{
-		return;
+		return false;
 	}
-	const auto* Registry = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>();
-	TSet<uint32>& Members = Anchors.FindOrAdd(Anchor);
-	Members.Reset();
-	const auto* Site = Registry->Find(Anchor);
-	if (!Site)
+	for (const FVector& Offset : ExitOffsets())
 	{
-		return;
-	}
-	for (const auto& Pair : Registry->Entities)
-	{
-		const auto* Unit = Registry->Find(Pair.Key);
-		if (Unit && Unit->GetOwnerSeat() == Site->GetOwnerSeat() && IsFormationMember(*Unit)
-			&& !Retreating(Unit->GetEntityId())
-			&& FVector::DistSquared2D(Unit->GetActorLocation(), Site->GetActorLocation()) <= FMath::Square(1000.))
+		if (Nav->Blink(Id, State.Exit + Offset, 0))
 		{
-			Members.Add(Pair.Key);
+			if (!State.bInterrupted)
+			{
+				State.Points -= 100;
+				Unit->SetCultivationRank(++State.Rank);
+			}
+			State.RetreatSite = 0;
+			// The next fog refresh decides whether the local listener can see this unit.
+			Unit->SetVisibleTo(Unit->GetOwnerSeat(), true);
+			return true;
 		}
 	}
-	for (auto It = Disciples.CreateIterator(); It; ++It)
-	{
-		if (It.Value().Anchor == Anchor && !Members.Contains(It.Key()))
-		{
-			It.Value().Formation = EFormation::None;
-		}
-	}
+	return false;
 }
 
-bool FRealmCultivation::ToggleFormation(uint32 Source, uint32 Anchor)
+bool FRealmCultivation::InterruptRetreat(uint32 Id)
 {
-	const auto* Registry = Production.IsValid() ? Production->GetWorld()->GetSubsystem<URealmEntityRegistry>() : nullptr;
-	const auto* Actor = Registry ? Registry->Find(Source) : nullptr;
-	if (!Actor || !ValidAnchor(Actor->GetOwnerSeat(), Anchor))
+	auto* State = Disciples.Find(Id);
+	if (!State || !State->RetreatSite || State->bInterrupted)
 	{
 		return false;
 	}
-	UpdateFormation(Anchor);
-	if (Anchors.FindRef(Anchor).Num() < 3)
+	State->bInterrupted = true;
+	TryExit(Id, *State);
+	UpdateFormations();
+	return true;
+}
+
+void FRealmCultivation::OnEntityRemoved(uint32 Id)
+{
+	const bool bMember = Disciples.Remove(Id) || Active.Contains(Id);
+	Modes.Remove(Id);
+	AbilityReady.Remove(Id);
+	bool bReleased = false;
+	for (auto& Pair : Disciples)
 	{
-		return false;
-	}
-	EFormation Next = EFormation::Sword;
-	for (const auto& Pair : Disciples)
-	{
-		if (Pair.Value.Anchor == Anchor && Pair.Value.Formation != EFormation::None)
+		if (Pair.Value.RetreatSite == Id)
 		{
-			Next = Pair.Value.Formation == EFormation::Sword ? EFormation::Defense
-				: Pair.Value.Formation == EFormation::Defense ? EFormation::Gathering : EFormation::Sword;
-			break;
+			Pair.Value.bInterrupted = true;
+			TryExit(Pair.Key, Pair.Value);
+			bReleased = true;
 		}
 	}
-	for (uint32 Id : Anchors.FindRef(Anchor))
+	if (bMember || bReleased)
 	{
-		Disciples.FindOrAdd(Id).Anchor = Anchor;
-		Disciples.FindOrAdd(Id).Formation = Next;
+		UpdateFormations(Id);
 	}
-	return true;
 }
 
 bool FRealmCultivation::CastStorm(uint32 Source)
 {
-	if (!Combat.IsValid() || !Production.IsValid() || AbilityReady.FindRef(Source) > Clock)
+	if (!Combat.IsValid() || Cooldown(Source))
 	{
 		return false;
 	}
-	const auto* State = Disciples.Find(Source);
-	if (!State || !InSwordFormation(Source))
-	{
-		return false;
-	}
-	const auto* Registry = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	UpdateFormations();
+	auto* World = Production->GetWorld();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	const auto* Caster = Registry->Find(Source);
-	if (!Caster || Caster->GetDefinitionId() != TEXT("TAI_U13"))
+	if (!Caster || Caster->GetDefinitionId() != MasterId || !InSwordFormation(Source))
 	{
 		return false;
 	}
-	for (const auto& Pair : Registry->Entities)
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const uint8 Seat = Caster->GetOwnerSeat();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(StormId) : nullptr;
+	if (!Skill)
 	{
-		const auto* Target = Registry->Find(Pair.Key);
-		if (Target && Target->GetOwnerSeat() != Caster->GetOwnerSeat()
+		return false;
+	}
+	for (uint32 Id : Registry->VisibleIds(Seat))
+	{
+		const auto* Target = Registry->Find(Id);
+		if (Target && Target->GetOwnerSeat() != Seat && Nav->GetLayer(Id) == Nav->GetLayer(Source)
 			&& FVector::DistSquared2D(Target->GetActorLocation(), Caster->GetActorLocation()) <= FMath::Square(800.))
 		{
-			Combat->ScheduleImpact(Caster->GetOwnerSeat(), Pair.Key, 210, Clock + 1);
+			Combat->ScheduleImpact(Seat, Id, 210, Clock + 1);
 		}
 	}
-	AbilityReady.Add(Source, Clock + 3600);
+	AbilityReady.Add(Source, Clock + (Production->HasTechnology(Seat, TEXT("TAI_T12")) ? 800 : FMath::RoundToInt(Skill->CooldownS * 20.f)));
 	return true;
 }
 
 ERealmOrderResult FRealmCultivation::ApplyOrder(const FRealmOrder& Order, ARealmEntity& Source)
 {
-	if (!Production.IsValid())
+	using R = ERealmOrderResult;
+	const uint32 Id = Source.GetEntityId();
+	if (!Production.IsValid() || Order.bRepair || Order.RoadLayer != Production->GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Id))
 	{
-		return ERealmOrderResult::InvalidSource;
+		return R::InvalidSource;
 	}
-	if (Order.DefinitionId == Storm)
+	if (Order.DefinitionId == StormId)
 	{
-		return CastStorm(Source.GetEntityId()) ? ERealmOrderResult::Accepted : ERealmOrderResult::InvalidTarget;
+		return !Order.TargetEntityId && CastStorm(Id) ? R::Accepted : R::InvalidTarget;
 	}
-	if (Order.DefinitionId != Mechanic)
+	if (Order.DefinitionId != TEXT("TAI_A16"))
 	{
-		return ERealmOrderResult::InvalidKind;
+		return R::InvalidKind;
 	}
-	if (Source.IsA<ARealmBuilding>())
+	if (IsAnchor(Source.GetDefinitionId()))
 	{
-		return ToggleFormation(Source.GetEntityId(), Source.GetEntityId()) ? ERealmOrderResult::Accepted : ERealmOrderResult::InvalidTarget;
+		if (!Order.TargetEntityId)
+		{
+			return ToggleFormation(Id) ? R::Accepted : R::InvalidTarget;
+		}
+		if (Order.TargetEntityId == Id)
+		{
+			for (const auto& Pair : Disciples)
+			{
+				if (Pair.Value.RetreatSite == Id)
+				{
+					return InterruptRetreat(Pair.Key) ? R::Accepted : R::InvalidTarget;
+				}
+			}
+		}
+		return R::InvalidTarget;
 	}
-	if (!Source.GetDefinitionId().ToString().StartsWith(TEXT("TAI_U")))
+	return BeginRetreat(Id, Order.TargetEntityId) ? R::Accepted : R::InvalidTarget;
+}
+
+void FRealmCultivation::RecordEngagement(uint32 Id)
+{
+	if (auto* State = Disciples.Find(Id); State && !State->RetreatSite)
 	{
-		return ERealmOrderResult::InvalidSource;
+		State->EngagedUntil = Clock + 20;
 	}
-	if (Order.TargetEntityId)
-	{
-		return BeginRetreat(Source.GetEntityId(), Order.TargetEntityId) ? ERealmOrderResult::Accepted : ERealmOrderResult::InvalidTarget;
-	}
-	return ToggleFormation(Source.GetEntityId(), Order.TargetEntityId) ? ERealmOrderResult::Accepted : ERealmOrderResult::InvalidTarget;
 }
 
 void FRealmCultivation::AdvanceOneStep()
 {
-	++Clock;
 	if (!Production.IsValid())
 	{
 		return;
 	}
+	++Clock;
+	UpdateFormations();
+	bool bExited = false;
 	const auto* Registry = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>();
-	for (const auto& Pair : Registry->Entities)
-	{
-		const auto* Entity = Registry->Find(Pair.Key);
-		if (Entity && IsCultivationUnit(Entity->GetDefinitionId()))
-		{
-			Disciples.FindOrAdd(Pair.Key);
-		}
-	}
 	for (auto It = Disciples.CreateIterator(); It; ++It)
 	{
-		const auto* Unit = Registry->Find(It.Key());
-		if (!Unit)
+		const uint32 Id = It.Key();
+		if (!Registry->Find(Id))
 		{
 			It.RemoveCurrent();
 			continue;
 		}
 		auto& State = It.Value();
-		if (!Retreating(It.Key()) && IsCultivable(*Unit))
+		if (State.RetreatSite)
 		{
-			const double Radius = Production->HasTechnology(Unit->GetOwnerSeat(), TEXT("TAI_T11")) ? 1200. : 1000.;
-			bool bGuarding = false;
-			for (const auto& Candidate : Registry->Entities)
+			State.bInterrupted |= !Registry->Find(State.RetreatSite);
+			if (State.bInterrupted || State.ReadyAt <= Clock)
 			{
-				const auto* Anchor = Registry->Find(Candidate.Key);
-				if (Anchor && Anchor->GetOwnerSeat() == Unit->GetOwnerSeat()
-					&& (Anchor->GetDefinitionId() == B04 || Anchor->GetDefinitionId() == B10)
-					&& FVector::DistSquared2D(Unit->GetActorLocation(), Anchor->GetActorLocation()) <= FMath::Square(Radius))
-				{
-					bGuarding = true;
-					break;
-				}
+				bExited |= TryExit(Id, State);
 			}
-			if (bGuarding && ++State.Progress >= 100)
+			continue;
+		}
+		if (State.Rank == 2)
+		{
+			continue;
+		}
+		int32 Gain = 0;
+		if (State.EngagedUntil >= Clock)
+		{
+			if (++State.CombatSteps == 20)
 			{
-				State.Progress = 0;
-				++State.Points;
+				State.CombatSteps = 0;
+				Gain = 2;
 			}
 		}
-		if (State.ReadyAt > 0 && State.ReadyAt <= Clock)
+		else if (Guarding.Contains(Id) && ++State.GuardSteps == 100)
 		{
-			State.ReadyAt = 0;
-			State.Points -= 100;
-			++State.Rank;
-			State.Anchor = 0;
-			State.Progress = 0;
-			State.Formation = EFormation::None;
-			Production->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->SetConcealed(It.Key(), false);
-			const_cast<ARealmEntity*>(Unit)->SetVisibleTo(Unit->GetOwnerSeat(), true);
-			if (auto* Trained = Cast<ARealmUnit>(const_cast<ARealmEntity*>(Unit)))
-			{
-				Trained->SetCultivationRank(State.Rank);
-			}
+			State.GuardSteps = 0;
+			Gain = 1;
 		}
+		State.Fraction += Gain * (Formation(Id) == EKind::Gathering ? 115 : 100);
+		State.Points += State.Fraction / 100;
+		State.Fraction %= 100;
 	}
-	for (auto& Pair : Anchors)
+	if (bExited)
 	{
-		UpdateFormation(Pair.Key);
+		UpdateFormations();
 	}
 }

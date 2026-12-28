@@ -11,11 +11,13 @@ class GARDENOFREALMS_API ARealmUnit : public ARealmEntity
 public:
 	ARealmUnit();
 	int32 GetHealth() const { return Health; }
+	int32 GetMaxHealth() const { return MaxHealth; }
 	void SetMaxHealth(int32 Amount);
 	void SetCultivationRank(int32 Rank);
 	void ApplyDamagePoints(int32 Amount);
 
 private:
+	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;
 };

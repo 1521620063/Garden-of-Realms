@@ -62,8 +62,12 @@ FString URealmProductionBar::Status() const
 	const auto& Data = Catalog->GetCatalog();
 	const auto* Spec = Data.GetBuildings().Find(Building->GetDefinitionId());
 	const uint8 Seat = Building->GetOwnerSeat();
+	const int32 Reserved = Production->Reserved(Seat);
+	const int32 Population = GetWorld()->GetNetMode() == NM_Client
+		? Production->Capacity(Seat) - CastChecked<ARealmPlayerController>(GetOwningPlayer())->BattleView().FreePopulation - Reserved
+		: Production->Population(Seat);
 	FString Info = FString::Printf(TEXT("%s　时代 %d\n人口 %d + %d / %d"), Spec ? *Spec->NameZh : TEXT(""),
-		Production->Age(Seat), Production->Population(Seat), Production->Reserved(Seat), Production->Capacity(Seat));
+		Production->Age(Seat), Population, Reserved, Production->Capacity(Seat));
 	if (Building->GetDefinitionId() == TEXT("ARC_B04"))
 	{
 		const auto* Player = CastChecked<ARealmPlayerController>(GetOwningPlayer());
@@ -192,6 +196,14 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				Add(Unit->ProducerId, Unit->Id, Title(*Unit));
 			}
 		}
+		if (Code == TEXT("TAI"))
+		{
+			for (int32 I : {10, 12, 13})
+			{
+				const auto& Unit = Data.GetUnits().FindChecked(Definition(TEXT("U"), I));
+				Add(Unit.ProducerId, Unit.Id, Title(Unit));
+			}
+		}
 		if (Code == TEXT("ARC"))
 		{
 			const auto& Mage = Data.GetUnits().FindChecked(TEXT("ARC_U12"));
@@ -206,6 +218,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				// Only expose research with a playable effect or a required unlock in the duel.
 				if (Tech->Id == TEXT("FED_T10") || Tech->Id == TEXT("FED_T11")
 					|| Tech->Id == TEXT("ARC_T04") || Tech->Id == TEXT("ARC_T10") || Tech->Id == TEXT("ARC_T11")
+					|| Tech->Id == TEXT("TAI_T10") || Tech->Id == TEXT("TAI_T11") || Tech->Id == TEXT("TAI_T12")
 					|| Tech->Id == TEXT("EMR_T01") || Tech->Id == TEXT("EMR_T11"))
 				{
 					Add(Tech->LabId, Tech->Id, Title(*Tech));
@@ -231,6 +244,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 					const FString Id = Building->GetDefinitionId().ToString();
 					if (Id.EndsWith(TEXT("_B01")) || Id.EndsWith(TEXT("_B02")) || Id.EndsWith(TEXT("_B03"))
 						|| Id == TEXT("FED_B04") || Id == TEXT("ARC_B04") || Id == TEXT("ARC_B11")
+						|| Id == TEXT("TAI_B08") || Id == TEXT("TAI_B11")
 						|| Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07")))
 					{
 						return EVisibility::Visible;

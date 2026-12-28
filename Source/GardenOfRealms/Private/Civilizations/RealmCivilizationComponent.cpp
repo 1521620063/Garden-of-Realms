@@ -19,6 +19,8 @@ URealmCivilizationComponent::URealmCivilizationComponent()
 	Emerald = Court.Object;
 	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Council(TEXT("/Game/Civilizations/Arcane/DA_ARC.DA_ARC"));
 	Arcane = Council.Object;
+	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Alliance(TEXT("/Game/Civilizations/Taixu/DA_TAI.DA_TAI"));
+	Taixu = Alliance.Object;
 }
 
 void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URealmProductionComponent* Lines)
@@ -147,8 +149,7 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	{
 		return Elements.CastOrder(Order, *Source);
 	}
-	if (Source && (Source->GetDefinitionId().ToString().StartsWith(TEXT("TAI_U"))
-		|| Source->GetDefinitionId() == TEXT("TAI_B04") || Source->GetDefinitionId() == TEXT("TAI_B10")))
+	if (Source && Taixu && Taixu->Orders.Contains(Order.DefinitionId))
 	{
 		return Cultivation.ApplyOrder(Order, *Source);
 	}

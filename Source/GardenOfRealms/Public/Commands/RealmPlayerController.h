@@ -78,6 +78,7 @@ public:
 	void UseGroup(uint8 Index, bool bStore, double Time);
 	UFUNCTION(BlueprintPure, Category = Selection)
 	int32 GetSelectionCount() const { return GetSelectedIds().Num(); }
+	UFUNCTION(BlueprintPure, Category = Selection)
 	FString GetSelectionMessage() const;
 
 	UFUNCTION(BlueprintCallable, Category = Commands)

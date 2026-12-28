@@ -259,7 +259,7 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 	for (const auto& Pair : Registry->Entities)
 	{
 		const auto* Actor = Registry->Find(Pair.Key);
-		if (!Actor || Actor == Facility)
+		if (!Actor || Actor == Facility || (Civilization.IsValid() && Civilization->Cultivation.Retreating(Pair.Key)))
 		{
 			continue;
 		}

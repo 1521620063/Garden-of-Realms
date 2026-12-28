@@ -2,6 +2,8 @@
 
 #include "Buildings/RealmBuilding.h"
 #include "Commands/RealmPlayerController.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -124,6 +126,7 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 	CurrentStep = Step;
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto& Data = Catalog->GetCatalog();
+	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
 	TArray<ARealmEntity*> Entities;
 	for (auto& View : Views)
 	{
@@ -134,6 +137,15 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 		auto* Entity = Registry->Find(Pair.Key);
 		if (!Entity)
 		{
+			continue;
+		}
+		if (Civ && Civ->Cultivation.Retreating(Pair.Key))
+		{
+			for (int32 Seat = 0; Seat < Views.Num(); ++Seat)
+			{
+				Entity->SetVisibleTo(Seat, false);
+			}
+			Entity->SetActorHiddenInGame(true);
 			continue;
 		}
 		Entities.Add(Entity);

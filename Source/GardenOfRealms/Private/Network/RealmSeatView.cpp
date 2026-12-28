@@ -103,7 +103,15 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		}
 		if (Civ && Item.Owner == SeatId)
 		{
-			Item.AbilityCooldown = Civ->Elements.Cooldown(Item.Id);
+			const auto& Training = Civ->Cultivation;
+			Item.AbilityCooldown = Item.Definition == TEXT("TAI_U13") ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
+			Item.Cultivation = Training.Points(Item.Id);
+			Item.Rank = Training.Rank(Item.Id);
+			Item.Formation = static_cast<uint8>(Training.Formation(Item.Id));
+			if (FRealmCultivation::IsAnchor(Item.Definition))
+			{
+				Item.RetreatSteps = Training.Remaining(Item.Id);
+			}
 		}
 		if (const auto* Site = Cast<ARealmBuilding>(Entity))
 		{
@@ -114,7 +122,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.Health = Unit->GetHealth();
 			const auto& Spec = Data.GetUnits().FindChecked(Item.Definition);
-			Item.MaxHealth = Spec.Health;
+			Item.MaxHealth = Unit->GetMaxHealth() ? Unit->GetMaxHealth() : Spec.Health;
 			Item.bAir = Spec.Movement == TEXT("空");
 			Item.Targets = Spec.Targets;
 		}

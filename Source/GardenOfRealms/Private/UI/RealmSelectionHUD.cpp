@@ -194,13 +194,15 @@ void ARealmSelectionHUD::DrawHUD()
 				static_cast<const FRealmEntityDefinition*>(Data.GetBuildings().Find(Entity->GetDefinitionId())) :
 				Data.GetUnits().Find(Entity->GetDefinitionId());
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
+			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Spec ? Spec->Health : 0;
 			if (!Mode)
 			{
 				const auto* Item = Player->BattleView().Entities.FindByPredicate([&](const auto& Row) { return Row.Id == Pair.Key; });
 				HP = Item ? Item->Health : 0;
+				MaxHP = Item ? Item->MaxHealth : 0;
 			}
 			FVector2D P;
-			if (!Spec || !HP || HP >= Spec->Health || !Player->ProjectWorldLocationToScreen(
+			if (!Spec || !HP || HP >= MaxHP || !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
 				continue;
@@ -208,7 +210,7 @@ void ARealmSelectionHUD::DrawHUD()
 			const float Width = Building ? 132.f : 52.f;
 			DrawRect(FLinearColor(.01f,.02f,.03f,.94f), P.X - Width * .5f - 2.f, P.Y - 2.f, Width + 4.f, 10.f);
 			DrawRect(Pair.Value.bOwned ? Mint : FLinearColor(1.f,.31f,.19f), P.X - Width * .5f,
-				P.Y, Width * HP / Spec->Health, 6.f);
+				P.Y, Width * HP / MaxHP, 6.f);
 		}
 	}
 	if (const auto Drag = Player->GetDragRect())

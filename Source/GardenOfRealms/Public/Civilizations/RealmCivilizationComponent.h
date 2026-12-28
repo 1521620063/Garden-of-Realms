@@ -37,6 +37,8 @@ private:
 	TObjectPtr<URealmFactionProfile> Emerald;
 	UPROPERTY()
 	TObjectPtr<URealmFactionProfile> Arcane;
+	UPROPERTY()
+	TObjectPtr<URealmFactionProfile> Taixu;
 	struct FWoodland
 	{
 		FVector Center;
