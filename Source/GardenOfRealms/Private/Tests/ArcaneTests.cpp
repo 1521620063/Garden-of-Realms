@@ -18,6 +18,134 @@
 #include "Network/RealmSeatView.h"
 #include "Units/RealmUnit.h"
 
+namespace
+{
+TAutoConsoleVariable<int32> SurfaceSample(TEXT("Realm.TestSurfaceSample"), -1, TEXT("PIE local ice and fire sample"));
+
+void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmMixedTerrainPIE")))
+	{
+		return;
+	}
+	const FString& Action = Args[0];
+	SurfaceSample.AsVariable()->Set(-1, ECVF_SetByCode);
+	if (Action == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		if (!Player || !Player->IsLocalController())
+		{
+			return;
+		}
+		const auto& View = Player->BattleView();
+		int32 Mask = 0;
+		for (const auto& Zone : View.Surfaces)
+		{
+			if (Zone.Effect == TEXT("ARC_A04") && Zone.bFrozen && Zone.Radius == 800 && !Zone.Layer)
+			{
+				Mask |= 1;
+			}
+			if (Zone.Effect == TEXT("ARC_A08") && Zone.Radius == 500 && !Zone.Layer)
+			{
+				Mask |= 2;
+			}
+		}
+		// Include the receiving seat and total count to catch stale or duplicate entries.
+		SurfaceSample.AsVariable()->Set(100 * Player->GetSeatId() + 10 * View.Surfaces.Num() + Mask, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Civ = Router->Civilization.Get();
+	auto* State = World->GetGameState<ARealmGameState>();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Build = World->GetSubsystem<URealmConstructionSubsystem>();
+	constexpr uint8 Arc = 2;
+	auto Find = [Registry](uint8 Seat, FName Type) -> ARealmEntity*
+	{
+		for (uint32 Id : Registry->OwnedIds(Seat))
+		{
+			auto* Entity = Registry->Find(Id);
+			if (Entity && Entity->GetDefinitionId() == Type)
+			{
+				return Entity;
+			}
+		}
+		return nullptr;
+	};
+	const auto* Home = Find(0, TEXT("FED_B01"));
+	const auto* Core = Find(Arc, TEXT("ARC_B01"));
+	if (!Home || !Core || !State || !Civ || !Civ->Combat.IsValid())
+	{
+		return;
+	}
+	const FVector Point = Home->GetActorLocation();
+	const FVector Ice = Point + FVector(-700,0,0);
+	const FVector Fire = Point + FVector(700,0,0);
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Location)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Build->Rules.GetData()->GetCatalog().GetUnits().FindChecked(Type).Health);
+	};
+	if (Action == TEXT("Setup"))
+	{
+		for (int32 I = -1; I <= 1; ++I)
+		{
+			auto* Tower = World->SpawnActor<ARealmBuilding>(Core->GetActorLocation() + FVector(1000 * I,-1800,0), FRotator::ZeroRotator);
+			Tower->Initialize(Arc, TEXT("ARC_B04"));
+			Tower->SetMaxHealth(950);
+			Build->Rules.OnBuilt.Broadcast(Tower);
+		}
+		UE_LOG(LogTemp, Display, TEXT("GARDEN terrain setup step=%lld core=%u"), State->Step(), Core->GetEntityId());
+	}
+	else if (Action == TEXT("Cast") && Civ->Elements.Energy(Arc) >= 9)
+	{
+		const int32 Before = Civ->Elements.Energy(Arc);
+		auto CastAt = [&](FName Type, FName Skill, FVector Ground, double Offset)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Ground + FVector(Offset,-850,0), FRotator::ZeroRotator);
+			Unit->Initialize(Arc, Type);
+			Unit->SetMaxHealth(Build->Rules.GetData()->GetCatalog().GetUnits().FindChecked(Type).Health);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(State->Step(), World->GetSubsystem<URealmNavigationSubsystem>()->RoadLayers());
+			FRealmOrder Order;
+			Order.Sequence = Router->LastConsumed(Arc) + 1;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.UnitIds = {Unit->GetEntityId()};
+			Order.DefinitionId = Skill;
+			Order.Destination = FVector(Ground.X, Ground.Y, 0.);
+			const auto Result = Router->Submit(Arc, Order);
+			UE_LOG(LogTemp, Display, TEXT("GARDEN terrain cast step=%lld source=%u ability=%s point=%s result=%d"),
+				State->Step(), Unit->GetEntityId(), *Skill.ToString(), *Ground.ToString(), int32(Result));
+			return Result == ERealmOrderResult::Accepted;
+		};
+		const bool bAccepted = CastAt(TEXT("ARC_U03"), TEXT("ARC_A03"), Ice, -180.)
+			&& CastAt(TEXT("ARC_U04"), TEXT("ARC_A04"), Ice, 180.)
+			&& CastAt(TEXT("ARC_U08"), TEXT("ARC_A08"), Fire, 0.);
+		const int32 Cost = Before - Civ->Elements.Energy(Arc);
+		SurfaceSample.AsVariable()->Set(bAccepted ? Cost : -2, ECVF_SetByCode);
+	}
+	else if (Action == TEXT("Reveal"))
+	{
+		Spawn(1, TEXT("EMR_U02"), Point + FVector(0,950,0));
+	}
+	else if (Action == TEXT("Eliminate"))
+	{
+		const int64 Due = State->Step() + 1;
+		const bool bQueued = Civ->Combat->ScheduleImpact(4, Core->GetEntityId(), 6500, Due);
+		UE_LOG(LogTemp, Display, TEXT("GARDEN terrain strike due=%lld target=%u queued=%d"), Due, Core->GetEntityId(), bQueued);
+		SurfaceSample.AsVariable()->Set(bQueued ? 1 : 0, ECVF_SetByCode);
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs MixedTerrainProbe(TEXT("Realm.TestMixedTerrain"), TEXT("Compare elemental surfaces across two PIE peers"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&MixedTerrainPIE));
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWetChainTest, "GardenOfRealms.Arcane.WetChain",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
