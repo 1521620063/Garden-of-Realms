@@ -277,7 +277,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 					|| Tech->Id == TEXT("ARC_T04") || (Code == TEXT("ARC") && I >= 7 && I <= 11)
 					|| Tech->Id == TEXT("TAI_T10") || Tech->Id == TEXT("TAI_T11") || Tech->Id == TEXT("TAI_T12")
 					|| (Code == TEXT("NGT") && I >= 10)
-					|| Tech->Id == TEXT("EMR_T10") || Tech->Id == TEXT("EMR_T11"))
+					|| Tech->Id == TEXT("EMR_T04") || Tech->Id == TEXT("EMR_T10") || Tech->Id == TEXT("EMR_T11"))
 				{
 					Add(Tech->LabId, Tech->Id, Title(*Tech) + TEXT("\n") + Tech->EffectZh);
 				}

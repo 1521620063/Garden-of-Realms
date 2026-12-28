@@ -33,6 +33,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 StarSlowSteps = 0;
 	UPROPERTY()
+	bool bInWoodland = false;
+	UPROPERTY()
 	int32 Stock = 0;
 	UPROPERTY()
 	FName TowerElement;

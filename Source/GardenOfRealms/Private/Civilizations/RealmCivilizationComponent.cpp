@@ -149,6 +149,14 @@ void URealmCivilizationComponent::OnFire(uint32 Id)
 	}
 }
 
+bool URealmCivilizationComponent::InWoodland(FVector Point, uint8 Layer) const
+{
+	return Layer == 0 && Woods.ContainsByPredicate([Point](const FWoodland& Zone)
+	{
+		return FMath::Abs(Point.Z - Zone.Center.Z) < 1. && FVector::DistSquared2D(Point, Zone.Center) <= FMath::Square(750.);
+	});
+}
+
 void URealmCivilizationComponent::UpdateAmbushes()
 {
 	auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
@@ -164,10 +172,8 @@ void URealmCivilizationComponent::UpdateAmbushes()
 		}
 		auto& Hunter = It.Value();
 		const FVector Point = Unit->GetActorLocation();
-		const bool bStill = Point.Equals(Hunter.Previous, .01) && Woods.ContainsByPredicate([Point](const FWoodland& Zone)
-		{
-			return FMath::Abs(Point.Z - Zone.Center.Z) < 1. && FVector::DistSquared2D(Point, Zone.Center) <= FMath::Square(750.);
-		});
+		const bool bStill = Point.Equals(Hunter.Previous, .01)
+			&& InWoodland(Point, GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(It.Key()));
 		Hunter.Previous = Point;
 		Hunter.Cooldown = FMath::Max(0, Hunter.Cooldown - 1);
 		Hunter.Still = bStill ? FMath::Min(60, Hunter.Still + 1) : 0;

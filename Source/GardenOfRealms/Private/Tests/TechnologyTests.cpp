@@ -689,4 +689,65 @@ bool FRealmArcaneDefenses::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWindArrows, "GardenOfRealms.Technology.WindArrows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmWindArrows::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("EMR"));
+	const FVector Center(0,-7500,0);
+	M.Civ->AddWoodland(Center, FVector::ForwardVector);
+	TestFalse(TEXT("Same height on a different road layer"), M.Civ->InWoodland(Center, 1));
+	auto* Archer = M.World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
+	Archer->Initialize(0, TEXT("EMR_U03"));
+	Archer->SetMaxHealth(142);
+	auto* Target = M.World->SpawnActor<ARealmUnit>();
+	Target->Initialize(1, TEXT("FED_U01"));
+	Target->SetMaxHealth(340);
+	auto* Scout = M.Registry->Find(M.Harvest->GetWorkers(0)[0]);
+	Scout->SetActorLocation(Center + FVector(1550,0,0));
+	auto Fire = [&](FVector Offset, double Range)
+	{
+		Archer->SetActorLocation(Center + Offset);
+		Target->SetActorLocation(Center + Offset + FVector(Range,0,0));
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		M.Combat->ResolveStep(M.State->Step() + 1);
+	};
+	Fire(FVector::ZeroVector, 1201.);
+	TestEqual(TEXT("No bonus before research"), Target->GetHealth(), 340);
+	TestTrue(TEXT("Study wind arrows"), M.Queue(TEXT("EMR_T04")) != 0);
+	M.Work(400);
+	Fire(FVector(751,0,0), 1201.);
+	Fire(FVector(0,0,800), 1201.);
+	Fire(FVector(750,0,0), 1501.);
+	TestEqual(TEXT("Road outside trees, upper deck and beyond 15 m"), Target->GetHealth(), 340);
+	Scout->SetActorLocation(FVector::ZeroVector);
+	Fire(FVector(750,0,0), 1500.);
+	TestEqual(TEXT("Range does not grant sight"), Target->GetHealth(), 340);
+	Scout->SetActorLocation(Center + FVector(1550,0,0));
+	Fire(FVector(750,0,0), 1500.);
+	TestTrue(TEXT("Spotter enables a shot at both inclusive boundaries"), Target->GetHealth() < 340);
+	Target->SetActorLocation(Center + FVector(1000,0,0));
+	M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	const auto EnemyView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Visible = EnemyView.Entities.FindByPredicate([Archer](const auto& Item) { return Item.Id == Archer->GetEntityId(); });
+	TestTrue(TEXT("Visible archer keeps terrain flag private"), Visible && !Visible->bRemembered && !Visible->bInWoodland);
+	const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Row = View.Own(TEXT("EMR_U03"));
+	TestTrue(TEXT("Archer owner sees the terrain flag"), Row && Row->bInWoodland);
+	const int32 Remaining = Target->GetHealth();
+	for (int32 I = 0; I < 20; ++I)
+	{
+		Fire(FVector(751,0,0), 1201.);
+	}
+	TestEqual(TEXT("Leaving woodland removes the bonus"), Target->GetHealth(), Remaining);
+	return true;
+}
+
 #endif

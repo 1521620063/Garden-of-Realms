@@ -686,8 +686,11 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		if (Spec)
 		{
 			const auto* Actor = CastChecked<ARealmUnit>(Unit);
-			const double Range = Research ? Research->WeaponRange(Type, Spec->RangeCm) : Spec->RangeCm;
 			const auto* Row = LocalView.Entities.FindByPredicate([Actor](const auto& Item) { return Item.Id == Actor->GetEntityId(); });
+			const bool bInWoodland = Type == TEXT("EMR_U03") && (Civ
+				? Civ->InWoodland(Actor->GetActorLocation(), GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Ids[0]))
+				: Row && Row->bInWoodland);
+			const double Range = Research ? Research->WeaponRange(Type, Spec->RangeCm, bInWoodland) : Spec->RangeCm;
 			const int32 HP = HasAuthority() ? Actor->GetHealth() : Row ? Row->Health : 0;
 			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Row ? Row->MaxHealth : 0;
 			return FString::Printf(TEXT("%s %d/%d　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, HP, MaxHP, *Spec->Role, *Spec->Armor.ToString(),

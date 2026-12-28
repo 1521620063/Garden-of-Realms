@@ -25,6 +25,7 @@ public:
 	void AdvanceOneStep();
 	ERealmOrderResult ApplyOrder(const FRealmOrder& Order);
 	void AddWoodland(FVector Center, FVector Direction);
+	bool InWoodland(FVector Point, uint8 Layer) const;
 	double MovementRate(const class ARealmEntity& Unit) const;
 	void OnFire(uint32 Id);
 	FRealmFieldSupport Support;

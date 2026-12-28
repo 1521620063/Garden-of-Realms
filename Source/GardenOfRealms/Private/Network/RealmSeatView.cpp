@@ -112,6 +112,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		}
 		if (Civ && Item.Owner == SeatId)
 		{
+			Item.bInWoodland = Item.Definition == TEXT("EMR_U03") && Civ->InWoodland(Entity->GetActorLocation(), Item.Layer);
 			const auto& Training = Civ->Cultivation;
 			Item.AbilityCooldown = Item.Definition == TEXT("TAI_U13") ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
 			if (Item.Definition == TEXT("NGT_B12") || Item.Definition == TEXT("NGT_U09") || Item.Definition == TEXT("NGT_B04"))

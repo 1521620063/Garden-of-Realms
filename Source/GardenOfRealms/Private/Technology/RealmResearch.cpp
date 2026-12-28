@@ -44,8 +44,12 @@ void FRealmResearch::ApplyHealth(FName Definition, int32 Base, int32 Rank, int32
 	}
 }
 
-double FRealmResearch::WeaponRange(FName Definition, double BaseCm) const
+double FRealmResearch::WeaponRange(FName Definition, double BaseCm, bool bInWoodland) const
 {
+	if (Definition == TEXT("EMR_U03") && bInWoodland && HasCompleted(TEXT("EMR_T04")))
+	{
+		return BaseCm + 300.;
+	}
 	if ((Definition == TEXT("FED_U11") || Definition == TEXT("FED_U14")) && HasCompleted(TEXT("FED_T06")))
 	{
 		return BaseCm + 300.;

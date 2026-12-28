@@ -11,7 +11,8 @@ assert levels.load_level("/Game/Maps/L_Boot")
 health_test = "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
 weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
 barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "FED" if weapons_test else "NGT" if health_test else "ARC"
+wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if wind_test else "FED" if weapons_test else "NGT" if health_test else "ARC"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = None
@@ -30,7 +31,8 @@ def check():
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
             host.choose(0, 'NGT' if weapons_test else 'FED')
-            for i, civ in enumerate(['EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'TAI'], 2):
+            ai = ['NGT' if wind_test else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'TAI']
+            for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
         elif phase == 1:
@@ -102,10 +104,47 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test:
+        if health_test or barrier_test or wind_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif wind_test:
+        if phase == 9:
+            click("EMR_U03")
+        elif phase == 10:
+            archer = next((u for u in units if u.actor_has_tag("EMR_U03_Mesh")), None)
+            if not archer:
+                return False
+            soldier_name = archer.get_name()
+            select(archer.get_actor_location())
+            assert "对地 12 米" in guest.get_selection_message(), guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 11:
+            click("EMR_T04")
+        elif phase == 12:
+            if guest.observed_studies() != 1:
+                return False
+            archer = next(u for u in units if u.get_name() == soldier_name)
+            select(archer.get_actor_location())
+            assert "对地 12 米" in guest.get_selection_message(), guest.get_selection_message()
+            layout = ue.load_asset("/Game/Data/Maps/DA_BAY_5")
+            starts = layout.get_editor_property("starts")
+            index = min(range(len(starts)), key=lambda i: ue.MathLibrary.vector_distance(starts[i], home))
+            assert ue.MathLibrary.vector_distance(starts[index], home) < 1.0
+            expansion = layout.get_editor_property("expansions")[index]
+            factor = 6600.0 / ue.MathLibrary.vector_distance(expansion, home)
+            forest = home + (expansion - home) * factor
+            guest.command_at(screen(forest), False, False)
+        elif phase == 13:
+            if "对地 15 米" not in guest.get_selection_message():
+                return False
+            guest.command_at(screen(home + ue.Vector(-800, -2500, 0)), False, False)
+        elif phase == 14:
+            if "对地 12 米" not in guest.get_selection_message():
+                return False
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest EMR_U03 range 12 to 15 in woodland and 12 outside")
+            return True
     elif barrier_test:
         if phase == 9:
             click("ARC_U03")

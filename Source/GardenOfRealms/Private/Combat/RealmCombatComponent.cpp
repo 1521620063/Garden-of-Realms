@@ -167,7 +167,9 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const uint32 Requested = Kind == K::Attack ? Queue[0].TargetEntityId : 0;
 	ARealmEntity* Best = nullptr;
 	const auto* Research = Production->ResearchFor(Seat);
-	double Distance = FMath::Square(Research ? Research->WeaponRange(Definition, Weapon.Range) : Weapon.Range);
+	const bool bInWoodland = Definition == TEXT("EMR_U03") && Production->Civilization.IsValid()
+		&& Production->Civilization->InWoodland(Source->GetActorLocation(), Nav->GetLayer(Id));
+	double Distance = FMath::Square(Research ? Research->WeaponRange(Definition, Weapon.Range, bInWoodland) : Weapon.Range);
 	FName Armor;
 	for (auto* Entity : Seen)
 	{
