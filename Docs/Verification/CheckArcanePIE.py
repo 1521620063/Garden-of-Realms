@@ -79,7 +79,8 @@ def tide_check(host, guest):
     global phase, mark
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
     convoy = "-RealmConvoyPIE" in ue.SystemLibrary.get_command_line()
-    late = convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line()
+    landed = convoy and "-RealmAfterLandingPIE" in ue.SystemLibrary.get_command_line()
+    late = landed or (convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line())
 
     def sample(player, action):
         ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestConvoy " + action, player)
@@ -96,7 +97,7 @@ def tide_check(host, guest):
         if convoy:
             checkpoints = [(182, 1, "Fog"), (216, 1, "Terrain"), (255, 0, "Cleared")]
         if late:
-            checkpoints.insert(2, (225, 0, None))
+            checkpoints.insert(2, (229 if landed else 225, 0, None))
         due, expected, stage = checkpoints[phase - 6]
         if elapsed < due:
             return False
@@ -105,6 +106,11 @@ def tide_check(host, guest):
             return False
         assert elapsed < due + 3 and gates == (expected, expected), (elapsed, gates)
         if late and phase == 8:
+            if landed:
+                leaders = tuple(sample(p, "Landed") for p in (host, guest))
+                if min(leaders) < 1:
+                    return False
+                ue.log(f"GARDEN convoy landed before new orders elapsed={elapsed:.2f} counts={leaders}")
             assert sample(host, "Park") == 4
             ue.log(f"GARDEN late park after closure elapsed={elapsed:.2f} gates={gates}")
             phase += 1

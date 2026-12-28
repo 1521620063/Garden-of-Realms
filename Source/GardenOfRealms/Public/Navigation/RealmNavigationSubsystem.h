@@ -27,7 +27,6 @@ struct FRealmMarch
 	double Speed = 0.;
 	int8 Direction = 0;
 	bool bEvacuating = false;
-	bool bExitAssigned = false;
 };
 
 UCLASS()
@@ -65,7 +64,7 @@ private:
 	friend struct FRealmSoulLedger;
 	friend class URealmTideSubsystem;
 	void AdvanceTide();
-	void PlanShoreExit(int8 Direction);
+	void CollectShoreObstacles(TArray<FVector>& Obstacles) const;
 	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
 	const struct FRealmUnitDefinition* UnitSpec(uint32 Id) const;
 	UPROPERTY(Transient)

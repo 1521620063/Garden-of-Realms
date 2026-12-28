@@ -18,6 +18,12 @@ constexpr double StepSeconds = .05;
 constexpr double Bank = 2800.;
 constexpr double Gap = 270.;
 constexpr double ExitLaneOffset = 210.;
+constexpr double ShoreMargin = 350.;
+
+int32 TrafficLane(int32 Crossing, uint8 Layer, int8 Direction)
+{
+	return Crossing * 4 + Layer * 2 + (Direction > 0);
+}
 
 // L_NavTest uses Y along the river crossing. The old road bends under the raised deck.
 FVector RoadPoint(double Y, uint8 Layer, int32 Direction)
@@ -69,7 +75,14 @@ FVector URealmNavigationSubsystem::FormationSlot(uint32 Id, FVector Goal, uint8 
 		const auto* Unit = UnitSpec(Id);
 		if (Unit && Unit->Movement != TEXT("空"))
 		{
-			return Graph.FormationSlot(Goal, Layer, Unit->Movement == TEXT("大型地面"), Index, Count, HalfMap);
+			FVector Slot = Graph.FormationSlot(Goal, Layer, Unit->Movement == TEXT("大型地面"), Index, Count, HalfMap);
+			// Keep the old road's turning apron clear, even for orders queued before closure.
+			if (FMath::Abs(Slot.Y) >= Bank && FMath::Abs(Slot.Y) < Bank + ShoreMargin
+				&& FMath::Abs(Slot.X + 920.) <= ExitLaneOffset + Gap)
+			{
+				Slot.Y = FMath::Sign(Slot.Y) * (Bank + ShoreMargin);
+			}
+			return Slot;
 		}
 	}
 	return FRealmFormation::Slot(FormationCenter(Id, Goal, Count), Index, Count, HalfMap);
@@ -219,88 +232,94 @@ bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer, doub
 	return true;
 }
 
-void URealmNavigationSubsystem::PlanShoreExit(int8 Direction)
+namespace
 {
-	// Decide when the leader reaches shore. Vehicles can move into the exit after closure.
-	double Depth = Bank;
-	for (const auto& Pair : Marches)
-	{
-		const auto& March = Pair.Value;
-		if (March.bEvacuating && March.Direction == Direction && !March.bExitAssigned)
-		{
-			Depth = FMath::Max(Depth, Direction * March.Path.Points.Last().Location.Y);
-		}
-	}
-	const double EntryX = -920. + Direction * ExitLaneOffset;
-	const FVector Entry(EntryX, Direction * Bank, 0.);
-	constexpr double TurnDistance = 20.;
-	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
-	TArray<FVector> Obstacles;
-	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
-	{
-		for (uint32 Id : Registry->OwnedIds(Seat))
-		{
-			const auto* Entity = Registry->Find(Id);
-			const auto* March = Marches.Find(Id);
-			if (!Entity || (March && March->bEvacuating && March->Direction == Direction))
-			{
-				continue;
-			}
-			FVector Point = Entity->GetActorLocation();
-			const double Along = Direction * Point.Y;
-			if (Along >= Bank && Along <= Depth + Gap && UnitSpec(Id) && !IsAir(Id))
-			{
-				Point.Z = 0.;
-				Obstacles.Add(Point);
-			}
-		}
-	}
+TOptional<double> FindShoreLane(const FVector& Entry, double CornerY, double EndY, double HalfExtent,
+	const TArray<FVector>& Obstacles)
+{
 	// Search outward from the exit within the active layout, checking the whole turn.
-	double ExitX = EntryX;
+	const double EntryX = Entry.X;
 	for (int32 Ring = 0; ; ++Ring)
 	{
 		bool bInBounds = false;
-		bool bFound = false;
 		for (int32 Side : {-1, 1})
 		{
 			const double X = EntryX + Side * Ring * FRealmFormation::Pitch;
-			if (FMath::Abs(X) + Gap > Graph.MapHalfExtent())
+			if (FMath::Abs(X) + Gap > HalfExtent)
 			{
 				continue;
 			}
 			bInBounds = true;
-			const FVector Corner(X, Direction * (Bank + TurnDistance), 0.);
-			const FVector End(X, Direction * Depth, 0.);
+			const FVector Corner(X, CornerY, 0.);
+			const FVector End(X, EndY, 0.);
 			if (!Obstacles.ContainsByPredicate([&](const FVector& Point)
 			{
 				return FMath::PointDistToSegment(Point, Entry, Corner) < Gap
 					|| FMath::PointDistToSegment(Point, Corner, End) < Gap;
 			}))
 			{
-				ExitX = X;
-				bFound = true;
-				break;
+				return X;
 			}
 		}
-		if (bFound || !bInBounds)
+		if (!bInBounds)
 		{
 			break;
 		}
 	}
-	for (auto& Pair : Marches)
+	return {};
+}
+
+bool UpdateShorePath(FRealmMarch& March, const FVector& From, const TArray<FVector>& Obstacles, double HalfExtent)
+{
+	auto& Points = March.Path.Points;
+	const int8 Direction = March.Direction;
+	const FVector End = Points.Last().Location;
+	const FVector Target = Points[March.Next].Location;
+	if (!Obstacles.ContainsByPredicate([&](const FVector& Point)
 	{
-		auto& March = Pair.Value;
-		if (!March.bEvacuating || March.Direction != Direction || March.bExitAssigned)
+		return FMath::PointDistToSegment(Point, From, Target) < Gap
+			|| FMath::PointDistToSegment(Point, Target, End) < Gap;
+	}))
+	{
+		return true;
+	}
+	// A new arrival can block the route after the leader has already left the gate.
+	const double CornerY = Direction * FMath::Min(Direction * End.Y, Direction * From.Y + 20.);
+	const auto Lane = FindShoreLane(From, CornerY, End.Y, HalfExtent, Obstacles);
+	if (!Lane.IsSet())
+	{
+		return false;
+	}
+	Points.SetNum(March.Next);
+	if (!FMath::IsNearlyEqual(Lane.GetValue(), From.X) && CornerY != End.Y)
+	{
+		Points.Add({FVector(Lane.GetValue(), CornerY, 0.), 0});
+	}
+	Points.Add({FVector(Lane.GetValue(), End.Y, 0.), 0});
+	return true;
+}
+}
+
+void URealmNavigationSubsystem::CollectShoreObstacles(TArray<FVector>& Obstacles) const
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		for (uint32 Id : Registry->OwnedIds(Seat))
 		{
-			continue;
-		}
-		March.bExitAssigned = true;
-		auto& Points = March.Path.Points;
-		Points.Last().Location.X = ExitX;
-		if (!FMath::IsNearlyEqual(ExitX, EntryX))
-		{
-			const FVector Corner(ExitX, Direction * (Bank + TurnDistance), 0.);
-			Points.Insert(FRealmPathPoint{Corner, 0}, Points.Num() - 1);
+			const auto* Entity = Registry->Find(Id);
+			const auto* March = Marches.Find(Id);
+			if (!Entity || (March && March->bEvacuating))
+			{
+				continue;
+			}
+			FVector Point = Entity->GetActorLocation();
+			const auto* Unit = UnitSpec(Id);
+			if (FMath::Abs(Point.Y) >= Bank && Unit && Unit->Movement != TEXT("空"))
+			{
+				Point.Z = 0.;
+				Obstacles.Add(Point);
+			}
 		}
 	}
 }
@@ -343,7 +362,6 @@ void URealmNavigationSubsystem::AdvanceTide()
 	{
 		return;
 	}
-	constexpr double ShoreMargin = 350.;
 	int32 Depth[2] = {};
 	for (uint32 Id : Departing)
 	{
@@ -473,11 +491,26 @@ void URealmNavigationSubsystem::Step()
 		return First == Second ? A < B : First > Second;
 	});
 	TMap<int32, double> Tail;
+	TArray<FVector> ShoreObstacles;
+	bool bCollectedShore = false;
 	for (uint32 Id : Moving)
 	{
 		auto& March = Marches.FindChecked(Id);
 		auto* Entity = Registry->Find(Id);
 		const FVector From = Entity->GetActorLocation();
+		if (March.bEvacuating && March.Direction * From.Y >= Bank)
+		{
+			if (!bCollectedShore)
+			{
+				CollectShoreObstacles(ShoreObstacles);
+				bCollectedShore = true;
+			}
+			if (!UpdateShorePath(March, From, ShoreObstacles, Graph.MapHalfExtent()))
+			{
+				Tail.Add(TrafficLane(0, 1, March.Direction), From.Y * March.Direction);
+				continue;
+			}
+		}
 		const auto& Target = March.Path.Points[March.Next];
 		const FVector Delta = Target.Location - From;
 		const auto* Civ = Router->Civilization.Get();
@@ -488,7 +521,7 @@ void URealmNavigationSubsystem::Step()
 			// Independent crossings at the same Y do not share a traffic queue.
 			const int32 Crossing = bBay && !March.bEvacuating ? FMath::RoundToInt(Target.Location.X / 5000.) : 0;
 			// The final waypoint is on dry ground, but the queue still belongs to the old road.
-			const int32 Lane = Crossing * 4 + (March.bEvacuating ? 1 : Target.Layer) * 2 + (March.Direction > 0);
+			const int32 Lane = TrafficLane(Crossing, March.bEvacuating ? 1 : Target.Layer, March.Direction);
 			double& Last = Tail.FindOrAdd(Lane, BIG_NUMBER);
 			const double Along = Next.Y * March.Direction;
 			if (Along > Last - Gap)
@@ -527,10 +560,6 @@ void URealmNavigationSubsystem::Step()
 		}
 		Entity->SetActorLocation(Next);
 		const bool bReached = Next.Equals(Target.Location, .01);
-		if (bReached && March.bEvacuating && !March.bExitAssigned && March.Direction * Next.Y >= Bank)
-		{
-			PlanShoreExit(March.Direction);
-		}
 		if (bReached && ++March.Next == March.Path.Points.Num())
 		{
 			const bool bEvacuating = March.bEvacuating;

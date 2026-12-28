@@ -68,14 +68,34 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bBlocked = FParse::Param(FCommandLine::Get(), TEXT("RealmBlockedExitPIE"));
+	const bool bAfterLanding = FParse::Param(FCommandLine::Get(), TEXT("RealmAfterLandingPIE"));
+	const double FirstStop = bAfterLanding ? 4590. : 3150.;
 	if (bBlocked && Args[0] == TEXT("Park") && World->GetNetMode() == NM_ListenServer)
 	{
 		for (int32 Side : {-1, 1})
 		{
 			for (int32 I = 0; I < 2; ++I)
 			{
-				const FVector Location(-920. + Side * 210., Side * (3150. + I * 360.), 0.);
-				SpawnHarvester(Side < 0 ? 0 : 1, Location);
+				const FVector Location(-920. + Side * 210., Side * (FirstStop + I * 360.), 0.);
+				const uint8 Owner = Side < 0 ? 0 : 1;
+				if (bAfterLanding)
+				{
+					auto* Router = World->GetSubsystem<URealmOrderRouter>();
+					auto* Vehicle = SpawnHarvester(Owner, Location + FVector(900., 0., 0.));
+					FRealmOrder Order;
+					Order.Kind = ERealmOrderKind::Move;
+					Order.Sequence = Router->LastConsumed(Owner) + 1;
+					Order.UnitIds = {Vehicle->GetEntityId()};
+					Order.Destination = Location;
+					if (Router->Submit(Owner, Order) != ERealmOrderResult::Accepted)
+					{
+						return;
+					}
+				}
+				else
+				{
+					SpawnHarvester(Owner, Location);
+				}
 			}
 		}
 		ConvoySample.AsVariable()->Set(4, ECVF_SetByCode);
@@ -89,6 +109,15 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 	for (const auto& Item : Player->BattleView().Entities)
 	{
 		const double Along = Item.Location.Y * Direction;
+		if (Args[0] == TEXT("Landed"))
+		{
+			if (Item.Owner == Seat && Item.Definition == Type && !Item.bRemembered && Item.Layer == 0
+				&& Along > FRealmRoadGraph::Bank && Along < 4100. && FMath::Abs(Item.Location.X + 920.) < 330.)
+			{
+				Positions.Add(Item.Location);
+			}
+			continue;
+		}
 		const bool bBelow = Item.Layer == 1 && FMath::Abs(Along) < 1400.;
 		const bool bClear = Item.Layer == 0 && Along >= 3150. && Along < 5200.
 			&& FMath::Abs(Item.Location.X + 920.) < (bBlocked ? 1800. : 330.);
@@ -103,7 +132,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 				}
 			}
 			if (bBlocked && bClear && FMath::IsNearlyEqual(Item.Location.X, -920. + Direction * 210., 1.)
-				&& (FMath::IsNearlyEqual(Along, 3150., 1.) || FMath::IsNearlyEqual(Along, 3510., 1.)))
+				&& (FMath::IsNearlyEqual(Along, FirstStop, 1.) || FMath::IsNearlyEqual(Along, FirstStop + 360., 1.)))
 			{
 				++ParkedCount;
 			}
@@ -234,7 +263,8 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.Con
 
 void FRealmTideConvoyTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutParameters) const
 {
-	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked"), TEXT("LateArrivals"), TEXT("NineLanes")};
+	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked"), TEXT("LateArrivals"), TEXT("NineLanes"),
+		TEXT("AfterLanding"), TEXT("GateStop")};
 	OutParameters = OutNames;
 }
 
@@ -243,6 +273,8 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	const bool bMixed = Parameters != TEXT("Harvesters");
 	const bool bLate = Parameters == TEXT("LateArrivals");
 	const bool bWall = Parameters == TEXT("NineLanes");
+	const bool bAfterLanding = Parameters == TEXT("AfterLanding");
+	const bool bGate = Parameters == TEXT("GateStop");
 	TArray<FString> Errors;
 	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
 	if (!TestNotNull(TEXT("Catalog"), Catalog))
@@ -297,11 +329,13 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	{
 		for (int32 Side : {-1, 1})
 		{
-			for (int32 Index = 0; Index < (bWall ? 9 : 2); ++Index)
+			const int32 Count = bWall ? 9 : bGate ? 1 : 2;
+			for (int32 Index = 0; Index < Count; ++Index)
 			{
 				const double Lane = bWall ? (Index - 4) * 360. : 0.;
-				const FVector Stop(-920. + Side * 210. + Lane, Side * (3150. + (bWall ? 0. : 360. * Index)), 0.);
-				const FVector Origin = bLate ? Stop + FVector(900.,0.,0.) : Stop;
+				const double First = bAfterLanding ? 4590. : bGate ? FRealmRoadGraph::Bank : 3150.;
+				const FVector Stop(-920. + Side * 210. + Lane, Side * (First + (bWall ? 0. : 360. * Index)), 0.);
+				const FVector Origin = (bLate || bAfterLanding || bGate) ? Stop + FVector(900., 0., 0.) : Stop;
 				auto* Blocker = World->SpawnActor<ARealmUnit>(Origin, FRotator::ZeroRotator);
 				Blocker->Initialize(1, TEXT("EMR_U01"));
 				Parked.Add(Blocker);
@@ -314,10 +348,14 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	double FinalGap = BIG_NUMBER;
 	bool bForward = true;
 	bool bGround = true;
+	bool bOrdered = false;
 	for (int32 Step = 0; Step < 600; ++Step)
 	{
-		if (bLate && Step == 1)
+		const bool bLanded = -Cars[0]->GetActorLocation().Y > FRealmRoadGraph::Bank
+			&& Cars[PerSide]->GetActorLocation().Y > FRealmRoadGraph::Bank;
+		if (!bOrdered && (((bLate || bGate) && Step == 1) || (bAfterLanding && bLanded)))
 		{
+			bOrdered = true;
 			for (int32 I = 0; I < Parked.Num(); ++I)
 			{
 				FRealmOrder Move;
@@ -352,6 +390,10 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		}
 		MinGap = FMath::Min(MinGap, FinalGap);
 	}
+	if (bAfterLanding || bGate || bLate)
+	{
+		TestTrue(TEXT("Arrival orders issued"), bOrdered);
+	}
 	int32 Clear = 0;
 	for (int32 I = 0; I < Cars.Num(); ++I)
 	{
@@ -368,7 +410,16 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("No crossing through parked units"), MinObstacleGap >= 269.9);
 		for (int32 I = 0; I < Parked.Num(); ++I)
 		{
-			TestTrue(TEXT("Obstacle at intended stop"), Parked[I]->GetActorLocation().Equals(Stops[I], .01));
+			const FVector Actual = Parked[I]->GetActorLocation();
+			if (bGate)
+			{
+				TestTrue(TEXT("Gate stop redirects to nearby dry ground"), FMath::Abs(Actual.Y) >= FRealmRoadGraph::Bank + 270.
+					&& FVector::Dist2D(Actual, Stops[I]) <= 500. && Router->GetQueue(Parked[I]->GetEntityId()).IsEmpty());
+			}
+			else
+			{
+				TestTrue(TEXT("Obstacle at intended stop"), Actual.Equals(Stops[I], .01));
+			}
 		}
 	}
 	World->DestroyWorld(false);
