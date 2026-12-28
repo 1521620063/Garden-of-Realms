@@ -632,6 +632,15 @@ def check():
                 "NGT": ("梦魇冲锋", 7, 19),
             }[guest_civ]
 
+            def target(player, action):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestDashTarget " + action, player)
+                if action != "Spawn":
+                    return ue.SystemLibrary.get_console_variable_int_value("Realm.TestDashTargetHP")
+
+            def samples():
+                names = ("First", "Second") if night_dash else ("First",)
+                return [tuple(target(player, name) for name in names) for player in (host, guest)]
+
             def preview(point):
                 pixel = screen(point)
                 command = f"Realm.TestDashAim {pixel.x:.3f} {pixel.y:.3f}"
@@ -669,12 +678,16 @@ def check():
                 assert "冷却剩余" not in ability_bar(guest)
                 assert f"{reach} 米内" not in host.get_selection_message()
                 # The engine deprojects whole pixels. Measure against the clicked ray on the flat shore.
-                pixel = screen(original + ue.Vector(450, 0, 0))
+                # Leave both units' collision radii clear beyond the second target.
+                distance = 620 if night_dash else 450
+                pixel = screen(original + ue.Vector(distance, 0, 0))
                 origin, ray = ue.GameplayStatics.deproject_screen_to_world(guest, pixel)
                 dash_goal = origin - ray * (origin.z / ray.z)
                 aim = dash_goal - original
                 ue.log(f"GARDEN dash aim dx={aim.x:.1f} dy={aim.y:.1f}")
-                assert 400 < aim.x < 500 and abs(aim.y) < 50, aim
+                assert abs(aim.x - distance) < 50 and abs(aim.y) < 50, aim
+                if night_dash:
+                    target(host, "Spawn")
                 assert guest.cast_element_at(pixel)
             elif phase == 16:
                 message = guest.get_selection_message()
@@ -694,8 +707,35 @@ def check():
                 delta = walker.get_actor_location() - original
                 error = ue.MathLibrary.vector_distance(walker.get_actor_location(), dash_goal)
                 assert error < 5, (delta, error)
-                ue.log(f"GARDEN PIE passed, guest {guest_civ}_U07 dx={delta.x:.1f} dy={delta.y:.1f} error={error:.2f} " + message)
-                return True
+                ue.log(f"GARDEN dash guest {guest_civ}_U07 dx={delta.x:.1f} dy={delta.y:.1f} error={error:.2f} " + message)
+                if sword_dash:
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 0.5)
+                    target(host, "Spawn")
+                elif night_dash:
+                    hp = samples()
+                    ue.log(f"GARDEN dash collision host/guest {hp}")
+                    for first, second in hp:
+                        # Separate fixed contact damage from ordinary 24-point attacks.
+                        assert 45 <= 3000 - first <= 93 and (3000 - first - 45) % 24 == 0, hp
+                        assert 3001 - second in (0, 24, 48), hp
+                    assert hp[0] == hp[1], hp
+                    ue.log(f"GARDEN PIE passed, guest NGT_U07 first contact only {hp}")
+                    return True
+                else:
+                    ue.log("GARDEN PIE passed, guest ARC_U07 dash")
+                    return True
+            elif sword_dash and phase in (18, 19):
+                hp = samples()
+                expected = 2942 if phase == 18 else 2913
+                if any(value == -1 or value > expected for value, in hp):
+                    return False
+                ue.log(f"GARDEN dash sword phase={phase} host/guest {hp}")
+                assert hp == [(expected,), (expected,)], hp
+                message = guest.get_selection_message()
+                assert "御剑冲锋" in message and "双倍首击就绪" not in message, message
+                if phase == 19:
+                    ue.log("GARDEN PIE passed, guest TAI_U07 sword damage 58 then 29")
+                    return True
         elif phase == 13:
             gun = next((u for u in units if u.actor_has_tag("FED_U08_Mesh")), None)
             if not gun:

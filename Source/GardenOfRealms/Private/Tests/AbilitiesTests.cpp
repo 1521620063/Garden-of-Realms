@@ -90,6 +90,60 @@ void FeatherFixture(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs FeatherProbe(TEXT("Realm.TestFeather"), TEXT("Spawn or inspect a hostile interceptor in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FeatherFixture));
 
+TAutoConsoleVariable<int32> DashTargetHP(TEXT("Realm.TestDashTargetHP"), -1, TEXT("Last PIE dash target sample"));
+
+void DashTargetFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Spawn") && World->GetNetMode() == NM_ListenServer)
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			const bool bNight = It->GetDefinitionId() == TEXT("NGT_U07");
+			if (It->GetOwnerSeat() != 1 || (!bNight && It->GetDefinitionId() != TEXT("TAI_U07")))
+			{
+				continue;
+			}
+			auto Spawn = [&](const FVector& Offset, int32 Health)
+			{
+				if (auto* Target = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + Offset, FRotator::ZeroRotator))
+				{
+					Target->Initialize(0, TEXT("FED_U01"));
+					Target->SetMaxHealth(Health);
+				}
+			};
+			// Spawn in reverse path order. Unique capacities identify the targets in both seat views.
+			if (bNight)
+			{
+				Spawn(FVector(300, -80, 0), 3001);
+			}
+			Spawn(bNight ? FVector(150, 80, 0) : FVector(400, 0, 0), 3000);
+			return;
+		}
+	}
+	DashTargetHP.AsVariable()->Set(-1, ECVF_SetByCode);
+	const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Player || (Args[0] != TEXT("First") && Args[0] != TEXT("Second")))
+	{
+		return;
+	}
+	const int32 Capacity = Args[0] == TEXT("First") ? 3000 : 3001;
+	for (const auto& Row : Player->BattleView().Entities)
+	{
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U01") && !Row.bRemembered && Row.MaxHealth == Capacity)
+		{
+			DashTargetHP.AsVariable()->Set(Row.Health, ECVF_SetByCode);
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs DashTargetProbe(TEXT("Realm.TestDashTarget"), TEXT("Spawn or sample charge targets in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&DashTargetFixture));
+
 void VolleyFixture(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
