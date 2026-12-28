@@ -283,20 +283,44 @@ def check():
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             worker = next(u for u in units if u.get_name() == soldier_name)
             select(worker.get_actor_location())
-        elif phase == 12:
+            fleet = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                     if u.actor_has_tag("FED_U01_Mesh")]
+            assert len(fleet) == 2, len(fleet)
+            origin = fleet[0].get_actor_location()
+            idle_pixel = ue.GameplayStatics.project_world_to_screen(host, fleet[1].get_actor_location(), False)
+            pixel = ue.GameplayStatics.project_world_to_screen(host, origin, False)
+            host.select_screen(pixel, pixel, False, False)
+            card = ability_bar(host)
+            assert "自动卸载" in card and "上限 100 庭晶" in card and "本趟 0 庭晶（空载）" in card, card
+            deposits = ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmDeposit)
+            mine = min(deposits, key=lambda m: ue.MathLibrary.vector_distance(m.get_actor_location(), origin))
+            host.command_at(ue.GameplayStatics.project_world_to_screen(host, mine.get_actor_location(), False), False, False)
+            original = {"idle": idle_pixel, "unloaded": False, "checked_host": False}
+        elif phase in (12, 13):
             card = ability_bar(guest)
             assert "上限 130 庭晶" in card and "满载减伤 20%" in card, card
-            if "本趟 130 庭晶（满载）" not in card:
-                return False
-            ue.log("GARDEN loaded " + card)
-            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Load", guest)
-        elif phase == 13:
-            card = ability_bar(guest)
-            if "本趟 0 庭晶（空载）" not in card:
-                return False
-            assert "上限 130 庭晶" in card, card
-            ue.log("GARDEN PIE passed, guest unloaded " + card)
-            return True
+            local = ability_bar(host)
+            assert "自动卸载" in local and "上限 100 庭晶" in local and "满载减伤" not in local, local
+            if not original["checked_host"] and "本趟 100 庭晶（满载）" in local:
+                ue.log("GARDEN host loaded " + local)
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestAbilityScreenshot Load", host)
+                idle = original["idle"]
+                host.select_screen(idle, idle, False, False)
+                assert "本趟 0 庭晶（空载）" in ability_bar(host), ability_bar(host)
+                ue.log("GARDEN host idle " + ability_bar(host))
+                original["checked_host"] = True
+            if phase == 12:
+                if "本趟 130 庭晶（满载）" not in card:
+                    return False
+                ue.log("GARDEN loaded " + card)
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Load", guest)
+            else:
+                if "本趟 0 庭晶（空载）" in card:
+                    original["unloaded"] = True
+                if not original["unloaded"] or not original["checked_host"]:
+                    return False
+                ue.log("GARDEN PIE passed, host full and idle workers, guest loaded and unloaded")
+                return True
     elif weapon_skills_test:
         if phase == 9:
             click("EMR_U05")
