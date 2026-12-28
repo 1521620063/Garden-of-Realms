@@ -1162,10 +1162,16 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
 		return ERealmOrderResult::InvalidDestination;
 	}
-	if (const auto* Dash = FRealmAbilityResolver::DashFor(Unit->GetDefinitionId());
-		Dash && !Dash->InRange(Unit->GetActorLocation(), *Point))
+	const auto* Dash = FRealmAbilityResolver::DashFor(Unit->GetDefinitionId());
+	if (Dash && !Dash->InRange(Unit->GetActorLocation(), *Point))
 	{
 		Rejection = FString::Printf(TEXT("%s　·　请选择 %d 米内的其他落点"), *Skill->NameZh, Dash->RangeCm / 100);
+		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+		return ERealmOrderResult::InvalidDestination;
+	}
+	if (Dash && FRealmPlacement::VisibleUnitAtLanding(*Unit, *Point))
+	{
+		Rejection = FString::Printf(TEXT("%s　·　落点已被占用，请选择空地"), *Skill->NameZh);
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
 		return ERealmOrderResult::InvalidDestination;
 	}

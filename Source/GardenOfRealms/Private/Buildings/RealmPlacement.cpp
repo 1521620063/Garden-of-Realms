@@ -9,6 +9,7 @@
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Network/RealmSeatView.h"
+#include "Units/RealmUnit.h"
 
 namespace
 {
@@ -454,6 +455,24 @@ void FRealmPlacement::ApplyView(const FRealmSeatView& View)
 			Pending.Add(View.Seat, FRealmConstruction{View.Construction, View.BuildCell, View.BuildSteps, View.BuildPaid});
 		}
 	}
+}
+
+bool FRealmPlacement::VisibleUnitAtLanding(const ARealmEntity& Source, FVector Point)
+{
+	const auto* Registry = Source.GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = Source.GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const uint8 Layer = Nav->GetLayer(Source.GetEntityId());
+	// The listen server knows other seats' units. Preview only the rider's current vision.
+	for (uint32 Id : Registry->VisibleIds(Source.GetOwnerSeat()))
+	{
+		const auto* Other = Cast<ARealmUnit>(Registry->Find(Id));
+		if (Other && Other != &Source && Inside(Point, Other->GetActorLocation(), Source.GetPickRadius() + Other->GetPickRadius())
+			&& Nav->GetLayer(Id) == Layer && !Nav->IsAir(Id))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer, const FRealmPath* Dash) const

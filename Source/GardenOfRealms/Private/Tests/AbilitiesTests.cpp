@@ -274,7 +274,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 	{
 		return;
 	}
-	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling");
+	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling") || Args[0] == TEXT("Occupied");
 	if (bDash || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
@@ -2602,6 +2602,17 @@ bool FRealmDashSkills::RunTest(const FString& Parameters)
 		auto* Later = Spawn(1, TEXT("FED_U01"), Base + FVector(370,110,0));
 		auto* First = Spawn(1, TEXT("FED_U01"), Base + FVector(230,-110,0));
 		Fog->Advance();
+		auto Occupied = [&](FVector Point) { return FRealmPlacement::VisibleUnitAtLanding(*Source, Point); };
+		TestFalse(TEXT("The rider does not block itself"), Occupied(Base + FVector(-100,0,0)));
+		TestTrue(TEXT("A visible enemy blocks the landing"), Occupied(First->GetActorLocation()));
+		First->SetVisibleTo(0, false);
+		TestFalse(TEXT("The preview cannot reveal a hidden enemy"), Occupied(First->GetActorLocation()));
+		TestFalse(TEXT("Authority still rejects the hidden overlap"), CastAt(First->GetActorLocation()));
+		First->SetVisibleTo(0, true);
+		const FVector Edge = Later->GetActorLocation() + FVector(Source->GetPickRadius() + Later->GetPickRadius(),0,0);
+		TestTrue(TEXT("Touching unit radii count as occupied"), Occupied(Edge));
+		TestFalse(TEXT("One centimetre clear"), Occupied(Edge + FVector(1,0,0)));
+		TestFalse(TEXT("Crossing targets does not block the endpoint"), Occupied(End));
 		TestFalse(TEXT("No landing on a unit"), CastAt(First->GetActorLocation()));
 		TestTrue(*FString::Printf(TEXT("%s dash"), Code), CastAt(End));
 		TestEqual(TEXT("Only the swordsman arms a strike"), Source->SwordArmed(), bSword);

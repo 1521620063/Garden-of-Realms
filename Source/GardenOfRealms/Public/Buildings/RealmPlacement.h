@@ -41,6 +41,7 @@ struct GARDENOFREALMS_API FRealmPlacement
 	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;
 	void LoseSeat(uint8 Seat) { Pending.Remove(Seat); }
 	void EndMatch() { Pending.Reset(); Repairs.Reset(); bClosed = true; }
+	static bool VisibleUnitAtLanding(const class ARealmEntity& Source, FVector Point);
 	bool CanLand(uint32 Id, FVector Point, uint8 Layer, const struct FRealmPath* Dash = nullptr) const;
 	void BlockSurface(FIntPoint Cell) { Blocked.Add(Cell); }
 	const URealmCatalogAsset* GetData() const;

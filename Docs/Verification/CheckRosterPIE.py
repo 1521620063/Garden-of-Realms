@@ -662,8 +662,26 @@ def check():
             elif phase == 14:
                 capture("Ready")
                 preview(original + ue.Vector((reach + 2) * 100, 0, 0))
-            elif phase == 15:
+                if night_dash:
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 0.5)
+                    target(host, "Spawn")
+            elif phase == 15 and night_dash:
+                if -1 in samples()[1]:
+                    return False
                 capture("Far")
+                preview(original + ue.Vector(450, 0, 0))
+            elif phase == 15 or phase == 16 and night_dash:
+                if night_dash:
+                    capture("Occupied")
+                    blocked = screen(original + ue.Vector(450, 0, 0))
+                    assert not guest.cast_element_at(blocked), "Occupied dash sent to server"
+                    feedback = guest.get_selection_message()
+                    ue.log("GARDEN dash occupied " + feedback)
+                    assert skill in feedback and "落点已被占用" in feedback, feedback
+                    assert "落点已被占用" not in host.get_selection_message()
+                    assert "冷却剩余" not in ability_bar(guest)
+                else:
+                    capture("Far")
                 ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestDashAim", guest)
                 # Outside the bay, then on the shore beyond the selected rider's dash limit.
                 assert not guest.cast_element_at(ue.Vector2D(-100000, -100000))
@@ -686,10 +704,9 @@ def check():
                 aim = dash_goal - original
                 ue.log(f"GARDEN dash aim dx={aim.x:.1f} dy={aim.y:.1f}")
                 assert abs(aim.x - distance) < 50 and abs(aim.y) < 50, aim
-                if night_dash:
-                    target(host, "Spawn")
                 assert guest.cast_element_at(pixel)
-            elif phase == 16:
+                assert "落点已被占用" not in guest.get_selection_message()
+            elif phase == (17 if night_dash else 16):
                 message = guest.get_selection_message()
                 if "冷却" not in message:
                     return False
@@ -699,7 +716,7 @@ def check():
                 elif guest_civ == "NGT":
                     assert "首个敌军受到 45 伤害" in message, message
                 preview(original)
-            elif phase == 17:
+            elif phase == (18 if night_dash else 17):
                 capture("Cooling")
                 ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestDashAim", guest)
                 message = guest.get_selection_message()

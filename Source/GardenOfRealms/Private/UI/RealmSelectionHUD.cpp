@@ -730,7 +730,8 @@ void ARealmSelectionHUD::DrawHUD()
 				const int32 Stunned = Row ? Row->StunSteps : Unit->StunSteps();
 				const bool bInRange = Goal && Dash->InRange(Origin, *Goal);
 				const bool bWaiting = Remaining || Bound || Stunned;
-				const FLinearColor Color = !bInRange ? FLinearColor(1.f,.17f,.12f)
+				const bool bOccupied = bInRange && FRealmPlacement::VisibleUnitAtLanding(*Unit, *Goal);
+				const FLinearColor Color = (!bInRange || bOccupied) ? FLinearColor(1.f,.17f,.12f)
 					: bWaiting ? FLinearColor(1.f,.67f,.16f) : Mint;
 				FString Hint;
 				if (!Goal)
@@ -741,6 +742,10 @@ void ARealmSelectionHUD::DrawHUD()
 				{
 					Hint = FVector::DistSquared2D(Origin, *Goal) < 1. ? TEXT("请选择其他落点")
 						: FString::Printf(TEXT("超出 %d 米"), Dash->RangeCm / 100);
+				}
+				else if (bOccupied)
+				{
+					Hint = TEXT("落点已被占用");
 				}
 				else if (bWaiting)
 				{
