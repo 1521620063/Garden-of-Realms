@@ -1,8 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Buildings/RealmPlacement.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Commands/RealmPlayerController.h"
 #include "Network/RealmSeatView.h"
+#include "Core/RealmBlockout.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -27,6 +29,17 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 	{
 		return;
 	}
+	// Direct test spawns bypass the production callback that dresses the host vehicle.
+	auto SpawnHarvester = [World](uint8 Owner, FVector Location)
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const FName Type = Owner ? TEXT("EMR_U01") : TEXT("FED_U01");
+		auto* Vehicle = World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
+		Vehicle->Initialize(Owner, Type);
+		Vehicle->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Vehicle, Data);
+		return Vehicle;
+	};
 	if (Args[0] == TEXT("Start") && World->GetNetMode() == NM_ListenServer)
 	{
 		auto* Router = World->GetSubsystem<URealmOrderRouter>();
@@ -36,9 +49,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 			for (int32 I = 0; I < 6; ++I)
 			{
 				const FVector Start(-920. + Direction * 170., -Direction * (3200. + I * 400.), 0.);
-				auto* Car = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
-				Car->Initialize(Owner, Owner ? TEXT("EMR_U01") : TEXT("FED_U01"));
-				Car->SetMaxHealth(340);
+				auto* Car = SpawnHarvester(Owner, Start);
 				FRealmOrder Order;
 				Order.Kind = ERealmOrderKind::Move;
 				Order.Sequence = Router->LastConsumed(Owner) + 1;
@@ -64,9 +75,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 			for (int32 I = 0; I < 2; ++I)
 			{
 				const FVector Location(-920. + Side * 210., Side * (3150. + I * 360.), 0.);
-				auto* Parked = World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
-				Parked->Initialize(Side < 0 ? 0 : 1, Side < 0 ? TEXT("FED_U01") : TEXT("EMR_U01"));
-				Parked->SetMaxHealth(340);
+				SpawnHarvester(Side < 0 ? 0 : 1, Location);
 			}
 		}
 		ConvoySample.AsVariable()->Set(4, ECVF_SetByCode);
