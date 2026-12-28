@@ -143,6 +143,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		.Text_Lambda([this]()
 		{
 			return FText::FromString(Battlefield == TEXT("BAY") ? TEXT("守住核心，利用九拱桥和潮汐旧路进攻。")
+				: Battlefield == TEXT("VAL") ? TEXT("从两座石桥过河，界潮时可抄近路穿过浅河渡口。")
 				: TEXT("测试地图　·　地形通行限制和界潮路线尚未开放"));
 		})
 	];

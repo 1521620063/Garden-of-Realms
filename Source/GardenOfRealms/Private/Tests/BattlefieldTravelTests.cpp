@@ -135,6 +135,24 @@ bool FCheckBattlefield::Update()
 	{
 		Test->TestEqual(TEXT("Rich deposit"), Deposits.FindRef(Mine), 18000);
 	}
+	if (Map == TEXT("VAL") && !Harvest->GetWorkers(0).IsEmpty())
+	{
+		const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		const uint32 Worker = Harvest->GetWorkers(0)[0];
+		auto* Unit = Registry->Find(Worker);
+		const FVector Home = Unit->GetActorLocation();
+		Unit->SetActorLocation(FVector(0, -5200, 0));
+		const auto Crossing = Nav->Plan(Worker, FVector(0, 5200, 0), 0);
+		Test->TestTrue(TEXT("Valley must cross by stone bridge before tide"),
+			Crossing.Points.ContainsByPredicate([](const FRealmPathPoint& Point)
+			{
+				return FMath::Abs(FMath::Abs(Point.Location.X) - 16500.) < 950.;
+			}));
+		Test->TestTrue(TEXT("Deep water cannot be a destination"),
+			Nav->Plan(Worker, FVector(8500, 1900, 0), 0).Points.IsEmpty());
+		Test->TestTrue(TEXT("River island remains reachable"), !Nav->Plan(Worker, FVector::ZeroVector, 0).Points.IsEmpty());
+		Unit->SetActorLocation(Home);
+	}
 	Test->AddInfo(FString::Printf(TEXT("Battlefield %s cores=%d deposits=%d"), *Id, State->AliveCount(), Deposits.Num()));
 	return true;
 }

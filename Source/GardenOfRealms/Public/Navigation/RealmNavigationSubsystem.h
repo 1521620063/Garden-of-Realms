@@ -37,6 +37,10 @@ class GARDENOFREALMS_API URealmNavigationSubsystem : public UTickableWorldSubsys
 public:
 	void Configure(const URealmCatalogAsset* Data, bool bUseBridge);
 	void ConfigureBay(int32 SeatCount);
+	void ConfigureValley() { bValley = true; }
+	bool IsValley() const { return bValley; }
+	bool FordOpen() const { return bFordOpen; }
+	int64 SimulationStep() const { return CurrentStep; }
 	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
 	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
 	bool IsAir(uint32 Id) const;
@@ -71,6 +75,10 @@ private:
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	bool bBridge = false;
 	bool bBay = false;
+	bool bValley = false;
+	bool bFordOpen = false;
+	TMap<uint32, int8> FordDirections;
+	void AdvanceFord();
 	FRealmRoadGraph Graph;
 	TMap<uint32, uint8> Corridors;
 	TMap<uint32, int8> OldRoadDirections;

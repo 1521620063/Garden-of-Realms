@@ -488,6 +488,10 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 			FRealmBlockout::ShortRing(GetWorld());
 		}
 	}
+	else if (Config.MapId == TEXT("VAL"))
+	{
+		Nav->ConfigureValley();
+	}
 	auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
 	for (const FRealmSeat& Seat : Config.Seats)
 	{

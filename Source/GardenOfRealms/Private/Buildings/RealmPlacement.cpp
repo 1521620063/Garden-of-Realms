@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmValley.h"
 #include "Network/RealmSeatView.h"
 #include "Units/RealmUnit.h"
 
@@ -113,6 +114,19 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 			for (int32 Y = -16; Y <= 16; ++Y)
 			{
 				ProtectRoad({X, Y});
+			}
+		}
+	}
+	if (MapId == TEXT("VAL"))
+	{
+		for (int32 X = -121; X <= 105; ++X)
+		{
+			for (int32 Y = -27; Y <= 27; ++Y)
+			{
+				if (RealmValley::Protected(Center({X, Y})))
+				{
+					ProtectRoad({X, Y});
+				}
 			}
 		}
 	}

@@ -11,6 +11,7 @@
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmFormation.h"
 #include "Navigation/RealmTideSubsystem.h"
+#include "Navigation/RealmValley.h"
 
 namespace
 {
@@ -39,6 +40,9 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 	Catalog = Data;
 	bBridge = bUseBridge;
 	bBay = false;
+	bValley = false;
+	bFordOpen = false;
+	FordDirections.Reset();
 	Corridors.Reset();
 	OldRoadDirections.Reset();
 	bFrozen = false;
@@ -51,6 +55,7 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 {
 	bBay = true;
+	bValley = false;
 	bBridge = false;
 	Graph = FRealmRoadGraph();
 	Graph.ConfigureLayout(SeatCount);
@@ -123,6 +128,10 @@ FRealmPath URealmNavigationSubsystem::Plan(uint32 UnitId, FVector Goal, uint8 Ro
 		Path.Points.Add({Goal, 0});
 		return Path;
 	}
+	if (bValley)
+	{
+		return RoadLayer == 0 ? RealmValley::Route(Start, Goal, bFordOpen) : FRealmPath{};
+	}
 	if (bBay)
 	{
 		const bool bHeavy = Unit->Movement == TEXT("大型地面");
@@ -193,6 +202,7 @@ bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer, doub
 	}
 	const auto Path = Plan(Id, Goal, Layer);
 	if (Path.bUsedAlternate || Path.Points.IsEmpty() || !Path.Points.Last().Location.Equals(Goal, .01)
+		|| (bValley && FordDirections.Contains(Id))
 		|| (bBay && !Graph.IsOldRoadOpen() && Corridors.FindRef(Id) == 1))
 	{
 		return false;
@@ -415,6 +425,49 @@ void URealmNavigationSubsystem::AdvanceTide()
 	}
 }
 
+void URealmNavigationSubsystem::AdvanceFord()
+{
+	const auto* Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>();
+	const bool bOpen = Tide->Evaluate(CurrentStep + 1).AllowsEntry(ERealmTidePassage::ValleyFord);
+	if (bOpen != bFordOpen)
+	{
+		bFordOpen = bOpen;
+		// The active orders survive. Replan from the actual positions before this step moves anyone.
+		for (auto It = Marches.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().Path.bAir && !It.Value().bEvacuating && !FordDirections.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (auto It = FordDirections.CreateIterator(); It; ++It)
+	{
+		const auto* Unit = Registry->Find(It.Key());
+		if (!Unit)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		if (!bOpen)
+		{
+			auto& March = Marches.FindOrAdd(It.Key());
+			if (!March.bEvacuating)
+			{
+				// Finish only the occupied strip. The central island is safe ground.
+				const auto From = Unit->GetActorLocation();
+				const double ExitY = From.Y * It.Value() < 0. ? -1350. : RealmValley::Bank + ShoreMargin;
+				March = {};
+				March.Direction = It.Value();
+				March.Speed = UnitSpec(It.Key())->SpeedCmPerSec;
+				March.bEvacuating = true;
+				March.Path.Points.Add({FVector(From.X, It.Value() * ExitY, 0.), 0});
+			}
+		}
+	}
+}
+
 void URealmNavigationSubsystem::Step()
 {
 	if (!Catalog || bFrozen || GetWorld()->GetNetMode() == NM_Client)
@@ -426,6 +479,10 @@ void URealmNavigationSubsystem::Step()
 	if (bBay)
 	{
 		AdvanceTide();
+	}
+	else if (bValley)
+	{
+		AdvanceFord();
 	}
 	TArray<uint32> Moving;
 	for (auto It = Marches.CreateIterator(); It; ++It)
@@ -521,7 +578,7 @@ void URealmNavigationSubsystem::Step()
 		auto& March = Marches.FindChecked(Id);
 		auto* Entity = Registry->Find(Id);
 		const FVector From = Entity->GetActorLocation();
-		if (March.bEvacuating && March.Direction * From.Y >= Bank)
+		if (bBay && March.bEvacuating && March.Direction * From.Y >= Bank)
 		{
 			const int32 Side = March.Direction > 0;
 			if (!bCollectedShore[Side])
@@ -542,7 +599,7 @@ void URealmNavigationSubsystem::Step()
 		const auto* Civ = Router->Civilization.Get();
 		const double Rate = Civ ? Civ->MovementRate(*Entity) : 1.;
 		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * Rate * StepSeconds);
-		if (March.Direction != 0 && (March.bEvacuating || March.Next < March.Path.Points.Num() - 1))
+		if (!bValley && March.Direction != 0 && (March.bEvacuating || March.Next < March.Path.Points.Num() - 1))
 		{
 			// Independent crossings at the same Y do not share a traffic queue.
 			const int32 Crossing = bBay && !March.bEvacuating ? FMath::RoundToInt(Target.Location.X / 5000.) : 0;
@@ -582,6 +639,20 @@ void URealmNavigationSubsystem::Step()
 				OldRoadDirections.Remove(Id);
 				Corridors.Remove(Id);
 				Layers.Remove(Id);
+			}
+		}
+		if (bValley && !March.Path.bAir)
+		{
+			if (RealmValley::InFord(Next))
+			{
+				if (!FMath::IsNearlyZero(Delta.Y))
+				{
+					FordDirections.Add(Id, Delta.Y > 0. ? 1 : -1);
+				}
+			}
+			else
+			{
+				FordDirections.Remove(Id);
 			}
 		}
 		Entity->SetActorLocation(Next);
