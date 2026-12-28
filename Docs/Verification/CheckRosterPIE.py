@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+mobile_test = "-RealmMobilePIE" in ue.SystemLibrary.get_command_line()
 scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
 ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
@@ -21,6 +22,8 @@ root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "EMR" if wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test else "ARC"
+if mobile_test:
+    guest_civ = "TAI"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = None
@@ -39,12 +42,12 @@ def check():
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
             host.choose(0, 'NGT' if weapons_test else 'FED')
-            ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'TAI']
+            ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if mobile_test else 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
         elif phase == 1:
-            assert str(guest.choice(4)) == 'TAI'
+            assert str(guest.choice(4)) == ('NGT' if mobile_test else 'TAI')
             guest.choose(1, guest_civ)
         elif phase == 2:
             assert str(host.choice(1)) == guest_civ
@@ -148,6 +151,54 @@ def check():
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif mobile_test:
+        if phase == 9:
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
+                return False
+            click("TAI_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 515:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("TAI_U06")
+        elif phase == 13:
+            fighter = next((u for u in units if u.actor_has_tag("TAI_U06_Mesh")), None)
+            if not fighter:
+                return False
+            select(fighter.get_actor_location())
+            message = guest.get_selection_message()
+            assert "金丹护体" in message and "180 点护盾" in message and "持续 6 秒" in message, message
+            assert "修为" in message and "闭关" in message and "突破" in message, message
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            guest.command_at(screen(fighter.get_actor_location()), False, False)
+        elif phase == 14:
+            message = guest.get_selection_message()
+            assert "护盾 180/180" in message and "剩余" in message, message
+            assert "修为" in message and "闭关" in message, message
+            ue.log("GARDEN mobile " + message.replace("\n", " / "))
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 15:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 6.2:
+                return False
+            message = guest.get_selection_message()
+            assert "冷却" in message and "180/180" not in message, message
+            ue.log("GARDEN mobile " + message)
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        elif phase == 16:
+            if "右键自身" not in guest.get_selection_message():
+                return False
+            fighter = next(u for u in units if u.actor_has_tag("TAI_U06_Mesh"))
+            guest.command_at(screen(fighter.get_actor_location()), False, False)
+        elif phase == 17:
+            message = guest.get_selection_message()
+            assert "护盾 180/180" in message and "剩余" in message, message
+            ue.log("GARDEN PIE passed, guest " + message)
+            return True
     elif ultimate_test:
         if phase == 9:
             click("ARC_T10")

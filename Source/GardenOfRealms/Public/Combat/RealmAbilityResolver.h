@@ -33,6 +33,16 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 		int32 Radius;
 		int32 Duration;
 	};
+	struct FMobileSkill
+	{
+		FName Skill;
+		uint8 Duration;
+		int32 Shield;
+		int32 SpeedBonus;
+		int32 Reduction;
+	};
+	static const FMobileSkill* MobileFor(FName Unit);
+	static FName SelfSkillFor(FName Unit);
 	static const FRecon* ReconFor(FName Unit);
 	ERealmOrderResult TryActivate(FName AbilityId, const FRealmOrder& Order);
 	int32 ReconSteps(uint32 Id) const;

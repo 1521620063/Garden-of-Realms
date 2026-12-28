@@ -86,8 +86,30 @@ void ARealmUnit::StartBeastSkill(int32 Cooldown, bool bRush)
 	}
 }
 
+void ARealmUnit::StartMobileSkill(uint8 Duration, int32 Cooldown, int32 ShieldPoints)
+{
+	MobileRemaining = Duration;
+	MobileReadyIn = Cooldown;
+	if (ShieldPoints)
+	{
+		Shield = ShieldCapacity = ShieldPoints;
+	}
+}
+
 void ARealmUnit::FinishEffectStep()
 {
+	if (MobileReadyIn)
+	{
+		--MobileReadyIn;
+	}
+	if (MobileRemaining)
+	{
+		--MobileRemaining;
+		if (ShieldCapacity && (!Shield || !MobileRemaining))
+		{
+			Shield = ShieldCapacity = MobileRemaining = 0;
+		}
+	}
 	if (StunRemaining)
 	{
 		--StunRemaining;
@@ -140,7 +162,7 @@ void ARealmUnit::SetWorkshopShield(bool bEnabled)
 
 void ARealmUnit::RecordCombat()
 {
-	if (HasAuthority() && ShieldCapacity > 0 && !BlackGuardSteps && GetDefinitionId() != TEXT("EMR_U09"))
+	if (HasAuthority() && ShieldCapacity > 0 && !BlackGuardSteps && !MobileRemaining && GetDefinitionId() != TEXT("EMR_U09"))
 	{
 		BarrierRecovery = 200;
 	}

@@ -10,6 +10,30 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Units/RealmUnit.h"
 
+const FRealmAbilityResolver::FMobileSkill* FRealmAbilityResolver::MobileFor(FName Unit)
+{
+	static const TMap<FName, FMobileSkill> Skills = {
+		{TEXT("FED_U07"), {TEXT("FED_A07"), 100, 0, 35, 0}},
+		{TEXT("FED_U10"), {TEXT("FED_A10"), 120, 0, 30, 0}},
+		{TEXT("NGT_U10"), {TEXT("NGT_A10"), 100, 0, 35, 0}},
+		{TEXT("FED_U14"), {TEXT("FED_A14"), 160, 350, 0, 0}},
+		{TEXT("TAI_U06"), {TEXT("TAI_A06"), 120, 180, 0, 0}},
+		{TEXT("EMR_U10"), {TEXT("EMR_A10"), 80, 100, 0, 0}},
+		{TEXT("TAI_U10"), {TEXT("TAI_A10"), 80, 0, 0, 30}}
+	};
+	return Skills.Find(Unit);
+}
+
+FName FRealmAbilityResolver::SelfSkillFor(FName Unit)
+{
+	if (const auto* Mobile = MobileFor(Unit))
+	{
+		return Mobile->Skill;
+	}
+	const auto* Scout = ReconFor(Unit);
+	return Scout ? Scout->Skill : NAME_None;
+}
+
 const FRealmAbilityResolver::FRecon* FRealmAbilityResolver::ReconFor(FName Unit)
 {
 	// A zero radius denotes personal concealment. Durations use the 20 Hz clock.
@@ -62,12 +86,13 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 	}
 	auto* World = Production->GetWorld();
 	const uint32 Id = Order.UnitIds[0];
-	const auto* Unit = Cast<ARealmUnit>(World->GetSubsystem<URealmEntityRegistry>()->Find(Id));
+	auto* Unit = Cast<ARealmUnit>(World->GetSubsystem<URealmEntityRegistry>()->Find(Id));
 	const auto* Spec = Unit ? ReconFor(Unit->GetDefinitionId()) : nullptr;
+	const auto* Mobile = Unit ? MobileFor(Unit->GetDefinitionId()) : nullptr;
 	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(AbilityId) : nullptr;
-	if (!Spec || !Skill || Skill->OwnerId != Unit->GetDefinitionId() || Spec->Skill != AbilityId
-		|| Unit->StunSteps() || ReconCooldown(Id) || !Unit->IsVisibleTo(Unit->GetOwnerSeat()))
+	if (!Unit || !Skill || Skill->OwnerId != Unit->GetDefinitionId() || SelfSkillFor(Unit->GetDefinitionId()) != AbilityId
+		|| Unit->StunSteps() || Unit->MobileCooldown() || ReconCooldown(Id) || !Unit->IsVisibleTo(Unit->GetOwnerSeat()))
 	{
 		return R::InvalidSource;
 	}
@@ -76,7 +101,17 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 	{
 		return R::InvalidTarget;
 	}
-	Recon.Add(Id, FReconState{Clock + Spec->Duration, Clock + FMath::RoundToInt(Skill->CooldownS * 20.f), Spec->Radius});
+	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+	if (Mobile)
+	{
+		Unit->StartMobileSkill(Mobile->Duration, Cooldown, Mobile->Shield);
+		return R::Accepted;
+	}
+	if (!Spec)
+	{
+		return R::InvalidSource;
+	}
+	Recon.Add(Id, FReconState{Clock + Spec->Duration, Clock + Cooldown, Spec->Radius});
 	// Recompute current contacts before the next targeting decision, without advancing time.
 	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 	return R::Accepted;

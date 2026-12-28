@@ -395,7 +395,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				Unit->AdvanceDefenses();
 				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps()
-					|| Unit->BeastCooldown() || Unit->StunSteps())
+					|| Unit->BeastCooldown() || Unit->StunSteps() || Unit->MobileCooldown())
 				{
 					EffectTimers.Add(Unit);
 				}
@@ -492,6 +492,13 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (Unit && Unit->RuneSteps())
 			{
 				Hit.Reduction = .2;
+			}
+			if (Unit && Unit->MobileSteps())
+			{
+				if (const auto* Mobile = FRealmAbilityResolver::MobileFor(Unit->GetDefinitionId()))
+				{
+					Hit.Bonus *= 1. - Mobile->Reduction * .01;
+				}
 			}
 			if (Unit && Unit->ArmorBreakSteps())
 			{

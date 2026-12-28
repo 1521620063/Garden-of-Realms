@@ -36,6 +36,9 @@ public:
 	void SpendRush() { bRushArmed = false; }
 	int32 BeastCooldown() const { return BeastRemaining; }
 	void StartBeastSkill(int32 Cooldown, bool bRush);
+	void StartMobileSkill(uint8 Duration, int32 Cooldown, int32 ShieldPoints);
+	uint8 MobileSteps() const { return MobileRemaining; }
+	int32 MobileCooldown() const { return MobileReadyIn; }
 	void FinishEffectStep();
 	void AdvanceDefenses();
 	void RecordCombat();
@@ -57,6 +60,8 @@ private:
 	uint8 RushRemaining = 0;
 	bool bRushArmed = false;
 	int32 BeastRemaining = 0;
+	uint8 MobileRemaining = 0;
+	int32 MobileReadyIn = 0;
 	int32 BarrierRecovery = 0;
 	int32 BlackGuardSteps = 0;
 	int32 BlackGuardCooldown = 0;

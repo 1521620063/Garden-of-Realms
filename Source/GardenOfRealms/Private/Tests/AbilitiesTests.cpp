@@ -341,4 +341,120 @@ bool FRealmCloakTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMobileDefenses, "GardenOfRealms.Abilities.MobileDefenses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmMobileDefenses::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	struct FCase
+	{
+		const TCHAR* Code;
+		const TCHAR* Number;
+		int32 Duration;
+		int32 Cooldown;
+		double Rate;
+		int32 Shield;
+	};
+	const FCase Cases[] = {
+		{TEXT("FED"), TEXT("07"), 100, 400, 1.35, 0},
+		{TEXT("FED"), TEXT("10"), 120, 440, 1.3, 0},
+		{TEXT("NGT"), TEXT("10"), 100, 440, 1.35, 0},
+		{TEXT("FED"), TEXT("14"), 160, 800, 1., 350},
+		{TEXT("TAI"), TEXT("06"), 120, 480, 1., 180},
+		{TEXT("EMR"), TEXT("10"), 80, 360, 1., 100},
+		{TEXT("TAI"), TEXT("10"), 80, 480, 1., 0}
+	};
+	for (const auto& Spec : Cases)
+	{
+		FResearchMatch M(Data, Spec.Code);
+		const FName Type(*(M.Code + TEXT("_U") + Spec.Number));
+		const FName Ability(*(M.Code + TEXT("_A") + Spec.Number));
+		const auto* UnitSpec = Data->GetCatalog().FindUnit(Type);
+		const bool bAir = UnitSpec->Movement == TEXT("空");
+		const FVector Start(0,-8000,bAir ? 1200 : 0);
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+		const uint32 Id = Actor->Initialize(0, Type);
+		Actor->SetMaxHealth(UnitSpec->Health);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+		auto Step = [&](int32 Count)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Nav->Step();
+			}
+		};
+		uint32 Seq = 0;
+		auto Activate = [&](uint32 Target = 0, uint8 Layer = 0)
+		{
+			FRealmOrder Order;
+			Order.Sequence = ++Seq;
+			Order.UnitIds = {Id};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = Ability;
+			Order.TargetEntityId = Target;
+			Order.RoadLayer = Layer;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		FRealmOrder Route;
+		Route.Sequence = ++Seq;
+		Route.UnitIds = {Id};
+		Route.Destination = FVector(13500,-8000,0);
+		TestTrue(TEXT("Queue march"), M.Router->Submit(0, Route) == ERealmOrderResult::Accepted);
+		TestFalse(TEXT("No target allowed"), Activate(Id));
+		TestFalse(TEXT("Cannot spoof layer"), Activate(0, 1));
+		TestTrue(*Ability.ToString(), Activate());
+		TestFalse(TEXT("No stacking"), Activate());
+		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Row = View.Own(Type);
+		TestTrue(TEXT("Full cooldown and shield"), Row && Row->AbilityCooldown == Spec.Cooldown
+			&& Row->Shield == Spec.Shield && Row->MobileSteps == Spec.Duration);
+		TestEqual(TEXT("Active rate"), M.Civ->MovementRate(*Actor), Spec.Rate);
+		const int32 HP = Actor->GetHealth();
+		if (Spec.Shield)
+		{
+			TestTrue(TEXT("Schedule absorbed hit"), M.Combat->ScheduleImpact(1, Id, 40, 1));
+		}
+		if (Ability == TEXT("TAI_A10"))
+		{
+			TestTrue(TEXT("Last reduced hit"), M.Combat->ScheduleImpact(1, Id, 100, Spec.Duration));
+		}
+		Step(1);
+		TestTrue(TEXT("Actual travel during skill"), FMath::IsNearlyEqual(FVector::Dist2D(Start, Actor->GetActorLocation()),
+			UnitSpec->SpeedCmPerSec * Spec.Rate / 20., .05));
+		Step(Spec.Duration - 2);
+		TestEqual(TEXT("Rate before expiration"), M.Civ->MovementRate(*Actor), Spec.Rate);
+		TestEqual(TEXT("Remaining shield"), Actor->GetShield(), FMath::Max(0, Spec.Shield - 40));
+		TestEqual(TEXT("No damage through shield"), Actor->GetHealth(), HP);
+		Step(1);
+		TestEqual(TEXT("Speed restored"), M.Civ->MovementRate(*Actor), 1.);
+		TestEqual(TEXT("Expired shield"), Actor->GetShieldCapacity(), 0);
+		const int32 After = Ability == TEXT("TAI_A10") ? HP - 70 : HP;
+		TestEqual(TEXT("Last step still protected"), Actor->GetHealth(), After);
+		TestTrue(TEXT("Unprotected hit"), M.Combat->ScheduleImpact(1, Id, 100, Spec.Duration + 1));
+		Step(1);
+		TestEqual(TEXT("Normal damage after end"), Actor->GetHealth(), After - 100);
+		Step(Spec.Cooldown - Spec.Duration - 2);
+		TestFalse(TEXT("One step early"), Activate());
+		Step(1);
+		TestTrue(TEXT("Ready again"), Activate());
+		if (Spec.Shield)
+		{
+			const int32 Before = Actor->GetHealth();
+			TestTrue(TEXT("Shield overflow hit"), M.Combat->ScheduleImpact(1, Id, Spec.Shield + 15, M.State->Step() + 1));
+			Step(1);
+			TestEqual(TEXT("Overflow hits health"), Actor->GetHealth(), Before - 15);
+			TestEqual(TEXT("Shield removed immediately"), Actor->GetShieldCapacity(), 0);
+			TestFalse(TEXT("Shield break does not refund"), Activate());
+		}
+	}
+	return true;
+}
+
 #endif
