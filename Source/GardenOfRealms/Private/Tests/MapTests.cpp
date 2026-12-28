@@ -1,15 +1,21 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmGameState.h"
 #include "Core/RealmLayout.h"
 #include "Core/RealmMatchRules.h"
 #include "Core/RealmMatchTravel.h"
 #include "Commands/RealmOrderRouter.h"
+#include "Economy/RealmHarvestComponent.h"
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmRoadGraph.h"
+#include "Navigation/RealmTideSubsystem.h"
 #include "Units/RealmUnit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayRosterTest, "GardenOfRealms.Map.BayRoster",
@@ -270,6 +276,273 @@ bool FRealmBayLayoutTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Near mine distance"), FMath::IsNearlyEqual(FVector::Dist(Layout->Starts[I], Layout->NearMines[I]), 3800., 1.));
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReachableTest, "GardenOfRealms.Map.ReachableAllTides",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmReachableTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	int32 Routes = 0;
+	int32 Reserved = 0;
+	int32 Approaches = 0;
+	int32 Unreachable = 0;
+	int32 Passages = 0;
+	for (int32 Count = 2; Count <= 5; ++Count)
+	{
+		const FString Key = FString::Printf(TEXT("BAY_%d"), Count);
+		const auto* Asset = LoadObject<URealmLayout>(nullptr, *FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Key, *Key));
+		FRealmLayoutData Sites;
+		if (!TestTrue(*Key, Asset && Asset->Resolve(TEXT("BAY"), Count, Sites)))
+		{
+			return false;
+		}
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Nav->Configure(Catalog, false);
+		Nav->ConfigureBay(Count);
+		Nav->Bay()->ConfigureLayout(Sites);
+		auto* Owner = World->SpawnActor<AActor>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(Owner);
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Configure(Catalog, Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			FRealmSeat Seat;
+			Seat.SeatId = I;
+			Seat.ControllerKind = ERealmControllerKind::Human;
+			Seat.CivilizationId = TEXT("FED");
+			TestTrue(TEXT("Open test seat"), Harvest->OpenSeat(Seat, Sites.Starts[I]));
+		}
+		Fog->Refresh(1, {});
+		auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		Rules.Configure(World, Catalog, Harvest, Sites.HalfExtent);
+		Rules.ApplyLayout(TEXT("BAY"), Sites);
+		TestFalse(TEXT("Unknown seat"), Nav->Bay()->CanReach(0, Count, ERealmMobility::Air, {}));
+		TestFalse(TEXT("Unknown movement class"), Nav->Bay()->CanReach(0, 1, static_cast<ERealmMobility>(255), {}));
+		for (const auto& Site : Rules.ExpansionSites())
+		{
+			bool bClear = true;
+			for (int32 X = -1; X <= 1; ++X)
+			{
+				for (int32 Y = -1; Y <= 1; ++Y)
+				{
+					bClear &= !Rules.IsReserved(Site.Key + FIntPoint(X, Y));
+				}
+			}
+			TestTrue(*FString::Printf(TEXT("%s expansion %s retains footprint"), *Key, *Site.Key.ToString()), bClear);
+		}
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const auto& Start = Sites.Starts[I];
+			const auto Home = FRealmPlacement::Snap(Start);
+			const int32 TowardRiver = Start.Y > 0. ? -1 : 1;
+			for (int32 Side : {-1, 1})
+			{
+				const auto Site = Home + FIntPoint(Side > 0 ? 14 : -13, TowardRiver * 6);
+				const auto Result = Rules.Check(I, TEXT("FED_B03"), Site);
+				Approaches += Result == ERealmPlacementResult::ProtectedRoad;
+				if (Result != ERealmPlacementResult::ProtectedRoad)
+				{
+					AddInfo(FString::Printf(TEXT("%s seat=%d side=%d construction=%d"), *Key, I, Side, int32(Result)));
+				}
+			}
+		}
+		for (const TCHAR* Type : {TEXT("FED_U03"), TEXT("FED_U06"), TEXT("FED_U09")})
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>();
+			const uint32 Id = Unit->Initialize(0, Type);
+			const bool bAir = FName(Type) == TEXT("FED_U09");
+			const bool bHeavy = FName(Type) == TEXT("FED_U06");
+			for (int32 Step : {0, 3000, 3600, 7200, 4500})
+			{
+				const auto Tide = World->GetSubsystem<URealmTideSubsystem>()->Evaluate(Step);
+				Nav->Bay()->SetOldRoad(Tide.bOpen);
+				for (int32 I = 0; I < Count; ++I)
+				{
+					const FVector From = Sites.Starts[I] + FVector(1050., 0., bAir ? 1200. : 0.);
+					Unit->SetActorLocation(From);
+					for (int32 J = 0; J < Count; ++J)
+					{
+						if (I == J)
+						{
+							continue;
+						}
+						const FVector Goal = Sites.Starts[J] + FVector(1050., 0., From.Z);
+						const auto Mobility = bAir ? ERealmMobility::Air : bHeavy ? ERealmMobility::Heavy : ERealmMobility::Light;
+						TestTrue(TEXT("Both permanent connections"), Nav->Bay()->CanReach(I, J, Mobility, Tide));
+						if (bHeavy && Step == 0)
+						{
+							for (int32 Side : {-1, 1})
+							{
+								const auto Lane = Nav->Bay()->ProtectedRoute(I, J, Side, Mobility, Tide);
+								const FVector Offset(Side * 1050., 0., 0.);
+								FVector Previous = Sites.Starts[I] + Offset;
+								bool bClear = !Lane.Points.IsEmpty() && Lane.Points.Last().Location.Equals(Sites.Starts[J] + Offset);
+								for (const auto& Target : Lane.Points)
+								{
+									const auto Delta = Target.Location - Previous;
+									const int32 Samples = FMath::CeilToInt(Delta.Size2D() / 25.);
+									for (int32 K = 0; K <= Samples && bClear; ++K)
+									{
+										const auto Point = Previous + Delta * (double(K) / FMath::Max(1, Samples));
+										for (int32 X : {-105, 105})
+										{
+											for (int32 Y : {-105, 105})
+											{
+												if (!Rules.IsReserved(FRealmPlacement::Snap(Point + FVector(X, Y, 0.))))
+												{
+													if (bClear)
+													{
+														AddInfo(FString::Printf(TEXT("Gap %s %d->%d side=%d near %s"), *Key, I, J, Side, *Point.ToString()));
+													}
+													bClear = false;
+												}
+											}
+										}
+									}
+									Previous = Target.Location;
+								}
+								Reserved += bClear;
+							}
+						}
+						const auto Path = Nav->Plan(Id, Goal, 1);
+						bool bValid = Path.bAir == bAir && !Path.Points.IsEmpty() && Path.Points.Last().Location.Equals(Goal, .01);
+						FVector Last = From;
+						bool bLower = false;
+						for (const auto& Point : Path.Points)
+						{
+							if (bAir)
+							{
+								bValid &= Path.Points.Num() == 1 && Point.Layer == 0;
+								continue;
+							}
+							bLower |= Point.Layer == 1;
+							const int32 Steps = FMath::CeilToInt(FVector::Dist(Last, Point.Location) / 25.);
+							for (int32 K = 1; K <= Steps; ++K)
+							{
+								const auto P = FMath::Lerp(Last, Point.Location, double(K) / Steps);
+								const auto Hit = Nav->Bay()->TraceLayer(FRay(P + FVector(0, 0, 2000), FVector::DownVector), Point.Layer);
+								bValid &= Hit.bHit && Hit.Position.Equals(P, .1) && (!bHeavy || Hit.Route != ERealmBayRoute::Hall);
+							}
+							Last = Point.Location;
+						}
+						bValid &= !bLower || (Tide.bOpen && !bHeavy && !bAir);
+						Passages += bLower;
+						++Routes;
+						if (!bValid && ++Unreachable <= 5)
+						{
+							AddInfo(FString::Printf(TEXT("Invalid %s %d->%d %s at %d"), *Key, I, J, Type, Step));
+						}
+					}
+				}
+			}
+		}
+		World->DestroyWorld(false);
+	}
+	AddInfo(FString::Printf(TEXT("Bay routes=%d invalid=%d lower=%d protected=%d"), Routes, Unreachable, Passages, Approaches));
+	TestEqual(TEXT("All three movement classes across five tide states"), Routes, 600);
+	TestTrue(TEXT("Temporary passage exercised"), Passages > 0);
+	TestEqual(TEXT("Unreachable"), Unreachable, 0);
+	TestEqual(TEXT("Reserved routes with 105 cm clearance"), Reserved, 80);
+	TestEqual(TEXT("Two protected approaches per starting core"), Approaches, 28);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayWoodlandTest, "GardenOfRealms.Map.BayWoodlands",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBayWoodlandTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	int32 Verified = 0;
+	for (int32 Count = 2; Count <= 5; ++Count)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
+		const auto* Asset = LoadObject<URealmLayout>(nullptr, *Path);
+		FRealmLayoutData Sites;
+		if (!TestTrue(*Path, Asset && Asset->Resolve(TEXT("BAY"), Count, Sites)))
+		{
+			return false;
+		}
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* Owner = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(Owner);
+		auto* Lines = NewObject<URealmProductionComponent>(Owner);
+		auto* Civ = NewObject<URealmCivilizationComponent>(Owner);
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Nav->Configure(Catalog, false);
+		Nav->ConfigureBay(Count);
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		Router->Start(Count, Sites.HalfExtent);
+		FRealmSeat Seat;
+		Seat.ControllerKind = ERealmControllerKind::Human;
+		Seat.CivilizationId = TEXT("EMR");
+		Harvest->OpenSeat(Seat, Sites.Starts[0]);
+		TArray<uint32> Hunters;
+		TArray<ARealmUnit*> Workers;
+		for (const auto& Forest : Sites.Woodlands)
+		{
+			Civ->AddWoodland(Forest.Center, Forest.Direction);
+			auto* Hunter = World->SpawnActor<ARealmUnit>(Forest.Center, FRotator::ZeroRotator);
+			Hunters.Add(Hunter->Initialize(0, TEXT("EMR_U12")));
+			auto* Worker = World->SpawnActor<ARealmUnit>(Forest.Center - Forest.Direction * 1000., FRotator::ZeroRotator);
+			Worker->Initialize(0, TEXT("EMR_U01"));
+			Workers.Add(Worker);
+		}
+		Lines->Configure(Catalog, Harvest);
+		Civ->Configure(Harvest, Lines);
+		Fog->Configure(Catalog, Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const auto& Forest = Sites.Woodlands[I];
+			FRealmOrder Move;
+			Move.Sequence = I + 1;
+			Move.UnitIds = {Workers[I]->GetEntityId()};
+			Move.Destination = Forest.Center + Forest.Direction * 1000.;
+			TestTrue(TEXT("Move along trail"), Router->Submit(0, Move) == ERealmOrderResult::Accepted);
+			TestFalse(TEXT("Near mine outside woodland"), Civ->InWoodland(Sites.NearMines[I], 0));
+			TestFalse(TEXT("No concealment below bridge"), Civ->InWoodland(Forest.Center, 1));
+		}
+		for (int32 Step = 1; Step <= 60; ++Step)
+		{
+			Nav->Step();
+			if (Step == 20)
+			{
+				for (int32 I = 0; I < Count; ++I)
+				{
+					const auto& Forest = Sites.Woodlands[I];
+					TestTrue(TEXT("Hauler travels 5.75 metres in one second"),
+						Workers[I]->GetActorLocation().Equals(Forest.Center - Forest.Direction * 425., .1));
+				}
+			}
+			if (Step >= 59)
+			{
+				for (auto Id : Hunters)
+				{
+					const auto* Contact = Fog->Contacts(0).Find(Id);
+					const bool bExpected = Contact && Contact->bConcealed == (Step == 60);
+					TestTrue(TEXT("Concealment starts at three seconds"), bExpected);
+					Verified += bExpected && Step == 60;
+				}
+			}
+		}
+		World->DestroyWorld(false);
+	}
+	TestEqual(TEXT("Active woodlands"), Verified, 14);
 	return true;
 }
 

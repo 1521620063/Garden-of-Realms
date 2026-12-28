@@ -28,6 +28,7 @@ struct GARDENOFREALMS_API FRealmPlacement
 	void Configure(UWorld* InWorld, const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, double Boundary);
 	void ApplyLayout(FName MapId, const struct FRealmLayoutData& Sites);
 	void ProtectRoad(FIntPoint Cell);
+	bool IsReserved(FIntPoint Cell) const { return Roads.Contains(Cell) || Exits.Contains(Cell); }
 	void ProtectExit(FIntPoint Cell);
 	void MarkExpansion(FIntPoint Cell, bool bReachable);
 	const TMap<FIntPoint, bool>& ExpansionSites() const { return Expansions; }

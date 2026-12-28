@@ -115,6 +115,30 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 				ProtectRoad({X, Y});
 			}
 		}
+		// Join each flank to its own six-metre-wide lane. Continue the quay to the outermost lane.
+		for (const FVector& Start : Sites.Starts)
+		{
+			const int32 BankSide = Start.Y > 0. ? 1 : -1;
+			const int32 Quay = BankSide * FMath::RoundToInt32(FRealmRoadGraph::Quay / Pitch);
+			for (int32 Side : {-1, 1})
+			{
+				const auto Bend = Snap(FRealmRoadGraph::Flank(Start, Side));
+				for (int32 Y = FMath::Min(Bend.Y, Quay); Y <= FMath::Max(Bend.Y, Quay); ++Y)
+				{
+					for (int32 Offset = -1; Offset <= 1; ++Offset)
+					{
+						ProtectRoad({Bend.X + Offset, Y});
+					}
+				}
+				for (int32 X = FMath::Min(Bend.X, 0) - 1; X <= FMath::Max(Bend.X, 0) + 1; ++X)
+				{
+					for (int32 Offset = -2; Offset <= 2; ++Offset)
+					{
+						ProtectRoad({X, Quay + Offset});
+					}
+				}
+			}
+		}
 		// Both bridgehead plazas connect the causeway, forest road and ridge on each bank.
 		for (int32 Side : {-1, 1})
 		{
@@ -123,7 +147,7 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 				for (int32 Y = 17; Y <= 40; ++Y)
 				{
 					const double Radius = FMath::Sqrt(double(X * X + (Y - 30) * (Y - 30)));
-					const bool bApron = X <= -94 || X >= 59 || (X >= -55 && X <= -50) || FMath::Abs(X) <= 4;
+					const bool bApron = X <= -94 || X >= 59 || (X >= -55 && X <= -50) || (X >= -6 && X <= 4);
 					if ((Y <= 31 && bApron) || FMath::Abs(Y - 30) <= 2 || (Radius >= 5. && Radius <= 10.))
 					{
 						ProtectRoad({X, Y * Side});

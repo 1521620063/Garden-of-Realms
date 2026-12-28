@@ -55,13 +55,21 @@ def check():
     if phase == 5:
         origins = [ue.GameplayStatics.get_player_pawn(p.get_world(), 0).get_actor_location() for p in (host, guest)]
         assert origins[0] != origins[1]
+        ue.log(f"GARDEN origins host={origins[0]} guest={origins[1]}")
         for player, building in ((host, "FED_B03"), (guest, "ARC_B03")):
             player.choose_building(building)
+
+    def retry_offset(origin):
+        # Build inland. At the salt flats the old -Y retry overlaps the quay.
+        return ue.Vector(-1400, 1400 if origin.y > 0 else -1400, 0)
 
     def attempt(offset):
         results = []
         for player, origin in zip((host, guest), origins):
-            pixel = ue.GameplayStatics.project_world_to_screen(player, origin + offset, False)
+            local = retry_offset(origin) if phase == 9 else offset
+            if local is None:
+                local = ue.Vector(-2600 if phase == 7 else 2800, -1200 if origin.y > 0 else 1200, 0)
+            pixel = ue.GameplayStatics.project_world_to_screen(player, origin + local, False)
             results.append(player.confirm_building(pixel))
         return results
 
@@ -74,25 +82,35 @@ def check():
         assert "须保留出口" in host.get_selection_message(), host.get_selection_message()
         assert "等待房主" in guest.get_selection_message(), guest.get_selection_message()
         ue.log(f"GARDEN exit attempt {phase} host={host.get_selection_message()} guest={guest.get_selection_message()}")
-    elif phase == 7:
+    elif phase in (7, 8, 9):
         if "等待房主" in guest.get_selection_message():
             return False
-        assert "须保留出口" in guest.get_selection_message(), guest.get_selection_message()
+        expected = "须保留出口" if phase == 7 else "须保留道路"
+        assert expected in guest.get_selection_message(), guest.get_selection_message()
         ue.log(f"GARDEN guest exit response={guest.get_selection_message()}")
-        assert attempt(ue.Vector(-1400, -1400, 0)) == [True, True]
-        ue.log(f"GARDEN legal retry host={host.get_selection_message()} guest={guest.get_selection_message()}")
-    elif phase == 8:
-        if "开始施工" not in guest.get_selection_message():
+        if phase < 9:
+            assert attempt(None) == [False, True]
+            assert "须保留道路" in host.get_selection_message(), host.get_selection_message()
+            ue.log(f"GARDEN protected turn {phase} host={host.get_selection_message()}")
+            phase += 1
+            last = frames
             return False
+        assert attempt(None) == [True, True]
+        ue.log(f"GARDEN legal retry host={host.get_selection_message()} guest={guest.get_selection_message()}")
+    elif phase == 10:
+        if "等待房主" in guest.get_selection_message():
+            return False
+        assert "开始施工" in guest.get_selection_message(), guest.get_selection_message()
         ue.log(f"GARDEN retry feedback guest={guest.get_selection_message()}")
         ue.GameplayStatics.set_global_time_dilation(host.get_world(), 4.0)
     else:
         for player, origin in zip((host, guest), origins):
             buildings = ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmBuilding)
-            if not any(abs(b.get_actor_location().x - origin.x + 1400) <= 210
-                       and abs(b.get_actor_location().y - origin.y + 1400) <= 110 for b in buildings):
+            target = origin + retry_offset(origin)
+            if not any(abs(b.get_actor_location().x - target.x) <= 210
+                       and abs(b.get_actor_location().y - target.y) <= 110 for b in buildings):
                 return False
-        ue.log("GARDEN PIE passed, both exits rejected and legal retry built on both peers")
+        ue.log("GARDEN PIE passed, both exits and both turns rejected and legal retry built on both peers")
         return True
     phase += 1
     last = frames

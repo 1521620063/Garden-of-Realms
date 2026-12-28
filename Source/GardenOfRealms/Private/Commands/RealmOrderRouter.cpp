@@ -83,6 +83,10 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 				return R::InvalidDestination;
 			}
 			const auto Result = Rules.Begin(SeatId, Order.DefinitionId, FRealmPlacement::Snap(Order.Destination));
+			if (Result == ERealmPlacementResult::ProtectedRoad)
+			{
+				return R::ProtectedRoad;
+			}
 			if (Result == ERealmPlacementResult::ProtectedExit)
 			{
 				return R::ProtectedExit;

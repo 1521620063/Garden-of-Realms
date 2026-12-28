@@ -67,13 +67,13 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　`bool URealmLayout::Resolve(FName MapId, uint8 SeatCount, FRealmLayoutData& OutLayout) const`。
 
-- [ ] 1. 设置测试场景。人数从 2 到 5 依次启用，额外校验 1 和 6。关键断言为 `TestTrue(TEXT("Layouts"), ValidLayouts == 4 && StrayMines == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.BayRoster`，确认用例已注册，在实现前复现风险。较少席位仍能取得未启用区域的富矿，一方起点被堵。
-- [ ] 3. 配置各自出生环、禁建出口、近矿、扩张矿、中央富矿、林道与林地。按布局启停对象，资源、文明和出生位分别存储。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.BayRoster`，确认用例通过并核对以下结果。每个出生点都有两条独立进出方向，初始资源相同，王庭 U01 与 U12 在每套布局都有可用地形。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Configure four balanced Bay layouts`。
+- [x] 1. 设置测试场景。人数从 2 到 5 依次启用，额外校验 1 和 6。关键断言为 `TestTrue(TEXT("Layouts"), ValidLayouts == 4 && StrayMines == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Map.BayRoster`，确认用例已注册，在实现前复现风险。较少席位仍能取得未启用区域的富矿，一方起点被堵。
+- [x] 3. 配置各自出生环、禁建出口、近矿、扩张矿、中央富矿、林道与林地。按布局启停对象，资源、文明和出生位分别存储。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.BayRoster`，确认用例通过并核对以下结果。每个出生点都有两条独立进出方向，初始资源相同，王庭 U01 与 U12 在每套布局都有可用地形。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Configure four balanced Bay layouts`。
 
-[单图整合](../../Verification/P5.md#白鹭湾单图整合)以四套布局为准。双路通行、全线道路保护和林地效果仍待完整验收。
+[单图整合](../../Verification/P5.md#白鹭湾单图整合)以四套布局为准。[四套布局与永久道路](../../Verification/P5.md#四套布局与永久道路)已核对 14 个起点的双路、资源、出口与王庭林地效果。
 
 ### M03　界潮预警与关门疏散
 
@@ -85,13 +85,13 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　`FRealmTideState URealmTideSubsystem::Evaluate(int64 Step) const`、`bool CanEnter(uint32 UnitId, uint32 EdgeId) const`。
 
-- [ ] 1. 设置测试场景。149、150、179、180、224、225 和 360 秒，路内外各一支队伍。关键断言为 `TestTrue(TEXT("Close"), !bNewEntry && bMayExit && bRerouted)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例已注册，在实现前复现风险。关门瞬间排队部队进入禁道，已进入者无法离开。
-- [ ] 3. 按 20 Hz 推导潮态，预警 30 秒，开路 45 秒，周期 180 秒。只禁新进入，内侧继续至出口，外侧重算路径。每轮复测桥下旧路，山脊与石堤永久通行。
+- [x] 1. 设置测试场景。149、150、179、180、224、225 和 360 秒，路内外各一支队伍。关键断言为 `TestTrue(TEXT("Close"), !bNewEntry && bMayExit && bRerouted)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例已注册，在实现前复现风险。关门瞬间排队部队进入禁道，已进入者无法离开。
+- [x] 3. 按 20 Hz 推导潮态，预警 30 秒，开路 45 秒，周期 180 秒。只禁新进入，内侧继续至出口，外侧重算路径。每轮复测桥下旧路，山脊与石堤永久通行。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例通过并核对以下结果。三声站钟和静音图标一致，闸口无掉头、驻守、错误捷径或穿越。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Schedule tide entrances and safe exits`。
 
-[白鹭湾首轮验证](../../Verification/P5.md)已覆盖时序、停驻疏散、反向指令和桥外改道，双人五席已核对两端开关。[双向车队](../../Verification/P5.md#m03-双向车队疏散)已验证每侧 6 辆车的疏散间距。[混编疏散](../../Verification/P5.md#m03-混编车队绕开出口车辆)已核对每侧两辆停驻车和快慢车混编。[抵岸选路](../../Verification/P5.md#m03-抵岸时选路与连续占位)已验证关路后车辆驶入和每岸连续 9 个占位。[抵岸后避让](../../Verification/P5.md#m03-抵岸后避让与闸口停车)已验证头车上岸后新增占位和闸口停车。[三声站钟和专用控件](../../Verification/P5.md#m03-三声站钟与桥下预警)已完成白鹭湾双人开声与静音复测。[单图整合](../../Verification/P5.md#白鹭湾单图整合)保留桥下旧路，持续封锁和整图通路仍待验证。
+[白鹭湾首轮验证](../../Verification/P5.md)已覆盖时序、停驻疏散、反向指令和桥外改道，双人五席已核对两端开关。[双向车队](../../Verification/P5.md#m03-双向车队疏散)已验证每侧 6 辆车的疏散间距。[混编疏散](../../Verification/P5.md#m03-混编车队绕开出口车辆)已核对每侧两辆停驻车和快慢车混编。[抵岸选路](../../Verification/P5.md#m03-抵岸时选路与连续占位)已验证关路后车辆驶入和每岸连续 9 个占位。[抵岸后避让](../../Verification/P5.md#m03-抵岸后避让与闸口停车)已验证头车上岸后新增占位和闸口停车。[三声站钟和专用控件](../../Verification/P5.md#m03-三声站钟与桥下预警)已完成白鹭湾双人开声与静音复测。[单图整合](../../Verification/P5.md#白鹭湾单图整合)保留桥下旧路，整图 600 组路线及车队回归通过，仍需验证出口持续封锁。
 
 ### M04　永久可达与建筑阻挡
 
@@ -103,11 +103,13 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　`bool FRealmRoadGraph::CanReach(uint8 From, uint8 To, ERealmMobility Mobility, const FRealmTideState& Tide) const`。
 
-- [ ] 1. 设置测试场景。每套布局所有有序出生对、小型与大型地面和空中三类、五种潮态及边缘施工。关键断言为 `TestEqual(TEXT("Unreachable"), UnreachablePairs, 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例已注册，在实现前复现风险。最后两方被道路或玩家建筑永久隔开。
-- [ ] 3. 对常态、预警、奇偶开放、关闭过渡进行全图遍历。保护出入口和永久宽路。桥面和桥下分层，空军独立。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例通过并核对以下结果。共 600 组有序路线检查通过，临时道路全部关闭仍可到达任何核心。
+- [x] 1. 设置测试场景。每套布局所有有序出生对、小型与大型地面和空中三类、五种潮态及边缘施工。关键断言为 `TestEqual(TEXT("Unreachable"), UnreachablePairs, 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例已注册，在实现前复现风险。最后两方被道路或玩家建筑永久隔开。
+- [x] 3. 对常态、预警、奇偶开放、关闭过渡进行全图遍历。保护出入口和永久宽路。桥面和桥下分层，空军独立。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例通过并核对以下结果。共 600 组有序路线检查通过，临时道路全部关闭仍可到达任何核心。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Protect permanent routes for all armies`。
+
+[永久道路复测](../../Verification/P5.md#四套布局与永久道路)通过 600 组基础路线、80 条备用路线净空和 28 处转角施工检查。沿途增建建筑后实际移动的动态改道仍待验证。
 
 ### M05　资源与地理公平性
 

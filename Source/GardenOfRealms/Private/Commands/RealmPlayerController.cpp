@@ -243,6 +243,7 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 			auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 			Nav->Configure(RemoteCatalog, false);
 			Nav->ConfigureBay(Count);
+			Nav->Bay()->ConfigureLayout(Sites);
 			if (Count == 3)
 			{
 				FRealmBlockout::ShortRing(GetWorld());

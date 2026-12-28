@@ -1,6 +1,8 @@
 #include "Navigation/RealmRoadGraph.h"
 
+#include "Core/RealmLayout.h"
 #include "Navigation/RealmFormation.h"
+#include "Navigation/RealmTideSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
 namespace
@@ -209,4 +211,97 @@ FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint
 		Path.Points.Add({Goal, 0});
 	}
 	return Path;
+}
+
+void FRealmRoadGraph::ConfigureLayout(const FRealmLayoutData& Layout)
+{
+	ConfigureLayout(Layout.Starts.Num());
+	HalfExtent = Layout.HalfExtent;
+	Starts = Layout.Starts;
+}
+
+FVector FRealmRoadGraph::Flank(FVector Home, int32 Side)
+{
+	return Home + FVector(2800. * Side, 0., 0.);
+}
+
+FRealmPath FRealmRoadGraph::ProtectedRoute(uint8 From, uint8 To, int32 Side, ERealmMobility Mobility, const FRealmTideState& Tide) const
+{
+	FRealmPath Path;
+	if (!Starts.IsValidIndex(From) || !Starts.IsValidIndex(To) || From == To || (Side != -1 && Side != 1))
+	{
+		return Path;
+	}
+	const FVector A = Starts[From];
+	const FVector B = Starts[To];
+	const FVector Offset(1050. * Side, 0., 0.);
+	if (Mobility == ERealmMobility::Air)
+	{
+		Path.bAir = true;
+		Path.Points.Add({B + Offset + FVector(0., 0., 1200.), 0});
+		return Path;
+	}
+	const FVector Entry = Flank(A, Side);
+	const FVector Exit = Flank(B, Side);
+	const double NearY = FMath::Sign(A.Y) * Quay;
+	const double FarY = FMath::Sign(B.Y) * Quay;
+	Path.Points.Add({Entry, 0});
+	Path.Points.Add({FVector(Entry.X, NearY, 0.), 0});
+	if (NearY != FarY)
+	{
+		// Two independent heavy-capable crossings. Neither depends on the tidal underpass.
+		const double X = Side < 0 ? Ridge : Salt;
+		const FVector Near(X, NearY, 0.);
+		Path.Points.Add({Near, 0});
+		const auto CrossingPath = Route(Near, FVector(X, FarY, 0.), 0, 0, Mobility == ERealmMobility::Heavy);
+		Path.Points.Append(CrossingPath.Points);
+	}
+	Path.Points.Add({FVector(Exit.X, FarY, 0.), 0});
+	Path.Points.Add({Exit, 0});
+	Path.Points.Add({B + Offset, 0});
+	return Path;
+}
+
+bool FRealmRoadGraph::CanReach(uint8 From, uint8 To, ERealmMobility Mobility, const FRealmTideState& Tide) const
+{
+	if (Mobility != ERealmMobility::Light && Mobility != ERealmMobility::Heavy && Mobility != ERealmMobility::Air)
+	{
+		return false;
+	}
+	for (int32 Side : {-1, 1})
+	{
+		const auto Path = ProtectedRoute(From, To, Side, Mobility, Tide);
+		if (Path.Points.IsEmpty())
+		{
+			return false;
+		}
+		FVector P = Starts[From] + FVector(1050. * Side, 0., 0.);
+		if (Path.bAir)
+		{
+			P.Z = Path.Points.Last().Location.Z;
+		}
+		for (const auto& Target : Path.Points)
+		{
+			const FVector End = Target.Location;
+			if (P.ContainsNaN() || End.ContainsNaN() || FMath::Max(P.GetAbsMax(), End.GetAbsMax()) > HalfExtent)
+			{
+				return false;
+			}
+			if (!Path.bAir)
+			{
+				// Each ramp is split at its changes of slope by Route.
+				for (double T : {0., .5, 1.})
+				{
+					const FVector Sample = FMath::Lerp(P, End, T);
+					const auto Surface = ProjectSurface(Sample, Target.Layer);
+					if (!Surface || !Surface->Equals(Sample, .1) || (Target.Layer && (!Tide.bOpen || Mobility == ERealmMobility::Heavy)))
+					{
+						return false;
+					}
+				}
+			}
+			P = End;
+		}
+	}
+	return true;
 }

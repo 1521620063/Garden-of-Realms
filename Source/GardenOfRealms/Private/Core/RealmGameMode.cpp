@@ -480,6 +480,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	Nav->Configure(Catalog, false);
 	Nav->ConfigureBay(Count);
+	Nav->Bay()->ConfigureLayout(Sites);
 	if (Count == 3)
 	{
 		FRealmBlockout::ShortRing(GetWorld());

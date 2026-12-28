@@ -4,6 +4,13 @@
 #include "Math/Ray.h"
 
 struct FRealmPath;
+struct FRealmLayoutData;
+struct FRealmTideState;
+
+enum class ERealmMobility : uint8
+{
+	Light, Heavy, Air
+};
 
 enum class ERealmBayRoute : uint8
 {
@@ -26,9 +33,16 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	static constexpr double ShortRingRadius = 27000.;
 	void ConfigureLayout(int32 Count)
 	{
+		Starts.Reset();
 		HalfExtent = 26000. + 6000. * (Count - 2);
 		Ring = Count == 2 ? 0. : Count == 3 ? ShortRingRadius : 34000.;
 	}
+	void ConfigureLayout(const FRealmLayoutData& Layout);
+	// Dry connections from the two flanks to the public quays, shared with construction.
+	static FVector Flank(FVector Home, int32 Side);
+	static constexpr double Quay = 6000.;
+	bool CanReach(uint8 From, uint8 To, ERealmMobility Mobility, const FRealmTideState& Tide) const;
+	FRealmPath ProtectedRoute(uint8 From, uint8 To, int32 Side, ERealmMobility Mobility, const FRealmTideState& Tide) const;
 	static constexpr double Bank = 2800.;
 	double MapHalfExtent() const { return HalfExtent; }
 	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
@@ -40,6 +54,7 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	FRealmPath Route(FVector Start, FVector Goal, uint8 Layer, uint8 Preferred, bool bHeavy) const;
 
 private:
+	TArray<FVector> Starts;
 	bool bOldRoad = false;
 	double HalfExtent = 26000.;
 	double Ring = 0.;

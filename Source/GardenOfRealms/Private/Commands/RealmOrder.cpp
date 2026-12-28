@@ -11,6 +11,7 @@ FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind)
 	case ERealmOrderResult::InvalidSource: return TEXT("请选择可指挥的单位");
 	case ERealmOrderResult::InvalidTarget: return TEXT("目标不可用");
 	case ERealmOrderResult::ProtectedExit: return FRealmPlacement::Message(ERealmPlacementResult::ProtectedExit);
+	case ERealmOrderResult::ProtectedRoad: return FRealmPlacement::Message(ERealmPlacementResult::ProtectedRoad);
 	case ERealmOrderResult::InvalidDestination: return TEXT("目的地不可用");
 	case ERealmOrderResult::InvalidKind: return TEXT("暂不支持此指令");
 	case ERealmOrderResult::InsufficientElements: return TEXT("元素不足");

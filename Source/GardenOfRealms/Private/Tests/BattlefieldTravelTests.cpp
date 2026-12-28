@@ -7,6 +7,7 @@
 #include "Core/RealmLayout.h"
 #include "Core/RealmMatchTravel.h"
 #include "Economy/RealmHarvestComponent.h"
+#include "Economy/RealmEconomyComponent.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -109,6 +110,18 @@ bool FCheckBattlefield::Update()
 		const int32 I = Seat.SpawnIndex;
 		const auto* Core = Registry->Find(Harvest->GetCore(Seat.SeatId));
 		Test->TestTrue(TEXT("Correct core location"), Core && Core->GetActorLocation().Equals(Sites.Starts[I], 1.));
+		const auto* Economy = Harvest->GetEconomy(Seat.SeatId);
+		Test->TestTrue(TEXT("Same starting balance before income"), Economy && Economy->GetBalance() - Economy->GetIncome() == 2000);
+		for (const TCHAR* Kind : {TEXT("_B01"), TEXT("_B02"), TEXT("_U02")})
+		{
+			const FName Type(*(Seat.CivilizationId.ToString() + Kind));
+			int32 Matches = 0;
+			for (uint32 Entity : Registry->OwnedIds(Seat.SeatId))
+			{
+				Matches += Registry->Find(Entity)->GetDefinitionId() == Type;
+			}
+			Test->TestEqual(*Type.ToString(), Matches, 1);
+		}
 		Test->TestEqual(TEXT("Two workers"), Harvest->GetWorkers(Seat.SeatId).Num(), 2);
 		Test->TestTrue(TEXT("Woodland at expansion approach"), Civ->InWoodland(Sites.Woodlands[I].Center, 0));
 		Test->TestEqual(TEXT("Near deposit"), Deposits.FindRef(Sites.NearMines[I]), 12000);
@@ -118,9 +131,19 @@ bool FCheckBattlefield::Update()
 		const FName Barracks(*(Seat.CivilizationId.ToString() + TEXT("_B03")));
 		for (int32 Side : {-1, 1})
 		{
+			const FIntPoint Bend = Home + FIntPoint(Side > 0 ? 14 : -13, Home.Y > 0 ? -6 : 6);
+			Test->TestTrue(TEXT("Keep both turns clear"), Rules.Check(Seat.SeatId, Barracks, Bend) == ERealmPlacementResult::ProtectedRoad);
 			const auto Result = Rules.Check(Seat.SeatId, Barracks, Home + FIntPoint(Side * 8, 0));
 			Test->TestTrue(*FString::Printf(TEXT("%s exit %d side %d result %d"), *Id, I, Side, int32(Result)),
 				Result == ERealmPlacementResult::ProtectedExit);
+		}
+		const auto Inland = Home + FIntPoint(-7, Home.Y > 0 ? 7 : -7);
+		Test->TestTrue(*FString::Printf(TEXT("%s spawn %d can build inland after both turns are rejected"), *Id, I),
+			Rules.Check(Seat.SeatId, Barracks, Inland) == ERealmPlacementResult::Allowed);
+		if (Count == 5 && I == 0)
+		{
+			Test->TestTrue(TEXT("Salt flats riverward retry overlaps the quay"),
+				Rules.Check(Seat.SeatId, Barracks, Home + FIntPoint(-7, -7)) == ERealmPlacementResult::ProtectedRoad);
 		}
 		if (Seat.SeatId == 0)
 		{
