@@ -12,6 +12,8 @@ struct GARDENOFREALMS_API FRealmPowerGrid
 	bool Assign(uint32 StationId, uint32 TargetId, bool bRepair = false);
 	bool Switch(uint32 Factory);
 	float Rate(uint32 Id) const;
+	// Thousandths of base production speed while the line is running.
+	static int32 RunningRate(bool bPowered, bool bMatched);
 	int32 ProductionRate(uint32 Id, FName Unit) const;
 	int32 ShotInterval(uint32 Id, int32 Base) const;
 	bool IsHeavy(uint32 Id) const { return Heavy.Contains(Id); }

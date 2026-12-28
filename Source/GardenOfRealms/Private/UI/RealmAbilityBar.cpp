@@ -33,7 +33,7 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	}
 	if (Id == TEXT("FED_A16"))
 	{
-		return TEXT("右键己方设施供电，Ctrl + 右键维修");
+		return TEXT("右键供电，Ctrl + 右键维修");
 	}
 	if (Id == TEXT("FED_A18"))
 	{
@@ -224,7 +224,17 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	Card.Action = AbilityTarget(Skill, Card.Direct);
 	Card.Title = Skill.NameZh + TEXT("　·　主动　·　") + Card.Action;
 	Card.Detail = FString::Printf(TEXT("%s　·　%s %d 秒　·　%s"), *Price, Timer, Seconds, *Window);
-	if (Id == TEXT("EMR_A09"))
+	if (Id == TEXT("FED_A16"))
+	{
+		Card.Detail += TEXT("\n每站一条回路，生产加速 25% 或射击间隔缩短 20%")
+			TEXT("\n维修受损非核心建筑，每秒最多恢复 20 生命");
+	}
+	else if (Id == TEXT("FED_A18"))
+	{
+		Card.Detail += TEXT("\n常规线　·　磁轨战车、轮式护卫车\n重装线　·　攻城炮车、工程无人机")
+			TEXT("\n匹配加速 10%，换线保留队列");
+	}
+	else if (Id == TEXT("EMR_A09"))
 	{
 		Card.Detail += TEXT("\n运输时工坊停产，巨兽减速 20%");
 		if (Lines.HasTechnology(Seat, TEXT("EMR_T08")))
@@ -263,7 +273,8 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	}
 	if (Remaining > 0)
 	{
-		Card.Title += FString::Printf(TEXT("　|　%s剩余 %.1f 秒"), Timer, Remaining * .05);
+		const bool bFacility = Id == TEXT("FED_A16") || Id == TEXT("FED_A18");
+		Card.Title += FString::Printf(TEXT("%s%s剩余 %.1f 秒"), bFacility ? TEXT("\n") : TEXT("　|　"), Timer, Remaining * .05);
 		Card.bWaiting = Id != TEXT("NGT_A16");
 	}
 	else if (Cost > Elements)
@@ -308,13 +319,27 @@ FRealmAbilityCard URealmAbilityBar::SelectionCard() const
 	}
 	const uint8 Seat = Player->GetSeatId();
 	const bool bHarvester = Skill->Kind == TEXT("采集");
-	auto Describe = [&](int32 Remaining, int32 Elements, bool bRestoring, int32 Cargo, bool bFull)
+	auto Describe = [&](int32 Remaining, int32 Elements, bool bRestoring, int32 Cargo, bool bFull,
+		const FRealmObservedEntity* Row)
 	{
 		auto Card = FRealmAbilityCard::Describe(*Skill, *Production, Seat, Remaining, Elements);
 		if (bHarvester)
 		{
 			const TCHAR* StateText = bFull ? TEXT("满载") : Cargo ? TEXT("未满载") : TEXT("空载");
 			Card.Title += FString::Printf(TEXT("　|　本趟 %d 庭晶（%s）"), Cargo, StateText);
+		}
+		if (Skill->Id == TEXT("FED_A18"))
+		{
+			const auto* Civ = Production->Civilization.Get();
+			const bool bHeavy = Row ? Row->bHeavyLine : Civ->Power.IsHeavy(Ids[0]);
+			const bool bPowered = Row ? Row->bPowered : Civ->Power.Rate(Ids[0]) > 1.f;
+			const TCHAR* Line = bHeavy ? TEXT("重装线") : TEXT("常规线");
+			const TCHAR* Next = bHeavy ? TEXT("常规线") : TEXT("重装线");
+			Card.Title += Remaining ? FString::Printf(TEXT("　|　转入%s"), Next) : FString::Printf(TEXT("　|　%s"), Line);
+			const FString Matched = FString::SanitizeFloat(FRealmPowerGrid::RunningRate(bPowered, true) / 10., 0);
+			Card.Detail += FString::Printf(TEXT("\n%s　·　%s匹配 %s%%，其他 %d%%"),
+				bPowered ? TEXT("已供电") : TEXT("未供电"), Remaining ? TEXT("复产后") : TEXT(""),
+				*Matched, FRealmPowerGrid::RunningRate(bPowered, false) / 10);
 		}
 		if (bRestoring)
 		{
@@ -328,7 +353,7 @@ FRealmAbilityCard URealmAbilityBar::SelectionCard() const
 		const auto* Mode = bHarvester ? GetWorld()->GetAuthGameMode() : nullptr;
 		const auto* Mine = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
 		return Civ ? Describe(Civ->AbilityCooldown(*Source), Civ->Elements.Energy(Seat),
-			Civ->Abilities.Protected(Ids[0]), Mine ? Mine->Cargo(Ids[0]) : 0, Mine && Mine->FullLoad(Ids[0])) : FRealmAbilityCard{};
+			Civ->Abilities.Protected(Ids[0]), Mine ? Mine->Cargo(Ids[0]) : 0, Mine && Mine->FullLoad(Ids[0]), nullptr) : FRealmAbilityCard{};
 	}
 	const auto& View = Player->BattleView();
 	const auto* Row = View.Entities.FindByPredicate([Source, Seat](const auto& Item)
@@ -336,7 +361,7 @@ FRealmAbilityCard URealmAbilityBar::SelectionCard() const
 		return Item.Id == Source->GetEntityId() && Item.Owner == Seat && !Item.bRemembered;
 	});
 	return Row ? Describe(Row->AbilityCooldown, View.Elements, Row->bRestorationWard,
-		Row->CarriedCrystals, Row->bFullAtLoading) : FRealmAbilityCard{};
+		Row->CarriedCrystals, Row->bFullAtLoading, Row) : FRealmAbilityCard{};
 }
 
 FString URealmAbilityBar::AbilitySummary() const

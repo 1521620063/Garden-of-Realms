@@ -91,6 +91,11 @@ int32 FRealmPowerGrid::ShotInterval(uint32 Id, int32 Base) const
 	return Boosted(Id) ? FMath::Max(1, FMath::RoundToInt(Base * .8)) : Base;
 }
 
+int32 FRealmPowerGrid::RunningRate(bool bPowered, bool bMatched)
+{
+	return (bPowered ? 125 : 100) * (bMatched ? 11 : 10);
+}
+
 int32 FRealmPowerGrid::ProductionRate(uint32 Id, FName Unit) const
 {
 	// Thousandths of a normal simulation step. Preserve the last stopped step on completion.
@@ -100,7 +105,7 @@ int32 FRealmPowerGrid::ProductionRate(uint32 Id, FName Unit) const
 	}
 	const bool bMatch = IsHeavy(Id) ? Unit == TEXT("FED_U08") || Unit == TEXT("FED_U09")
 		: Unit == TEXT("FED_U06") || Unit == TEXT("FED_U07");
-	return (Boosted(Id) ? 125 : 100) * (bMatch ? 11 : 10);
+	return RunningRate(Boosted(Id), bMatch);
 }
 
 void FRealmPowerGrid::Remove(uint32 Id)

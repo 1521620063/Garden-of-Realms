@@ -203,7 +203,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	if (Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
-		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load"))
+		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
+		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
 	{
 		// The global screenshot command captures the first viewport in single-process PIE.
 		auto* Client = World->GetGameViewport();
@@ -219,7 +220,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
 			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
-				: Args[0] == TEXT("Load") ? TEXT("Harvest") : TEXT("Eagle");
+				: Args[0] == TEXT("Load") ? TEXT("Harvest")
+				: Args[0] == TEXT("Factory") || Args[0] == TEXT("Power") ? TEXT("Grid") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));
 			if (FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y)))
 			{
@@ -2574,6 +2576,84 @@ bool FRealmNightfallTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("One step early"), CastAt(Center));
 	Advance(600);
 	TestTrue(TEXT("Ready at deadline"), CastAt(Center));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFactoryCards, "GardenOfRealms.Abilities.FactoryCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFactoryCards::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("FED"));
+	auto& Grid = M.Civ->Power;
+	const auto& Skills = Data->GetCatalog().GetAbilities();
+	const uint32 Station = M.Building(TEXT("_B04"), FVector(4500,0,0));
+	const uint32 Factory = M.Building(TEXT("_B07"), FVector(-4500,0,0));
+	auto Card = [&](FName Ability, uint8 Seat = 0)
+	{
+		return FRealmAbilityCard::Describe(Skills.FindChecked(Ability), *M.Lines, Seat, 0, 0).Detail;
+	};
+	const FString BasePower = Card(TEXT("FED_A16"));
+	const FString BaseLine = Card(TEXT("FED_A18"));
+	TestTrue(TEXT("Power explains defense and repair limits"), BasePower.Contains(TEXT("冷却 5 秒"))
+		&& BasePower.Contains(TEXT("生产加速 25%")) && BasePower.Contains(TEXT("射击间隔缩短 20%"))
+		&& BasePower.Contains(TEXT("非核心")) && BasePower.Contains(TEXT("每站一条回路")));
+	TestTrue(TEXT("Factory previews both lines and held jobs"), BaseLine.Contains(TEXT("停产 5 秒"))
+		&& BaseLine.Contains(TEXT("磁轨战车")) && BaseLine.Contains(TEXT("轮式护卫车"))
+		&& BaseLine.Contains(TEXT("攻城炮车")) && BaseLine.Contains(TEXT("工程无人机"))
+		&& BaseLine.Contains(TEXT("10%")) && BaseLine.Contains(TEXT("保留队列")));
+	for (FName Id : {FName("FED_T10"), FName("Age2"), FName("FED_T11")})
+	{
+		const FString Before = Card(TEXT("FED_A16")) + Card(TEXT("FED_A18"));
+		if (!TestTrue(*Id.ToString(), M.Queue(Id) != 0))
+		{
+			return false;
+		}
+		M.Work(M.Lines->GetJobs(M.Lab)[0].Duration - 1);
+		TestEqual(TEXT("Research takes effect on completion"), Card(TEXT("FED_A16")) + Card(TEXT("FED_A18")), Before);
+		M.Work(1);
+		TestTrue(TEXT("Rectified grid"), Card(TEXT("FED_A16")).Contains(TEXT("冷却 4 秒")));
+		TestTrue(TEXT("Only dual line research shortens switch"),
+			Card(TEXT("FED_A18")).Contains(Id == TEXT("FED_T11") ? TEXT("停产 3 秒") : TEXT("停产 5 秒")));
+	}
+	TestEqual(TEXT("Other seat keeps power rules"), Card(TEXT("FED_A16"), 1), BasePower);
+	TestEqual(TEXT("Other seat keeps line rules"), Card(TEXT("FED_A18"), 1), BaseLine);
+	const uint32 Job = M.Lines->Queue(0, Factory, TEXT("FED_U08"));
+	if (!TestTrue(TEXT("Queue, connect and switch"), Job && Grid.Assign(Station, Factory) && Grid.Switch(Factory)))
+	{
+		return false;
+	}
+	auto Advance = [&](int32 Steps)
+	{
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			M.Civ->AdvanceOneStep();
+			M.Lines->AdvanceOneStep();
+		}
+	};
+	const int32 Balance = M.Wallet->GetBalance();
+	Advance(59);
+	TestTrue(TEXT("Last stopped step pending"), Grid.Switching(Factory) == 1 && !Grid.IsHeavy(Factory) && !Grid.Switch(Factory));
+	Advance(1);
+	auto First = [&]() -> const FRealmProductionJob*
+	{
+		return M.Lines->GetJobs(Factory).FindByPredicate([Job](const auto& Item) { return Item.Id == Job; });
+	};
+	TestTrue(TEXT("Switch holds queue and payment for three seconds"), Grid.IsHeavy(Factory) && !Grid.Switching(Factory)
+		&& First() && !First()->Steps && M.Wallet->GetBalance() == Balance);
+	Advance(19);
+	TestTrue(TEXT("Cannot divert power one step early"), Grid.Cooldown(Station) == 1 && !Grid.Assign(Station, M.Harvest->GetStation(0)));
+	Advance(1);
+	TestTrue(TEXT("Four second cooldown, powered matching line earns 27.5 steps"),
+		First() && First()->Steps == 27 && First()->Fraction == 500 && Grid.Assign(Station, M.Harvest->GetStation(0)));
+	Advance(20);
+	TestTrue(TEXT("Disconnect leaves only line bonus"), First() && First()->Steps == 49 && First()->Fraction == 500);
 	return true;
 }
 

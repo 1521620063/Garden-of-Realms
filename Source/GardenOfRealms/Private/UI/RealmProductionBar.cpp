@@ -175,7 +175,9 @@ FString URealmProductionBar::Status() const
 		}
 		if (Civ ? Civ->Power.Rate(Facility) > 1.f : Row->bPowered)
 		{
-			Info += TEXT("\n已供电 · 生产速率 +25%");
+			const FName Type = Building->GetDefinitionId();
+			Info += Type == TEXT("FED_B05") || Type == TEXT("FED_B09")
+				? TEXT("\n已供电 · 射击间隔缩短 20%") : TEXT("\n已供电 · 生产速率 +25%");
 		}
 	}
 	const auto& Jobs = Production->GetJobs(Building->GetEntityId());

@@ -36,7 +36,8 @@ cargo_test = camp_test or "-RealmCargoPIE" in ue.SystemLibrary.get_command_line(
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
-facility_test = "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
+grid_test = "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
+facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
 harvest_test = "-RealmHarvestCardsPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or harvest_test or shatter_test else "ARC"
 if mobile_test:
@@ -529,46 +530,76 @@ def check():
                 return True
     elif siege_test or dash_test or facility_test:
         if phase == 9:
+            if grid_test:
+                click("FED_T10")
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 10:
-            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (83 if grid_test else 63):
                 return False
+            if guest.observed_balance() < (1350 if grid_test else 800):
+                return False
+            if grid_test:
+                assert guest.observed_studies() == 1
+                click("FED_T11")
             click(guest_civ + "_B07")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
             if len(buildings) < 6 or guest.observed_balance() < (275 if dash_test else 680):
                 return False
+            if grid_test and guest.observed_studies() != 2:
+                return False
             select(home + ue.Vector(0, -2600, 0))
         elif facility_test:
             if phase == 12:
-                assert "切换生产线" in ability_bar(guest)
+                card = ability_bar(guest)
+                assert "切换生产线" in card and "常规线" in card and "未供电" in card, card
+                assert ("停产 3 秒" if grid_test else "停产 5 秒") in card and "匹配 110%" in card, card
                 ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
                 click("FED_A18")
                 ue.log("GARDEN facility switch requested")
             elif phase == 13:
                 if "停产剩余" not in ability_bar(guest):
                     return False
                 ue.log("GARDEN ability bar " + ability_bar(guest).replace("\n", " "))
+                assert "转入重装线" in ability_bar(guest)
                 select(home + ue.Vector(1400, -1400, 0))
             elif phase == 14:
-                assert "电力调度" in ability_bar(guest)
+                card = ability_bar(guest)
+                assert "电力调度" in card and "射击间隔缩短 20%" in card, card
+                assert ("冷却 4 秒" if grid_test else "冷却 5 秒") in card, card
+                assert host.observed_studies() == 0
                 guest.command_at(screen(home + ue.Vector(0, -2600, 0)), False, False)
                 ue.log("GARDEN facility power requested")
             elif phase == 15:
                 if "冷却剩余" not in ability_bar(guest):
                     return False
                 ue.log("GARDEN ability bar " + ability_bar(guest).replace("\n", " "))
+                if grid_test:
+                    ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Power", guest)
                 select(home + ue.Vector(0, -2600, 0))
-                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
             elif phase == 16:
                 if "停产剩余" in ability_bar(guest):
                     return False
+                card = ability_bar(guest)
+                assert "已供电" in card and "匹配 137.5%" in card and "其他 125%" in card, card
+                assert "重装线" in card.split("\n")[0] and "转入" not in card, card
+                duration = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                assert (3 if grid_test else 5) - 0.1 <= duration < (4 if grid_test else 6), duration
+                ue.log(f"GARDEN factory switched after {duration:.2f}s " + card.replace("\n", " "))
                 click("FED_U08")
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
             elif phase == 17:
+                if grid_test:
+                    ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Factory", guest)
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+            elif phase == 18:
                 if not any(u.actor_has_tag("FED_U08_Mesh") for u in units):
                     return False
-                ue.log("GARDEN PIE passed, guest FED_U08 produced after facility orders")
+                elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                assert 20 <= elapsed < 22, elapsed
+                ue.log(f"GARDEN PIE passed, guest FED_U08 produced after facility orders in {elapsed:.2f}s")
                 return True
         elif phase == 12:
             click("ARC_U07" if dash_test else "FED_U08")
