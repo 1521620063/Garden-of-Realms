@@ -28,6 +28,9 @@ public:
 	bool InWoodland(FVector Point, uint8 Layer) const;
 	double MovementRate(const class ARealmEntity& Unit) const;
 	void OnFire(uint32 Id);
+	int32 RootSteps(uint32 Id) const;
+	int32 RootCooldown(uint32 Id) const;
+	void AdvanceRoots(const TSet<uint32>& Dead);
 	FRealmFieldSupport Support;
 	FRealmSoulLedger Souls;
 	FRealmPowerGrid Power;
@@ -57,6 +60,12 @@ private:
 		int32 Still = 0;
 		int32 Cooldown = 0;
 	};
+	struct FRoot
+	{
+		int32 Remaining = 120;
+		int32 Cooldown = 0;
+	};
+	TMap<uint32, FRoot> Roots;
 	TArray<FWoodland> Woods;
 	TMap<uint32, FAmbush> Hunters;
 	TWeakObjectPtr<URealmHarvestComponent> Harvest;

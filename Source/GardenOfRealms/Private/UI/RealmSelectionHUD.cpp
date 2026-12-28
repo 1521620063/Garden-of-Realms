@@ -182,6 +182,7 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 		}
 		const auto* Production = Player->GetProduction();
+		const auto* Conditions = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr;
 		const bool bBulwark = Production && Production->HasTechnology(Seat, TEXT("ARC_T08"));
 		for (const auto& Pair : Fog->Contacts(Seat))
 		{
@@ -215,6 +216,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Shield = Unit ? Unit->GetShield() : 0;
 			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
 			int32 Slow = Unit ? Unit->GetStarSlowSteps() : 0;
+			int32 Root = Conditions ? Conditions->RootSteps(Pair.Key) : 0;
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
 			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
 			if (!Mode)
@@ -225,10 +227,11 @@ void ARealmSelectionHUD::DrawHUD()
 				Shield = Item ? Item->Shield : 0;
 				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
 				Slow = Item ? Item->StarSlowSteps : 0;
+				Root = Item ? Item->RootSteps : 0;
 			}
 			FVector2D P;
 			const bool bProtected = bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04");
-			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected) || !Player->ProjectWorldLocationToScreen(
+			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root) || !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
 				continue;
@@ -237,7 +240,11 @@ void ARealmSelectionHUD::DrawHUD()
 			DrawRect(FLinearColor(.01f,.02f,.03f,.94f), P.X - Width * .5f - 2.f, P.Y - 2.f, Width + 4.f, 10.f);
 			DrawRect(Pair.Value.bOwned ? Mint : FLinearColor(1.f,.31f,.19f), P.X - Width * .5f,
 				P.Y, Width * HP / MaxHP, 6.f);
-			if (bProtected)
+			if (Root)
+			{
+				DrawText(FString::Printf(TEXT("扎根 %.1f 秒"), Root * .05), Mint, P.X - 32.f, P.Y - 25.f);
+			}
+			if (bProtected || Root)
 			{
 				const float X = P.X - Width * .5f - 12.f;
 				const FLinearColor Ward(.54f,.84f,1.f);

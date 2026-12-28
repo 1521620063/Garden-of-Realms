@@ -12,7 +12,9 @@ health_test = "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
 weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
 barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if wind_test else "FED" if weapons_test else "NGT" if health_test else "ARC"
+root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
+cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if wind_test or root_test or cargo_test else "FED" if weapons_test else "NGT" if health_test else "ARC"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = None
@@ -31,7 +33,7 @@ def check():
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
             host.choose(0, 'NGT' if weapons_test else 'FED')
-            ai = ['NGT' if wind_test else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'TAI']
+            ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
@@ -104,10 +106,128 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test or wind_test:
+        if health_test or barrier_test or wind_test or root_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif cargo_test:
+        camp = home + ue.Vector(-1400, -1400, 0)
+        staging = home + ue.Vector(-720, -1300, 0)
+        if phase == 9:
+            click("EMR_T07")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 1400:
+                return False
+            assert guest.observed_studies() == 1
+            click("EMR_T08")
+            click("EMR_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 350 or guest.observed_studies() != 2:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("EMR_U09")
+        elif phase == 13:
+            beast = next((u for u in units if u.actor_has_tag("EMR_U09_Mesh")), None)
+            if not beast:
+                return False
+            soldier_name = beast.get_name()
+            select(beast.get_actor_location())
+            # Use a ground order to avoid picking the workshop from the oblique camera.
+            guest.command_at(screen(staging), False, True)
+        elif phase == 14:
+            beast = next(u for u in units if u.get_name() == soldier_name)
+            if ue.MathLibrary.vector_distance(beast.get_actor_location(), staging) > 100:
+                return False
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            assert "护盾" not in guest.get_selection_message()
+            guest.command_at(screen(camp), False, False)
+        elif phase == 15:
+            assert "装载中" in guest.get_selection_message(), guest.get_selection_message()
+            assert "护盾" not in guest.get_selection_message()
+        elif phase == 16:
+            if "已装载工坊" not in guest.get_selection_message():
+                return False
+            assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
+            assert guest.deploy_workshop(screen(camp))
+        elif phase == 17:
+            assert "扎营中" in guest.get_selection_message(), guest.get_selection_message()
+            assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
+        elif phase == 18:
+            if "右键己方兽背工坊" not in guest.get_selection_message():
+                return False
+            assert "护盾" not in guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN guest EMR_U09 packing, loaded, deploying and unloaded with shield 0/200/200/0")
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+            click("EMR_B09")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 19:
+            if len(buildings) < 7 or guest.observed_balance() < 1800:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+            assert "视野 12 米" in guest.get_selection_message(), guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 20:
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 21:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("EMR_T09")
+        elif phase == 22:
+            if guest.observed_studies() != 3:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+            assert "视野 17 米" in guest.get_selection_message(), guest.get_selection_message()
+            assert "反隐 5 米" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest EMR_U09 cargo shield and EMR_B09 17 m sight with 5 m detection")
+            return True
+    elif root_test:
+        if phase == 9:
+            click("EMR_U04")
+        elif phase == 10:
+            guard = next((u for u in units if u.actor_has_tag("EMR_U04_Mesh")), None)
+            if not guard:
+                return False
+            soldier_name = guard.get_name()
+            select(guard.get_actor_location())
+            assert "扎根减伤 35%" in guest.get_selection_message(), guest.get_selection_message()
+            assert "131/131" in guest.get_selection_message() and "对地 16 米" in guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 11:
+            click("EMR_T07")
+        elif phase == 12:
+            if guest.observed_studies() != 1:
+                return False
+            guard = next(u for u in units if u.get_name() == soldier_name)
+            original = guard.get_actor_location()
+            select(original)
+            assert "扎根减伤 45%" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            guest.command_at(screen(original), False, False)
+        elif phase == 13:
+            assert "扎根中" in guest.get_selection_message(), guest.get_selection_message()
+            guest.command_at(screen(home + ue.Vector(-800, -2500, 0)), False, False)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 14:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 4.0:
+                return False
+            guard = next(u for u in units if u.get_name() == soldier_name)
+            assert "扎根中" in guest.get_selection_message(), guest.get_selection_message()
+            assert ue.MathLibrary.vector_distance(original, guard.get_actor_location()) < 1.0
+        elif phase == 15:
+            guard = next(u for u in units if u.get_name() == soldier_name)
+            if ue.MathLibrary.vector_distance(original, guard.get_actor_location()) < 100.0:
+                return False
+            assert "扎根冷却" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest EMR_U04 rooted 35 to 45 percent, queued movement resumes")
+            return True
     elif wind_test:
         if phase == 9:
             click("EMR_U03")

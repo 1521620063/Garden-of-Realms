@@ -373,6 +373,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					{
 						continue;
 					}
+					if (Civ->RootSteps(Impact.Target))
+					{
+						Hit.Reduction = Research && Research->HasCompleted(TEXT("EMR_T07")) ? .45 : .35;
+					}
 					Civ->Cultivation.RecordEngagement(Impact.Target);
 					Hit.Bonus *= 1. - Civ->Cultivation.Reduction(Impact.Target);
 				}
@@ -474,6 +478,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	}
 	if (auto* Civ = Production->Civilization.Get())
 	{
+		Civ->AdvanceRoots(Dead);
 		auto Casualties = Dead.Array();
 		Casualties.Sort();
 		for (uint32 Id : Casualties)

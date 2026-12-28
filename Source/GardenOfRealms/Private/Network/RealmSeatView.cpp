@@ -110,6 +110,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.bCarryingSoul = Civ->Souls.Carrying(Item.Id);
 		}
+		if (Civ && Item.Definition == TEXT("EMR_U04"))
+		{
+			Item.RootSteps = Civ->RootSteps(Item.Id);
+		}
 		if (Civ && Item.Owner == SeatId)
 		{
 			Item.bInWoodland = Item.Definition == TEXT("EMR_U03") && Civ->InWoodland(Entity->GetActorLocation(), Item.Layer);
@@ -118,6 +122,18 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			if (Item.Definition == TEXT("NGT_B12") || Item.Definition == TEXT("NGT_U09") || Item.Definition == TEXT("NGT_B04"))
 			{
 				Item.AbilityCooldown = Civ->Souls.Cooldown(Item.Id);
+			}
+			if (Item.Definition == TEXT("EMR_U09"))
+			{
+				if (const auto* Camp = Civ->Workshops.Find(Item.Id))
+				{
+					Item.CampPhase = static_cast<uint8>(Camp->Phase);
+					Item.CampSteps = Camp->Phase == ERealmCampPhase::Travelling ? 0 : Camp->Remaining;
+				}
+			}
+			if (Item.Definition == TEXT("EMR_U04"))
+			{
+				Item.AbilityCooldown = Civ->RootCooldown(Item.Id);
 			}
 			if (Item.Definition == TEXT("TAI_U09"))
 			{

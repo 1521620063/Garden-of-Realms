@@ -31,6 +31,7 @@ struct GARDENOFREALMS_API FRealmMobileWorkshop
 	bool Busy(uint32 BeastId) const;
 	const FRealmCamp* Find(uint32 BeastId) const { return Camps.Find(BeastId); }
 	void AdvanceOneStep();
+	void RefreshShield(uint32 BeastId);
 	void Remove(uint32 Id);
 
 	bool CanDeploy(uint32 BeastId, FIntPoint Cell) const;

@@ -445,6 +445,10 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 				if (auto* Unit = Cast<ARealmUnit>(Entity))
 				{
 					Unit->ApplyResearch(State, Civilization.IsValid() ? Civilization->Cultivation.Rank(Id) : 0);
+					if (Job.Definition == TEXT("EMR_T08") && Civilization.IsValid() && Unit->GetDefinitionId() == TEXT("EMR_U09"))
+					{
+						Civilization->Workshops.RefreshShield(Id);
+					}
 				}
 				else if (auto* Site = Cast<ARealmBuilding>(Entity))
 				{

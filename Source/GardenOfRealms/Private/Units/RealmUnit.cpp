@@ -46,9 +46,17 @@ void ARealmUnit::AdvanceDefenses()
 	}
 }
 
+void ARealmUnit::SetWorkshopShield(bool bEnabled)
+{
+	if (HasAuthority() && GetDefinitionId() == TEXT("EMR_U09") && Health > 0 && bEnabled != (ShieldCapacity > 0))
+	{
+		Shield = ShieldCapacity = bEnabled ? 200 : 0;
+	}
+}
+
 void ARealmUnit::RecordCombat()
 {
-	if (HasAuthority() && ShieldCapacity > 0)
+	if (HasAuthority() && ShieldCapacity > 0 && GetDefinitionId() != TEXT("EMR_U09"))
 	{
 		BarrierRecovery = 200;
 	}

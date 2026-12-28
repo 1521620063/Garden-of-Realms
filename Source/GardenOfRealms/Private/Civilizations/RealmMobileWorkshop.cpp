@@ -96,6 +96,7 @@ void FRealmMobileWorkshop::Remove(uint32 Id)
 	FRealmCamp Lost;
 	if (Camps.RemoveAndCopyValue(Id, Lost))
 	{
+		RefreshShield(Id);
 		if (Lost.Phase != ERealmCampPhase::Packing)
 		{
 			Production->LoseFacility(Lost.Id);
@@ -110,9 +111,22 @@ void FRealmMobileWorkshop::Remove(uint32 Id)
 	{
 		if (It.Value().Id == Id)
 		{
+			const uint32 Beast = It.Key();
 			It.RemoveCurrent();
+			RefreshShield(Beast);
 			break;
 		}
+	}
+}
+
+void FRealmMobileWorkshop::RefreshShield(uint32 BeastId)
+{
+	auto* Carrier = Registry.IsValid() ? Cast<ARealmUnit>(Registry->Find(BeastId)) : nullptr;
+	if (Carrier && Production.IsValid())
+	{
+		const auto* Camp = Find(BeastId);
+		Carrier->SetWorkshopShield(Camp && Camp->Phase != ERealmCampPhase::Packing
+			&& Production->HasTechnology(Carrier->GetOwnerSeat(), TEXT("EMR_T08")));
 	}
 }
 
@@ -142,6 +156,7 @@ void FRealmMobileWorkshop::AdvanceOneStep()
 			Shop->GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Camp.Id);
 			Shop->SetActorHiddenInGame(true);
 			Camp.Phase = ERealmCampPhase::Travelling;
+			RefreshShield(Beast);
 		}
 		else if (CanDeploy(Beast, Camp.Cell))
 		{
@@ -154,6 +169,7 @@ void FRealmMobileWorkshop::AdvanceOneStep()
 			}
 			Resuming.Add(Camp.Id);
 			Camps.Remove(Beast);
+			RefreshShield(Beast);
 		}
 		else
 		{

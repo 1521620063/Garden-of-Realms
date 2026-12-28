@@ -17,6 +17,7 @@ public:
 	int32 GetStarSlowSteps() const { return StarSlowSteps; }
 	void AdvanceDefenses();
 	void RecordCombat();
+	void SetWorkshopShield(bool bEnabled);
 	void ApplyStarSlow();
 	void SetMaxHealth(int32 Amount);
 	void ApplyResearch(const struct FRealmResearch& Research, int32 Rank);

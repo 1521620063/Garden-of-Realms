@@ -750,4 +750,148 @@ bool FRealmWindArrows::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCourtDefenses, "GardenOfRealms.Technology.CourtDefenses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmCourtDefenses::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("EMR"));
+	M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+	auto Step = [&](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			M.Nav->Step();
+		}
+	};
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	const FVector Start(0,-7000,0);
+	auto* Guard = M.World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+	const uint32 Id = Guard->Initialize(0, TEXT("EMR_U04"));
+	Guard->SetMaxHealth(131);
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Advance();
+	uint32 Sequence = 0;
+	auto Root = [&](uint32 Source, uint32 Target = 0, uint8 Layer = 0)
+	{
+		FRealmOrder Order;
+		Order.Sequence = ++Sequence;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("EMR_A04");
+		Order.UnitIds = {Source};
+		Order.TargetEntityId = Target;
+		Order.RoadLayer = Layer;
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	TestFalse(TEXT("Cannot root a worker"), Root(M.Harvest->GetWorkers(0)[0]));
+	TestFalse(TEXT("Cannot root another target"), Root(Id, Id));
+	TestFalse(TEXT("Wrong road layer"), Root(Id, 0, 1));
+	TestTrue(TEXT("Root self"), Root(Id));
+	TestFalse(TEXT("No immediate recast"), Root(Id));
+	FRealmOrder Move;
+	Move.Sequence = ++Sequence;
+	Move.UnitIds = {Id};
+	Move.Destination = Start + FVector(1200,0,0);
+	TestTrue(TEXT("Movement waits for release"), M.Router->Submit(0, Move) == ERealmOrderResult::Accepted);
+	auto Hit = [&]()
+	{
+		TestTrue(TEXT("Hit scheduled"), M.Combat->ScheduleImpact(1, Id, 20, M.State->Step() + 1));
+		Step(1);
+	};
+	Hit();
+	TestEqual(TEXT("Base 35 percent mitigation"), Guard->GetHealth(), 118);
+	Step(118);
+	Hit();
+	TestTrue(TEXT("Still rooted and protected on step 120"), Guard->GetActorLocation().Equals(Start) && Guard->GetHealth() == 105);
+	Hit();
+	TestTrue(TEXT("Mobile and unprotected on step 121"), !Guard->GetActorLocation().Equals(Start) && Guard->GetHealth() == 85);
+	Step(278);
+	TestFalse(TEXT("Cooldown not finished after 399 steps"), Root(Id));
+	Study(TEXT("EMR_T07"), 400);
+	Step(1);
+	TestTrue(TEXT("Ready at step 400"), Root(Id));
+	Hit();
+	TestEqual(TEXT("Upgraded 45 percent mitigation"), Guard->GetHealth(), 74);
+	const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Row = View.Own(TEXT("EMR_U04"));
+	TestTrue(TEXT("Private cooldown"), Row && Row->AbilityCooldown == 399 && Row->RootSteps == 119);
+	auto* Spotter = M.Registry->Find(M.Harvest->GetWorkers(1)[0]);
+	Spotter->SetActorLocation(Guard->GetActorLocation());
+	Fog->Advance();
+	const auto EnemyView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Visible = EnemyView.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+	TestTrue(TEXT("Reveal root but not cooldown"), Visible && Visible->RootSteps == 119 && Visible->AbilityCooldown == 0);
+	Spotter->SetActorLocation(FVector(14000,0,0));
+
+	Study(TEXT("Age2"), 1200);
+	const uint32 Workshop = M.Building(TEXT("_B03"), FVector(1700,1000,0));
+	auto* Carrier = M.World->SpawnActor<ARealmUnit>(FVector(2400,1000,0), FRotator::ZeroRotator);
+	const uint32 Beast = Carrier->Initialize(0, TEXT("EMR_U09"));
+	Carrier->SetMaxHealth(893);
+	TestTrue(TEXT("Pack before upgrade"), M.Civ->Workshops.Pack(Beast, Workshop));
+	Step(120);
+	TestEqual(TEXT("No innate shield"), Carrier->GetShield(), 0);
+	Study(TEXT("EMR_T08"), 700);
+	TestEqual(TEXT("Loaded mid-research"), Carrier->GetShield(), 200);
+	Spotter->SetActorLocation(Carrier->GetActorLocation());
+	Fog->Advance();
+	const auto CargoView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* SeenBeast = CargoView.Entities.FindByPredicate([Beast](const auto& Item) { return Item.Id == Beast; });
+	TestTrue(TEXT("Public shield, private cargo"), SeenBeast && SeenBeast->Shield == 200 && SeenBeast->CampPhase == MAX_uint8);
+	Spotter->SetActorLocation(FVector(14000,0,0));
+	Carrier->ApplyDamagePoints(65);
+	Study(TEXT("Age3"), 1800);
+	Step(201);
+	TestTrue(TEXT("No idle or age refill"), Carrier->GetShield() == 135 && Carrier->GetHealth() == 893);
+	const FIntPoint Cell(9,5);
+	TestTrue(TEXT("Start deploying"), M.Civ->Workshops.Deploy(Beast, Cell));
+	auto* Blocker = M.World->SpawnActor<ARealmUnit>(FRealmPlacement::Center(Cell), FRotator::ZeroRotator);
+	Blocker->Initialize(0, TEXT("EMR_U02"));
+	Step(120);
+	TestEqual(TEXT("Blocked deployment retains current shield"), Carrier->GetShield(), 135);
+	Blocker->Destroy();
+	TestTrue(TEXT("Retry deployment"), M.Civ->Workshops.Deploy(Beast, Cell));
+	Step(120);
+	TestTrue(TEXT("Deployment removes shield"), !Carrier->GetShield() && !Carrier->GetShieldCapacity());
+	TestFalse(TEXT("Workshop still resuming"), M.Civ->Workshops.Pack(Beast, Workshop));
+	Step(1);
+	TestTrue(TEXT("Pack after upgrade"), M.Civ->Workshops.Pack(Beast, Workshop));
+	Step(119);
+	TestEqual(TEXT("No shield until cargo is loaded"), Carrier->GetShield(), 0);
+	Step(1);
+	TestEqual(TEXT("New load grants full shield"), Carrier->GetShield(), 200);
+	Carrier->ApplyDamagePoints(211);
+	Step(201);
+	TestTrue(TEXT("Exhausted shield stays empty"), Carrier->GetShield() == 0 && Carrier->GetHealth() == 882);
+
+	const FVector Tree(8500,8500,0);
+	M.Building(TEXT("_B09"), Tree);
+	auto* Enemy = M.World->SpawnActor<ARealmUnit>(Tree + FVector(500,0,0), FRotator::ZeroRotator);
+	const uint32 Hidden = Enemy->Initialize(1, TEXT("FED_U01"));
+	Fog->SetConcealed(Hidden, true);
+	Fog->Advance();
+	TestFalse(TEXT("No detection before research"), Fog->CanObserve(0, Hidden));
+	TestFalse(TEXT("Base tower sight"), Fog->Visible(0, Tree + FVector(1201,0,0), 0));
+	Study(TEXT("EMR_T09"), 1100);
+	Fog->Advance();
+	TestTrue(TEXT("Wind tree detects at five metres"), Fog->CanObserve(0, Hidden));
+	TestTrue(TEXT("Sight includes 17 m"), Fog->Visible(0, Tree + FVector(1700,0,0), 0));
+	TestFalse(TEXT("Sight stops beyond 17 m"), Fog->Visible(0, Tree + FVector(1701,0,0), 0));
+	TestFalse(TEXT("Sight stays on one layer"), Fog->Visible(0, Tree, 1));
+	Enemy->SetActorLocation(Tree + FVector(501,0,0));
+	Fog->Advance();
+	TestFalse(TEXT("Detection stops beyond 5 m"), Fog->CanObserve(0, Hidden));
+	return true;
+}
+
 #endif

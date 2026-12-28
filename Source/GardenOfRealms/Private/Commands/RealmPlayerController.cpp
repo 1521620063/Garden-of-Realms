@@ -656,20 +656,34 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		return FString::Printf(TEXT("%s　%s%s　·　%s　·　元素 %d / %d%s"), *GroupMessage, *Skill->NameZh, *Price, *Ready,
 			Civ ? Civ->Elements.Energy(Seat) : LocalView.Elements, Civ ? Civ->Elements.Capacity(Seat) : LocalView.ElementCapacity, *Barrier);
 	}
-	if (Civ && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
+	if (Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
 	{
-		if (const auto* Camp = Civ->Workshops.Find(Ids[0]))
+		const auto* Beast = CastChecked<ARealmUnit>(Unit);
+		const auto* Camp = Civ ? Civ->Workshops.Find(Ids[0]) : nullptr;
+		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		const uint8 Phase = Camp ? static_cast<uint8>(Camp->Phase) : !Civ && Row ? Row->CampPhase : MAX_uint8;
+		const int32 Time = Camp ? Camp->Remaining : Row ? Row->CampSteps : 0;
+		const int32 Capacity = HasAuthority() ? Beast->GetShieldCapacity() : Row ? Row->ShieldCapacity : 0;
+		const int32 Shield = HasAuthority() ? Beast->GetShield() : Row ? Row->Shield : 0;
+		const int32 HP = HasAuthority() ? Beast->GetHealth() : Row ? Row->Health : 0;
+		const int32 MaxHP = HasAuthority() ? Beast->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+		FString Info = FString::Printf(TEXT("驮城巨兽 %d/%d　·　"), HP, MaxHP);
+		if (Capacity)
 		{
-			if (Camp->Phase == ERealmCampPhase::Travelling)
-			{
-				return GroupMessage == TEXT("扎营位置无效") ? TEXT("扎营位置无效　·　在巨兽 9 米内选可见空地，避开出口")
-					: TEXT("已装载工坊　·　右键移动　·　Ctrl + 右键在 9 米内空地扎营");
-			}
-			return FString::Printf(TEXT("%s　%.1f 秒　·　工坊已停产"),
-				Camp->Phase == ERealmCampPhase::Packing ? TEXT("装载中") : TEXT("扎营中"), Camp->Remaining * .05);
+			Info += FString::Printf(TEXT("护盾 %d/%d　·　"), Shield, Capacity);
 		}
-		return GroupMessage == TEXT("无法装载") ? TEXT("无法装载　·　请接近己方兽背工坊")
-			: TEXT("驮城巨兽　·　在 9 米内右键己方兽背工坊装载");
+		if (Phase == static_cast<uint8>(ERealmCampPhase::Travelling))
+		{
+			return Info + (GroupMessage == TEXT("扎营位置无效") ? TEXT("扎营位置无效　·　9 米内选可见空地，避开出口")
+				: TEXT("已装载工坊　·　Ctrl + 右键在 9 米内扎营"));
+		}
+		if (Phase != MAX_uint8)
+		{
+			return Info + FString::Printf(TEXT("%s　%.1f 秒　·　工坊已停产"),
+				Phase == static_cast<uint8>(ERealmCampPhase::Packing) ? TEXT("装载中") : TEXT("扎营中"), Time * .05);
+		}
+		return Info + (GroupMessage == TEXT("无法装载") ? TEXT("无法装载　·　请接近己方兽背工坊")
+			: TEXT("在 9 米内右键己方兽背工坊装载"));
 	}
 	if (Unit)
 	{
@@ -677,6 +691,26 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const FName Type = Unit->GetDefinitionId();
 		const auto* Lines = GetProduction();
 		const auto* Research = Lines ? Lines->ResearchFor(Seat) : nullptr;
+		if (Type == TEXT("EMR_U04"))
+		{
+			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+			const int32 Root = Civ ? Civ->RootSteps(Ids[0]) : Row ? Row->RootSteps : 0;
+			const int32 Cooldown = Civ ? Civ->RootCooldown(Ids[0]) : Row ? Row->AbilityCooldown : 0;
+			const int32 Percent = Lines && Lines->HasTechnology(Seat, TEXT("EMR_T07")) ? 45 : 35;
+			const FString Status = Root ? FString::Printf(TEXT("扎根中 %.1f 秒"), Root * .05)
+				: Cooldown ? FString::Printf(TEXT("扎根冷却 %.1f 秒"), Cooldown * .05) : TEXT("右键自身扎根 6 秒");
+			const auto* Guard = CastChecked<ARealmUnit>(Unit);
+			const auto* Spec = Asset ? Asset->GetCatalog().FindUnit(Type) : nullptr;
+			const int32 HP = HasAuthority() ? Guard->GetHealth() : Row ? Row->Health : 0;
+			const int32 MaxHP = HasAuthority() ? Guard->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+			return FString::Printf(TEXT("藤桥卫士 %d/%d　·　对地 %.0f 米　·　%s　·　扎根减伤 %d%%"),
+				HP, MaxHP, Spec ? Spec->RangeCm / 100. : 0., *Status, Percent);
+		}
+		if (Type == TEXT("EMR_B09"))
+		{
+			return Lines && Lines->HasTechnology(Seat, TEXT("EMR_T09"))
+				? TEXT("风语巨树　·　视野 17 米　·　反隐 5 米") : TEXT("风语巨树　·　视野 12 米");
+		}
 		if (Type == TEXT("FED_B09"))
 		{
 			const double Range = Research ? Research->WeaponRange(Type, 2300.) : 2300.;
@@ -714,13 +748,14 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.TargetEntityId = Target;
 	Order.Sequence = NextSequence++;
 	Order.bRepair = bRepair;
-	if (Order.UnitIds.Num() == 1 && (Ability.ToString().StartsWith(TEXT("ARC_")) || Ability.ToString().StartsWith(TEXT("TAI_"))))
+	if (Order.UnitIds.Num() == 1 && (Ability == TEXT("EMR_A04") || Ability.ToString().StartsWith(TEXT("ARC_"))
+		|| Ability.ToString().StartsWith(TEXT("TAI_"))))
 	{
 		Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Order.UnitIds[0]);
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09"))
+	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04"))
 	{
 		Rejection = Result == ERealmOrderResult::Accepted || Result == ERealmOrderResult::Pending ? FString() : RealmOrderMessage(Result, Order.Kind);
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
@@ -760,7 +795,12 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 bool ARealmPlayerController::DeployWorkshop(FVector2D Pixel)
 {
 	const auto Cell = BuildCellAt(Pixel);
-	return Cell && UseAbility(TEXT("EMR_A09"), 0, false, FRealmPlacement::Center(*Cell)) == ERealmOrderResult::Accepted;
+	if (!Cell)
+	{
+		return false;
+	}
+	const auto Result = UseAbility(TEXT("EMR_A09"), 0, false, FRealmPlacement::Center(*Cell));
+	return Result == ERealmOrderResult::Pending || Result == ERealmOrderResult::Accepted;
 }
 
 bool ARealmPlayerController::CastElementAt(FVector2D Pixel)
@@ -836,6 +876,10 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		if (Target && Target->IsA<ARealmSoulLamp>() && Target->GetOwnerSeat() == Seat && Unit->GetDefinitionId() == TEXT("NGT_U09"))
 		{
 			return UseAbility(TEXT("NGT_A09"), Target->GetEntityId());
+		}
+		if (Target == Unit && Unit->GetDefinitionId() == TEXT("EMR_U04") && !bAppend)
+		{
+			return UseAbility(TEXT("EMR_A04"));
 		}
 		if (Target == Unit && Unit->GetDefinitionId() == TEXT("NGT_B04"))
 		{

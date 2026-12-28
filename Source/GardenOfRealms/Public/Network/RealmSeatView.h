@@ -35,6 +35,12 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	bool bInWoodland = false;
 	UPROPERTY()
+	int32 RootSteps = 0;
+	UPROPERTY()
+	uint8 CampPhase = MAX_uint8;
+	UPROPERTY()
+	uint8 CampSteps = 0;
+	UPROPERTY()
 	int32 Stock = 0;
 	UPROPERTY()
 	FName TowerElement;

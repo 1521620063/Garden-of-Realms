@@ -5,6 +5,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmFactionProfile.h"
 #include "Commands/RealmOrderRouter.h"
+#include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
@@ -87,6 +88,10 @@ void URealmCivilizationComponent::AddWoodland(FVector Center, FVector Direction)
 
 double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 {
+	if (RootSteps(Unit.GetEntityId()) > 0)
+	{
+		return 0.;
+	}
 	const auto* Actor = Cast<ARealmUnit>(&Unit);
 	const double Surface = Elements.MovementRate(Unit) * (Actor && Actor->GetStarSlowSteps() ? .85 : 1.);
 	if (Workshops.Find(Unit.GetEntityId()))
@@ -181,6 +186,32 @@ void URealmCivilizationComponent::UpdateAmbushes()
 	}
 }
 
+int32 URealmCivilizationComponent::RootSteps(uint32 Id) const
+{
+	const auto* Root = Roots.Find(Id);
+	return Root ? Root->Remaining : 0;
+}
+
+int32 URealmCivilizationComponent::RootCooldown(uint32 Id) const
+{
+	const auto* Root = Roots.Find(Id);
+	return Root ? Root->Cooldown : 0;
+}
+
+void URealmCivilizationComponent::AdvanceRoots(const TSet<uint32>& Dead)
+{
+	// Both movement and damage must see all 120 protected steps.
+	for (auto It = Roots.CreateIterator(); It; ++It)
+	{
+		auto& Root = It.Value();
+		Root.Remaining = FMath::Max(0, Root.Remaining - 1);
+		if (Dead.Contains(It.Key()) || --Root.Cooldown <= 0)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Order)
 {
 	using R = ERealmOrderResult;
@@ -207,6 +238,23 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	if (Source && Taixu && Taixu->Orders.Contains(Order.DefinitionId))
 	{
 		return Cultivation.ApplyOrder(Order, *Source);
+	}
+	if (Source && Emerald && Emerald->Orders.Contains(Order.DefinitionId) && Order.DefinitionId == TEXT("EMR_A04"))
+	{
+		const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(Order.DefinitionId) : nullptr;
+		if (!Skill || Source->GetDefinitionId() != Skill->OwnerId || !Source->IsA<ARealmUnit>() || RootCooldown(Id))
+		{
+			return R::InvalidSource;
+		}
+		if (Order.TargetEntityId || Order.bRepair || Order.JobId || !Order.Destination.IsZero()
+			|| Order.RoadLayer != GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Id))
+		{
+			return R::InvalidTarget;
+		}
+		Roots.Add(Id).Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+		GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
+		return R::Accepted;
 	}
 	if (Source && Emerald && Emerald->Orders.Contains(Order.DefinitionId) && Order.DefinitionId == TEXT("EMR_A09")
 		&& !Order.bRepair && Order.RoadLayer == 0)

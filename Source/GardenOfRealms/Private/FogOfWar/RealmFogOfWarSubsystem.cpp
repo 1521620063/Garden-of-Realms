@@ -1,6 +1,7 @@
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Commands/RealmPlayerController.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Civilizations/RealmCivilizationComponent.h"
@@ -17,6 +18,16 @@ constexpr double CellSize = 200.;
 FIntVector Cell(FVector P, uint8 Layer)
 {
 	return {FMath::RoundToInt32(P.X / CellSize), FMath::RoundToInt32(P.Y / CellSize), Layer};
+}
+
+FRealmObserver ObserverFor(FName Definition, const FRealmUnitDefinition* Unit, FVector Position, uint8 Layer, bool bWindWatch)
+{
+	// Buildings have no sight column. Hubs and watchtowers override the 12 m default.
+	const FString Id = Definition.ToString();
+	const double Sight = Unit ? Unit->SightCm : Id.EndsWith(TEXT("_B01")) ? 3600. : Id.EndsWith(TEXT("_B10")) ? 2400. : 1200.;
+	const double Detection = Id.EndsWith(TEXT("_U02")) ? 800. : Id.EndsWith(TEXT("_B10")) ? 1200. : 0.;
+	const double Bonus = bWindWatch && Definition == TEXT("EMR_B09") ? 500. : 0.;
+	return {Position, Sight + Bonus, Detection + Bonus, Layer};
 }
 
 void Explore(FRealmVision& View, const FRealmObserver& Source)
@@ -126,7 +137,9 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 	CurrentStep = Step;
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto& Data = Catalog->GetCatalog();
-	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	const auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
+	const auto* Civ = Router->Civilization.Get();
+	const auto* Lines = Router->Production.Get();
 	TArray<ARealmEntity*> Entities;
 	for (auto& View : Views)
 	{
@@ -161,13 +174,9 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 		{
 			continue;
 		}
-		// Buildings currently have no sight column. Use their protected construction radius
-		// for hubs and the test range's 12 m default for other structures.
-		const FString Id = Definition.ToString();
-		const double Sight = Unit ? Unit->SightCm : Id.EndsWith(TEXT("_B01")) ? 3600. : Id.EndsWith(TEXT("_B10")) ? 2400. : 1200.;
-		const double Detection = Id.EndsWith(TEXT("_U02")) ? 800. : Id.EndsWith(TEXT("_B10")) ? 1200. : 0.;
 		FRealmVision& View = Views[Owner];
-		const FRealmObserver Observer{Entity->GetActorLocation(), Sight, Detection, Layers.FindRef(Pair.Key)};
+		const bool bWindWatch = Definition == TEXT("EMR_B09") && Lines && Lines->HasTechnology(Owner, TEXT("EMR_T09"));
+		const auto Observer = ObserverFor(Definition, Unit, Entity->GetActorLocation(), Layers.FindRef(Pair.Key), bWindWatch);
 		View.Observers.Add(Observer);
 		Explore(View, Observer);
 	}
@@ -223,6 +232,7 @@ void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealm
 	auto& Local = Views[View.Seat];
 	Local.Markers.Reset();
 	Local.Observers.Reset();
+	const bool bWindWatch = View.Technologies.Contains(TEXT("EMR_T09"));
 	for (const auto& Item : View.Entities)
 	{
 		const bool bOwn = Item.Owner == View.Seat;
@@ -231,9 +241,7 @@ void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealm
 		if (bOwn && !Item.bRemembered && Item.Definition != TEXT("SoulLamp"))
 		{
 			const auto* Unit = Data->GetCatalog().GetUnits().Find(Item.Definition);
-			const FString Id = Item.Definition.ToString();
-			const double Sight = Unit ? Unit->SightCm : Id.EndsWith(TEXT("_B01")) ? 3600. : Id.EndsWith(TEXT("_B10")) ? 2400. : 1200.;
-			const FRealmObserver Observer{Item.Location, Sight, 0., Item.Layer};
+			const auto Observer = ObserverFor(Item.Definition, Unit, Item.Location, Item.Layer, bWindWatch);
 			Local.Observers.Add(Observer);
 			Explore(Local, Observer);
 		}
