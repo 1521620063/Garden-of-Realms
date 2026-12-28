@@ -6,6 +6,7 @@
 #include "RealmGameMode.generated.h"
 
 class URealmCatalogAsset;
+class URealmLayout;
 
 UCLASS()
 class GARDENOFREALMS_API ARealmGameMode : public AGameModeBase
@@ -40,7 +41,6 @@ public:
 
 private:
 	void OpenLobby(int32 Count);
-	class URealmLayout* BayLayout(int32 Count) const;
 	void CheckLoading();
 	void CheckReturn();
 	bool BeginReturn(bool bFailure);
@@ -68,14 +68,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 
-	UPROPERTY()
-	TObjectPtr<class URealmLayout> BayTwo;
-	UPROPERTY()
-	TObjectPtr<class URealmLayout> BayFive;
-	UPROPERTY()
-	TObjectPtr<class URealmLayout> BayThree;
-	UPROPERTY()
-	TObjectPtr<class URealmLayout> BayFour;
+	UPROPERTY(Transient)
+	TObjectPtr<const URealmLayout> ActiveLayout;
 	UPROPERTY()
 	TSubclassOf<class URealmBuildPreview> PreviewClass;
 	UPROPERTY()

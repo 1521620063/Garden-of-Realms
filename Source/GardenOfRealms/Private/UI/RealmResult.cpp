@@ -5,6 +5,7 @@
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
 #include "Core/RealmTypes.h"
+#include "UI/RealmMatchSetup.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/GameInstance.h"
 #include "Network/RealmLanSessionService.h"
@@ -111,15 +112,16 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 		const auto* Human = Config->Seats.FindByPredicate([Seat](const auto& Entry) { return Entry.SeatId == Seat; });
 		if (Human)
 		{
-			const FString Name = Human->CivilizationId == TEXT("FED") ? TEXT("曙光联邦") : TEXT("翡翠王庭");
+			const FString Name = URealmMatchSetup::FactionTitle(Human->CivilizationId);
 			Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,8)
-				[Label(FString::Printf(TEXT("白鹭湾前哨    /    %s    /    %s"), *Name, Human->SpawnIndex ? TEXT("东岸") : TEXT("西岸")), 15, Gold)];
+				[Label(FString::Printf(TEXT("%s    /    %s    /    %s"), *URealmMatchSetup::MapTitle(Config->MapId),
+					*Name, *URealmMatchSetup::SpawnTitle(Config->Seats.Num(), Human->SpawnIndex)), 15, Gold)];
 		}
 	}
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center)[Label(Outcome, 40, Gold)];
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,12,0,18)[Label(Line, 17, Ivory)];
 	const auto NetMode = GetWorld()->GetNetMode();
-	if (!Config)
+	if (!Config || Config->Seats.Num() > 2)
 	{
 		const FRealmResultSummary Summary(*State);
 		Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,14)[Label(Summary.Outcome, 18, Mint)];

@@ -1,47 +1,68 @@
 #include "Core/RealmMatchTravel.h"
 #include "Core/RealmMatchRules.h"
+#include "Core/RealmLayout.h"
+#include "Misc/PackageName.h"
 
 #include "Kismet/GameplayStatics.h"
 
-FRealmMatchConfig URealmMatchTravel::Duel(bool bEmerald, int32 Spawn, int32 Seed)
+FRealmMatchConfig URealmMatchTravel::Skirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn, int32 Seed)
 {
 	FRealmMatchConfig Config;
-	Config.MapId = TEXT("BAY");
-	Config.LayoutId = TEXT("BAY_2");
-	Config.Seats.SetNum(2);
 	Config.Seed = Seed;
-	Config.Seats[0].CivilizationId = TEXT("FED");
-	Config.Seats[1].CivilizationId = TEXT("EMR");
-	Config.Seats[0].ControllerKind = ERealmControllerKind::Human;
-	Config.Seats[1].ControllerKind = ERealmControllerKind::AI;
-	if (bEmerald)
+	Config.MapId = MapId;
+	if (Count < 2 || Count > MaxRealmSeats || !IsRealmCivilization(Civilization))
 	{
-		Swap(Config.Seats[0].CivilizationId, Config.Seats[1].CivilizationId);
+		Config.Seats.Reset();
+		return Config;
 	}
-	if (Spawn == INDEX_NONE)
+	Config.LayoutId = FName(*FString::Printf(TEXT("%s_%d"), *MapId.ToString(), Count));
+	Config.Seats.SetNum(Count);
+	TArray<FName> Roster{TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
+	Roster.Swap(0, Roster.IndexOfByKey(Civilization));
+	FRandomStream Random(Seed);
+	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		Spawn = FRandomStream(Seed).RandRange(0, 1);
+		auto& Seat = Config.Seats[Index];
+		Seat.CivilizationId = Roster[Index];
+		Seat.ControllerKind = Index == 0 ? ERealmControllerKind::Human : ERealmControllerKind::AI;
+		Seat.bReady = true;
+		const int32 Other = Index == 0 && Spawn != INDEX_NONE ? Spawn : Random.RandRange(Index, Count - 1);
+		if (!Config.Seats.IsValidIndex(Other))
+		{
+			Seat.SpawnIndex = MAX_uint8;
+			continue;
+		}
+		Swap(Seat.SpawnIndex, Config.Seats[Other].SpawnIndex);
 	}
-	Config.Seats[0].SpawnIndex = Spawn == 0 || Spawn == 1 ? Spawn : MAX_uint8;
-	Config.Seats[1].SpawnIndex = Spawn == 0 ? 1 : 0;
-	Config.Seats[0].bReady = Config.Seats[1].bReady = true;
 	return Config;
 }
 
+FRealmMatchConfig URealmMatchTravel::Duel(bool bEmerald, int32 Spawn, int32 Seed)
+{
+	return Skirmish(TEXT("BAY"), 2, bEmerald ? TEXT("EMR") : TEXT("FED"), Spawn, Seed);
+}
+
 bool URealmMatchTravel::LaunchDuel(bool bEmerald, int32 Spawn)
+{
+	return LaunchSkirmish(TEXT("BAY"), 2, bEmerald ? TEXT("EMR") : TEXT("FED"), Spawn);
+}
+
+bool URealmMatchTravel::LaunchSkirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn)
 {
 	if (!GetWorld() || GetWorld()->GetNetMode() != NM_Standalone || Pending
 		|| UGameplayStatics::GetCurrentLevelName(this) != TEXT("L_Boot"))
 	{
 		return false;
 	}
-	const auto Config = Duel(bEmerald, Spawn, FMath::Rand());
-	if (FRealmMatchRules::Validate(Config) != ERealmConfigResult::Valid)
+	const auto Config = Skirmish(MapId, Count, Civilization, Spawn, FMath::Rand());
+	FRealmLayoutData Sites;
+	const FString Path = TEXT("/Game/Maps/L_") + MapId.ToString().ToUpper();
+	if (!URealmLayout::LoadForMatch(Config, Sites) || !FPackageName::DoesPackageExist(Path))
 	{
 		return false;
 	}
 	PrepareDuel(Config);
-	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_BAY"));
+	UGameplayStatics::OpenLevel(this, FName(*Path));
 	return true;
 }
 

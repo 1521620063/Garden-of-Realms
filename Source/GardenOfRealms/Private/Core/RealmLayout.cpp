@@ -1,5 +1,20 @@
 #include "Core/RealmLayout.h"
 
+#include "Core/RealmMatchRules.h"
+
+const URealmLayout* URealmLayout::LoadForMatch(const FRealmMatchConfig& Config, FRealmLayoutData& OutLayout)
+{
+	OutLayout = {};
+	if (FRealmMatchRules::Validate(Config) != ERealmConfigResult::Valid)
+	{
+		return nullptr;
+	}
+	const FString Id = Config.LayoutId.ToString().ToUpper();
+	const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Id, *Id);
+	const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path, nullptr, LOAD_NoWarn);
+	return Layout && Layout->Resolve(Config.MapId, Config.Seats.Num(), OutLayout) ? Layout : nullptr;
+}
+
 bool URealmLayout::Resolve(FName MapId, uint8 SeatCount, FRealmLayoutData& OutLayout) const
 {
 	// A failed switch must not leave resources from the previous layout active.

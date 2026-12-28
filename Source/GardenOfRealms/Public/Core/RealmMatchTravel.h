@@ -11,6 +11,9 @@ class GARDENOFREALMS_API URealmMatchTravel : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	static FRealmMatchConfig Skirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn, int32 Seed);
+	UFUNCTION(BlueprintCallable, Category = Match)
+	bool LaunchSkirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn);
 	static FRealmMatchConfig Duel(bool bEmerald, int32 Spawn, int32 Seed);
 	bool LaunchDuel(bool bEmerald, int32 Spawn);
 	bool IsDuel() const { return bDuel; }

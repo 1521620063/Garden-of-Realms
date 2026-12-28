@@ -25,6 +25,7 @@ class GARDENOFREALMS_API URealmLayout : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	static const URealmLayout* LoadForMatch(const struct FRealmMatchConfig& Config, FRealmLayoutData& OutLayout);
 	bool Resolve(FName MapId, uint8 SeatCount, FRealmLayoutData& OutLayout) const;
 
 	UPROPERTY(EditAnywhere, Category = Layout)

@@ -24,9 +24,7 @@
 #include "Camera/RealmCameraPawn.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "UI/RealmSelectionHUD.h"
-#include "EngineUtils.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
-#include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/RealmBootMenu.h"
@@ -38,16 +36,8 @@
 
 ARealmGameMode::ARealmGameMode()
 {
-	static ConstructorHelpers::FObjectFinder<URealmLayout> Two(TEXT("/Game/Data/Maps/DA_BAY_2.DA_BAY_2"));
-	static ConstructorHelpers::FObjectFinder<URealmLayout> Five(TEXT("/Game/Data/Maps/DA_BAY_5.DA_BAY_5"));
 	static ConstructorHelpers::FClassFinder<URealmBuildPreview> Preview(TEXT("/Game/UI/WBP_BuildPreview"));
 	static ConstructorHelpers::FClassFinder<URealmProductionBar> Bar(TEXT("/Game/UI/WBP_ProductionBar"));
-	static ConstructorHelpers::FObjectFinder<URealmLayout> Three(TEXT("/Game/Data/Maps/DA_BAY_3.DA_BAY_3"));
-	static ConstructorHelpers::FObjectFinder<URealmLayout> Four(TEXT("/Game/Data/Maps/DA_BAY_4.DA_BAY_4"));
-	BayThree = Three.Object;
-	BayFour = Four.Object;
-	BayTwo = Two.Object;
-	BayFive = Five.Object;
 	PreviewClass = Preview.Class;
 	ProductionClass = Bar.Class;
 	PlayerStateClass = ARealmPlayerState::StaticClass();
@@ -283,7 +273,10 @@ void ARealmGameMode::ResolveStep(int64 Step)
 	{
 		if (State->TakeOver(*Match, Seat))
 		{
-			StartStrategy(Match->Seats[Seat], *BayLayout(Match->Seats.Num()));
+			if (ActiveLayout)
+			{
+				StartStrategy(Match->Seats[Seat], *ActiveLayout);
+			}
 			UE_LOG(LogGameMode, Display, TEXT("Realm takeover seat=%d step=%lld"), Seat, Step);
 		}
 	}
@@ -376,9 +369,8 @@ bool ARealmGameMode::LaunchLobby(uint32 Revision)
 		return false;
 	}
 	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
-	const auto* Layout = BayLayout(Config.Seats.Num());
 	FRealmLayoutData Sites;
-	if (!Layout || Layout->LayoutId != Config.LayoutId || !Layout->Resolve(Config.MapId, Config.Seats.Num(), Sites)
+	if (!URealmLayout::LoadForMatch(Config, Sites)
 		|| !FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BAY"))
 		|| !Session->Gate.Begin(Config, FPlatformTime::Seconds()))
 	{
@@ -403,18 +395,6 @@ bool ARealmGameMode::LaunchLobby(uint32 Revision)
 		return false;
 	}
 	return true;
-}
-
-URealmLayout* ARealmGameMode::BayLayout(int32 Count) const
-{
-	switch (Count)
-	{
-	case 2: return BayTwo;
-	case 3: return BayThree;
-	case 4: return BayFour;
-	case 5: return BayFive;
-	default: return nullptr;
-	}
 }
 
 void ARealmGameMode::HandleSeamlessTravelPlayer(AController*& Controller)
@@ -480,33 +460,27 @@ bool ARealmGameMode::RestartDuel()
 	}
 	GetGameInstance()->GetSubsystem<URealmMatchTravel>()->PrepareDuel(*Match);
 	bDuel = false;
-	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_BAY"));
+	UGameplayStatics::OpenLevel(this, FName(*(TEXT("/Game/Maps/L_") + Match->MapId.ToString().ToUpper())));
 	return true;
 }
 
 void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 {
 	// Layout starts are keyed by SpawnIndex, independent of the controlling seat.
-	TMap<FName, FVector> Starts;
-	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
-	{
-		const FVector Point = It->GetActorLocation();
-		Starts.Add(It->PlayerStartTag, FVector(Point.X, Point.Y, 0.));
-	}
 	const int32 Count = Config.Seats.Num();
 	const bool bBay = Config.MapId == TEXT("BAY");
-	const URealmLayout* Layout = bBay ? BayLayout(Count) : nullptr;
 	FRealmLayoutData Sites;
-	if (bBay && (!Layout || Layout->LayoutId != Config.LayoutId || !Layout->Resolve(Config.MapId, Count, Sites)))
+	ActiveLayout = URealmLayout::LoadForMatch(Config, Sites);
+	if (!ActiveLayout)
 	{
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
 		return;
 	}
-	const double Boundary = Layout ? Sites.HalfExtent : 26000. + 6000. * (Count - 2);
+	const double Boundary = Sites.HalfExtent;
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
 	auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	Nav->Configure(Catalog, false);
-	if (Layout)
+	if (bBay)
 	{
 		Nav->ConfigureBay(Count);
 		if (Count == 3)
@@ -517,12 +491,11 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
 	for (const FRealmSeat& Seat : Config.Seats)
 	{
-		const FName Tag(*FString::Printf(TEXT("Spawn_%d"), Seat.SpawnIndex));
-		const FVector* Origin = Layout ? &Sites.Starts[Seat.SpawnIndex] : Starts.Find(Tag);
-		if (!Origin || !Harvest->OpenSeat(Seat, *Origin)
-			|| !Harvest->AddDeposit(Layout ? Sites.NearMines[Seat.SpawnIndex] : *Origin + FVector(0, 3800, 0), 12000, Seat.SeatId))
+		const FVector& Origin = Sites.Starts[Seat.SpawnIndex];
+		if (!Harvest->OpenSeat(Seat, Origin)
+			|| !Harvest->AddDeposit(Sites.NearMines[Seat.SpawnIndex], 12000, Seat.SeatId))
 		{
-			UE_LOG(LogGameMode, Error, TEXT("Invalid starting site %s"), *Tag.ToString());
+			UE_LOG(LogGameMode, Error, TEXT("Invalid starting site %s #%d"), *Config.LayoutId.ToString(), Seat.SpawnIndex);
 			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
 			return;
 		}
@@ -532,13 +505,13 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 			if (auto* Camera = Cast<ARealmCameraPawn>(Local->GetPawn()))
 			{
 				Camera->SetHalfMap(Boundary);
-				Camera->FocusGround(*Origin);
+				Camera->FocusGround(Origin);
 			}
 			Local = nullptr;
 		}
 	}
 #if !UE_BUILD_SHIPPING
-	if (Layout && bWorkshopPreview)
+	if (bBay && bWorkshopPreview)
 	{
 		const FVector Start = Sites.Starts[0];
 		auto* Site = GetWorld()->SpawnActor<ARealmBuilding>(Start + FVector(1700,1100,0), FRotator::ZeroRotator);
@@ -549,22 +522,22 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 #endif
 	auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
 	Construction->Start(Catalog, Harvest, Boundary);
-	if (Layout)
+	for (const auto& Forest : Sites.Woodlands)
 	{
-		for (const auto& Forest : Sites.Woodlands)
-		{
-			Civilization->AddWoodland(Forest.Center, Forest.Direction);
-			FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
-		}
-		for (const FVector& Location : Sites.Expansions)
-		{
-			Harvest->AddDeposit(Location, 9000, MAX_uint8);
-			Construction->Rules.MarkExpansion(FRealmPlacement::Snap(Location + FVector(1200,0,0)), true);
-		}
-		for (const FVector& Location : Sites.RichMines)
-		{
-			Harvest->AddDeposit(Location, 18000, MAX_uint8);
-		}
+		Civilization->AddWoodland(Forest.Center, Forest.Direction);
+		FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
+	}
+	for (const FVector& Location : Sites.Expansions)
+	{
+		Harvest->AddDeposit(Location, 9000, MAX_uint8);
+		Construction->Rules.MarkExpansion(FRealmPlacement::Snap(Location + FVector(1200,0,0)), true);
+	}
+	for (const FVector& Location : Sites.RichMines)
+	{
+		Harvest->AddDeposit(Location, 18000, MAX_uint8);
+	}
+	if (bBay)
+	{
 		for (int32 X = -int32(Boundary / 200.); X <= int32(Boundary / 200.); ++X)
 		{
 			for (int32 Y = -16; Y <= 16; ++Y)
@@ -572,8 +545,8 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 				Construction->Rules.ProtectRoad({X,Y});
 			}
 		}
-		FRealmBlockout::Populate(GetWorld(), Catalog, Production);
 	}
+	FRealmBlockout::Populate(GetWorld(), Catalog, Production);
 	auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 	Fog->Configure(Catalog, Count);
 	Fog->Advance();
@@ -585,19 +558,19 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	{
 		Nav->AfterVision.AddUObject(this, &ARealmGameMode::PublishViews);
 	}
-	if (Layout && !bWorkshopPreview)
+	if (!bWorkshopPreview)
 	{
 		for (const auto& Seat : Config.Seats)
 		{
 			if (Seat.ControllerKind == ERealmControllerKind::AI
-				&& (GetNetMode() == NM_ListenServer || Seat.CivilizationId == TEXT("FED") || Seat.CivilizationId == TEXT("EMR")))
+				&& (bDuel || GetNetMode() == NM_ListenServer || Seat.CivilizationId == TEXT("FED") || Seat.CivilizationId == TEXT("EMR")))
 			{
-				StartStrategy(Seat, *Layout);
+				StartStrategy(Seat, *ActiveLayout);
 			}
 		}
 	}
 	auto* Controller = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
-	if (Layout && Controller && Controller->IsLocalController())
+	if (Controller && Controller->IsLocalController())
 	{
 		auto* Bar = CreateWidget<URealmPracticeBar>(Controller);
 		Bar->AddToViewport();

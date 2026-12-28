@@ -26,9 +26,74 @@ bool URealmMatchSetup::Launch(bool bEmerald, int32 Spawn)
 	return GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchDuel(bEmerald, Spawn);
 }
 
+namespace
+{
+const FName Maps[] = {TEXT("BAY"), TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")};
+const FName Factions[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
+}
+
+FString URealmMatchSetup::MapTitle(FName Id)
+{
+	static const TCHAR* Titles[] = {TEXT("白鹭湾前哨"), TEXT("春牧谷"), TEXT("沉海"), TEXT("日冕城"), TEXT("山顶旧站")};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Maps); ++I)
+	{
+		if (Id == Maps[I])
+		{
+			return Titles[I];
+		}
+	}
+	return {};
+}
+
+FString URealmMatchSetup::FactionTitle(FName Id)
+{
+	static const TCHAR* Titles[] = {TEXT("曙光联邦"), TEXT("奥术议会"), TEXT("太虚仙盟"), TEXT("翡翠王庭"), TEXT("永夜帝国")};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Factions); ++I)
+	{
+		if (Id == Factions[I])
+		{
+			return Titles[I];
+		}
+	}
+	return {};
+}
+
+FString URealmMatchSetup::SpawnTitle(int32 Count, int32 Index)
+{
+	if (Index < 0 || Index >= Count)
+	{
+		return TEXT("随机");
+	}
+	if (Count == 2)
+	{
+		return Index ? TEXT("东侧") : TEXT("西侧");
+	}
+	return FString::Printf(TEXT("%d 号"), Index + 1);
+}
+
+bool URealmMatchSetup::SelectBattle(FName MapId, int32 Count, FName Civilization, int32 Spawn)
+{
+	if (MapTitle(MapId).IsEmpty() || Count < 2 || Count > MaxRealmSeats || !IsRealmCivilization(Civilization)
+		|| Spawn < INDEX_NONE || Spawn >= Count)
+	{
+		return false;
+	}
+	Battlefield = MapId;
+	SeatCount = Count;
+	Faction = Civilization;
+	SpawnIndex = Spawn;
+	bLaunchFailed = false;
+	return true;
+}
+
+bool URealmMatchSetup::LaunchSelected()
+{
+	return GetGameInstance()->GetSubsystem<URealmMatchTravel>()->LaunchSkirmish(Battlefield, SeatCount, Faction, SpawnIndex);
+}
+
 FReply URealmMatchSetup::Start()
 {
-	Launch(bCourt, Shore);
+	bLaunchFailed = !LaunchSelected();
 	return FReply::Handled();
 }
 
@@ -66,60 +131,78 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		return SNew(STextBlock).Text(FText::FromString(Text)).Font(FCoreStyle::GetDefaultFontStyle("Regular", Size)).ColorAndOpacity(Tint);
 	};
 	const auto Content = SNew(SVerticalBox);
-	Content->AddSlot().AutoHeight()[Label(TEXT("单机对战     /     双人会战"), 15, Gold)];
-	Content->AddSlot().AutoHeight().Padding(0,8,0,4)[Label(TEXT("白鹭湾前哨"), 38, Ivory)];
-	Content->AddSlot().AutoHeight()[Label(TEXT("守住己方核心，越过海峡摧毁对手的核心。"), 16, Ivory)];
-	auto Options = [&](const TCHAR* Heading, bool bFaction)
-	{
-		Content->AddSlot().AutoHeight().Padding(0,28,0,10)[Label(Heading, 15, Gold)];
-		const auto Row = SNew(SHorizontalBox);
-		for (int32 I = 0; I < (bFaction ? 2 : 3); ++I)
+	Content->AddSlot().AutoHeight()[Label(TEXT("单机对战    /    自由混战"), 15, Gold)];
+	Content->AddSlot().AutoHeight().Padding(0,6,0,4)
+	[
+		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 34)).ColorAndOpacity(Ivory)
+		.Text_Lambda([this]() { return FText::FromString(MapTitle(Battlefield)); })
+	];
+	Content->AddSlot().AutoHeight()
+	[
+		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15)).ColorAndOpacity(Ivory)
+		.Text_Lambda([this]()
 		{
-			const int32 Value = bFaction ? I : I - 1;
-			const FString Option = bFaction ? (I ? TEXT("翡翠王庭") : TEXT("曙光联邦"))
-				: (I == 0 ? TEXT("随机") : I == 1 ? TEXT("西岸") : TEXT("东岸"));
-			const FLinearColor Accent = !bFaction ? Gold : I ? FLinearColor::FromSRGBColor(FColor(154,221,136))
-				: FLinearColor::FromSRGBColor(FColor(82,226,255));
-			auto Selected = [this, bFaction, Value]() { return (bFaction ? int32(bCourt) : Shore) == Value; };
-			Row->AddSlot().FillWidth(1.f).Padding(I ? 6 : 0,0,0,0)
+			return FText::FromString(Battlefield == TEXT("BAY") ? TEXT("守住核心，利用九拱桥和潮汐旧路进攻。")
+				: TEXT("测试地图　·　地形通行限制和界潮路线尚未开放"));
+		})
+	];
+	auto Options = [&](const TCHAR* Heading, int32 Num, auto Visible, auto Selected, auto Title, auto Choose)
+	{
+		Content->AddSlot().AutoHeight().Padding(0,18,0,7)[Label(Heading, 14, Gold)];
+		const auto Row = SNew(SHorizontalBox);
+		for (int32 I = 0; I < Num; ++I)
+		{
+			Row->AddSlot().FillWidth(1.f).Padding(I ? 5 : 0,0,0,0)
 			[
 				SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(0)
-				.OnClicked_Lambda([this, bFaction, Value]()
-				{
-					if (bFaction)
-					{
-						bCourt = Value != 0;
-					}
-					else
-					{
-						Shore = Value;
-					}
-					return FReply::Handled();
-				})
+				.Visibility_Lambda([Visible, I]() { return Visible(I) ? EVisibility::Visible : EVisibility::Collapsed; })
+				.OnClicked_Lambda([Choose, I]() { Choose(I); return FReply::Handled(); })
 				[
-					SNew(SBorder).BorderImage(Brush).Padding(FMargin(10,14)).HAlign(HAlign_Center)
-					.BorderBackgroundColor_Lambda([Selected, Accent]() { return FSlateColor(Selected() ? Accent : FLinearColor(.042f,.077f,.10f)); })
+					SNew(SBorder).BorderImage(Brush).Padding(FMargin(4,11)).HAlign(HAlign_Center)
+					.BorderBackgroundColor_Lambda([Selected, I, Gold]() { return FSlateColor(Selected(I) ? Gold : FLinearColor(.042f,.077f,.10f)); })
 					[
-						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 18))
-						.ColorAndOpacity_Lambda([Selected, Ink, Ivory]() { return FSlateColor(Selected() ? Ink : Ivory); })
-						.Text_Lambda([Selected, Option]() { return FText::FromString((Selected() ? TEXT("◆  ") : TEXT("")) + Option); })
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
+						.ColorAndOpacity_Lambda([Selected, I, Ink, Ivory]() { return FSlateColor(Selected(I) ? Ink : Ivory); })
+						.Text_Lambda([Title, I]() { return FText::FromString(Title(I)); })
 					]
 				]
 			];
 		}
 		Content->AddSlot().AutoHeight()[Row];
 	};
-	Options(TEXT("选择文明"), true);
-	Content->AddSlot().AutoHeight().Padding(0,10,0,0)
+	auto Always = [](int32) { return true; };
+	Options(TEXT("战场"), UE_ARRAY_COUNT(Maps), Always, [this](int32 I) { return Battlefield == Maps[I]; },
+		[](int32 I) { return MapTitle(Maps[I]); },
+		[this](int32 I) { SelectBattle(Maps[I], SeatCount, Faction, SpawnIndex); });
+	Options(TEXT("总席位"), MaxRealmSeats - 1, Always, [this](int32 I) { return SeatCount == I + 2; },
+		[](int32 I) { return FString::Printf(TEXT("%d 人"), I + 2); },
+		[this](int32 I) { SelectBattle(Battlefield, I + 2, Faction, SpawnIndex < I + 2 ? SpawnIndex : INDEX_NONE); });
+	Options(TEXT("你的文明"), UE_ARRAY_COUNT(Factions), Always, [this](int32 I) { return Faction == Factions[I]; },
+		[](int32 I) { return FactionTitle(Factions[I]); },
+		[this](int32 I) { SelectBattle(Battlefield, SeatCount, Factions[I], SpawnIndex); });
+	Options(TEXT("出生位置"), MaxRealmSeats + 1, [this](int32 I) { return I <= SeatCount; },
+		[this](int32 I) { return SpawnIndex == I - 1; }, [this](int32 I) { return SpawnTitle(SeatCount, I - 1); },
+		[this](int32 I) { SelectBattle(Battlefield, SeatCount, Faction, I - 1); });
+	Content->AddSlot().AutoHeight().Padding(0,16,0,24)
 	[
-		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15)).ColorAndOpacity(Ivory)
-		.Text_Lambda([this]() { return FText::FromString(bCourt ? TEXT("驮队沿林道加速，巨兽可搬迁工坊。") : TEXT("供能站可为工厂提速，或接入炮塔。")); })
-	];
-	Options(TEXT("出生位置"), false);
-	Content->AddSlot().AutoHeight().Padding(0,18,0,30)
-	[
-		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 16)).ColorAndOpacity(Ivory)
-		.Text_Lambda([this]() { return FText::FromString(bCourt ? TEXT("对手　曙光联邦　·　普通电脑") : TEXT("对手　翡翠王庭　·　普通电脑")); })
+		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 14)).ColorAndOpacity(Ivory)
+		.Text_Lambda([this]()
+		{
+			if (bLaunchFailed)
+			{
+				return FText::FromString(TEXT("无法载入该战场，请检查游戏文件或改选其他地图。"));
+			}
+			const auto Config = URealmMatchTravel::Skirmish(Battlefield, SeatCount, Faction, SpawnIndex, 0);
+			TArray<FString> Names;
+			for (const auto& Seat : Config.Seats)
+			{
+				if (Seat.ControllerKind == ERealmControllerKind::AI)
+				{
+					Names.Add(FactionTitle(Seat.CivilizationId));
+				}
+			}
+			return FText::FromString(TEXT("电脑对手　") + FString::Join(Names, TEXT("　·　")));
+		})
 	];
 	Content->AddSlot().AutoHeight()
 	[
@@ -144,7 +227,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 			[
 				SNew(SBorder).BorderImage(Brush).BorderBackgroundColor(FLinearColor(.007f,.02f,.032f,.95f)).Padding(38)
-				[SNew(SBox).WidthOverride(470)[Content]]
+				[SNew(SBox).WidthOverride(620)[Content]]
 			]
 		];
 }
