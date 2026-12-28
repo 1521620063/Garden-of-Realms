@@ -312,6 +312,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Bound = Unit ? Unit->BindSteps() : 0;
 			int32 Broken = Unit ? Unit->ArmorBreakSteps() : 0;
 			int32 Shattered = Unit ? Unit->ShatterSteps() : 0;
+			uint8 Fields = Unit && Conditions ? Conditions->Abilities.FieldEffects(*Unit) : 0;
 			int32 Stun = Unit ? Unit->StunSteps() : 0;
 			int32 Rush = Unit ? Unit->RushSteps() : 0;
 			int32 MobileSteps = Unit ? Unit->MobileSteps() : 0;
@@ -334,6 +335,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Bound = Item ? Item->BindSteps : 0;
 				Broken = Item ? Item->ArmorBreakSteps : 0;
 				Shattered = Item ? Item->ShatterSteps : 0;
+				Fields = Item ? Item->FieldEffects : 0;
 				Stun = Item ? Item->StunSteps : 0;
 				Rush = Item ? Item->RushSteps : 0;
 				MobileSteps = Item ? Item->MobileSteps : 0;
@@ -345,7 +347,7 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
-				&& !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
+				&& !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
@@ -390,6 +392,18 @@ void ARealmSelectionHUD::DrawHUD()
 			{
 				const FString Speed = Rush ? FString::Printf(TEXT("» %.1f"), Rush * .05) : FString();
 				DrawText(Speed + (bRushArmed ? TEXT(" +35") : TEXT("")), Mint, P.X - 30.f, P.Y + (Bound ? 31.f : 10.f));
+			}
+			if (Fields)
+			{
+				FString LabelText;
+				using F = FRealmAbilityResolver;
+				if (Fields & F::Roar) { LabelText += TEXT(" 咆哮"); }
+				if (Fields & F::Law) { LabelText += TEXT(" 守律"); }
+				if (Fields & F::Jam) { LabelText += TEXT(" 干扰"); }
+				if (Fields & F::Wither) { LabelText += TEXT(" 凋零"); }
+				if (Fields & F::Vines) { LabelText += TEXT(" 缠绕"); }
+				if (Fields & F::Rebuild) { LabelText += TEXT(" 重构"); }
+				DrawText(LabelText, FLinearColor(.95f,.83f,.53f), P.X - 35.f, P.Y + 53.f);
 			}
 			if (Shattered)
 			{

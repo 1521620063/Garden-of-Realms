@@ -97,7 +97,9 @@ double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 	{
 		return 0.;
 	}
-	const double Surface = Elements.MovementRate(Unit) * (Actor ? 1. - Actor->AirSlowPercent() * .01 : 1.);
+	const uint8 Fields = Actor ? Abilities.FieldEffects(*Actor) : 0;
+	const double Surface = Elements.MovementRate(Unit) * (Actor ? 1. - Actor->AirSlowPercent() * .01 : 1.)
+		* (Fields & FRealmAbilityResolver::Vines ? .5 : 1.) * (Fields & FRealmAbilityResolver::Rebuild ? .7 : 1.);
 	if (Actor && Actor->MobileSteps())
 	{
 		if (const auto* Mobile = FRealmAbilityResolver::MobileFor(Unit.GetDefinitionId()))

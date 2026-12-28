@@ -1009,4 +1009,140 @@ bool FRealmWeaponSkills::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFieldSkills, "GardenOfRealms.Abilities.FieldSkills",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFieldSkills::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	struct FCase
+	{
+		const TCHAR* Unit;
+		int32 Radius;
+		int32 Duration;
+		int32 Cooldown;
+	};
+	const FCase Cases[] = {
+		{TEXT("FED_U13"), 800, 120, 640}, {TEXT("NGT_U13"), 700, 160, 700},
+		{TEXT("ARC_U14"), 800, 160, 700}, {TEXT("EMR_U06"), 600, 120, 480},
+		{TEXT("ARC_U15"), 1000, 200, 1000}, {TEXT("EMR_U13"), 700, 120, 600}
+	};
+	for (const auto& Case : Cases)
+	{
+		const FName Type(Case.Unit);
+		const FString Code = FString(Case.Unit).Left(3);
+		FResearchMatch M(Data, *Code);
+		const bool bRoar = Type == TEXT("EMR_U06");
+		const bool bWard = Type == TEXT("ARC_U14");
+		const bool bFriendly = bRoar || bWard;
+		const bool bVines = Type == TEXT("EMR_U13");
+		const bool bSlow = bVines || Type == TEXT("ARC_U15");
+		const bool bJam = Type == TEXT("FED_U13");
+		const FVector Center(0,-8000,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Offset)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Name);
+			Unit->SetMaxHealth(30000);
+			return Unit;
+		};
+		auto* Source = Spawn(0, Type, FVector::ZeroVector);
+		const FName VictimType = bFriendly ? M.Type(TEXT("_U01")) : bJam ? TEXT("ARC_U03") : TEXT("FED_U03");
+		const uint8 Seat = bFriendly ? 0 : 1;
+		auto* Edge = Spawn(Seat, VictimType, FVector(Case.Radius,0,0));
+		auto* Outside = Spawn(Seat, VictimType, FVector(-Case.Radius-1,0,0));
+		auto* Air = bSlow ? Spawn(1, TEXT("FED_U10"), FVector(0,450,1200)) : nullptr;
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		uint32 Seq = 0;
+		auto Activate = [&](ARealmUnit* Caster, uint32 Target = 0, uint8 Layer = 0)
+		{
+			FRealmOrder Order;
+			Order.Sequence = ++Seq;
+			Order.UnitIds = {Caster->GetEntityId()};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = Data->GetCatalog().FindUnit(Type)->AbilityId;
+			Order.TargetEntityId = Target;
+			Order.RoadLayer = Layer;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		auto Advance = [&](int32 Count)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Combat->ResolveStep(M.State->Step() + 1);
+			}
+		};
+		TestFalse(TEXT("Cannot supply a target"), Activate(Source, Edge->GetEntityId()));
+		TestFalse(TEXT("Cannot spoof road layer"), Activate(Source, 0, 1));
+		TestTrue(Case.Unit, Activate(Source));
+		TestFalse(TEXT("Reject duplicate"), Activate(Source));
+		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Row = View.Own(Type);
+		TestTrue(TEXT("Full cooldown"), Row && Row->AbilityCooldown == Case.Cooldown);
+		if (bFriendly)
+		{
+			auto* Second = Spawn(0, Type, FVector(100,0,0));
+			Fog->Advance();
+			TestTrue(TEXT("Overlap"), Activate(Second));
+			auto Hit = [&](ARealmUnit* Target)
+			{
+				const int32 HP = Target->GetHealth();
+				TestTrue(TEXT("Hit scheduled"), M.Combat->ScheduleImpact(1, Target->GetEntityId(), 100, M.State->Step()+1));
+				Advance(1);
+				return HP - Target->GetHealth();
+			};
+			TestEqual(TEXT("Overlapping protection applied once"), Hit(Edge), bWard ? 88 : 85);
+			TestEqual(TEXT("One cm outside"), Hit(Outside), 100);
+			Edge->SetActorLocation(Center + FVector(1800,0,0));
+			TestEqual(TEXT("Roar persists, law ends on exit"), Hit(Edge), bWard ? 100 : 85);
+			Edge->SetActorLocation(Center + FVector(Case.Radius,0,0));
+			Advance(Case.Duration - 4);
+			TestEqual(TEXT("Last protected step"), Hit(Edge), bWard ? 88 : 85);
+			TestEqual(TEXT("Protection expired"), Hit(Edge), 100);
+		}
+		else if (bSlow)
+		{
+			TestEqual(TEXT("Slow at edge"), M.Civ->MovementRate(*Edge), bVines ? .5 : .7);
+			TestEqual(TEXT("Outside is free"), M.Civ->MovementRate(*Outside), 1.);
+			TestEqual(TEXT("Air eligibility"), M.Civ->MovementRate(*Air), bVines ? 1. : .7);
+			TestEqual(TEXT("Caster unaffected"), M.Civ->MovementRate(*Source), 1.);
+			Outside->SetActorLocation(Center + FVector(0,350,0));
+			TestEqual(TEXT("Enter after cast"), M.Civ->MovementRate(*Outside), bVines ? .5 : .7);
+			Advance(Case.Duration-1);
+			TestEqual(TEXT("Slow before expiry"), M.Civ->MovementRate(*Edge), bVines ? .5 : .7);
+			Advance(1);
+			TestEqual(TEXT("No permanent obstacle"), M.Civ->MovementRate(*Edge), 1.);
+		}
+		else
+		{
+			const int32 HP = Source->GetHealth();
+			Advance(1);
+			TestEqual(TEXT("Only one attacker weakened"), HP - Source->GetHealth(), bJam ? 26 : 25);
+			auto Fired = [&](ARealmUnit* Unit)
+			{
+				return M.Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+				{
+					return Shot.Step == M.State->Step() && Shot.Source == Unit->GetEntityId();
+				});
+			};
+			Advance(20);
+			TestTrue(TEXT("Unaffected shooter fires normally"), Fired(Outside));
+			TestEqual(TEXT("Delayed shot"), Fired(Edge), !bJam);
+			Advance(5);
+			TestEqual(TEXT("Twenty five step interval"), Fired(Edge), bJam);
+		}
+		Advance(Case.Cooldown - int32(M.State->Step()) - 1);
+		TestFalse(TEXT("One step early"), Activate(Source));
+		Advance(1);
+		TestTrue(TEXT("Ready at boundary"), Activate(Source));
+	}
+	return true;
+}
+
 #endif

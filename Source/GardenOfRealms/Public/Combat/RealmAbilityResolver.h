@@ -27,6 +27,22 @@ struct FRealmAreaCue
 
 struct GARDENOFREALMS_API FRealmAbilityResolver
 {
+	enum EField : uint8
+	{
+		Jam = 1, Law = 2, Rebuild = 4, Roar = 8, Vines = 16, Wither = 32
+	};
+	struct FFieldSkill
+	{
+		FName Skill;
+		uint8 Effect;
+		int32 Radius;
+		int32 Duration;
+		const TCHAR* Description;
+	};
+	static const FFieldSkill* FieldFor(FName Unit);
+	uint8 FieldEffects(const class ARealmUnit& Unit) const;
+	int32 FieldSteps(uint32 Id) const;
+	void FinishFields();
 	struct FRecon
 	{
 		FName Skill;
@@ -57,7 +73,7 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	static FName UltimateFor(FName Building);
 	void Configure(URealmProductionComponent* Lines);
 	void Register(ARealmBuilding* Site, bool bNew);
-	void Remove(uint32 Id) { Started.Remove(Id); Recon.Remove(Id); }
+	void Remove(uint32 Id);
 	int32 Remaining(uint32 Id) const;
 	ERealmOrderResult Launch(const FRealmOrder& Order, const ARealmBuilding& Source);
 	void Advance(URealmCombatComponent& Combat, int64 Step);
@@ -65,6 +81,15 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	bool Protected(uint32 Id) const { return Wards.Contains(Id); }
 
 private:
+	struct FField
+	{
+		uint32 Source;
+		uint8 Effect;
+		int32 Radius;
+		int32 Steps;
+		TSet<uint32> Marked;
+	};
+	TArray<FField> Fields;
 	struct FCast
 	{
 		FRealmAreaCue Area;

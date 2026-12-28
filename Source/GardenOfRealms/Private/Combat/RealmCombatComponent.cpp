@@ -307,10 +307,16 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		return;
 	}
+	uint8 Fields = 0;
 	double Bonus = 1.;
 	if (auto* Civ = Production->Civilization.Get())
 	{
 		Bonus = Civ->Cultivation.DamageFactor(Id);
+		Fields = Shooter ? Civ->Abilities.FieldEffects(*Shooter) : 0;
+		if (Fields & FRealmAbilityResolver::Wither)
+		{
+			Bonus *= .8;
+		}
 		if (Definition == TEXT("TAI_B05") && Research && Research->HasCompleted(TEXT("TAI_T08"))
 			&& Civ->Cultivation.Formation(Id) != ERealmFormationKind::None)
 		{
@@ -398,6 +404,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 			{
 				Interval = FMath::Max(1, FMath::RoundToInt(Interval * (100 - Skill->IntervalReduction) / 100.f));
 			}
+		}
+		if (Fields & FRealmAbilityResolver::Jam)
+		{
+			Interval = FMath::RoundToInt(Interval * 1.25);
 		}
 		ReadyAt.Add(Id, Step + Interval);
 		Shots.Add({Id, Best->GetEntityId(), Step});
@@ -549,6 +559,12 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					}
 					Civ->Cultivation.RecordEngagement(Impact.Target);
 					Hit.Bonus *= 1. - Civ->Cultivation.Reduction(Impact.Target);
+					if (Unit)
+					{
+						const uint8 Effects = Civ->Abilities.FieldEffects(*Unit);
+						Hit.Bonus *= Effects & FRealmAbilityResolver::Law ? .88 : 1.;
+						Hit.Bonus *= Effects & FRealmAbilityResolver::Roar ? .85 : 1.;
+					}
 				}
 			}
 			if (Unit && Unit->InShieldWall())
@@ -648,6 +664,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	for (auto* Unit : EffectTimers)
 	{
 		Unit->FinishEffectStep();
+	}
+	if (auto* Civ = Production->Civilization.Get())
+	{
+		Civ->Abilities.FinishFields();
 	}
 	for (auto* Unit : Guards)
 	{

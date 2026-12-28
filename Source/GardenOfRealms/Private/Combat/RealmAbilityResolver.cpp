@@ -26,8 +26,85 @@ const FRealmAbilityResolver::FMobileSkill* FRealmAbilityResolver::MobileFor(FNam
 	return Skills.Find(Unit);
 }
 
+const FRealmAbilityResolver::FFieldSkill* FRealmAbilityResolver::FieldFor(FName Unit)
+{
+	static const TMap<FName, FFieldSkill> Skills = {
+		{TEXT("FED_U13"), {TEXT("FED_A13"), Jam, 800, 120, TEXT("敌军攻击间隔增加 25%")}},
+		{TEXT("ARC_U14"), {TEXT("ARC_A14"), Law, 800, 160, TEXT("范围内己方单位减伤 12%")}},
+		{TEXT("ARC_U15"), {TEXT("ARC_A15"), Rebuild, 1000, 200, TEXT("敌军减速 30%")}},
+		{TEXT("EMR_U06"), {TEXT("EMR_A06"), Roar, 600, 120, TEXT("己方单位减伤 15%")}},
+		{TEXT("EMR_U13"), {TEXT("EMR_A13"), Vines, 700, 120, TEXT("地面敌军减速 50%")}},
+		{TEXT("NGT_U13"), {TEXT("NGT_A13"), Wither, 700, 160, TEXT("敌军武器伤害降低 20%")}}
+	};
+	return Skills.Find(Unit);
+}
+
+uint8 FRealmAbilityResolver::FieldEffects(const ARealmUnit& Unit) const
+{
+	if (Fields.IsEmpty() || !Production.IsValid())
+	{
+		return 0;
+	}
+	const auto* World = Production->GetWorld();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const uint32 Id = Unit.GetEntityId();
+	uint8 Effects = 0;
+	for (const auto& Field : Fields)
+	{
+		if (Field.Effect == Roar || Field.Effect == Jam)
+		{
+			if (Field.Marked.Contains(Id))
+			{
+				Effects |= Field.Effect;
+			}
+			continue;
+		}
+		const auto* Source = Registry->Find(Field.Source);
+		if (!Source || (Source->GetOwnerSeat() == Unit.GetOwnerSeat()) != (Field.Effect == Law)
+			|| Nav->GetLayer(Field.Source) != Nav->GetLayer(Id) || (Field.Effect == Vines && Nav->IsAir(Id)))
+		{
+			continue;
+		}
+		if (FVector::DistSquared2D(Source->GetActorLocation(), Unit.GetActorLocation()) <= FMath::Square(Field.Radius))
+		{
+			Effects |= Field.Effect;
+		}
+	}
+	return Effects;
+}
+
+int32 FRealmAbilityResolver::FieldSteps(uint32 Id) const
+{
+	const auto* Field = Fields.FindByPredicate([Id](const auto& Entry) { return Entry.Source == Id; });
+	return Field ? Field->Steps : 0;
+}
+
+void FRealmAbilityResolver::FinishFields()
+{
+	for (auto& Field : Fields)
+	{
+		--Field.Steps;
+	}
+	Fields.RemoveAll([](const auto& Field) { return Field.Steps <= 0; });
+}
+
+void FRealmAbilityResolver::Remove(uint32 Id)
+{
+	Started.Remove(Id);
+	Recon.Remove(Id);
+	Fields.RemoveAll([Id](const auto& Field)
+	{
+		return Field.Source == Id && Field.Effect != Roar && Field.Effect != Jam;
+	});
+}
+
 FName FRealmAbilityResolver::SelfSkillFor(FName Unit)
 {
+	if (const auto* Field = FieldFor(Unit))
+	{
+		return Field->Skill;
+	}
 	if (const auto* Mobile = MobileFor(Unit))
 	{
 		return Mobile->Skill;
@@ -106,6 +183,35 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+	if (const auto* Area = FieldFor(Unit->GetDefinitionId()))
+	{
+		FField Field{Id, Area->Effect, Area->Radius, Area->Duration, {}};
+		// The roar and the electromagnetic pulse mark recipients at cast time.
+		if (Area->Effect == Roar || Area->Effect == Jam)
+		{
+			const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+			const auto* Civ = Production->Civilization.Get();
+			for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+			{
+				if ((Seat == Unit->GetOwnerSeat()) != (Area->Effect == Roar))
+				{
+					continue;
+				}
+				for (uint32 Other : Registry->OwnedIds(Seat))
+				{
+					const auto* Target = Cast<ARealmUnit>(Registry->Find(Other));
+					if (Target && Nav->GetLayer(Other) == Order.RoadLayer && !(Civ && Civ->Cultivation.Retreating(Other))
+						&& FVector::DistSquared2D(Target->GetActorLocation(), Unit->GetActorLocation()) <= FMath::Square(Area->Radius))
+					{
+						Field.Marked.Add(Other);
+					}
+				}
+			}
+		}
+		Fields.Add(MoveTemp(Field));
+		Unit->StartCombatCooldown(Cooldown);
+		return R::Accepted;
+	}
 	if (bEnemySkill)
 	{
 		const uint32 Other = Order.TargetEntityId;
@@ -161,6 +267,7 @@ void FRealmAbilityResolver::Configure(URealmProductionComponent* Lines)
 	Production = Lines;
 	Started.Reset();
 	Recon.Reset();
+	Fields.Reset();
 	Casts.Reset();
 	Wards.Reset();
 	Clock = 0;

@@ -579,6 +579,20 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
 	FString SelfSkillHint;
+	if (const auto* Field = Unit ? FRealmAbilityResolver::FieldFor(Unit->GetDefinitionId()) : nullptr)
+	{
+		const auto* Actor = CastChecked<ARealmUnit>(Unit);
+		const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const auto* Ability = Data ? Data->GetCatalog().GetAbilities().Find(Field->Skill) : nullptr;
+		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		const int32 Left = Civ ? Civ->Abilities.FieldSteps(Ids[0]) : Row ? Row->FieldSteps : 0;
+		const int32 Time = HasAuthority() ? Actor->CombatSkillCooldown() : Row ? Row->AbilityCooldown : 0;
+		const FString Status = Left ? FString::Printf(TEXT("剩余 %.1f 秒"), Left * .05)
+			: Time ? FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05)
+			: FString::Printf(TEXT("右键自身，持续 %d 秒"), Field->Duration / 20);
+		const FString Name = Ability ? Ability->NameZh : Field->Skill.ToString();
+		return FString::Printf(TEXT("%s　·　%d 米　·　%s　·　%s"), *Name, Field->Radius / 100, Field->Description, *Status);
+	}
 	if (const auto* Mobile = Unit ? FRealmAbilityResolver::MobileFor(Unit->GetDefinitionId()) : nullptr)
 	{
 		const auto* Actor = CastChecked<ARealmUnit>(Unit);
