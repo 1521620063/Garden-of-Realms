@@ -226,10 +226,8 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 	const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
 	const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path);
 	TArray<FString> Errors;
-	bool bValid = Layout && Layout->LayoutId == FName(*FString::Printf(TEXT("BAY_%d"), Count))
-		&& Layout->Starts.Num() == Count && Layout->Starts.IsValidIndex(Spawn)
-		&& Layout->NearMines.Num() == Count && Layout->Expansions.Num() == Count
-		&& Layout->RichMines.Num() == (Count < 4 ? 1 : 2)
+	FRealmLayoutData Sites;
+	bool bValid = Layout && Layout->Resolve(TEXT("BAY"), Count, Sites) && Sites.Starts.IsValidIndex(Spawn)
 		&& URealmCatalogAsset::LoadValidated(Errors) != nullptr;
 #if WITH_DEV_AUTOMATION_TESTS
 	if (SeatId == 1 && Round == 1 && FParse::Param(FCommandLine::Get(), TEXT("RealmTestLoadFailure")))
@@ -250,8 +248,8 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 				FRealmBlockout::ShortRing(GetWorld());
 			}
 			auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
-			Rules.Configure(GetWorld(), RemoteCatalog, nullptr, Layout->HalfExtent);
-			for (int32 X = -int32(Layout->HalfExtent / 200.); X <= int32(Layout->HalfExtent / 200.); ++X)
+			Rules.Configure(GetWorld(), RemoteCatalog, nullptr, Sites.HalfExtent);
+			for (int32 X = -int32(Sites.HalfExtent / 200.); X <= int32(Sites.HalfExtent / 200.); ++X)
 			{
 				for (int32 Y = -16; Y <= 16; ++Y)
 				{
@@ -260,13 +258,13 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 			}
 			for (int32 I = 0; I < Count; ++I)
 			{
-				const FVector Direction = (Layout->Expansions[I] - Layout->Starts[I]).GetSafeNormal2D();
-				FRealmBlockout::Woodland(GetWorld(), Layout->Starts[I] + Direction * 6600., Direction);
-				Rules.MarkExpansion(FRealmPlacement::Snap(Layout->Expansions[I] + FVector(1200,0,0)), true);
+				const auto& Forest = Sites.Woodlands[I];
+				FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
+				Rules.MarkExpansion(FRealmPlacement::Snap(Sites.Expansions[I] + FVector(1200,0,0)), true);
 			}
 		}
-		InitialFocus = Layout->Starts[Spawn];
-		InitialExtent = Layout->HalfExtent;
+		InitialFocus = Sites.Starts[Spawn];
+		InitialExtent = Sites.HalfExtent;
 		ApplyInitialFocus();
 	}
 	ServerLoaded(Round, bValid);

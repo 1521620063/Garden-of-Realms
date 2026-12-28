@@ -10,6 +10,71 @@
 #include "Navigation/RealmRoadGraph.h"
 #include "Units/RealmUnit.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTwentyLayoutsTest, "GardenOfRealms.Map.TwentyLayouts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTwentyLayoutsTest::RunTest(const FString& Parameters)
+{
+	int32 ValidLayouts = 0;
+	int32 StrayMines = 0;
+	FRealmLayoutData Active;
+	for (const TCHAR* Map : {TEXT("BAY"), TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")})
+	{
+		for (int32 Count = 2; Count <= 5; ++Count)
+		{
+			const FString Id = FString::Printf(TEXT("%s_%d"), Map, Count);
+			const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Id, *Id);
+			const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path, nullptr, LOAD_NoWarn);
+			if (!TestNotNull(*Id, Layout))
+			{
+				continue;
+			}
+			const int32 Rich = Count < 4 ? 1 : 2;
+			if (!TestTrue(*Id, Layout->Resolve(FName(Map), Count, Active)))
+			{
+				continue;
+			}
+			TestTrue(TEXT("Only active sites"), Active.Starts == Layout->Starts && Active.NearMines == Layout->NearMines
+				&& Active.Expansions == Layout->Expansions && Active.RichMines == Layout->RichMines
+				&& Active.Woodlands.Num() == Count && Active.HalfExtent == Layout->HalfExtent);
+			for (int32 I = 0; I < Active.Starts.Num() && I < Active.Woodlands.Num() && I < Active.NearMines.Num(); ++I)
+			{
+				TestTrue(TEXT("Near deposit separate from forest"),
+					FMath::IsNearlyEqual(FVector::Dist2D(Active.Starts[I], Active.NearMines[I]), 3800., 1.)
+					&& FMath::IsNearlyEqual(FVector::Dist2D(Active.Starts[I], Active.Woodlands[I].Center), 6600., 1.)
+					&& Active.Woodlands[I].Direction.IsNormalized());
+			}
+			for (const int32 Wrong : {1, 6, Count == 2 ? 5 : 2})
+			{
+				TestFalse(TEXT("Capacity mismatch"), Layout->Resolve(FName(Map), Wrong, Active));
+				TestTrue(TEXT("No deposits after rejection"), Active.Starts.IsEmpty() && Active.NearMines.IsEmpty()
+					&& Active.Expansions.IsEmpty() && Active.RichMines.IsEmpty() && Active.Woodlands.IsEmpty());
+			}
+			TestFalse(TEXT("Foreign map"), Layout->Resolve(FName(Map) == TEXT("BAY") ? TEXT("VAL") : TEXT("BAY"), Count, Active));
+			StrayMines += FMath::Max(Layout->NearMines.Num() - Count, 0)
+				+ FMath::Max(Layout->Expansions.Num() - Count, 0) + FMath::Max(Layout->RichMines.Num() - Rich, 0);
+			ValidLayouts += Layout->LayoutId == FName(*Id) && Layout->Starts.Num() == Count
+				&& Layout->NearMines.Num() == Count && Layout->Expansions.Num() == Count
+				&& Layout->RichMines.Num() == Rich && Layout->HalfExtent == 26000. + 6000. * (Count - 2);
+		}
+	}
+	const auto* Duel = LoadObject<URealmLayout>(nullptr, TEXT("/Game/Data/Maps/DA_BAY_2.DA_BAY_2"));
+	if (Duel)
+	{
+		auto* Broken = DuplicateObject<URealmLayout>(Duel, GetTransientPackage());
+		Broken->RichMines.Add(FVector(6000., 0., 0.));
+		TestFalse(TEXT("Extra rich mine"), Broken->Resolve(TEXT("BAY"), 2, Active));
+		Broken->RichMines.Pop();
+		Broken->Expansions[0] = Broken->Starts[1];
+		TestFalse(TEXT("Deposit blocks another spawn"), Broken->Resolve(TEXT("BAY"), 2, Active));
+		Broken->Expansions[0] = FVector(Broken->HalfExtent + 1., 0., 0.);
+		TestFalse(TEXT("Off-map expansion"), Broken->Resolve(TEXT("BAY"), 2, Active));
+	}
+	AddInfo(FString::Printf(TEXT("Valid layouts %d, stray mines %d"), ValidLayouts, StrayMines));
+	TestTrue(TEXT("Layouts"), ValidLayouts == 20 && StrayMines == 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayRoadsTest, "GardenOfRealms.Map.BayRoadLayers",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

@@ -377,7 +377,9 @@ bool ARealmGameMode::LaunchLobby(uint32 Revision)
 	}
 	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
 	const auto* Layout = BayLayout(Config.Seats.Num());
-	if (!Layout || Layout->LayoutId != Config.LayoutId || !FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BAY"))
+	FRealmLayoutData Sites;
+	if (!Layout || Layout->LayoutId != Config.LayoutId || !Layout->Resolve(Config.MapId, Config.Seats.Num(), Sites)
+		|| !FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BAY"))
 		|| !Session->Gate.Begin(Config, FPlatformTime::Seconds()))
 	{
 		Lobby.Unlock();
@@ -494,13 +496,13 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	const int32 Count = Config.Seats.Num();
 	const bool bBay = Config.MapId == TEXT("BAY");
 	const URealmLayout* Layout = bBay ? BayLayout(Count) : nullptr;
-	if (bBay && (!Layout || Layout->LayoutId != Config.LayoutId || Layout->Starts.Num() != Count
-		|| Layout->NearMines.Num() != Count || Layout->HalfExtent <= 0.))
+	FRealmLayoutData Sites;
+	if (bBay && (!Layout || Layout->LayoutId != Config.LayoutId || !Layout->Resolve(Config.MapId, Count, Sites)))
 	{
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
 		return;
 	}
-	const double Boundary = Layout ? Layout->HalfExtent : 26000. + 6000. * (Count - 2);
+	const double Boundary = Layout ? Sites.HalfExtent : 26000. + 6000. * (Count - 2);
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
 	auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	Nav->Configure(Catalog, false);
@@ -516,9 +518,9 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	for (const FRealmSeat& Seat : Config.Seats)
 	{
 		const FName Tag(*FString::Printf(TEXT("Spawn_%d"), Seat.SpawnIndex));
-		const FVector* Origin = Layout ? &Layout->Starts[Seat.SpawnIndex] : Starts.Find(Tag);
+		const FVector* Origin = Layout ? &Sites.Starts[Seat.SpawnIndex] : Starts.Find(Tag);
 		if (!Origin || !Harvest->OpenSeat(Seat, *Origin)
-			|| !Harvest->AddDeposit(Layout ? Layout->NearMines[Seat.SpawnIndex] : *Origin + FVector(0, 3800, 0), 12000, Seat.SeatId))
+			|| !Harvest->AddDeposit(Layout ? Sites.NearMines[Seat.SpawnIndex] : *Origin + FVector(0, 3800, 0), 12000, Seat.SeatId))
 		{
 			UE_LOG(LogGameMode, Error, TEXT("Invalid starting site %s"), *Tag.ToString());
 			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
@@ -538,7 +540,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 #if !UE_BUILD_SHIPPING
 	if (Layout && bWorkshopPreview)
 	{
-		const FVector Start = Layout->Starts[0];
+		const FVector Start = Sites.Starts[0];
 		auto* Site = GetWorld()->SpawnActor<ARealmBuilding>(Start + FVector(1700,1100,0), FRotator::ZeroRotator);
 		Site->Initialize(0, TEXT("EMR_B03"));
 		auto* Beast = GetWorld()->SpawnActor<ARealmUnit>(Start + FVector(2400,1100,0), FRotator::ZeroRotator);
@@ -549,19 +551,17 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	Construction->Start(Catalog, Harvest, Boundary);
 	if (Layout)
 	{
-		for (int32 Index = 0; Index < Count && Index < Layout->Expansions.Num(); ++Index)
+		for (const auto& Forest : Sites.Woodlands)
 		{
-			const FVector Direction = (Layout->Expansions[Index] - Layout->Starts[Index]).GetSafeNormal2D();
-			const FVector Center = Layout->Starts[Index] + Direction * 6600.;
-			Civilization->AddWoodland(Center, Direction);
-			FRealmBlockout::Woodland(GetWorld(), Center, Direction);
+			Civilization->AddWoodland(Forest.Center, Forest.Direction);
+			FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
 		}
-		for (const FVector& Location : Layout->Expansions)
+		for (const FVector& Location : Sites.Expansions)
 		{
 			Harvest->AddDeposit(Location, 9000, MAX_uint8);
 			Construction->Rules.MarkExpansion(FRealmPlacement::Snap(Location + FVector(1200,0,0)), true);
 		}
-		for (const FVector& Location : Layout->RichMines)
+		for (const FVector& Location : Sites.RichMines)
 		{
 			Harvest->AddDeposit(Location, 18000, MAX_uint8);
 		}
