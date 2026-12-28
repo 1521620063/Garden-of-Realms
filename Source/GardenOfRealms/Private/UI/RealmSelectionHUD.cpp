@@ -15,6 +15,19 @@
 #include "Camera/RealmCameraPawn.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 
+FString ARealmSelectionHUD::ReconCaption(const FRealmObservedEntity& Scout, uint8 Seat)
+{
+	if (Scout.Owner != Seat || !Scout.ReconSteps || Scout.bRemembered)
+	{
+		return {};
+	}
+	// Round up to tenths so the last 50 ms never read as zero.
+	const int32 Tenths = FMath::DivideAndRoundUp(int32(Scout.ReconSteps), 2);
+	return Scout.ScanRadius
+		? FString::Printf(TEXT("反隐 %d 米   %d.%d 秒"), Scout.ScanRadius / 100, Tenths / 10, Tenths % 10)
+		: FString::Printf(TEXT("隐形 %d.%d 秒"), Tenths / 10, Tenths % 10);
+}
+
 void ARealmSelectionHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -370,7 +383,8 @@ void ARealmSelectionHUD::DrawHUD()
 		}
 		for (const auto& Scout : Player->BattleView().Entities)
 		{
-			if (Scout.Owner != Seat || !Scout.ReconSteps || Scout.bRemembered)
+			const FString Caption = ReconCaption(Scout, Seat);
+			if (Caption.IsEmpty())
 			{
 				continue;
 			}
@@ -400,8 +414,26 @@ void ARealmSelectionHUD::DrawHUD()
 			FVector2D Label;
 			if (Player->ProjectWorldLocationToScreen(Scout.Location + FVector(0,0,460), Label))
 			{
-				DrawText(FString::Printf(TEXT("%s %.1f 秒"), Scout.ScanRadius ? TEXT("探测") : TEXT("隐形"),
-					Scout.ReconSteps * .05), Tint, Label.X - 32., Label.Y - 16.);
+				float Width = 0.f;
+				float Height = 0.f;
+				GetTextSize(Caption, Width, Height, nullptr, 1.f);
+				const float IconWidth = Scout.ScanRadius ? 24.f : 0.f;
+				const float Left = Label.X - (Width + IconWidth) * .5f;
+				const float Top = Label.Y - Height - 5.f;
+				DrawRect({.008f,.033f,.05f,.94f}, Left - 6.f, Top - 3.f, Width + IconWidth + 12.f, Height + 6.f);
+				if (Scout.ScanRadius)
+				{
+					const float X = Left + 9.f;
+					const float Y = Top + Height * .5f;
+					for (float Side : {-1.f, 1.f})
+					{
+						DrawLine(X - 9.f, Y, X - 4.f, Y + Side * 4.f, Tint, 1.5f);
+						DrawLine(X - 4.f, Y + Side * 4.f, X + 4.f, Y + Side * 4.f, Tint, 1.5f);
+						DrawLine(X + 4.f, Y + Side * 4.f, X + 9.f, Y, Tint, 1.5f);
+					}
+					DrawRect(Tint, X - 2.f, Y - 2.f, 4.f, 4.f);
+				}
+				DrawText(Caption, Tint, Left + IconWidth, Top);
 			}
 		}
 		const auto* Production = Player->GetProduction();

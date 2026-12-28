@@ -10,6 +10,7 @@ class ARealmSelectionHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+	static FString ReconCaption(const struct FRealmObservedEntity& Scout, uint8 Seat);
 #if WITH_DEV_AUTOMATION_TESTS
 	TOptional<FVector2D> TestDashAim;
 #endif

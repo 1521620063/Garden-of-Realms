@@ -278,6 +278,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 	const bool bSalvo = Args[0] == TEXT("Salvo") || Args[0] == TEXT("Retreat");
 	if (bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
+		|| Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
 	{
 		// The global screenshot command captures the first viewport in single-process PIE.
@@ -295,6 +296,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
 			const FString Prefix = bSalvo ? TEXT("Aim") : bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
 				: Args[0] == TEXT("Load") ? TEXT("Harvest")
+				: Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd") ? TEXT("Recon")
 				: Args[0] == TEXT("Factory") || Args[0] == TEXT("Power") ? TEXT("Grid") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));
 			if (FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y)))
@@ -1147,6 +1149,16 @@ bool FRealmDetectionTest::RunTest(const FString& Parameters)
 		const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
 		const auto* Seen = Enemy.Entities.FindByPredicate([Scout](const auto& Row) { return Row.Id == Scout->Id; });
 		TestTrue(TEXT("Observer cannot inspect scan"), Seen && !Seen->ScanRadius && !Seen->ReconSteps && !Seen->AbilityCooldown);
+		if (!Pulse)
+		{
+			return false;
+		}
+		const FString Range = FString::Printf(TEXT("反隐 %d 米"), Spec.Radius / 100);
+		TestTrue(TEXT("Owner sees actual scan range"), ARealmSelectionHUD::ReconCaption(*Pulse, 0).Contains(Range));
+		TestTrue(TEXT("Other seat cannot draw owner data"), ARealmSelectionHUD::ReconCaption(*Pulse, 1).IsEmpty());
+		FRealmObservedEntity Memory = *Pulse;
+		Memory.bRemembered = true;
+		TestTrue(TEXT("No remembered scan cue"), ARealmSelectionHUD::ReconCaption(Memory, 0).IsEmpty());
 		TestTrue(TEXT("At radius"), Fog->CanObserve(0, Edge));
 		TestFalse(TEXT("One centimetre outside"), Fog->CanObserve(0, Beyond));
 		Actor->SetActorLocation(Center + FVector(100,0,0));
@@ -1155,8 +1167,16 @@ bool FRealmDetectionTest::RunTest(const FString& Parameters)
 		Actor->SetActorLocation(Center);
 		Step(Spec.Seconds * 20 - 2);
 		TestTrue(TEXT("Last active step"), Fog->CanObserve(0, Edge));
+		auto Caption = [&]()
+		{
+			const auto Snapshot = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			const auto* Current = Snapshot.Own(M.Type(TEXT("_U02")));
+			return Current ? ARealmSelectionHUD::ReconCaption(*Current, 0) : FString();
+		};
+		TestTrue(TEXT("Last step still shows positive time"), Caption().EndsWith(TEXT("0.1 秒")));
 		Step(1);
 		TestFalse(TEXT("Detection expires"), Fog->CanObserve(0, Edge));
+		TestTrue(TEXT("Scan cue clears at expiry"), Caption().IsEmpty());
 		TestFalse(TEXT("No remembered unit"), Fog->Contacts(0).Contains(Edge));
 		Step((Spec.Cooldown - Spec.Seconds) * 20 - 1);
 		TestFalse(TEXT("Cooldown penultimate step"), Scan());

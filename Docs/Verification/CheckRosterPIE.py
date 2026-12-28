@@ -218,6 +218,8 @@ def check():
             assert "半径 14 米反隐 6 秒" in ability_bar(host), ability_bar(host)
             assert "12 米反隐区 8 秒" in ability_bar(guest), ability_bar(guest)
             ue.log("GARDEN scout " + message)
+            for player in (host, guest):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Scan", player)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 8.1:
@@ -225,7 +227,7 @@ def check():
             message = guest.get_selection_message()
             assert "冷却" in message and "生效中" not in message, message
             ue.log("GARDEN host " + ability_bar(host).replace("\n", " "))
-            ue.SystemLibrary.execute_console_command(host.get_world(), "shot showui", host)
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot ScanEnd", guest)
             ue.log("GARDEN scout " + message)
         elif phase == 9:
             if "右键自身" not in guest.get_selection_message():
