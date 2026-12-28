@@ -535,6 +535,7 @@ void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool b
 	}
 	bAttackPending = false;
 	GroupMessage.Reset();
+	Rejection.Reset();
 	LastGroupTime = -1.;
 }
 
@@ -1071,6 +1072,7 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 		Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Order.UnitIds[0]);
 	}
 	Order.Destination = Point;
+	Rejection.Reset();
 	const auto Result = SubmitLocal(Order);
 	if (bSelfSkill || bEnemySkill || bDirected || Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
 		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
@@ -1145,9 +1147,10 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 	if (Ability == TEXT("ARC_A05") || Ability == TEXT("TAI_A04") || FRealmAbilityResolver::TargetsEnemyUnit(Ability))
 	{
 		const auto* Target = Pick(Pixel, false);
-		if (!Target)
+		if (!Target || Target->GetOwnerSeat() == Seat || Target->GetOwnerSeat() >= MaxRealmSeats)
 		{
-			GroupMessage = TEXT("请指定可见的敌军");
+			Rejection = TEXT("请指定可见的敌军");
+			RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
 			return ERealmOrderResult::InvalidTarget;
 		}
 		return UseAbility(Ability, Target->GetEntityId());
@@ -1155,7 +1158,8 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 	const auto Point = SkillGroundPoint(Pixel, Ids[0]);
 	if (!Point)
 	{
-		GroupMessage = TEXT("请选择同层地面");
+		Rejection = TEXT("请选择同层地面");
+		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
 		return ERealmOrderResult::InvalidDestination;
 	}
 	return UseAbility(Ability, 0, false, *Point);

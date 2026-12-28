@@ -359,6 +359,17 @@ def check():
             select(original)
             message = guest.get_selection_message()
             assert "锁定齐射" in message and "16 米" in message and "Ctrl" in message, message
+            # A failed pick must not mask the next order or consume the skill.
+            assert not guest.cast_element_at(ue.Vector2D(-10000, -10000))
+            feedback = guest.get_selection_message()
+            ue.log("GARDEN volley missed " + feedback)
+            assert "可见的敌军" in feedback, feedback
+            select(original)
+            assert "锁定齐射" in guest.get_selection_message(), guest.get_selection_message()
+            assert not guest.cast_element_at(screen(original))
+            assert "可见的敌军" in guest.get_selection_message(), guest.get_selection_message()
+            assert "冷却剩余" not in ability_bar(guest)
+            assert "可见的敌军" not in host.get_selection_message()
             ue.log("GARDEN volley " + message.replace("\n", " "))
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestVolley", host)
