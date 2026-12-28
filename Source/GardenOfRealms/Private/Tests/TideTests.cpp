@@ -152,6 +152,66 @@ FAutoConsoleCommandWithWorldAndArgs ConvoyProbe(TEXT("Realm.TestConvoy"), TEXT("
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TideConvoyPIE));
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideGatesTest, "GardenOfRealms.Tide.AlternatingGates",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTideGatesTest::RunTest(const FString& Parameters)
+{
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	const auto* Clock = World->GetSubsystem<URealmTideSubsystem>();
+	using Passage = ERealmTidePassage;
+	using Signal = ERealmTideSignal;
+	auto Check = [&](int64 Step, Signal Always, Signal Odd, Signal Even)
+	{
+		const auto State = Clock->Evaluate(Step);
+		const auto First = State.SignalFor(Passage::SunFirstPair);
+		const auto Second = State.SignalFor(Passage::SunSecondPair);
+		const auto Forward = State.SignalFor(Passage::StationForward);
+		const auto Reverse = State.SignalFor(Passage::StationReverse);
+		TestTrue(*FString::Printf(TEXT("Gate signals at step %lld"), Step),
+			State.SignalFor(Passage::BayOldRoad) == Always && State.SignalFor(Passage::ValleyFord) == Always
+			&& State.SignalFor(Passage::SeaShoals) == Always && First == Odd && Second == Even
+			&& Forward == Odd && Reverse == Even);
+		TestTrue(TEXT("Only advertised openings permit entry"),
+			State.AllowsEntry(Passage::SunFirstPair) == (Odd == Signal::Open)
+			&& State.AllowsEntry(Passage::SunSecondPair) == (Even == Signal::Open)
+			&& State.AllowsEntry(Passage::StationForward) == (Odd == Signal::Open)
+			&& State.AllowsEntry(Passage::StationReverse) == (Even == Signal::Open));
+	};
+	Check(2999, Signal::Closed, Signal::Closed, Signal::Closed);
+	Check(3000, Signal::Warning, Signal::Warning, Signal::Closed);
+	Check(3599, Signal::Warning, Signal::Warning, Signal::Closed);
+	Check(3600, Signal::Open, Signal::Open, Signal::Closed);
+	Check(4499, Signal::Open, Signal::Open, Signal::Closed);
+	Check(4500, Signal::Closed, Signal::Closed, Signal::Closed);
+	Check(6600, Signal::Warning, Signal::Closed, Signal::Warning);
+	Check(7199, Signal::Warning, Signal::Closed, Signal::Warning);
+	Check(7200, Signal::Open, Signal::Closed, Signal::Open);
+	Check(8099, Signal::Open, Signal::Closed, Signal::Open);
+	Check(8100, Signal::Closed, Signal::Closed, Signal::Closed);
+	Check(10800, Signal::Open, Signal::Open, Signal::Closed);
+	TestFalse(TEXT("Unknown route stays closed"), Clock->Evaluate(3600).AllowsEntry(Passage::Invalid));
+
+	// Count actual entry opportunities on both sides of a full two-cycle window.
+	int32 ForwardSteps = 0;
+	int32 ReverseSteps = 0;
+	int32 Conflicts = 0;
+	for (int64 Step = 0; Step < 10800; ++Step)
+	{
+		const auto State = Clock->Evaluate(Step);
+		const bool bForward = State.AllowsEntry(Passage::StationForward);
+		const bool bReverse = State.AllowsEntry(Passage::StationReverse);
+		ForwardSteps += bForward;
+		ReverseSteps += bReverse;
+		Conflicts += bForward && bReverse;
+	}
+	TestEqual(TEXT("First crossing window"), ForwardSteps, 900);
+	TestEqual(TEXT("Second crossing window"), ReverseSteps, 900);
+	TestEqual(TEXT("Never allow head-on entry"), Conflicts, 0);
+	World->DestroyWorld(false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideWarningTest, "GardenOfRealms.Tide.StationWarning",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

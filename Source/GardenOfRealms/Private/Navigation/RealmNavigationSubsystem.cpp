@@ -327,11 +327,12 @@ void URealmNavigationSubsystem::CollectShoreObstacles(TArray<FVector>& Obstacles
 void URealmNavigationSubsystem::AdvanceTide()
 {
 	const auto* Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>();
-	const auto Next = Tide->Evaluate(CurrentStep + 1);
+	constexpr auto Passage = ERealmTidePassage::BayOldRoad;
+	const bool bNextOpen = Tide->Evaluate(CurrentStep + 1).AllowsEntry(Passage);
 	// Change only at scheduled boundaries so the standalone practice switch still works.
-	if (Next.bOpen != Tide->Evaluate(CurrentStep).bOpen)
+	if (bNextOpen != Tide->Evaluate(CurrentStep).AllowsEntry(Passage))
 	{
-		Graph.SetOldRoad(Next.bOpen);
+		Graph.SetOldRoad(bNextOpen);
 	}
 	if (Graph.IsOldRoadOpen() || OldRoadDirections.IsEmpty())
 	{
