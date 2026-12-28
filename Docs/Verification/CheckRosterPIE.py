@@ -628,6 +628,18 @@ def check():
                 assert "闪电步" in message and "6 米" in message and "Ctrl" in message, message
                 ue.log("GARDEN dash " + message)
                 ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                # Outside the bay, then on the shore beyond the six-metre dash limit.
+                assert not guest.cast_element_at(ue.Vector2D(-100000, -100000))
+                feedback = guest.get_selection_message()
+                ue.log("GARDEN dash outside " + feedback)
+                assert "同层地面" in feedback, feedback
+                far = screen(original + ue.Vector(800, 0, 0))
+                assert not guest.cast_element_at(far), guest.get_selection_message()
+                feedback = guest.get_selection_message()
+                ue.log("GARDEN dash range " + feedback)
+                assert "闪电步" in feedback and "6 米内" in feedback, feedback
+                assert "冷却剩余" not in ability_bar(guest)
+                assert "6 米内" not in host.get_selection_message()
                 # The engine deprojects whole pixels. Measure against the clicked ray on the flat shore.
                 pixel = screen(original + ue.Vector(450, 0, 0))
                 origin, ray = ue.GameplayStatics.deproject_screen_to_world(guest, pixel)

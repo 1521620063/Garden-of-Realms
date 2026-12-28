@@ -73,6 +73,12 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	{
 		FName Skill;
 		int32 RangeCm;
+
+		bool InRange(FVector Start, FVector Goal) const
+		{
+			const double DistanceSquared = FVector::DistSquared2D(Start, Goal);
+			return DistanceSquared >= 1. && DistanceSquared <= FMath::Square(RangeCm);
+		}
 	};
 	static const FDash* DashFor(FName Unit);
 	static bool IsDirectedSkill(FName Unit, FName Skill);

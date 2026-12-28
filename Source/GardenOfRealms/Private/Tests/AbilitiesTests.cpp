@@ -2425,6 +2425,47 @@ bool FRealmSiegeDeploy::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBridgeDash, "GardenOfRealms.Abilities.BridgeDash",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBridgeDash::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("ARC"));
+	M.Nav->ConfigureBay(2);
+	M.Nav->Bay()->SetOldRoad(true);
+	const FVector Start(-240, -1200, 800);
+	const FVector Lower(-720, -1200, 0);
+	const FVector Deck(240, -1200, 0);
+	auto* Walker = M.World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+	const uint32 Id = Walker->Initialize(0, TEXT("ARC_U07"));
+	Walker->SetMaxHealth(500);
+	M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	const auto Hit = M.Nav->Bay()->TraceLayer(FRay(Lower + FVector(0,0,2000), FVector::DownVector), 0);
+	TestTrue(TEXT("Only the lower road is under the first click"), Hit.bHit && Hit.Layer == 1);
+	FRealmOrder Order;
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.DefinitionId = TEXT("ARC_A07");
+	Order.UnitIds = {Id};
+	Order.Sequence = 1;
+	Order.Destination = Lower;
+	TestTrue(TEXT("Reject a lower road inside the dash radius"), M.Router->Submit(0, Order) == ERealmOrderResult::InvalidDestination);
+	TestTrue(TEXT("Stayed on deck with skill ready"), Walker->GetActorLocation().Equals(Start, .01)
+		&& !Walker->CombatSkillCooldown());
+	++Order.Sequence;
+	Order.Destination = Deck;
+	TestTrue(TEXT("Immediate retry across the deck"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+	TestTrue(TEXT("Landing keeps deck elevation"), Walker->GetActorLocation().Equals(FVector(240,-1200,800), .01)
+		&& M.Nav->GetLayer(Id) == 0);
+	TestEqual(TEXT("Only the successful dash starts cooldown"), Walker->CombatSkillCooldown(), 300);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDashSkills, "GardenOfRealms.Abilities.DashSkills",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

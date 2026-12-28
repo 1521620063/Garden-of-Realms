@@ -351,8 +351,7 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 		const FVector Start = Unit->GetActorLocation();
 		FVector Goal = Order.Destination;
-		if (Goal.ContainsNaN() || !FMath::IsNearlyZero(Goal.Z, .01) || FVector::DistSquared2D(Start, Goal) < 1.
-			|| FVector::DistSquared2D(Start, Goal) > FMath::Square(Dash->RangeCm))
+		if (Goal.ContainsNaN() || !FMath::IsNearlyZero(Goal.Z, .01) || !Dash->InRange(Start, Goal))
 		{
 			return R::InvalidDestination;
 		}

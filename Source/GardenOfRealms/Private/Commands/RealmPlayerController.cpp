@@ -1162,6 +1162,13 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
 		return ERealmOrderResult::InvalidDestination;
 	}
+	if (const auto* Dash = FRealmAbilityResolver::DashFor(Unit->GetDefinitionId());
+		Dash && !Dash->InRange(Unit->GetActorLocation(), *Point))
+	{
+		Rejection = FString::Printf(TEXT("%s　·　请选择 %d 米内的其他落点"), *Skill->NameZh, Dash->RangeCm / 100);
+		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+		return ERealmOrderResult::InvalidDestination;
+	}
 	return UseAbility(Ability, 0, false, *Point);
 }
 
