@@ -272,10 +272,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			if (const auto* Tech = Data.GetTechnologies().Find(Definition(TEXT("T"), I)))
 			{
-				if (I <= 11 || Code == TEXT("NGT") || Code == TEXT("TAI"))
-				{
-					Add(Tech->LabId, Tech->Id, Title(*Tech) + TEXT("\n") + Tech->EffectZh);
-				}
+				Add(Tech->LabId, Tech->Id, Title(*Tech) + TEXT("\n") + Tech->EffectZh);
 			}
 		}
 		Add(TEXT("NGT_B04"), TEXT("NextSoul"), TEXT("下一条记录"));

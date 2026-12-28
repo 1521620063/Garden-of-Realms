@@ -556,6 +556,10 @@ namespace
 const FRealmAbilityDefinition* TargetedSkill(const ARealmEntity* Unit)
 {
 	const auto* Catalog = Unit ? Unit->GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData() : nullptr;
+	if (Catalog && Unit->IsA<ARealmBuilding>())
+	{
+		return Catalog->GetCatalog().GetAbilities().Find(FRealmAbilityResolver::UltimateFor(Unit->GetDefinitionId()));
+	}
 	const auto* Spec = Catalog ? Catalog->GetCatalog().GetUnits().Find(Unit->GetDefinitionId()) : nullptr;
 	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A06"),
 		TEXT("ARC_A08"), TEXT("ARC_A12"), TEXT("ARC_A13"), TEXT("TAI_A03"), TEXT("TAI_A04")};
@@ -666,6 +670,13 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	if (const auto* Skill = TargetedSkill(Unit))
 	{
 		const auto* Record = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+		if (Unit->IsA<ARealmBuilding>())
+		{
+			const int32 Left = Civ ? Civ->Abilities.Remaining(Ids[0]) : Record ? Record->AbilityCooldown : 0;
+			const FString Status = Left ? FString::Printf(TEXT("充能剩余 %.1f 秒"), Left * .05) : TEXT("已就绪　·　Ctrl + 右键可见地面");
+			return FString::Printf(TEXT("%s　·　%s　·　%s"), *Skill->NameZh, *Status,
+				Skill->TelegraphS ? TEXT("预警 8 秒") : TEXT("治疗与减伤"));
+		}
 		const int32 Time = Civ ? Civ->Elements.Cooldown(Ids[0]) : Record ? Record->AbilityCooldown : 0;
 		const FString Ready = Time ? FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) :
 			Skill->Id == TEXT("ARC_A05") ? TEXT("Ctrl + 右键敌军") : TEXT("Ctrl + 右键地面");
@@ -870,7 +881,8 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
 	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
-		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14"))
+		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
+		|| (Ability.ToString().EndsWith(TEXT("_A17")) && Ability != TEXT("NGT_A17")))
 	{
 		Rejection = Result == ERealmOrderResult::Accepted || Result == ERealmOrderResult::Pending ? FString() : RealmOrderMessage(Result, Order.Kind);
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;

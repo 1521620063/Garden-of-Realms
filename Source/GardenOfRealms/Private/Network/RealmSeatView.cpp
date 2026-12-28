@@ -61,6 +61,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 	const auto* Civ = Lines.Civilization.Get();
 	if (Civ)
 	{
+		Civ->Abilities.AppendCues(SeatId, View.Areas);
 		View.Elements = Civ->Elements.Energy(SeatId);
 		View.Souls = Civ->Souls.Stored(SeatId);
 		View.ElementCapacity = Civ->Elements.Capacity(SeatId);
@@ -120,6 +121,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			const auto& Training = Civ->Cultivation;
 			const bool bSword = Item.Definition == TEXT("TAI_U03") || Item.Definition == TEXT("TAI_U04") || Item.Definition == TEXT("TAI_U13");
 			Item.AbilityCooldown = bSword ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
+			if (Item.bBuilding && !FRealmAbilityResolver::UltimateFor(Item.Definition).IsNone())
+			{
+				Item.AbilityCooldown = Civ->Abilities.Remaining(Item.Id);
+			}
 			if (Item.Definition == TEXT("NGT_B12") || Item.Definition == TEXT("NGT_U09") || Item.Definition == TEXT("NGT_B04"))
 			{
 				Item.AbilityCooldown = Civ->Souls.Cooldown(Item.Id);

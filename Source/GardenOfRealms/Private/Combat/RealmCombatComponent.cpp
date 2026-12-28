@@ -356,6 +356,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 	Production->LoseFacility(Id);
 	if (auto* Civ = Production->Civilization.Get())
 	{
+		Civ->Abilities.Remove(Id);
 		Civ->Power.Remove(Id);
 		Civ->Elements.Remove(Id);
 		Civ->Cultivation.OnEntityRemoved(Id);
@@ -374,6 +375,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	Shots.RemoveAll([Step](const auto& Shot) { return Step - Shot.Step >= 4; });
+	if (auto* Civ = Production->Civilization.Get())
+	{
+		Civ->Abilities.Advance(*this, Step);
+	}
 	// Expire effects for every seat before any weapon checks the target's status.
 	TArray<uint32> Owned[MaxRealmSeats];
 	TArray<ARealmUnit*> Soldiers[MaxRealmSeats];
@@ -471,6 +476,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					if (Civ->RootSteps(Impact.Target))
 					{
 						Hit.Reduction = Research && Research->HasCompleted(TEXT("EMR_T07")) ? .45 : .35;
+					}
+					if (Civ->Abilities.Protected(Impact.Target))
+					{
+						Hit.Bonus *= .8;
 					}
 					Civ->Cultivation.RecordEngagement(Impact.Target);
 					Hit.Bonus *= 1. - Civ->Cultivation.Reduction(Impact.Target);

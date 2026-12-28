@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
@@ -114,6 +115,67 @@ def check():
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif ultimate_test:
+        if phase == 9:
+            click("ARC_T10")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 1350:
+                return False
+            click("ARC_T11")
+            click("ARC_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_studies() != 2 or guest.observed_balance() < 1800:
+                return False
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 12:
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 13:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("ARC_T12")
+        elif phase == 14:
+            if guest.observed_studies() != 3 or guest.observed_balance() < 1600:
+                return False
+            click("ARC_B11")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 15:
+            if len(buildings) < 7 or guest.observed_balance() < 2200:
+                return False
+            click("ARC_B12")
+            assert guest.confirm_building(screen(home + ue.Vector(-2800, -200, 0)))
+        elif phase == 16:
+            if len(buildings) < 8:
+                return False
+            select(home + ue.Vector(-2800, -200, 0))
+            message = guest.get_selection_message()
+            assert "群星陨落" in message and "充能剩余" in message, message
+            ue.log("GARDEN ultimate " + message)
+        elif phase == 17:
+            if "已就绪" not in guest.get_selection_message():
+                return False
+            assert host.observed_areas() == guest.observed_areas() == 0
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            assert guest.cast_element_at(screen(home))
+        elif phase == 18:
+            if host.observed_areas() != 1 or guest.observed_areas() != 1:
+                return False
+            assert "充能剩余" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN public warning visible to host and guest")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 19:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 10:
+                return False
+            assert host.observed_areas() == guest.observed_areas() == 1
+        elif phase == 20:
+            if host.observed_areas() or guest.observed_areas():
+                return False
+            ue.log("GARDEN PIE passed, public warning cleared after meteor batches")
+            return True
     elif rune_test:
         if phase == 9:
             click("ARC_T04")
@@ -766,7 +828,7 @@ def tick(_dt):
                 ue.unregister_slate_post_tick_callback(handle)
                 ue.EditorPythonScripting.set_keep_python_script_alive(False)
             return
-        if time.monotonic() - started > 210:
+        if time.monotonic() - started > (330 if ultimate_test else 210):
             raise RuntimeError("PIE timeout in phase %s" % phase)
         if levels.is_in_play_in_editor():
             frames += 1

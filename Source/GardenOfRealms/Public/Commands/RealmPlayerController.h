@@ -47,6 +47,8 @@ public:
 	int32 ObservedStudies() const;
 	UFUNCTION(BlueprintCallable, Category = Commands)
 	bool CastElementAt(FVector2D Pixel);
+	UFUNCTION(BlueprintPure, Category = Commands)
+	int32 ObservedAreas() const { return LocalView.Areas.Num(); }
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool Surrender();
 	UFUNCTION(Server, Reliable)

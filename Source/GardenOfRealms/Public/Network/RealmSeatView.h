@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Commands/RealmOrder.h"
 #include "Civilizations/RealmSoulLedger.h"
+#include "Combat/RealmAbilityResolver.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "RealmSeatView.generated.h"
 
@@ -144,6 +145,8 @@ struct GARDENOFREALMS_API FRealmSeatView
 	int32 ElementCapacity = 0;
 	UPROPERTY()
 	TArray<FRealmSurfaceView> Surfaces;
+	UPROPERTY()
+	TArray<FRealmAreaCue> Areas;
 	UPROPERTY()
 	int32 Age = 1;
 	UPROPERTY()

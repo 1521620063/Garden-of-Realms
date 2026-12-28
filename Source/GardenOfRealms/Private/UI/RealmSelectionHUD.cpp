@@ -114,6 +114,59 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 		}
 		// Draw only confirmed, visible surfaces. Break the ring at the edge of current vision.
+		// Public warnings carry no caster or hit list. Allied restoration stays private.
+		TArray<FVector2D> Labels;
+		for (const auto& Area : Player->BattleView().Areas)
+		{
+			const auto* Skill = Catalog->GetCatalog().GetAbilities().Find(Area.Ability);
+			FVector2D Center;
+			if (!Skill || !Canvas || !Player->ProjectWorldLocationToScreen(Area.Center, Center))
+			{
+				continue;
+			}
+			const bool bHeal = Area.Ability == TEXT("EMR_A17");
+			const bool bStorm = Area.Ability == TEXT("TAI_A17");
+			const bool bStars = Area.Ability == TEXT("ARC_A17");
+			const FLinearColor Tint = bHeal ? Mint : bStorm ? FLinearColor(.44f,.85f,1.f)
+				: bStars ? FLinearColor(1.f,.61f,.92f) : FLinearColor(1.f,.48f,.2f);
+			FVector2D Prior = Center;
+			for (int32 I = 0; I <= 64; ++I)
+			{
+				const double Angle = I * UE_DOUBLE_PI / 32.;
+				FVector2D Pixel;
+				const FVector Delta(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
+				if (Player->ProjectWorldLocationToScreen(Area.Center + Delta * Area.Radius, Pixel))
+				{
+					if (I)
+					{
+						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, FLinearColor::Black, 5.f);
+						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, Tint, 2.f);
+					}
+					if (I % 16 == 0)
+					{
+						const FVector2D Tick = Pixel + (Center - Pixel).GetSafeNormal() * 12.;
+						DrawLine(Pixel.X, Pixel.Y, Tick.X, Tick.Y, Tint, 3.f);
+					}
+					Prior = Pixel;
+				}
+			}
+			const double LimitX = FMath::Max(136., Canvas->SizeX - 136.);
+			const double LimitY = FMath::Max(80., Canvas->SizeY - 140.);
+			FVector2D Label(FMath::Clamp(Center.X, 136., LimitX), FMath::Clamp(Center.Y - 36., 80., LimitY));
+			const double Shift = Label.Y > Canvas->SizeY * .5 ? -30. : 30.;
+			while (Labels.ContainsByPredicate([&](FVector2D Used)
+				{ return FMath::Abs(Used.X - Label.X) < 260. && FMath::Abs(Used.Y - Label.Y) < 28.; }))
+			{
+				Label.Y += Shift;
+			}
+			Labels.Add(Label);
+			const FVector2D Tip = Label + (Center - Label).GetSafeNormal() * 32.;
+			DrawLine(Label.X, Label.Y, Tip.X, Tip.Y, Tint, 2.f);
+			const FString Kind = bHeal ? TEXT("己方") : bStorm ? TEXT("空地") : TEXT("地面");
+			const FString Message = FString::Printf(TEXT("%s · %s · %.1f 秒 · %d 批"), *Skill->NameZh, *Kind, Area.Steps * .05, Area.Pulses);
+			DrawRect({.01f,.02f,.03f,.94f}, Label.X - 128., Label.Y - 13., 256., 26.);
+			DrawText(Message, Tint, Label.X - 118., Label.Y - 10.);
+		}
 		for (const auto& Surface : Player->BattleView().Surfaces)
 		{
 			const bool bFire = Surface.Effect == TEXT("ARC_A08");

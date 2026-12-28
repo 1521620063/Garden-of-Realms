@@ -36,6 +36,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 	bConfigured = true;
 	Harvest = Economy;
 	Production = Lines;
+	Abilities.Configure(Lines);
 	Support.Configure(Economy);
 	Elements.Configure(Lines);
 	Souls.Configure(Lines);
@@ -46,6 +47,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 			Support.RegisterSpring(Site);
 			Elements.RegisterTower(Site);
 			Souls.RegisterSite(Site, true);
+			Abilities.Register(Site, true);
 		});
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
@@ -57,6 +59,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 			Support.RegisterSpring(Site);
 			Elements.RegisterTower(Site);
 			Souls.RegisterSite(Site, false);
+			Abilities.Register(Site, false);
 		}
 	}
 	Lines->OnProduced.AddUObject(this, &URealmCivilizationComponent::WatchHunter);
@@ -236,6 +239,14 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 		const auto* Profile = Order.DefinitionId == TEXT("FED_A09") ? Federation.Get() :
 			Order.DefinitionId == TEXT("ARC_A09") ? Arcane.Get() : Taixu.Get();
 		return Profile && Profile->Orders.Contains(Order.DefinitionId) ? Support.ApplyOrder(Order, *Source) : R::InvalidSource;
+	}
+	if (Source && !Order.DefinitionId.IsNone() && Order.DefinitionId == FRealmAbilityResolver::UltimateFor(Source->GetDefinitionId()))
+	{
+		const auto* Site = Cast<ARealmBuilding>(Source);
+		const auto* Profile = Order.DefinitionId == TEXT("FED_A17") ? Federation.Get() : Order.DefinitionId == TEXT("ARC_A17")
+			? Arcane.Get() : Order.DefinitionId == TEXT("TAI_A17") ? Taixu.Get() : Emerald.Get();
+		return Site && Combat.IsValid() && Profile && Profile->Orders.Contains(Order.DefinitionId)
+			? Abilities.Launch(Order, *Site) : R::InvalidSource;
 	}
 	if (Source && EternalNight && EternalNight->Orders.Contains(Order.DefinitionId))
 	{

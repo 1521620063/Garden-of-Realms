@@ -6,6 +6,7 @@
 #include "Civilizations/RealmMobileWorkshop.h"
 #include "Civilizations/RealmSoulLedger.h"
 #include "Civilizations/RealmFieldSupport.h"
+#include "Combat/RealmAbilityResolver.h"
 #include "Commands/RealmOrder.h"
 #include "Components/ActorComponent.h"
 #include "RealmCivilizationComponent.generated.h"
@@ -32,6 +33,7 @@ public:
 	int32 RootCooldown(uint32 Id) const;
 	void AdvanceRoots(const TSet<uint32>& Dead);
 	TWeakObjectPtr<class URealmCombatComponent> Combat;
+	FRealmAbilityResolver Abilities;
 	FRealmFieldSupport Support;
 	FRealmSoulLedger Souls;
 	FRealmPowerGrid Power;
