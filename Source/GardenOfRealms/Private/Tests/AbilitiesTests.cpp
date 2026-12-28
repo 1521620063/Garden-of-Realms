@@ -1650,4 +1650,133 @@ bool FRealmGroundSalvos::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDragonBreath, "GardenOfRealms.Abilities.DragonBreath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmDragonBreath::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("TAI"), TEXT("NGT")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bAsh = M.Code == TEXT("NGT");
+		const FVector Base(0,-8000,0);
+		const int32 Range = bAsh ? 1400 : 1600;
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Delta)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Base + Delta, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(2000);
+			return Unit;
+		};
+		auto* Source = Spawn(0, M.Type(TEXT("_U15")), FVector(0,0,1200));
+		auto* Tip = Spawn(1, TEXT("FED_U01"), FVector(Range,0,0));
+		auto* Edge = Spawn(1, TEXT("FED_U01"), FVector(800,800,0));
+		auto* Out = Spawn(1, TEXT("FED_U01"), FVector(800,-801,0));
+		auto* Far = Spawn(1, TEXT("FED_U01"), FVector(Range + 1,0,0));
+		auto* Behind = Spawn(1, TEXT("FED_U01"), FVector(-200,0,0));
+		auto* Ally = Spawn(0, M.Type(TEXT("_U01")), FVector(700,0,0));
+		auto* Plane = Spawn(1, TEXT("FED_U10"), FVector(500,0,1200));
+		auto* Site = M.World->SpawnActor<ARealmBuilding>(Base + FVector(900,0,0), FRotator::ZeroRotator);
+		Site->Initialize(1, TEXT("FED_B03"));
+		Site->SetMaxHealth(2000);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.Destination = Base + FVector(4500,0,0);
+		for (auto* Actor : {Source, Plane})
+		{
+			Order.UnitIds = {Actor->GetEntityId()};
+			TestTrue(TEXT("Hold ordinary fire"), M.Router->Submit(Actor->GetOwnerSeat(), Order) == ERealmOrderResult::Accepted);
+		}
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Source->GetEntityId()};
+		Order.DefinitionId = M.Type(TEXT("_A15"));
+		auto CastAt = [&](FVector Point)
+		{
+			++Order.Sequence;
+			Order.Destination = Point;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		const FVector Aim = Base + FVector(500,0,0);
+		TestFalse(TEXT("No zero heading"), CastAt(Base));
+		TestFalse(TEXT("No blind cast"), CastAt(Base - FVector(0,5000,0)));
+		Order.TargetEntityId = Edge->GetEntityId();
+		TestFalse(TEXT("No unit target"), CastAt(Aim));
+		Order.TargetEntityId = 0;
+		Order.RoadLayer = 1;
+		TestFalse(TEXT("Same layer only"), CastAt(Aim));
+		Order.RoadLayer = 0;
+		TestTrue(*FString::Printf(TEXT("%s dragon cast"), Code), CastAt(Aim));
+		TestFalse(TEXT("Cannot double cast"), CastAt(Aim));
+		TestEqual(TEXT("45 second cooldown"), Source->CombatSkillCooldown(), 900);
+		auto Advance = [&](int32 End)
+		{
+			Fog->Advance();
+			for (int64 Step = M.State->Step() + 1; Step <= End; ++Step)
+			{
+				M.Combat->ResolveStep(Step);
+			}
+		};
+		Advance(1);
+		const int32 Hit = bAsh ? 1815 : 1760;
+		for (auto* Target : {Edge, Plane, Tip})
+		{
+			TestEqual(TEXT("Single initial hit"), Target->GetHealth(), Hit);
+			TestTrue(TEXT("Matched slow"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Target), bAsh ? 1. : .8));
+		}
+		TestEqual(TEXT("Structure hit"), Site->GetHealth(), Hit);
+		for (auto* Safe : {Out, Far, Behind, Ally})
+		{
+			TestEqual(TEXT("Excluded from initial cone"), Safe->GetHealth(), 2000);
+			TestTrue(TEXT("No stray slow"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Safe), 1.));
+		}
+		const auto View = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+		TestTrue(TEXT("Visible ash only"), bAsh ? View.Areas.Num() == 1 && View.Areas[0].Pulses == 5 : View.Areas.IsEmpty());
+		const auto* Seen = View.Entities.FindByPredicate([Tip](const auto& Row) { return Row.Id == Tip->GetEntityId(); });
+		TestTrue(TEXT("Receiver sees cloud timer"), Seen && Seen->CloudSteps == (bAsh ? 0 : 99));
+		if (bAsh && !View.Areas.IsEmpty())
+		{
+			const auto& Cue = View.Areas[0];
+			TestTrue(TEXT("Fixed cone outline"), Cue.Outline(0, 24).Equals(Base) && Cue.Outline(24, 24).Equals(Base)
+				&& Cue.Outline(12, 24).Equals(Base + FVector(1400,0,0)) && Cue.Steps == 99);
+		}
+		Source->SetActorLocation(Base + FVector(-4000,0,1200));
+		Edge->SetActorLocation(Base - FVector(300,0,0));
+		Advance(19);
+		TestEqual(TEXT("No early ash"), Tip->GetHealth(), Hit);
+		Advance(20);
+		TestEqual(TEXT("First ash remains at cast origin"), Tip->GetHealth(), bAsh ? 1795 : Hit);
+		Out->SetActorLocation(Aim);
+		Advance(99);
+		TestTrue(TEXT("Slow follows leaver"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Edge), bAsh ? 1. : .8));
+		TestTrue(TEXT("Late arrival not slowed"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Out), 1.));
+		Advance(100);
+		TestTrue(TEXT("Slow expires after five seconds"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Edge), 1.));
+		TestTrue(TEXT("Ash clears at deadline"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.IsEmpty());
+		Advance(120);
+		TestEqual(TEXT("Exactly five ground ticks"), Tip->GetHealth(), bAsh ? 1715 : Hit);
+		TestEqual(TEXT("Structure remains inside"), Site->GetHealth(), bAsh ? 1715 : Hit);
+		TestEqual(TEXT("Four ticks after late entry"), Out->GetHealth(), bAsh ? 1920 : 2000);
+		TestEqual(TEXT("Leaver not burned"), Edge->GetHealth(), Hit);
+		TestEqual(TEXT("Aircraft not burned"), Plane->GetHealth(), Hit);
+		for (auto* Safe : {Far, Behind, Ally})
+		{
+			TestEqual(TEXT("Ash respects cone and ownership"), Safe->GetHealth(), 2000);
+		}
+		Advance(899);
+		TestFalse(TEXT("Reject before deadline"), CastAt(Base - FVector(3500,0,0)));
+		Advance(900);
+		TestTrue(TEXT("Cast again at deadline"), CastAt(Base - FVector(3500,0,0)));
+		TestTrue(TEXT("No distant ash leak"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.IsEmpty());
+	}
+	return true;
+}
+
 #endif

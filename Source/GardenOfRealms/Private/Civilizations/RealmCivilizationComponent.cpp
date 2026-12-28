@@ -99,6 +99,7 @@ double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 	}
 	const uint8 Fields = Actor ? Abilities.FieldEffects(*Actor) : 0;
 	const double Surface = Elements.MovementRate(Unit) * (Actor ? 1. - Actor->AirSlowPercent() * .01 : 1.)
+		* (Actor && Actor->CloudSteps() ? .8 : 1.)
 		* (Fields & FRealmAbilityResolver::Vines ? .5 : 1.) * (Fields & FRealmAbilityResolver::Rebuild ? .7 : 1.);
 	if (Actor && Actor->MobileSteps())
 	{

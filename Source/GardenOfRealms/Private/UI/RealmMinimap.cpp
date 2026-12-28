@@ -77,12 +77,10 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 		for (const auto& Area : Player->BattleView().Areas)
 		{
 			const FLinearColor Tint = Area.Ability == TEXT("EMR_A17") ? FLinearColor(.3f,1.f,.55f) : FLinearColor(1.f,.72f,.1f);
-			FVector2D Prior = Camera->GroundToMap(Area.Center + FVector(Area.Radius,0,0));
+			FVector2D Prior = Camera->GroundToMap(Area.Outline(0, 24));
 			for (int32 I = 1; I <= 24; ++I)
 			{
-				const double Angle = I * UE_DOUBLE_PI / 12.;
-				const FVector Delta(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
-				const FVector2D Next = Camera->GroundToMap(Area.Center + Delta * Area.Radius);
+				const FVector2D Next = Camera->GroundToMap(Area.Outline(I, 24));
 				Line(Prior, Next, Tint, 2.f);
 				Prior = Next;
 			}

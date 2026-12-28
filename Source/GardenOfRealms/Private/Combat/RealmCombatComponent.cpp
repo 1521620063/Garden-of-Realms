@@ -145,15 +145,22 @@ bool URealmCombatComponent::GroundBurst(const ARealmEntity& Source, const FRealm
 		auto* Target = Registry->Find(Id);
 		auto* Unit = Cast<ARealmUnit>(Target);
 		if (!Target || Target->GetOwnerSeat() == Seat || (!Unit && !(Burst.bHitBuildings && Target->IsA<ARealmBuilding>()))
-			|| Nav->IsAir(Id) || Nav->GetLayer(Id) != Layer || !Fog->CanObserve(Seat, Id)
+			|| (!Burst.IsBreath() && Nav->IsAir(Id)) || Nav->GetLayer(Id) != Layer || !Fog->CanObserve(Seat, Id)
 			|| (Production->Civilization.IsValid() && Production->Civilization->Cultivation.Retreating(Id))
 			|| !Burst.Contains(Target->GetActorLocation() - Source.GetActorLocation(), Forward))
 		{
 			continue;
 		}
-		if (ScheduleImpact(Seat, Id, Burst.Damage, State->Step() + 1) && Unit && Burst.StunSteps)
+		if (ScheduleImpact(Seat, Id, Burst.Damage, State->Step() + 1) && Unit)
 		{
-			Unit->Stun(Burst.StunSteps);
+			if (Burst.StunSteps)
+			{
+				Unit->Stun(Burst.StunSteps);
+			}
+			if (Burst.Skill == TEXT("TAI_A15"))
+			{
+				Unit->ApplyCloudSlow();
+			}
 		}
 	}
 	return true;

@@ -184,6 +184,10 @@ void ARealmUnit::AdvanceDefenses()
 	{
 		--WingLockSteps;
 	}
+	if (CloudRemaining)
+	{
+		--CloudRemaining;
+	}
 	if (StarSlowSteps > 0)
 	{
 		--StarSlowSteps;

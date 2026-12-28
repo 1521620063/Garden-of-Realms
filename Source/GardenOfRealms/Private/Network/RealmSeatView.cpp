@@ -173,6 +173,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.ShieldCapacity = Unit->GetShieldCapacity();
 			Item.StarSlowSteps = Unit->GetStarSlowSteps();
 			Item.AirSlowSteps = Unit->AirSlowSteps();
+			Item.CloudSteps = Unit->CloudSteps();
 			Item.AirSlowPercent = Unit->AirSlowPercent();
 			if (Item.Owner == SeatId && Unit->CombatSkillCooldown())
 			{

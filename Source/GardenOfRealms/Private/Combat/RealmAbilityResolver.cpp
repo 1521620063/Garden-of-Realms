@@ -135,6 +135,8 @@ bool FRealmAbilityResolver::IsDirectedSkill(FName Unit, FName Skill)
 const FRealmGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
 {
 	static const TMap<FName, FRealmGroundBurst> Bursts = {
+		{TEXT("TAI_U15"), {TEXT("TAI_A15"), 1600, 240, 0, true, FRealmGroundBurst::EShape::Cone}},
+		{TEXT("NGT_U15"), {TEXT("NGT_A15"), 1400, 185, 0, true, FRealmGroundBurst::EShape::Cone}},
 		{TEXT("FED_U11"), {TEXT("FED_A11"), 200, 60, 0, true, FRealmGroundBurst::EShape::BombRun}},
 		{TEXT("TAI_U08"), {TEXT("TAI_A08"), 500, 55, 0, true, FRealmGroundBurst::EShape::Rain}},
 		{TEXT("ARC_U11"), {TEXT("ARC_A11"), 1000, 120, 0, true, FRealmGroundBurst::EShape::Cone}},
@@ -289,6 +291,22 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		else if (!Civ->Combat->GroundBurst(*Unit, *Burst, Forward))
 		{
 			return R::InvalidSource;
+		}
+		else if (AbilityId == TEXT("NGT_A15"))
+		{
+			auto& Ash = Salvos.AddDefaulted_GetRef();
+			Ash.Area.Ability = AbilityId;
+			Ash.Area.Center = Unit->GetActorLocation();
+			Ash.Area.Center.Z = 0.;
+			Ash.Area.Forward = Forward;
+			Ash.Area.Radius = Burst->Radius;
+			Ash.Area.Pulses = 5;
+			Ash.Stride = FVector::ZeroVector;
+			Ash.Interval = 20;
+			Ash.Next = Clock + Ash.Interval;
+			Ash.Damage = 20;
+			Ash.Owner = Unit->GetOwnerSeat();
+			Ash.Layer = Order.RoadLayer;
 		}
 		Unit->StartCombatCooldown(Cooldown);
 		return R::Accepted;
@@ -468,7 +486,7 @@ void FRealmAbilityResolver::AppendCues(uint8 Seat, TArray<FRealmAreaCue>& Out) c
 			if (Seat == Run.Owner || Fog->Visible(Seat, Run.Area.Center, Run.Layer))
 			{
 				auto& Cue = Out.Add_GetRef(Run.Area);
-				Cue.Steps = int32(Run.Next - Clock) + (Cue.Pulses - 1) * FRealmGroundBurst::SalvoInterval;
+				Cue.Steps = int32(Run.Next - Clock) + (Cue.Pulses - 1) * Run.Interval;
 			}
 		}
 	}
@@ -500,6 +518,8 @@ void FRealmAbilityResolver::AdvanceSalvos(URealmCombatComponent& Combat, int64 S
 			continue;
 		}
 		// The strike path is locked at launch. Resolve occupants again at each impact.
+		const auto Shape = Run.Area.Forward.IsZero() ? FRealmGroundBurst::EShape::Circle : FRealmGroundBurst::EShape::Cone;
+		const FRealmGroundBurst Region{Run.Area.Ability, Run.Area.Radius, Run.Damage, 0, true, Shape};
 		for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 		{
 			if (Seat == Run.Owner)
@@ -511,7 +531,7 @@ void FRealmAbilityResolver::AdvanceSalvos(URealmCombatComponent& Combat, int64 S
 				const auto* Target = Registry->Find(Id);
 				if (!Target || (!Target->IsA<ARealmUnit>() && !Target->IsA<ARealmBuilding>())
 					|| Nav->IsAir(Id) || Nav->GetLayer(Id) != Run.Layer || (Civ && Civ->Cultivation.Retreating(Id))
-					|| FVector::DistSquared2D(Target->GetActorLocation(), Run.Area.Center) > FMath::Square(Run.Area.Radius))
+					|| !Region.Contains(Target->GetActorLocation() - Run.Area.Center, Run.Area.Forward))
 				{
 					continue;
 				}
@@ -520,7 +540,7 @@ void FRealmAbilityResolver::AdvanceSalvos(URealmCombatComponent& Combat, int64 S
 		}
 		--Run.Area.Pulses;
 		Run.Area.Center += Run.Stride;
-		Run.Next += FRealmGroundBurst::SalvoInterval;
+		Run.Next += Run.Interval;
 	}
 	Salvos.RemoveAll([](const FSalvo& Run) { return !Run.Area.Pulses; });
 }

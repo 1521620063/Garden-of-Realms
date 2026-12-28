@@ -132,10 +132,8 @@ void ARealmSelectionHUD::DrawHUD()
 			FVector2D Prior = Center;
 			for (int32 I = 0; I <= 64; ++I)
 			{
-				const double Angle = I * UE_DOUBLE_PI / 32.;
 				FVector2D Pixel;
-				const FVector Delta(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
-				if (Player->ProjectWorldLocationToScreen(Area.Center + Delta * Area.Radius, Pixel))
+				if (Player->ProjectWorldLocationToScreen(Area.Outline(I, 64), Pixel))
 				{
 					if (I)
 					{
@@ -305,6 +303,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Shield = Unit ? Unit->GetShield() : 0;
 			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
 			int32 Slow = Unit ? Unit->AirSlowSteps() : 0;
+			int32 Cloud = Unit ? Unit->CloudSteps() : 0;
 			int32 Corrosion = Building && Conditions ? Conditions->Abilities.CorrosionSteps(Pair.Key) : 0;
 			int32 SlowPercent = Unit ? Unit->AirSlowPercent() : 0;
 			bool bShieldWall = Unit && Unit->InShieldWall();
@@ -329,6 +328,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Shield = Item ? Item->Shield : 0;
 				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
 				Slow = Item ? Item->AirSlowSteps : 0;
+				Cloud = Item ? Item->CloudSteps : 0;
 				Corrosion = Item ? Item->CorrosionSteps : 0;
 				SlowPercent = Item ? Item->AirSlowPercent : 0;
 				bShieldWall = Item && Item->bShieldWall;
@@ -349,7 +349,7 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
-				&& !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
+				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
@@ -459,6 +459,11 @@ void ARealmSelectionHUD::DrawHUD()
 				DrawRect(Glass, X, P.Y - 8.f, Width * Shield / ShieldCapacity, 4.f);
 				DrawLine(X - 10.f, P.Y - 6.f, X - 4.f, P.Y - 6.f, Glass, 2.f);
 				DrawLine(X - 7.f, P.Y - 9.f, X - 7.f, P.Y - 3.f, Glass, 2.f);
+			}
+			if (Cloud)
+			{
+				DrawText(FString::Printf(TEXT("缓行云结 -20%% %.1f 秒"), Cloud * .05), FLinearColor(.5f,.9f,1.f),
+					P.X - 60.f, P.Y - (Slow ? 54.f : 32.f));
 			}
 			if (Slow > 0)
 			{

@@ -753,6 +753,13 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		{
 			const int32 Left = HasAuthority() ? CastChecked<ARealmUnit>(Unit)->CombatSkillCooldown() : Record ? Record->AbilityCooldown : 0;
 			const FString Status = Left ? FString::Printf(TEXT("冷却 %.1f 秒"), Left * .05) : TEXT("Ctrl + 右键可见地面定向");
+			if (Burst->IsBreath())
+			{
+				const TCHAR* Effect = Burst->Skill == TEXT("TAI_A15") ? TEXT("命中后减速 20%，持续 5 秒")
+					: TEXT("灰烬每秒对地 20 伤害，持续 5 秒");
+				return FString::Printf(TEXT("%s　·　%d 米 90° 扇形　·　地空 %d 伤害　·　%s\n%s　·　无消耗　·　即时生效　·　冷却周期 %.0f 秒"),
+					*Skill->NameZh, Burst->Radius / 100, Burst->Damage, *Status, Effect, double(Skill->CooldownS));
+			}
 			if (Burst->IsSalvo())
 			{
 				const bool bBombs = Burst->Shape == FRealmGroundBurst::EShape::BombRun;

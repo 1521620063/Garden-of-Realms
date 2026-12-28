@@ -23,6 +23,23 @@ struct FRealmAreaCue
 	int32 Steps = 0;
 	UPROPERTY()
 	int32 Pulses = 0;
+	UPROPERTY()
+	FVector Forward = FVector::ZeroVector;
+
+	// Circles have no heading. A cone follows both radii and the arc between them.
+	FVector Outline(int32 Index, int32 Segments) const
+	{
+		if (Forward.IsZero())
+		{
+			return Center + FVector(Radius,0,0).RotateAngleAxis(360. * Index / Segments, FVector::UpVector);
+		}
+		if (Index == 0 || Index == Segments)
+		{
+			return Center;
+		}
+		const double Angle = -45. + 90. * (Index - 1) / (Segments - 2);
+		return Center + Forward.RotateAngleAxis(Angle, FVector::UpVector) * Radius;
+	}
 };
 
 struct FRealmGroundBurst
@@ -37,6 +54,7 @@ struct FRealmGroundBurst
 	EShape Shape = EShape::Circle;
 	int32 HalfWidth = 0;
 
+	bool IsBreath() const { return Skill == TEXT("TAI_A15") || Skill == TEXT("NGT_A15"); }
 	bool Directed() const { return Shape != EShape::Circle; }
 	bool IsSalvo() const { return Shape == EShape::BombRun || Shape == EShape::Rain; }
 	static constexpr int32 SalvoCount = 3;
@@ -130,6 +148,7 @@ private:
 		int32 Damage;
 		uint8 Owner;
 		uint8 Layer;
+		int32 Interval = FRealmGroundBurst::SalvoInterval;
 	};
 	TArray<FSalvo> Salvos;
 	void AdvanceSalvos(URealmCombatComponent& Combat, int64 Step);

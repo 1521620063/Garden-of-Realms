@@ -12,6 +12,7 @@ periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 salvo_test = "-RealmGroundSalvosPIE" in ue.SystemLibrary.get_command_line()
+dragon_test = "-RealmDragonBreathPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
 shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
@@ -30,7 +31,7 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if salvo_test or weapons_test else "NGT" if periodic_test or health_test or night_test or shatter_test else "ARC"
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if salvo_test or weapons_test else "NGT" if dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -516,6 +517,68 @@ def check():
             message = guest.get_selection_message()
             assert "护盾 180/180" in message and "剩余" in message, message
             ue.log("GARDEN PIE passed, guest " + message)
+            return True
+    elif dragon_test:
+        if phase == 9:
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
+                return False
+            click("NGT_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 1800:
+                return False
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 12:
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 13:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 1600:
+                return False
+            click("NGT_B11")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 14:
+            if len(buildings) < 7 or guest.observed_balance() < 2200:
+                return False
+            click("NGT_B12")
+            assert guest.confirm_building(screen(home + ue.Vector(-2800, -200, 0)))
+        elif phase == 15:
+            if len(buildings) < 8 or guest.observed_balance() < 2520:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+        elif phase == 16:
+            click("NGT_U15")
+        elif phase == 17:
+            dragon = next((u for u in units if u.actor_has_tag("NGT_U15_Mesh")), None)
+            if not dragon:
+                return False
+            point = dragon.get_actor_location()
+            select(point)
+            message = guest.get_selection_message()
+            assert "骨龙吐息" in message and "地空 185" in message and "14 米" in message and "Ctrl" in message, message
+            ue.log("GARDEN dragon " + message)
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            assert guest.cast_element_at(screen(ue.Vector(point.x + 500, point.y, 0)))
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 18:
+            if not guest.observed_areas():
+                assert ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2, "Missing ash"
+                return False
+            message = guest.get_selection_message()
+            assert "骨龙吐息" in message and "冷却 " in message, message
+            assert guest.observed_areas() == 1 and host.observed_areas() == 0
+            ue.log("GARDEN dragon guest=1 host=0 " + message)
+        elif phase == 19:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 4.0:
+                return False
+            assert guest.observed_areas() == 1 and not host.observed_areas()
+        elif phase == 20:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 5.6:
+                return False
+            assert not guest.observed_areas() and not host.observed_areas()
+            ue.log("GARDEN PIE passed, guest 骨龙吐息 ash cleared")
             return True
     elif ultimate_test:
         if phase == 9:
@@ -1230,7 +1293,7 @@ def tick(_dt):
                 ue.unregister_slate_post_tick_callback(handle)
                 ue.EditorPythonScripting.set_keep_python_script_alive(False)
             return
-        if time.monotonic() - started > (330 if ultimate_test else 210):
+        if time.monotonic() - started > (330 if ultimate_test or dragon_test else 210):
             raise RuntimeError("PIE timeout in phase %s" % phase)
         if levels.is_in_play_in_editor():
             frames += 1
