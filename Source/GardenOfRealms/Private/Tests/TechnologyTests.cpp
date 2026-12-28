@@ -246,6 +246,27 @@ bool FRealmResearchEconomy::RunTest(const FString& Parameters)
 		Study(M.Type(TEXT("_T03")), 1100);
 		TestEqual(TEXT("No retroactive cargo"), M.Harvest->Cargo(Id), 100);
 		TestTrue(TEXT("Previous trip remains full"), M.Harvest->FullLoad(Id));
+		auto CheckCargo = [&](int32 Expected, bool bFull)
+		{
+			const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			const auto* Item = View.Entities.FindByPredicate([Id](const auto& Row) { return Row.Id == Id; });
+			TestTrue(M.Code + TEXT(" selected cargo and original fill state"),
+				Item && Item->CarriedCrystals == Expected && Item->bFullAtLoading == bFull);
+			TestTrue(TEXT("Second worker is empty"), View.Entities.ContainsByPredicate([&](const auto& Row)
+			{
+				return Row.Id != Id && Row.Owner == 0 && Row.Definition == Worker->GetDefinitionId()
+					&& !Row.CarriedCrystals && !Row.bFullAtLoading;
+			}));
+		};
+		CheckCargo(100, true);
+		auto* Watcher = M.World->SpawnActor<ARealmUnit>(FVector(0,3250,0), FRotator::ZeroRotator);
+		Watcher->Initialize(1, TEXT("FED_U01"));
+		Watcher->SetMaxHealth(340);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		const auto Other = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+		const auto* Contact = Other.Entities.FindByPredicate([Id](const auto& Row) { return Row.Id == Id; });
+		TestTrue(TEXT("Visible worker keeps shipment private"), Contact && !Contact->bRemembered
+			&& !Contact->CarriedCrystals && !Contact->bFullAtLoading);
 		TestTrue(TEXT("Return speed"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Worker), bArc || bTai ? 1.2 : bEmr ? 1.25 : 1.));
 		if (bNgt)
 		{
@@ -297,8 +318,11 @@ bool FRealmResearchEconomy::RunTest(const FString& Parameters)
 		}
 		const int32 Duration = bArc ? 100 : bEmr ? 84 : 120;
 		Load(Duration, Capacity);
+		CheckCargo(Capacity, true);
 		Deliver(Unload, Capacity + (bArc ? 10 : 0));
+		CheckCargo(0, false);
 		Load(Duration, 17);
+		CheckCargo(17, false);
 		TestFalse(TEXT("Tail is not a full load"), M.Harvest->FullLoad(Id));
 		if (bArc)
 		{

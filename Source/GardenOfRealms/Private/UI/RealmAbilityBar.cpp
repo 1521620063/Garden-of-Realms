@@ -6,6 +6,8 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmEntity.h"
 #include "Core/RealmGameState.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -84,6 +86,49 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	return TEXT("Ctrl + 右键可见地面");
 }
 
+FString HarvestDetail(FName Civilization, const FRealmResearch& Research)
+{
+	auto Seconds = [](int32 Steps) { return FString::SanitizeFloat(Steps / 20., 0); };
+	FString Detail = FString::Printf(TEXT("上限 %d 庭晶　·　装载 %s 秒　·　卸货 %s 秒"),
+		Research.CargoLimit(), *Seconds(Research.LoadSteps(false)), *Seconds(Research.UnloadSteps(Civilization)));
+	if (Civilization == TEXT("FED"))
+	{
+		Detail += TEXT("\n满载自动返程");
+		if (Research.HasCompleted(TEXT("FED_T01")))
+		{
+			Detail += TEXT("，空载加速 15%");
+		}
+	}
+	else if (Civilization == TEXT("ARC"))
+	{
+		if (Research.HasCompleted(TEXT("ARC_T02")))
+		{
+			Detail += TEXT("\n满载加速 20%");
+		}
+		if (Research.HasCompleted(TEXT("ARC_T03")))
+		{
+			Detail += TEXT("，整批交付额外获得 10 庭晶");
+		}
+	}
+	else if (Civilization == TEXT("TAI"))
+	{
+		Detail += Research.HasCompleted(TEXT("TAI_T01")) ? TEXT("\n返程加速 20%") : TEXT("\n返程加速 10%");
+	}
+	else if (Civilization == TEXT("EMR"))
+	{
+		Detail += Research.HasCompleted(TEXT("EMR_T01")) ? TEXT("\n林道加速 25%") : TEXT("\n林道加速 15%");
+		if (Research.LoadSteps(true) != Research.LoadSteps(false))
+		{
+			Detail += FString::Printf(TEXT("，泉内矿点 %s 秒装满"), *Seconds(Research.LoadSteps(true)));
+		}
+	}
+	else if (Civilization == TEXT("NGT"))
+	{
+		Detail += Research.HasCompleted(TEXT("NGT_T01")) ? TEXT("\n满载减伤 20%") : TEXT("\n满载减伤 10%");
+	}
+	return Detail;
+}
+
 int32 AbilityPeriod(const FRealmAbilityDefinition& Skill, const URealmProductionComponent& Lines, uint8 Seat)
 {
 	const FName Id = Skill.Id;
@@ -119,7 +164,13 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	if (!GetDefault<URealmCivilizationComponent>()->HasAbilityOrder(Id))
 	{
 		Card.Title = Skill.NameZh + TEXT("　·　自动");
-		if (Id == TEXT("EMR_A16"))
+		if (Skill.Kind == TEXT("采集"))
+		{
+			static const FRealmResearch Base;
+			const auto* Research = Lines.ResearchFor(Seat);
+			Card.Detail = HarvestDetail(Skill.CivilizationId, Research ? *Research : Base);
+		}
+		else if (Id == TEXT("EMR_A16"))
 		{
 			const int32 Radius = Lines.HasTechnology(Seat, TEXT("EMR_T10")) ? 12 : 10;
 			Card.Detail = FString::Printf(TEXT("半径 %d 米内己方部队每秒恢复 6 生命，重叠只生效一次"), Radius);
@@ -256,9 +307,15 @@ FRealmAbilityCard URealmAbilityBar::SelectionCard() const
 		return {};
 	}
 	const uint8 Seat = Player->GetSeatId();
-	auto Describe = [&](int32 Remaining, int32 Elements, bool bRestoring)
+	const bool bHarvester = Skill->Kind == TEXT("采集");
+	auto Describe = [&](int32 Remaining, int32 Elements, bool bRestoring, int32 Cargo, bool bFull)
 	{
 		auto Card = FRealmAbilityCard::Describe(*Skill, *Production, Seat, Remaining, Elements);
+		if (bHarvester)
+		{
+			const TCHAR* StateText = bFull ? TEXT("满载") : Cargo ? TEXT("未满载") : TEXT("空载");
+			Card.Title += FString::Printf(TEXT("　|　本趟 %d 庭晶（%s）"), Cargo, StateText);
+		}
 		if (bRestoring)
 		{
 			Card.Detail += TEXT("\n万物复苏生效中　·　每秒恢复 60 生命　·　减伤 20%");
@@ -268,15 +325,18 @@ FRealmAbilityCard URealmAbilityBar::SelectionCard() const
 	if (Player->HasAuthority())
 	{
 		const auto* Civ = Production->Civilization.Get();
+		const auto* Mode = bHarvester ? GetWorld()->GetAuthGameMode() : nullptr;
+		const auto* Mine = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
 		return Civ ? Describe(Civ->AbilityCooldown(*Source), Civ->Elements.Energy(Seat),
-			Civ->Abilities.Protected(Source->GetEntityId())) : FRealmAbilityCard{};
+			Civ->Abilities.Protected(Ids[0]), Mine ? Mine->Cargo(Ids[0]) : 0, Mine && Mine->FullLoad(Ids[0])) : FRealmAbilityCard{};
 	}
 	const auto& View = Player->BattleView();
 	const auto* Row = View.Entities.FindByPredicate([Source, Seat](const auto& Item)
 	{
 		return Item.Id == Source->GetEntityId() && Item.Owner == Seat && !Item.bRemembered;
 	});
-	return Row ? Describe(Row->AbilityCooldown, View.Elements, Row->bRestorationWard) : FRealmAbilityCard{};
+	return Row ? Describe(Row->AbilityCooldown, View.Elements, Row->bRestorationWard,
+		Row->CarriedCrystals, Row->bFullAtLoading) : FRealmAbilityCard{};
 }
 
 FString URealmAbilityBar::AbilitySummary() const

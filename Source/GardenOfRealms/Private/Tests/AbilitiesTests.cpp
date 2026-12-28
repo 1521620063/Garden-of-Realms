@@ -203,7 +203,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	if (Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
-		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired"))
+		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load"))
 	{
 		// The global screenshot command captures the first viewport in single-process PIE.
 		auto* Client = World->GetGameViewport();
@@ -218,7 +218,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 				Color.A = 255;
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
-			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop") : TEXT("Eagle");
+			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
+				: Args[0] == TEXT("Load") ? TEXT("Harvest") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));
 			if (FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y)))
 			{
@@ -2573,6 +2574,72 @@ bool FRealmNightfallTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("One step early"), CastAt(Center));
 	Advance(600);
 	TestTrue(TEXT("Ready at deadline"), CastAt(Center));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHarvestCards, "GardenOfRealms.Abilities.HarvestCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmHarvestCards::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	struct FCase
+	{
+		const TCHAR* Code;
+		int32 Capacity;
+		const TCHAR* First;
+		const TCHAR* Second;
+		const TCHAR* Final;
+	};
+	const FCase Cases[] = {
+		{TEXT("FED"), 120, TEXT("空载加速 15%"), TEXT("上限 120"), TEXT("卸货 1 秒")},
+		{TEXT("ARC"), 100, TEXT("装载 5 秒"), TEXT("满载加速 20%"), TEXT("整批交付额外获得 10 庭晶")},
+		{TEXT("TAI"), 125, TEXT("返程加速 20%"), TEXT("上限 125"), TEXT("返程加速 20%")},
+		{TEXT("EMR"), 115, TEXT("林道加速 25%"), TEXT("卸货 1.5 秒"), TEXT("泉内矿点 4.2 秒")},
+		{TEXT("NGT"), 130, TEXT("满载减伤 20%"), TEXT("上限 130"), TEXT("满载减伤 20%")}
+	};
+	for (const auto& Case : Cases)
+	{
+		FResearchMatch M(Data, Case.Code);
+		const auto& Skill = Data->GetCatalog().GetAbilities().FindChecked(M.Type(TEXT("_A01")));
+		auto Describe = [&]() { return FRealmAbilityCard::Describe(Skill, *M.Lines, 0, 0, 0).Detail; };
+		const FString Initial = Describe();
+		TestTrue(M.Code + TEXT(" base capacity and work time"), Initial.Contains(TEXT("上限 100 庭晶"))
+			&& Initial.Contains(TEXT("装载 6 秒")) && !Initial.Contains(Case.First));
+		for (const FName Id : {M.Type(TEXT("_T01")), FName("Age2"), M.Type(TEXT("_T02")), FName("Age3"), M.Type(TEXT("_T03"))})
+		{
+			const auto Before = Describe();
+			if (!TestTrue(*Id.ToString(), M.Queue(Id) != 0))
+			{
+				return false;
+			}
+			M.Work(M.Lines->GetJobs(M.Lab)[0].Duration - 1);
+			TestEqual(TEXT("Pending research keeps old rates"), Describe(), Before);
+			M.Work(1);
+			if (Id == M.Type(TEXT("_T01")))
+			{
+				TestTrue(M.Code + TEXT(" first economy effect"), Describe().Contains(Case.First));
+			}
+			else if (Id == M.Type(TEXT("_T02")))
+			{
+				TestTrue(M.Code + TEXT(" second economy effect"), Describe().Contains(Case.Second)
+					&& Describe().Contains(FString::Printf(TEXT("上限 %d 庭晶"), Case.Capacity)));
+			}
+			else if (Id == M.Type(TEXT("_T03")))
+			{
+				TestTrue(M.Code + TEXT(" final economy effect"), Describe().Contains(Case.Final));
+			}
+			else
+			{
+				TestEqual(TEXT("Aging alone does not change harvest rules"), Describe(), Before);
+			}
+		}
+	}
 	return true;
 }
 

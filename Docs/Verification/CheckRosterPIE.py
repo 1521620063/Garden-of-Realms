@@ -37,7 +37,8 @@ beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
 facility_test = "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
+harvest_test = "-RealmHarvestCardsPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or harvest_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
@@ -240,6 +241,11 @@ def check():
         for worker in units:
             if worker.get_actor_location().y > home.y + 2000:
                 select(worker.get_actor_location())
+                if harvest_test:
+                    soldier_name = worker.get_name()
+                    card = ability_bar(guest)
+                    assert "上限 100 庭晶" in card and "满载减伤 10%" in card and "本趟 0 庭晶（空载）" in card, card
+                    ue.log("GARDEN initial " + card)
                 guest.command_at(screen(mine.get_actor_location()), False, False)
         click(guest_civ + "_B04")
         assert guest.confirm_building(screen(home + ue.Vector(1400, -1400, 0)))
@@ -260,6 +266,37 @@ def check():
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif harvest_test:
+        assert host.observed_studies() == 0
+        if phase == 9:
+            click("NGT_T01")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 550:
+                return False
+            assert guest.observed_studies() == 1
+            click("NGT_T02")
+        elif phase == 11:
+            if guest.observed_studies() != 2:
+                return False
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            worker = next(u for u in units if u.get_name() == soldier_name)
+            select(worker.get_actor_location())
+        elif phase == 12:
+            card = ability_bar(guest)
+            assert "上限 130 庭晶" in card and "满载减伤 20%" in card, card
+            if "本趟 130 庭晶（满载）" not in card:
+                return False
+            ue.log("GARDEN loaded " + card)
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Load", guest)
+        elif phase == 13:
+            card = ability_bar(guest)
+            if "本趟 0 庭晶（空载）" not in card:
+                return False
+            assert "上限 130 庭晶" in card, card
+            ue.log("GARDEN PIE passed, guest unloaded " + card)
+            return True
     elif weapon_skills_test:
         if phase == 9:
             click("EMR_U05")

@@ -128,6 +128,11 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.RootSteps = Civ->RootSteps(Item.Id);
 		}
+		if (Item.Owner == SeatId && !Item.bBuilding)
+		{
+			Item.CarriedCrystals = Economy.Cargo(Item.Id);
+			Item.bFullAtLoading = Item.CarriedCrystals > 0 && Economy.FullLoad(Item.Id);
+		}
 		if (Civ && Item.Owner == SeatId)
 		{
 			Item.bInWoodland = Item.Definition == TEXT("EMR_U03") && Civ->InWoodland(Entity->GetActorLocation(), Item.Layer);
