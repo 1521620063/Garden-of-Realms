@@ -165,6 +165,13 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.RuneSteps = Unit->RuneSteps();
 			Item.BindSteps = Unit->BindSteps();
 			Item.ArmorBreakSteps = Unit->ArmorBreakSteps();
+			Item.StunSteps = Unit->StunSteps();
+			Item.RushSteps = Unit->RushSteps();
+			Item.bRushArmed = Unit->RushArmed();
+			if (Item.Owner == SeatId && (Item.Definition == TEXT("EMR_U07") || Item.Definition == TEXT("EMR_U14")))
+			{
+				Item.AbilityCooldown = Unit->BeastCooldown();
+			}
 			if (Item.Owner == SeatId && Item.Definition == TEXT("NGT_U06"))
 			{
 				Item.GuardSteps = Unit->GuardSteps();

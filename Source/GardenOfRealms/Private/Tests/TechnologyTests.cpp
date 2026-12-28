@@ -1601,4 +1601,154 @@ bool FRealmTaixuMilitary::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldMilitary, "GardenOfRealms.Technology.EmeraldMilitary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmEmeraldMilitary::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("EMR"));
+	M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Step = [&](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			M.Nav->Step();
+		}
+	};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Actor->Initialize(Seat, Type);
+		Actor->SetMaxHealth(Data->GetCatalog().FindUnit(Type)->Health);
+		return Actor;
+	};
+	auto Research = [&](FName Tech, int32 Steps)
+	{
+		TestTrue(*Tech.ToString(), M.Queue(Tech) != 0);
+		M.Work(Steps);
+	};
+	uint32 Sequence[2] = {};
+	auto Cast = [&](ARealmUnit* Unit, FName Ability, uint32 Target = 0, uint8 Layer = 0)
+	{
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = Ability;
+		Order.UnitIds = {Unit->GetEntityId()};
+		Order.TargetEntityId = Target;
+		Order.RoadLayer = Layer;
+		Order.Sequence = ++Sequence[Unit->GetOwnerSeat()];
+		return M.Router->Submit(Unit->GetOwnerSeat(), Order) == ERealmOrderResult::Accepted;
+	};
+	const FName Rush(TEXT("EMR_A07"));
+	const FName Stomp(TEXT("EMR_A14"));
+	const FVector Start(0,-8000,0);
+	auto* Rider = Spawn(0, TEXT("EMR_U07"), Start);
+	auto* Cart = Spawn(1, TEXT("FED_U01"), Start + FVector(800,0,0));
+	Fog->Advance();
+	TestFalse(TEXT("Wrong owner"), Cast(Rider, Stomp));
+	TestFalse(TEXT("Self cast takes no target"), Cast(Rider, Rush, Cart->GetEntityId()));
+	TestTrue(TEXT("Charge"), Cast(Rider, Rush));
+	TestEqual(TEXT("Charge speed"), M.Civ->MovementRate(*Rider), 1.3);
+	Step(1);
+	TestEqual(TEXT("One bonus strike"), Cart->GetHealth(), 281);
+	Step(15);
+	TestEqual(TEXT("Ordinary second strike"), Cart->GetHealth(), 257);
+	TestEqual(TEXT("Speed persists after first attack"), M.Civ->MovementRate(*Rider), 1.3);
+	Cart->SetActorLocation(Start + FVector(3000,0,0));
+	Fog->Advance();
+	Research(TEXT("EMR_T04"), 400);
+	Research(TEXT("Age2"), 1200);
+	Research(TEXT("EMR_T05"), 700);
+	Step(103);
+	TestEqual(TEXT("Still charging at 119"), M.Civ->MovementRate(*Rider), 1.3);
+	Step(1);
+	TestEqual(TEXT("Speed ends at 120"), M.Civ->MovementRate(*Rider), 1.);
+	Step(319);
+	TestFalse(TEXT("Active cooldown unchanged"), Cast(Rider, Rush));
+	Step(1);
+	TestTrue(TEXT("Ready at 22 seconds"), Cast(Rider, Rush));
+	Step(120);
+	Cart->SetActorLocation(Start + FVector(800,0,0));
+	Fog->Advance();
+	Step(1);
+	TestEqual(TEXT("Unspent first strike outlasts speed"), Cart->GetHealth(), 198);
+	Cart->SetActorLocation(Start + FVector(3000,0,0));
+	Fog->Advance();
+	Step(198);
+	TestFalse(TEXT("Upgraded step 319"), Cast(Rider, Rush));
+	Step(1);
+	TestTrue(TEXT("Upgraded step 320"), Cast(Rider, Rush));
+
+	const FVector Center(8000,-8000,0);
+	auto* Mammoth = Spawn(0, TEXT("EMR_U14"), Center);
+	auto* Tank = Spawn(1, TEXT("FED_U06"), Center + FVector(600,0,0));
+	auto* Walker = Spawn(1, TEXT("FED_U01"), Center - FVector(500,0,0));
+	auto* Mage = Spawn(1, TEXT("ARC_U06"), Center + FVector(0,550,0));
+	auto* Outside = Spawn(1, TEXT("FED_U01"), Center + FVector(0,601,0));
+	auto* Air = Spawn(1, TEXT("FED_U10"), Center + FVector(0,300,1200));
+	auto* Friend = Spawn(0, TEXT("EMR_U01"), Center - FVector(0,300,0));
+	auto* Hidden = Spawn(1, TEXT("FED_U01"), Center + FVector(300,0,0));
+	Fog->SetConcealed(Hidden->GetEntityId(), true);
+	Fog->Advance();
+	auto Walk = [&](ARealmUnit* Unit)
+	{
+		FRealmOrder Order;
+		Order.Sequence = ++Sequence[Unit->GetOwnerSeat()];
+		Order.UnitIds = {Unit->GetEntityId()};
+		Order.Destination = Unit->GetActorLocation() - FVector(2000,0,0);
+		TestTrue(TEXT("Queue march"), M.Router->Submit(Unit->GetOwnerSeat(), Order) == ERealmOrderResult::Accepted);
+	};
+	Walk(Mammoth);
+	Walk(Walker);
+	const FVector Before = Walker->GetActorLocation();
+	TestFalse(TEXT("Wrong layer"), Cast(Mammoth, Stomp, 0, 1));
+	TestTrue(TEXT("Stomp"), Cast(Mammoth, Stomp));
+	const auto Attacking = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Beast = Attacking.Own(TEXT("EMR_U14"));
+	TestTrue(TEXT("Stomp cooldown replicated"), Beast && Beast->AbilityCooldown == 700);
+	const auto Defending = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Stunned = Defending.Own(TEXT("FED_U06"));
+	TestTrue(TEXT("Defender sees full stun"), Stunned && Stunned->StunSteps == 20);
+	TestFalse(TEXT("No immediate repeat"), Cast(Mammoth, Stomp));
+	TestFalse(TEXT("Cannot arm runes while stunned"), Cast(Mage, TEXT("ARC_A06")));
+	TestEqual(TEXT("At six metres"), M.Civ->MovementRate(*Tank), 0.);
+	for (auto* Excluded : {Outside, Air, Friend, Hidden})
+	{
+		TestEqual(TEXT("Unaffected speed"), M.Civ->MovementRate(*Excluded), 1.);
+	}
+	Step(1);
+	TestEqual(TEXT("Stomp ignores armor"), Tank->GetHealth(), 510);
+	for (auto* Excluded : {Outside, Air, Friend, Hidden})
+	{
+		TestEqual(TEXT("Unaffected health"), Excluded->GetHealth(), Excluded->GetMaxHealth());
+	}
+	Step(19);
+	TestTrue(TEXT("March suspended"), Before.Equals(Walker->GetActorLocation()));
+	TestEqual(TEXT("No retaliation for 20 steps"), Mammoth->GetHealth(), Mammoth->GetMaxHealth());
+	TestTrue(TEXT("Can arm runes after stun"), Cast(Mage, TEXT("ARC_A06")));
+	Step(1);
+	TestTrue(TEXT("Resumes queued march"), Walker->GetActorLocation().X < Before.X);
+	TestTrue(TEXT("Retaliates after stun"), Mammoth->GetHealth() < Mammoth->GetMaxHealth());
+	Research(TEXT("Age3"), 1800);
+	Research(TEXT("EMR_T06"), 1100);
+	const FVector Far(-9000,-8000,0);
+	auto* Second = Spawn(0, TEXT("EMR_U14"), Far);
+	auto* Edge = Spawn(1, TEXT("FED_U01"), Far + FVector(800,0,0));
+	auto* Beyond = Spawn(1, TEXT("FED_U01"), Far - FVector(801,0,0));
+	Fog->Advance();
+	Walk(Second);
+	TestTrue(TEXT("Expanded stomp"), Cast(Second, Stomp));
+	Step(1);
+	TestEqual(TEXT("Eight metres"), Edge->GetHealth(), 230);
+	TestEqual(TEXT("Over eight metres"), Beyond->GetHealth(), 340);
+	return true;
+}
+
 #endif

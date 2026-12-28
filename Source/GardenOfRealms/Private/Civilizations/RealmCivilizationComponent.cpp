@@ -4,6 +4,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmFactionProfile.h"
+#include "Combat/RealmCombatComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -89,11 +90,15 @@ void URealmCivilizationComponent::AddWoodland(FVector Center, FVector Direction)
 double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 {
 	const auto* Actor = Cast<ARealmUnit>(&Unit);
-	if (RootSteps(Unit.GetEntityId()) > 0 || (Actor && Actor->BindSteps()))
+	if (RootSteps(Unit.GetEntityId()) > 0 || (Actor && (Actor->BindSteps() || Actor->StunSteps())))
 	{
 		return 0.;
 	}
 	const double Surface = Elements.MovementRate(Unit) * (Actor && Actor->GetStarSlowSteps() ? .85 : 1.);
+	if (Actor && Actor->RushSteps())
+	{
+		return Surface * 1.3;
+	}
 	if (Workshops.Find(Unit.GetEntityId()))
 	{
 		return .8 * Surface;
@@ -221,6 +226,11 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	}
 	const uint32 Id = Order.UnitIds[0];
 	auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	auto* Caster = Cast<ARealmUnit>(Source);
+	if (Caster && Caster->StunSteps())
+	{
+		return R::InvalidSource;
+	}
 	if (Source && FRealmFieldSupport::AbilityFor(Source->GetDefinitionId()) == Order.DefinitionId && !Order.DefinitionId.IsNone())
 	{
 		const auto* Profile = Order.DefinitionId == TEXT("FED_A09") ? Federation.Get() :
@@ -255,6 +265,30 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	if (Source && Taixu && Taixu->Orders.Contains(Order.DefinitionId))
 	{
 		return Cultivation.ApplyOrder(Order, *Source);
+	}
+	if (Caster && Emerald && Emerald->Orders.Contains(Order.DefinitionId)
+		&& (Order.DefinitionId == TEXT("EMR_A07") || Order.DefinitionId == TEXT("EMR_A14")))
+	{
+		const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(Order.DefinitionId) : nullptr;
+		if (!Skill || Caster->GetDefinitionId() != Skill->OwnerId || Caster->BeastCooldown() || !Combat.IsValid())
+		{
+			return R::InvalidSource;
+		}
+		if (Order.TargetEntityId || Order.bRepair || Order.JobId || !Order.Destination.IsZero()
+			|| Order.RoadLayer != GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Id))
+		{
+			return R::InvalidTarget;
+		}
+		const uint8 Seat = Caster->GetOwnerSeat();
+		const bool bRush = Order.DefinitionId == TEXT("EMR_A07");
+		if (!bRush && !Combat->Stomp(*Caster, Production->HasTechnology(Seat, TEXT("EMR_T06")) ? 800. : 600.))
+		{
+			return R::InvalidSource;
+		}
+		const int32 Cooldown = bRush && Production->HasTechnology(Seat, TEXT("EMR_T05")) ? 320 : FMath::RoundToInt(Skill->CooldownS * 20.f);
+		Caster->StartBeastSkill(Cooldown, bRush);
+		return R::Accepted;
 	}
 	if (Source && Emerald && Emerald->Orders.Contains(Order.DefinitionId) && Order.DefinitionId == TEXT("EMR_A04"))
 	{

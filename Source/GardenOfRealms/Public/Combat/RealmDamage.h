@@ -10,6 +10,7 @@ struct FRealmHit
 	double Bonus = 1.;
 	double Reduction = 0.;
 	bool bFixed = false;
+	int32 ExtraDamage = 0;
 };
 
 struct GARDENOFREALMS_API FRealmDamage

@@ -31,6 +31,7 @@ public:
 	int32 RootSteps(uint32 Id) const;
 	int32 RootCooldown(uint32 Id) const;
 	void AdvanceRoots(const TSet<uint32>& Dead);
+	TWeakObjectPtr<class URealmCombatComponent> Combat;
 	FRealmFieldSupport Support;
 	FRealmSoulLedger Souls;
 	FRealmPowerGrid Power;

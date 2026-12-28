@@ -61,6 +61,7 @@ void URealmCombatComponent::Configure(const URealmCatalogAsset* Data, URealmHarv
 	State = PublicState;
 	if (auto* Civ = Lines->Civilization.Get())
 	{
+		Civ->Combat = this;
 		Civ->Elements.BindCombat(this);
 		Civ->Cultivation.BindCombat(this);
 	}
@@ -128,6 +129,30 @@ bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit&
 	return true;
 }
 
+bool URealmCombatComponent::Stomp(const ARealmEntity& Source, double Radius)
+{
+	const uint8 Seat = Source.GetOwnerSeat();
+	if (!State || State->IsFinished() || !State->IsAlive(Seat))
+	{
+		return false;
+	}
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const uint8 Layer = Nav->GetLayer(Source.GetEntityId());
+	for (uint32 Id : Registry->VisibleIds(Seat))
+	{
+		auto* Target = Cast<ARealmUnit>(Registry->Find(Id));
+		if (Target && Target->GetOwnerSeat() != Seat && !Nav->IsAir(Id) && Nav->GetLayer(Id) == Layer
+			&& Fog->CanObserve(Seat, Id) && FVector::DistSquared2D(Source.GetActorLocation(), Target->GetActorLocation()) <= Radius * Radius
+			&& ScheduleImpact(Seat, Id, 110, State->Step() + 1))
+		{
+			Target->Stun();
+		}
+	}
+	return true;
+}
+
 bool URealmCombatComponent::Surrender(uint8 Seat)
 {
 	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Surrenders.Contains(Seat))
@@ -143,6 +168,11 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	using K = ERealmOrderKind;
 	const auto& Data = Catalog->GetCatalog();
 	const uint32 Id = Source->GetEntityId();
+	auto* Shooter = Cast<ARealmUnit>(Source);
+	if (Shooter && Shooter->StunSteps())
+	{
+		return;
+	}
 	const FName Definition = Source->GetDefinitionId();
 	const auto Weapon = WeaponFor(Data, Definition);
 	auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
@@ -282,10 +312,19 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		Bonus *= 1.25;
 	}
 	const bool bStarSlow = Definition == TEXT("ARC_B09") && Research && Research->HasCompleted(TEXT("ARC_T09"));
-	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step, Id, bStarSlow))
+	FRealmHit Hit{Weapon.Damage, Weapon.Kind, Armor, Bonus};
+	if (Shooter && Shooter->RushArmed())
 	{
-		if (auto* Shooter = Cast<ARealmUnit>(Source))
+		Hit.ExtraDamage = 35;
+	}
+	if (QueueHit(Seat, Best->GetEntityId(), Hit, Step, Id, bStarSlow))
+	{
+		if (Shooter)
 		{
+			if (Hit.ExtraDamage)
+			{
+				Shooter->SpendRush();
+			}
 			Shooter->RecordCombat();
 		}
 		if (bPulse)
@@ -350,7 +389,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
-				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps())
+				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps()
+					|| Unit->BeastCooldown() || Unit->StunSteps())
 				{
 					EffectTimers.Add(Unit);
 				}

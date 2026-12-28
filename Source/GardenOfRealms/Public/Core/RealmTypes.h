@@ -4,7 +4,7 @@
 #include "RealmTypes.generated.h"
 
 constexpr int32 MaxRealmSeats = 5;
-constexpr int32 RealmRulesVersion = 16;
+constexpr int32 RealmRulesVersion = 17;
 constexpr int32 RealmContentRevision = 1;
 
 inline bool IsRealmCivilization(FName Id)

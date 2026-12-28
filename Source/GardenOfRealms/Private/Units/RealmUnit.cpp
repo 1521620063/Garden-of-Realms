@@ -76,8 +76,30 @@ void ARealmUnit::TriggerRunes(bool bUpgraded)
 	RuneRemaining = (bUpgraded ? 140 : 100) + 1;
 }
 
+void ARealmUnit::StartBeastSkill(int32 Cooldown, bool bRush)
+{
+	BeastRemaining = Cooldown;
+	if (bRush)
+	{
+		RushRemaining = 120;
+		bRushArmed = true;
+	}
+}
+
 void ARealmUnit::FinishEffectStep()
 {
+	if (StunRemaining)
+	{
+		--StunRemaining;
+	}
+	if (RushRemaining)
+	{
+		--RushRemaining;
+	}
+	if (BeastRemaining)
+	{
+		--BeastRemaining;
+	}
 	if (ArmorBreakRemaining)
 	{
 		--ArmorBreakRemaining;

@@ -221,6 +221,9 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Rune = Unit ? Unit->RuneSteps() : 0;
 			int32 Bound = Unit ? Unit->BindSteps() : 0;
 			int32 Broken = Unit ? Unit->ArmorBreakSteps() : 0;
+			int32 Stun = Unit ? Unit->StunSteps() : 0;
+			int32 Rush = Unit ? Unit->RushSteps() : 0;
+			bool bRushArmed = Unit && Unit->RushArmed();
 			int32 Root = Conditions ? Conditions->RootSteps(Pair.Key) : 0;
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
 			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
@@ -237,11 +240,15 @@ void ARealmSelectionHUD::DrawHUD()
 				Rune = Item ? Item->RuneSteps : 0;
 				Bound = Item ? Item->BindSteps : 0;
 				Broken = Item ? Item->ArmorBreakSteps : 0;
+				Stun = Item ? Item->StunSteps : 0;
+				Rush = Item ? Item->RushSteps : 0;
+				bRushArmed = Item && Item->bRushArmed;
 				Root = Item ? Item->RootSteps : 0;
 			}
 			FVector2D P;
 			const bool bProtected = Rune || bShieldWall || (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
-			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root && !Bound && !Broken && !bRunesArmed)
+			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
+				&& !Bound && !Broken && !bRunesArmed && !Stun && !Rush && !bRushArmed)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
@@ -259,6 +266,24 @@ void ARealmSelectionHUD::DrawHUD()
 			if (bRunesArmed || Rune)
 			{
 				DrawText(Rune ? FString::Printf(TEXT("符文甲 %.1f 秒"), Rune * .05) : FString(TEXT("符文待发")), Violet, P.X - 35.f, P.Y - 25.f);
+			}
+			if (Stun)
+			{
+				const FLinearColor Gold(1.f,.82f,.26f);
+				const float Y = P.Y - 14.f - (Root || Rune || bRunesArmed ? 21.f : 0.f) - (Broken ? 21.f : 0.f);
+				for (int32 I = 0; I < 16; ++I)
+				{
+					const float A = I * PI / 8.f;
+					const float B = (I + 1) * PI / 8.f;
+					DrawLine(P.X - 18.f + 12.f * FMath::Cos(A), Y + 5.f * FMath::Sin(A),
+						P.X - 18.f + 12.f * FMath::Cos(B), Y + 5.f * FMath::Sin(B), Gold, 2.f);
+				}
+				DrawText(FString::Printf(TEXT("%.1f 秒"), Stun * .05), Gold, P.X, Y - 10.f);
+			}
+			if (Rush || bRushArmed)
+			{
+				const FString Speed = Rush ? FString::Printf(TEXT("» %.1f"), Rush * .05) : FString();
+				DrawText(Speed + (bRushArmed ? TEXT(" +35") : TEXT("")), Mint, P.X - 30.f, P.Y + (Bound ? 31.f : 10.f));
 			}
 			if (Broken)
 			{

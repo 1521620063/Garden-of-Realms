@@ -26,6 +26,7 @@ int32 FRealmDamage::Resolve(const FRealmHit& Hit)
 		}
 		Percent = Table[Row][Column];
 	}
-	const double Value = double(Hit.Base) * Percent * .01 * Hit.Bonus * (1. - FMath::Clamp(Hit.Reduction, 0., 1.));
+	// Flat on-hit damage bypasses the weapon table but shares mitigation and rounding.
+	const double Value = (double(Hit.Base) * Percent * .01 + Hit.ExtraDamage) * Hit.Bonus * (1. - FMath::Clamp(Hit.Reduction, 0., 1.));
 	return FMath::RoundToInt(FMath::Min(Value, double(MAX_int32)));
 }

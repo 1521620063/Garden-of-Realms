@@ -731,6 +731,27 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const FName Type = Unit->GetDefinitionId();
 		const auto* Lines = GetProduction();
 		const auto* Research = Lines ? Lines->ResearchFor(Seat) : nullptr;
+		if (Type == TEXT("EMR_U07") || Type == TEXT("EMR_U14"))
+		{
+			const auto* Beast = CastChecked<ARealmUnit>(Unit);
+			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+			const int32 Cooldown = HasAuthority() ? Beast->BeastCooldown() : Row ? Row->AbilityCooldown : 0;
+			const FString Status = Cooldown ? FString::Printf(TEXT("冷却 %.1f 秒"), Cooldown * .05) : TEXT("右键自身施放");
+			if (Type == TEXT("EMR_U14"))
+			{
+				const int32 Radius = Lines && Lines->HasTechnology(Seat, TEXT("EMR_T06")) ? 8 : 6;
+				return FString::Printf(TEXT("远古猛犸　·　践踏半径 %d 米　·　伤害 110，眩晕 1 秒　·　%s"), Radius, *Status);
+			}
+			const int32 Steps = HasAuthority() ? Beast->RushSteps() : Row ? Row->RushSteps : 0;
+			const bool bArmed = HasAuthority() ? Beast->RushArmed() : Row && Row->bRushArmed;
+			const int32 Duration = Lines && Lines->HasTechnology(Seat, TEXT("EMR_T05")) ? 16 : 22;
+			FString Info = FString::Printf(TEXT("兽人骑兵　·　奔袭间隔 %d 秒　·　%s"), Duration, *Status);
+			if (Steps)
+			{
+				Info += FString::Printf(TEXT("　·　加速 30%% 剩余 %.1f 秒"), Steps * .05);
+			}
+			return bArmed ? Info + TEXT("　·　首击待发 +35") : Info;
+		}
 		if (Type == TEXT("EMR_U04"))
 		{
 			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
@@ -840,7 +861,8 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.TargetEntityId = Target;
 	Order.Sequence = NextSequence++;
 	Order.bRepair = bRepair;
-	if (Order.UnitIds.Num() == 1 && (Ability == TEXT("EMR_A04") || Ability.ToString().StartsWith(TEXT("ARC_"))
+	if (Order.UnitIds.Num() == 1 && (Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
+		|| Ability.ToString().StartsWith(TEXT("ARC_"))
 		|| Ability.ToString().StartsWith(TEXT("TAI_"))))
 	{
 		Order.RoadLayer = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Order.UnitIds[0]);
@@ -848,7 +870,7 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
 	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
-		|| Ability == TEXT("NGT_A06"))
+		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14"))
 	{
 		Rejection = Result == ERealmOrderResult::Accepted || Result == ERealmOrderResult::Pending ? FString() : RealmOrderMessage(Result, Order.Kind);
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
@@ -983,6 +1005,10 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		if (Target == Unit && Unit->GetDefinitionId() == TEXT("NGT_U06") && !bAppend)
 		{
 			return UseAbility(TEXT("NGT_A06"));
+		}
+		if (Target == Unit && !bAppend && (Unit->GetDefinitionId() == TEXT("EMR_U07") || Unit->GetDefinitionId() == TEXT("EMR_U14")))
+		{
+			return UseAbility(Unit->GetDefinitionId() == TEXT("EMR_U07") ? TEXT("EMR_A07") : TEXT("EMR_A14"));
 		}
 		if (Target == Unit && Unit->GetDefinitionId() == TEXT("EMR_U04") && !bAppend)
 		{

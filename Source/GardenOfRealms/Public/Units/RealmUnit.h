@@ -29,6 +29,13 @@ public:
 	void BindGround() { BindRemaining = 40; }
 	uint8 ArmorBreakSteps() const { return ArmorBreakRemaining; }
 	void BreakArmor(bool bUpgraded) { ArmorBreakRemaining = bUpgraded ? 140 : 100; }
+	uint8 StunSteps() const { return StunRemaining; }
+	void Stun() { StunRemaining = 20; }
+	uint8 RushSteps() const { return RushRemaining; }
+	bool RushArmed() const { return bRushArmed; }
+	void SpendRush() { bRushArmed = false; }
+	int32 BeastCooldown() const { return BeastRemaining; }
+	void StartBeastSkill(int32 Cooldown, bool bRush);
 	void FinishEffectStep();
 	void AdvanceDefenses();
 	void RecordCombat();
@@ -46,6 +53,10 @@ private:
 	uint8 RuneRemaining = 0;
 	uint8 BindRemaining = 0;
 	uint8 ArmorBreakRemaining = 0;
+	uint8 StunRemaining = 0;
+	uint8 RushRemaining = 0;
+	bool bRushArmed = false;
+	int32 BeastRemaining = 0;
 	int32 BarrierRecovery = 0;
 	int32 BlackGuardSteps = 0;
 	int32 BlackGuardCooldown = 0;

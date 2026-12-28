@@ -17,7 +17,8 @@ barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if wind_test or root_test or cargo_test else "FED" if weapons_test else "NGT" if health_test or night_test else "ARC"
+beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test else "ARC"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = None
@@ -260,6 +261,89 @@ def check():
                 return False
             assert host.observed_studies() == 0
             ue.log("GARDEN PIE passed, guest NGT_U06 shield 160 to 225 and cooldown, three military studies")
+            return True
+    elif beast_test:
+        if phase == 9:
+            click("EMR_T04")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 800:
+                return False
+            assert guest.observed_studies() == 1
+            click("EMR_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 290:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("EMR_U07")
+        elif phase == 13:
+            rider = next((u for u in units if u.actor_has_tag("EMR_U07_Mesh")), None)
+            if not rider:
+                return False
+            soldier_name = rider.get_name()
+            select(rider.get_actor_location())
+            assert "奔袭间隔 22 秒" in guest.get_selection_message(), guest.get_selection_message()
+            guest.command_at(screen(rider.get_actor_location()), False, False)
+        elif phase == 14:
+            message = guest.get_selection_message()
+            assert "加速 30%" in message and "首击待发 +35" in message, message
+            ue.log("GARDEN rider " + message)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 15:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 6.2:
+                return False
+            message = guest.get_selection_message()
+            assert "加速" not in message and "首击待发 +35" in message and "冷却" in message, message
+            ue.log("GARDEN rider " + message)
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 16:
+            if guest.observed_balance() < 550:
+                return False
+            click("EMR_T05")
+        elif phase == 17:
+            if guest.observed_studies() != 2:
+                return False
+            rider = next(u for u in units if u.get_name() == soldier_name)
+            select(rider.get_actor_location())
+            message = guest.get_selection_message()
+            assert "奔袭间隔 16 秒" in message and "右键自身" in message, message
+            ue.log("GARDEN rider " + message)
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 18:
+            if guest.observed_balance() < 1800:
+                return False
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 19:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("EMR_T06")
+        elif phase == 20:
+            if guest.observed_studies() != 3 or guest.observed_balance() < 1600:
+                return False
+            click("EMR_B11")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 21:
+            if len(buildings) < 7 or guest.observed_balance() < 1150:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+        elif phase == 22:
+            click("EMR_U14")
+        elif phase == 23:
+            mammoth = next((u for u in units if u.actor_has_tag("EMR_U14_Mesh")), None)
+            if not mammoth:
+                return False
+            select(mammoth.get_actor_location())
+            assert "践踏半径 8 米" in guest.get_selection_message(), guest.get_selection_message()
+            guest.command_at(screen(mammoth.get_actor_location()), False, False)
+        elif phase == 24:
+            message = guest.get_selection_message()
+            assert "践踏半径 8 米" in message and "冷却" in message, message
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest " + message)
             return True
     elif cargo_test:
         camp = home + ue.Vector(-1400, -1400, 0)
