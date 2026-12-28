@@ -342,6 +342,13 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		{
 			Interval = CanopyInterval;
 		}
+		if (Shooter && Shooter->MobileSteps())
+		{
+			if (const auto* Skill = FRealmAbilityResolver::MobileFor(Definition); Skill && Skill->IntervalReduction)
+			{
+				Interval = FMath::Max(1, FMath::RoundToInt(Interval * (100 - Skill->IntervalReduction) / 100.f));
+			}
+		}
 		ReadyAt.Add(Id, Step + Interval);
 		Shots.Add({Id, Best->GetEntityId(), Step});
 	}

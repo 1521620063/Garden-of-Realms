@@ -373,6 +373,11 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 				DrawText(FString::Printf(TEXT("%.1f 秒"), Stun * .05), Gold, P.X, Y - 10.f);
 			}
+			if (Mobile && Mobile->IntervalReduction)
+			{
+				const float Y = P.Y - 26.f - (Stun ? 21.f : 0.f) - (Broken ? 21.f : 0.f);
+				DrawText(FString::Printf(TEXT("间隔 -%d%%"), Mobile->IntervalReduction), Mint, P.X - 30.f, Y);
+			}
 			if (Mobile && Mobile->SpeedBonus)
 			{
 				DrawText(FString::Printf(TEXT("» +%d%%"), Mobile->SpeedBonus), Mint, P.X - 30.f, P.Y + (Bound ? 31.f : 10.f));

@@ -40,6 +40,7 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 		int32 Shield;
 		int32 SpeedBonus;
 		int32 Reduction;
+		int32 IntervalReduction = 0;
 	};
 	static const FMobileSkill* MobileFor(FName Unit);
 	static FName SelfSkillFor(FName Unit);

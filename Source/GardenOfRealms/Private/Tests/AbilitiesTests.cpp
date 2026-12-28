@@ -457,4 +457,77 @@ bool FRealmMobileDefenses::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAttackTempo, "GardenOfRealms.Abilities.AttackTempo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAttackTempo::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (bool bFederation : {true, false})
+	{
+		FResearchMatch M(Data, bFederation ? TEXT("FED") : TEXT("TAI"));
+		const FVector Start(0,-8000,0);
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+		const uint32 Id = Actor->Initialize(0, M.Type(bFederation ? TEXT("_U03") : TEXT("_U14")));
+		Actor->SetMaxHealth(3000);
+		auto* Target = M.World->SpawnActor<ARealmUnit>(Start + FVector(700,0,0), FRotator::ZeroRotator);
+		Target->Initialize(1, bFederation ? TEXT("ARC_U01") : TEXT("FED_U01"));
+		Target->SetMaxHealth(10000);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		FRealmOrder Order;
+		Order.UnitIds = {Id};
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = M.Type(bFederation ? TEXT("_A03") : TEXT("_A14"));
+		uint32 Seq = 0;
+		auto CastSkill = [&]()
+		{
+			Order.Sequence = ++Seq;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		Order.TargetEntityId = Target->GetEntityId();
+		TestFalse(TEXT("No target allowed"), CastSkill());
+		Order.TargetEntityId = 0;
+		TestTrue(*Order.DefinitionId.ToString(), CastSkill());
+		TestFalse(TEXT("No stacking"), CastSkill());
+		TestEqual(TEXT("Speed while active"), M.Civ->MovementRate(*Actor), bFederation ? 1. : 1.15);
+		const int32 Duration = bFederation ? 120 : 160;
+		const int32 Cooldown = bFederation ? 500 : 840;
+		const int32 Fast = bFederation ? 16 : 39;
+		const int32 Normal = bFederation ? 20 : 52;
+		int32 NextShot = 1;
+		for (int32 Step = 1; Step <= Cooldown; ++Step)
+		{
+			M.Combat->ResolveStep(Step);
+			const bool bFired = M.Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+			{
+				return Shot.Source == Id && Shot.Step == Step && Shot.Target == Target->GetEntityId();
+			});
+			if (!TestEqual(*FString::Printf(TEXT("Fire at step %d"), Step), bFired, Step == NextShot))
+			{
+				break;
+			}
+			if (bFired)
+			{
+				NextShot += Step <= Duration ? Fast : Normal;
+			}
+			if (Step == Duration)
+			{
+				TestEqual(TEXT("Speed restored"), M.Civ->MovementRate(*Actor), 1.);
+				TestEqual(TEXT("Skill expired"), int32(Actor->MobileSteps()), 0);
+			}
+			if (Step == Cooldown - 1)
+			{
+				TestFalse(TEXT("One step early"), CastSkill());
+			}
+		}
+		TestTrue(TEXT("Ready on cooldown boundary"), CastSkill());
+	}
+	return true;
+}
+
 #endif

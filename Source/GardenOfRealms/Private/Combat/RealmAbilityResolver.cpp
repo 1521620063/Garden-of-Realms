@@ -19,7 +19,9 @@ const FRealmAbilityResolver::FMobileSkill* FRealmAbilityResolver::MobileFor(FNam
 		{TEXT("FED_U14"), {TEXT("FED_A14"), 160, 350, 0, 0}},
 		{TEXT("TAI_U06"), {TEXT("TAI_A06"), 120, 180, 0, 0}},
 		{TEXT("EMR_U10"), {TEXT("EMR_A10"), 80, 100, 0, 0}},
-		{TEXT("TAI_U10"), {TEXT("TAI_A10"), 80, 0, 0, 30}}
+		{TEXT("TAI_U10"), {TEXT("TAI_A10"), 80, 0, 0, 30}},
+		{TEXT("FED_U03"), {TEXT("FED_A03"), 120, 0, 0, 0, 20}},
+		{TEXT("TAI_U14"), {TEXT("TAI_A14"), 160, 0, 15, 0, 25}}
 	};
 	return Skills.Find(Unit);
 }

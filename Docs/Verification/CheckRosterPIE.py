@@ -15,7 +15,8 @@ rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
 health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
-weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
+tempo_test = "-RealmTempoPIE" in ue.SystemLibrary.get_command_line()
+weapons_test = tempo_test or "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
 barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
@@ -147,10 +148,44 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test or wind_test or root_test:
+        if health_test or barrier_test or wind_test or root_test or tempo_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif tempo_test:
+        if phase == 9:
+            click("FED_U03")
+        elif phase == 10:
+            soldier = next((u for u in units if u.actor_has_tag("FED_U03_Mesh")), None)
+            if not soldier:
+                return False
+            select(soldier.get_actor_location())
+            message = guest.get_selection_message()
+            assert "短点射" in message and "攻击间隔缩短 20%" in message and "持续 6 秒" in message, message
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            guest.command_at(screen(soldier.get_actor_location()), False, False)
+        elif phase == 11:
+            message = guest.get_selection_message()
+            assert "短点射" in message and "剩余" in message, message
+            ue.log("GARDEN tempo " + message)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 12:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 6.2:
+                return False
+            message = guest.get_selection_message()
+            assert "短点射" in message and "冷却" in message, message
+            ue.log("GARDEN tempo " + message)
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        elif phase == 13:
+            if "右键自身" not in guest.get_selection_message():
+                return False
+            soldier = next(u for u in units if u.actor_has_tag("FED_U03_Mesh"))
+            guest.command_at(screen(soldier.get_actor_location()), False, False)
+        elif phase == 14:
+            message = guest.get_selection_message()
+            assert "短点射" in message and "剩余" in message, message
+            ue.log("GARDEN PIE passed, guest " + message)
+            return True
     elif mobile_test:
         if phase == 9:
             click("Age2")

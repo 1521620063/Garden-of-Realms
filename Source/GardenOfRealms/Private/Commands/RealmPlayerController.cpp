@@ -589,13 +589,15 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const int32 Shield = HasAuthority() ? Actor->GetShield() : Row ? Row->Shield : 0;
 		const FString Detail = Mobile->Shield ? FString::Printf(TEXT("护盾 %d/%d"), Left ? Shield : Mobile->Shield, Mobile->Shield)
 			: Mobile->Reduction ? FString::Printf(TEXT("减伤 %d%%"), Mobile->Reduction)
+			: Mobile->IntervalReduction ? FString::Printf(TEXT("攻击间隔缩短 %d%%"), Mobile->IntervalReduction)
 			: FString::Printf(TEXT("加速 %d%%"), Mobile->SpeedBonus);
 		const FString Status = Left ? FString::Printf(TEXT("剩余 %.1f 秒"), Left * .05)
 			: Cooldown ? FString::Printf(TEXT("冷却 %.1f 秒"), Cooldown * .05)
 			: FString::Printf(TEXT("右键自身施放，持续 %d 秒"), Mobile->Duration / 20);
 		const FString Title = Ability ? Ability->NameZh : Mobile->Skill.ToString();
+		const FString Speed = Mobile->SpeedBonus && Mobile->IntervalReduction ? FString::Printf(TEXT("，移速提高 %d%%"), Mobile->SpeedBonus) : FString();
 		SelfSkillHint = Mobile->Shield && !Left ? FString::Printf(TEXT("%s　·　%d 点护盾　·　%s"), *Title, Mobile->Shield, *Status)
-			: FString::Printf(TEXT("%s　·　%s　·　%s"), *Title, *Detail, *Status);
+			: FString::Printf(TEXT("%s　·　%s%s　·　%s"), *Title, *Detail, *Speed, *Status);
 	}
 	if (const auto* Recon = Unit ? FRealmAbilityResolver::ReconFor(Unit->GetDefinitionId()) : nullptr)
 	{
@@ -610,7 +612,7 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			: FString::Printf(TEXT("右键自身施放，持续 %d 秒"), Recon->Duration / 20);
 		SelfSkillHint = FString::Printf(TEXT("%s　·　%s　·　%s"), Ability ? *Ability->NameZh : TEXT("侦察"), *Detail, *Status);
 	}
-	if (!SelfSkillHint.IsEmpty() && !FRealmCultivation::IsDisciple(Unit->GetDefinitionId()))
+	if (!SelfSkillHint.IsEmpty() && !FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) && Unit->GetDefinitionId() != TEXT("TAI_U14"))
 	{
 		return SelfSkillHint;
 	}
@@ -683,7 +685,7 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const bool bMastery = Lines && Lines->HasTechnology(Seat, TEXT("TAI_T06")) && Kind != ERealmFormationKind::None;
 		if (Type == TEXT("TAI_U14"))
 		{
-			return FString::Printf(TEXT("化神剑尊　·　%s%s"), Mode, bMastery ? TEXT("　·　万剑天心增伤 12%") : TEXT(""));
+			return FString::Printf(TEXT("%s\n化神剑尊　·　%s%s"), *SelfSkillHint, Mode, bMastery ? TEXT("　·　万剑天心增伤 12%") : TEXT(""));
 		}
 		const int32 Rank = Civ ? Civ->Cultivation.Rank(Id) : Row ? Row->Rank : 0;
 		const int32 Points = Civ ? Civ->Cultivation.Points(Id) : Row ? Row->Cultivation : 0;
