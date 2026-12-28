@@ -110,6 +110,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 ScanRadius = 0;
 	UPROPERTY()
+	bool bConcealed = false;
+	UPROPERTY()
 	uint8 ReconSteps = 0;
 	UPROPERTY()
 	uint8 MobileSteps = 0;

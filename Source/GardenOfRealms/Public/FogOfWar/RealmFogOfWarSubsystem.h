@@ -13,6 +13,7 @@ struct FRealmContact
 	bool bRemembered = false;
 	bool bBuilding = false;
 	bool bOwned = false;
+	bool bConcealed = false;
 };
 
 struct FRealmObserver

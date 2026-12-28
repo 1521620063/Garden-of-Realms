@@ -17,7 +17,20 @@
 
 FString ARealmSelectionHUD::ReconCaption(const FRealmObservedEntity& Scout, uint8 Seat)
 {
-	if (Scout.Owner != Seat || !Scout.ReconSteps || Scout.bRemembered)
+	// Concealment is public only on current, detected contacts. Timers stay private.
+	if (Scout.bRemembered)
+	{
+		return {};
+	}
+	if (Scout.bConcealed && Scout.Owner != Seat)
+	{
+		return TEXT("已探测");
+	}
+	if (Scout.bConcealed && !Scout.ReconSteps)
+	{
+		return TEXT("隐形");
+	}
+	if (Scout.Owner != Seat || !Scout.ReconSteps)
 	{
 		return {};
 	}
@@ -389,7 +402,8 @@ void ARealmSelectionHUD::DrawHUD()
 				continue;
 			}
 			const double Radius = Scout.ScanRadius ? Scout.ScanRadius : 145.;
-			const FLinearColor Tint = Scout.ScanRadius ? Mint : FLinearColor(.62f,.8f,1.f);
+			const FLinearColor Tint = Scout.Owner != Seat ? FLinearColor(1.f,.72f,.32f)
+				: Scout.ScanRadius ? Mint : FLinearColor(.62f,.8f,1.f);
 			FVector2D Prior = FVector2D::ZeroVector;
 			bool bConnected = false;
 			for (int32 I = 0; I <= 48; ++I)
@@ -412,14 +426,16 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 			}
 			FVector2D Label;
-			if (Player->ProjectWorldLocationToScreen(Scout.Location + FVector(0,0,460), Label))
+			const bool bDetectedEnemy = Scout.Owner != Seat;
+			const FVector Anchor = bDetectedEnemy ? Scout.Location : Scout.Location + FVector(0,0,460);
+			if (Player->ProjectWorldLocationToScreen(Anchor, Label))
 			{
 				float Width = 0.f;
 				float Height = 0.f;
 				GetTextSize(Caption, Width, Height, nullptr, 1.f);
 				const float IconWidth = Scout.ScanRadius ? 24.f : 0.f;
 				const float Left = Label.X - (Width + IconWidth) * .5f;
-				const float Top = Label.Y - Height - 5.f;
+				const float Top = bDetectedEnemy ? Label.Y + 17.f : Label.Y - Height - 5.f;
 				DrawRect({.008f,.033f,.05f,.94f}, Left - 6.f, Top - 3.f, Width + IconWidth + 12.f, Height + 6.f);
 				if (Scout.ScanRadius)
 				{

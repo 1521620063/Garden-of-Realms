@@ -185,6 +185,10 @@ def check():
             ue.log("GARDEN PIE passed, eagle shield expired before restoration")
             return True
     elif scout_test:
+        def sample(player, action="Read"):
+            ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestDetection " + action, player)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.TestCloakSample")
+
         if phase == 5:
             scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
             if not scout:
@@ -196,7 +200,10 @@ def check():
             assert "星辉照明" in card and "无消耗" in card and "冷却 26 秒" in card, card
             assert "12 米反隐区 8 秒" in card, card
             assert not ability_bar(host)
+            assert sample(host, "Setup") == 1
         elif phase == 6:
+            assert (sample(host), sample(guest)) == (1, 100)
+            ue.log("GARDEN cloak before scan owner=1 detected=0")
             # Let Slate update button visibility after selection.
             click("CastSelf")
         elif phase == 7:
@@ -204,6 +211,8 @@ def check():
             if "生效中" not in message:
                 return False
             assert "星辉照明" not in host.get_selection_message()
+            assert (sample(host), sample(guest)) == (1, 101)
+            ue.log("GARDEN cloak during scan owner=1 detected=1")
             card = ability_bar(guest)
             assert "冷却剩余" in card and not ability_bar(host), card
             ue.log("GARDEN ability bar " + card.replace("\n", " "))
@@ -227,6 +236,8 @@ def check():
             message = guest.get_selection_message()
             assert "冷却" in message and "生效中" not in message, message
             ue.log("GARDEN host " + ability_bar(host).replace("\n", " "))
+            assert (sample(host), sample(guest)) == (1, 100)
+            ue.log("GARDEN cloak after scan owner=1 detected=0")
             ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot ScanEnd", guest)
             ue.log("GARDEN scout " + message)
         elif phase == 9:

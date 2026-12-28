@@ -268,6 +268,63 @@ void PreviewDash(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs DashAim(TEXT("Realm.TestDashAim"), TEXT("Set or clear a PIE dash preview pixel"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&PreviewDash));
 
+TAutoConsoleVariable<int32> CloakSample(TEXT("Realm.TestCloakSample"), -1, TEXT("PIE local scan target status"));
+
+void ProbeDetection(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmScoutPIE")))
+	{
+		return;
+	}
+	CloakSample.AsVariable()->Set(-1, ECVF_SetByCode);
+	if (Args[0] == TEXT("Setup") && World->GetNetMode() == NM_ListenServer)
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_U02"))
+			{
+				// An unarmed test contact cannot break concealment by attacking.
+				auto* Target = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(0,-1100,0), FRotator::ZeroRotator);
+				const uint32 Id = Target->Initialize(0, TEXT("FED_U01"));
+				Target->SetMaxHealth(5000);
+				auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+				Fog->SetConcealed(Id, true);
+				Fog->RefreshCurrent();
+				CloakSample.AsVariable()->Set(Fog->CanObserve(1, Id) ? -2 : 1, ECVF_SetByCode);
+				return;
+			}
+		}
+	}
+	else if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		if (!Player || !Player->IsLocalController())
+		{
+			return;
+		}
+		const uint8 Seat = Player->GetSeatId();
+		int32 Count = 0;
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.Owner != 0 || Row.Definition != TEXT("FED_U01") || (!Seat && !Row.bConcealed))
+			{
+				continue;
+			}
+			const FString Expected = Seat ? TEXT("已探测") : TEXT("隐形");
+			if (!Row.bConcealed || Row.ReconSteps || Row.AbilityCooldown || ARealmSelectionHUD::ReconCaption(Row, Seat) != Expected)
+			{
+				return;
+			}
+			++Count;
+		}
+		CloakSample.AsVariable()->Set(Seat * 100 + Count, ECVF_SetByCode);
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs DetectionProbe(TEXT("Realm.TestDetection"), TEXT("Check visibility of a concealed test contact in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ProbeDetection));
+
 void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
@@ -1238,14 +1295,28 @@ bool FRealmCloakTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Hold fire while marching"), M.Router->Submit(0, Move) == ERealmOrderResult::Accepted);
 		TestTrue(*FString::Printf(TEXT("%s cloak"), Code), Hide());
 		TestFalse(TEXT("Immediate concealment"), Fog->CanObserve(1, Id));
+		auto Cue = [&](uint8 Seat)
+		{
+			const auto View = FRealmSeatView::Build(Seat, *M.Harvest, *M.Lines);
+			const auto* Row = View.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+			if (Seat && Row)
+			{
+				TestTrue(TEXT("No private cloak timers on opponent"), !Row->ReconSteps && !Row->AbilityCooldown);
+			}
+			return Row ? ARealmSelectionHUD::ReconCaption(*Row, Seat) : FString();
+		};
+		TestTrue(TEXT("Owner sees cloak timer"), Cue(0).Contains(TEXT("隐形")));
+		TestTrue(TEXT("No cue before detection"), Cue(1).IsEmpty());
 		auto* Detector = M.World->SpawnActor<ARealmUnit>(Camp + FVector(800,0,0), FRotator::ZeroRotator);
 		Detector->Initialize(1, TEXT("FED_U02"));
 		Detector->SetMaxHealth(125);
 		Fog->Advance();
 		TestTrue(TEXT("Countered by detection"), Fog->CanObserve(1, Id));
+		TestEqual(TEXT("Detected enemy shows cloak without duration"), Cue(1), FString(TEXT("已探测")));
 		Detector->SetActorLocation(Camp + FVector(801,0,0));
 		Fog->Advance();
 		TestFalse(TEXT("Hidden on leaving detection"), Fog->CanObserve(1, Id));
+		TestTrue(TEXT("No marker outside detection"), Cue(1).IsEmpty());
 		// Leave the cart as the sole target when the agent resumes firing.
 		Detector->SetActorLocation(Camp + FVector(3500,0,0));
 		Fog->Advance();
@@ -1254,6 +1325,7 @@ bool FRealmCloakTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Cloaked before expiry"), Fog->CanObserve(1, Id));
 		Step(1);
 		TestTrue(TEXT("Visible on expiry"), Fog->CanObserve(1, Id));
+		TestTrue(TEXT("No cloak marker on expiry"), Cue(0).IsEmpty() && Cue(1).IsEmpty());
 		Step(Cooldown - Duration - 1);
 		TestFalse(TEXT("No early recloak"), Hide());
 		Step(1);
@@ -1265,6 +1337,7 @@ bool FRealmCloakTest::RunTest(const FString& Parameters)
 		Step(1);
 		TestTrue(TEXT("Agent opens fire"), Watch->GetHealth() < HP);
 		TestTrue(TEXT("Revealed after attack"), Fog->CanObserve(1, Id));
+		TestTrue(TEXT("Firing clears cloak cue"), Cue(0).IsEmpty() && Cue(1).IsEmpty());
 		TestFalse(TEXT("Firing does not refund cooldown"), Hide());
 	}
 	return true;

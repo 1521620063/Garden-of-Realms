@@ -215,6 +215,9 @@ bool FRealmWoodlandTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Not concealed early"), Fog->CanObserve(1, Id));
 	Nav->Step();
 	TestFalse(TEXT("Hidden after three seconds"), Fog->CanObserve(1, Id));
+	const auto* Contact = Fog->Contacts(0).Find(Id);
+	TestTrue(TEXT("Hunter owner sees woodland camouflage"), Contact && Contact->bConcealed);
+	TestFalse(TEXT("No marker for undetected hunter"), Fog->Contacts(1).Contains(Id));
 	auto* Enemy = World->SpawnActor<ARealmUnit>(FVector(5900,0,0), FRotator::ZeroRotator);
 	Enemy->Initialize(1, TEXT("FED_U03"));
 	Enemy->SetMaxHealth(120);
@@ -222,6 +225,8 @@ bool FRealmWoodlandTest::RunTest(const FString& Parameters)
 	Combat->ResolveStep(1);
 	Fog->Advance();
 	TestTrue(TEXT("Firing reveals hunter"), Enemy->GetHealth() < 120 && Fog->CanObserve(1, Id));
+	Contact = Fog->Contacts(1).Find(Id);
+	TestTrue(TEXT("Hunter no longer marked after firing"), Contact && !Contact->bConcealed);
 	for (int32 Step = 0; Step < 159; ++Step)
 	{
 		Nav->Step();
@@ -232,6 +237,8 @@ bool FRealmWoodlandTest::RunTest(const FString& Parameters)
 	Hunter->SetActorLocation(FVector(5010,0,0));
 	Nav->Step();
 	TestTrue(TEXT("Moving reveals hunter"), Fog->CanObserve(1, Id));
+	Contact = Fog->Contacts(0).Find(Id);
+	TestTrue(TEXT("Hunter owner loses cloak on move"), Contact && !Contact->bConcealed);
 	World->DestroyWorld(false);
 	return true;
 }
