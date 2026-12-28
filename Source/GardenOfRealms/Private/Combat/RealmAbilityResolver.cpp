@@ -103,8 +103,21 @@ void FRealmAbilityResolver::Remove(uint32 Id)
 	});
 }
 
+const FRealmAbilityResolver::FGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
+{
+	static const TMap<FName, FGroundBurst> Bursts = {
+		{TEXT("NGT_U14"), {TEXT("NGT_A14"), 300, 85, 30, false}},
+		{TEXT("EMR_U11"), {TEXT("EMR_A11"), 500, 130, 0, true}}
+	};
+	return Bursts.Find(Unit);
+}
+
 FName FRealmAbilityResolver::SelfSkillFor(FName Unit)
 {
+	if (const auto* Burst = BurstFor(Unit))
+	{
+		return Burst->Skill;
+	}
 	if (const auto* Field = FieldFor(Unit))
 	{
 		return Field->Skill;
@@ -187,6 +200,17 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+	if (const auto* Burst = BurstFor(Unit->GetDefinitionId()))
+	{
+		const auto* Civ = Production->Civilization.Get();
+		if (!Civ || !Civ->Combat.IsValid() || !Civ->Combat->GroundBurst(*Unit, Burst->Radius, Burst->Damage,
+			Burst->StunSteps, Burst->bHitBuildings))
+		{
+			return R::InvalidSource;
+		}
+		Unit->StartCombatCooldown(Cooldown);
+		return R::Accepted;
+	}
 	if (const auto* Area = FieldFor(Unit->GetDefinitionId()))
 	{
 		FField Field{Id, Area->Effect, Area->Radius, Area->Duration, {}};

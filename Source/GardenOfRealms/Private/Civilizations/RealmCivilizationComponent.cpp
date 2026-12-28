@@ -315,7 +315,8 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 		}
 		const uint8 Seat = Caster->GetOwnerSeat();
 		const bool bRush = Order.DefinitionId == TEXT("EMR_A07");
-		if (!bRush && !Combat->Stomp(*Caster, Production->HasTechnology(Seat, TEXT("EMR_T06")) ? 800. : 600.))
+		if (!bRush && !Combat->GroundBurst(*Caster, Production->HasTechnology(Seat, TEXT("EMR_T06")) ? 800. : 600.,
+			110, 20, false))
 		{
 			return R::InvalidSource;
 		}

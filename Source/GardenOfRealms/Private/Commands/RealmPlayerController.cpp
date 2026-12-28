@@ -813,6 +813,18 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const FName Type = Unit->GetDefinitionId();
 		const auto* Lines = GetProduction();
 		const auto* Research = Lines ? Lines->ResearchFor(Seat) : nullptr;
+		if (const auto* Burst = FRealmAbilityResolver::BurstFor(Type))
+		{
+			const auto* Skill = Asset ? Asset->GetCatalog().GetAbilities().Find(Burst->Skill) : nullptr;
+			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+			const int32 Time = HasAuthority() ? CastChecked<ARealmUnit>(Unit)->CombatSkillCooldown() : Row ? Row->AbilityCooldown : 0;
+			const FString Status = Time ? FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) : TEXT("右键自身施放");
+			const FString Targets = Burst->bHitBuildings ? TEXT("地面单位和建筑") : TEXT("地面单位");
+			const FString Stun = Burst->StunSteps ? FString::Printf(TEXT("，眩晕 %.1f 秒"), Burst->StunSteps * .05) : FString();
+			const FString Name = Skill ? Skill->NameZh : Burst->Skill.ToString();
+			SelfSkillHint = FString::Printf(TEXT("%s　·　%d 米内敌方%s受到 %d 伤害%s　·　%s\n"),
+				*Name, Burst->Radius / 100, *Targets, Burst->Damage, *Stun, *Status);
+		}
 		if (Type == TEXT("FED_U05") || Type == TEXT("FED_U06") || Type == TEXT("EMR_U05")
 			|| Type == TEXT("EMR_U08") || Type == TEXT("NGT_U08"))
 		{
@@ -939,9 +951,9 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			}
 			if (Type == TEXT("NGT_U14") && Lines && Lines->HasTechnology(Seat, TEXT("NGT_T06")))
 			{
-				return FString::Printf(TEXT("深渊骨巨人 %d/%d　·　对地 20 米　·　对建筑增伤 25%%"), HP, MaxHP);
+				return SelfSkillHint + FString::Printf(TEXT("深渊骨巨人 %d/%d　·　对地 20 米　·　对建筑增伤 25%%"), HP, MaxHP);
 			}
-			return FString::Printf(TEXT("%s %d/%d　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, HP, MaxHP, *Spec->Role, *Spec->Armor.ToString(),
+			return SelfSkillHint + FString::Printf(TEXT("%s %d/%d　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, HP, MaxHP, *Spec->Role, *Spec->Armor.ToString(),
 				Spec->HasWeapon() ? *FString::Printf(TEXT("对%s %.0f 米"), *Spec->Targets.ToString(), Range / 100.) : TEXT("无普通攻击"),
 				*GroupMessage);
 		}

@@ -129,7 +129,7 @@ bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit&
 	return true;
 }
 
-bool URealmCombatComponent::Stomp(const ARealmEntity& Source, double Radius)
+bool URealmCombatComponent::GroundBurst(const ARealmEntity& Source, double Radius, int32 Damage, uint8 StunSteps, bool bHitBuildings)
 {
 	const uint8 Seat = Source.GetOwnerSeat();
 	if (!State || State->IsFinished() || !State->IsAlive(Seat))
@@ -142,12 +142,18 @@ bool URealmCombatComponent::Stomp(const ARealmEntity& Source, double Radius)
 	const uint8 Layer = Nav->GetLayer(Source.GetEntityId());
 	for (uint32 Id : Registry->VisibleIds(Seat))
 	{
-		auto* Target = Cast<ARealmUnit>(Registry->Find(Id));
-		if (Target && Target->GetOwnerSeat() != Seat && !Nav->IsAir(Id) && Nav->GetLayer(Id) == Layer
-			&& Fog->CanObserve(Seat, Id) && FVector::DistSquared2D(Source.GetActorLocation(), Target->GetActorLocation()) <= Radius * Radius
-			&& ScheduleImpact(Seat, Id, 110, State->Step() + 1))
+		auto* Target = Registry->Find(Id);
+		auto* Unit = Cast<ARealmUnit>(Target);
+		if (!Target || Target->GetOwnerSeat() == Seat || (!Unit && !(bHitBuildings && Target->IsA<ARealmBuilding>()))
+			|| Nav->IsAir(Id) || Nav->GetLayer(Id) != Layer || !Fog->CanObserve(Seat, Id)
+			|| (Production->Civilization.IsValid() && Production->Civilization->Cultivation.Retreating(Id))
+			|| FVector::DistSquared2D(Source.GetActorLocation(), Target->GetActorLocation()) > Radius * Radius)
 		{
-			Target->Stun();
+			continue;
+		}
+		if (ScheduleImpact(Seat, Id, Damage, State->Step() + 1) && Unit && StunSteps)
+		{
+			Unit->Stun(StunSteps);
 		}
 	}
 	return true;

@@ -1337,4 +1337,95 @@ bool FRealmPeriodicSkills::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmGroundBursts, "GardenOfRealms.Abilities.GroundBursts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmGroundBursts::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("NGT"), TEXT("EMR")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bGiant = M.Code == TEXT("NGT");
+		const int32 Radius = bGiant ? 300 : 500;
+		const FVector Origin(0,-8000,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Offset)
+		{
+			auto* Actor = M.World->SpawnActor<ARealmUnit>(Origin + Offset, FRotator::ZeroRotator);
+			Actor->Initialize(Seat, Name);
+			Actor->SetMaxHealth(2000);
+			return Actor;
+		};
+		auto* Source = Spawn(0, M.Type(bGiant ? TEXT("_U14") : TEXT("_U11")), FVector(0,0,bGiant ? 0 : 1200));
+		auto* Edge = Spawn(1, TEXT("FED_U01"), FVector(Radius,0,0));
+		auto* Outside = Spawn(1, TEXT("FED_U01"), FVector(-Radius-1,0,0));
+		auto* Friendly = Spawn(0, M.Type(TEXT("_U01")), FVector(0,Radius,0));
+		auto* Air = Spawn(1, TEXT("FED_U11"), FVector(0,0,1200));
+		FRealmOrder Fly;
+		Fly.Sequence = 1;
+		Fly.UnitIds = {Air->GetEntityId()};
+		Fly.Destination = Origin + FVector(4000,0,0);
+		TestTrue(TEXT("Hold aircraft fire"), M.Router->Submit(1, Fly) == ERealmOrderResult::Accepted);
+		auto* Site = M.World->SpawnActor<ARealmBuilding>(Origin - FVector(0,Radius,0), FRotator::ZeroRotator);
+		Site->Initialize(1, TEXT("FED_B03"));
+		Site->SetMaxHealth(2000);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		FRealmOrder Order;
+		Order.UnitIds = {Source->GetEntityId()};
+		Order.Destination = Origin + FVector(4000,0,0);
+		auto Submit = [&]()
+		{
+			++Order.Sequence;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		TestTrue(TEXT("Hold ordinary fire while moving"), Submit());
+		Order.Destination = FVector::ZeroVector;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = M.Type(bGiant ? TEXT("_A14") : TEXT("_A11"));
+		Order.TargetEntityId = Edge->GetEntityId();
+		TestFalse(TEXT("Reject explicit target"), Submit());
+		Order.TargetEntityId = 0;
+		Order.RoadLayer = 1;
+		TestFalse(TEXT("Reject wrong layer"), Submit());
+		Order.RoadLayer = 0;
+		TestTrue(*FString::Printf(TEXT("%s burst accepted"), Code), Submit());
+		TestFalse(TEXT("Reject duplicate"), Submit());
+		const int32 Cooldown = bGiant ? 640 : 600;
+		TestEqual(TEXT("Full cooldown"), Source->CombatSkillCooldown(), Cooldown);
+		const auto View = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+		const auto* Record = View.Entities.FindByPredicate([Edge](const auto& Row) { return Row.Id == Edge->GetEntityId(); });
+		TestTrue(TEXT("Defending seat sees stun"), Record && Record->StunSteps == (bGiant ? 30 : 0));
+		TestEqual(TEXT("Damage deferred until step"), Edge->GetHealth(), 2000);
+		auto Advance = [&](int32 End)
+		{
+			for (int64 Step = M.State->Step() + 1; Step <= End; ++Step)
+			{
+				M.Combat->ResolveStep(Step);
+			}
+		};
+		Advance(1);
+		TestEqual(TEXT("Edge hit only once"), Edge->GetHealth(), bGiant ? 1915 : 1870);
+		TestEqual(TEXT("Only dive hits buildings"), Site->GetHealth(), bGiant ? 2000 : 1870);
+		for (auto* Safe : {Air, Outside, Friendly})
+		{
+			TestEqual(TEXT("Outside, air and friendly spared"), Safe->GetHealth(), 2000);
+			TestFalse(TEXT("No stray stun"), Safe->StunSteps() != 0);
+		}
+		Advance(29);
+		TestEqual(TEXT("Last stun step"), int32(Edge->StunSteps()), bGiant ? 1 : 0);
+		Advance(30);
+		TestEqual(TEXT("Stun expired"), int32(Edge->StunSteps()), 0);
+		Advance(Cooldown - 1);
+		TestFalse(TEXT("One step early"), Submit());
+		Advance(Cooldown);
+		TestTrue(TEXT("Ready at deadline"), Submit());
+	}
+	return true;
+}
+
 #endif

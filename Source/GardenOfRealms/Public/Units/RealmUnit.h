@@ -39,7 +39,7 @@ public:
 	void ShatterArmor() { ShatterRemaining = 100; }
 	void BreakArmor(bool bUpgraded) { ArmorBreakRemaining = bUpgraded ? 140 : 100; }
 	uint8 StunSteps() const { return StunRemaining; }
-	void Stun() { StunRemaining = 20; }
+	void Stun(uint8 Steps = 20) { StunRemaining = FMath::Max(StunRemaining, Steps); }
 	uint8 RushSteps() const { return RushRemaining; }
 	bool RushArmed() const { return bRushArmed; }
 	void SpendRush() { bRushArmed = false; }
