@@ -79,6 +79,10 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	{
 		return TEXT("Ctrl + 右键敌军");
 	}
+	if (const auto* Burst = FRealmAbilityResolver::BurstFor(Skill.OwnerId); Burst && Burst->IsSalvo())
+	{
+		return Burst->Shape == FRealmGroundBurst::EShape::BombRun ? TEXT("Ctrl + 右键指定方向") : TEXT("Ctrl + 右键指定落区");
+	}
 	if (FRealmAbilityResolver::DashFor(Skill.OwnerId) || Id == TEXT("ARC_A12"))
 	{
 		return TEXT("Ctrl + 右键同层落点");
@@ -256,6 +260,11 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	const TCHAR* Timer = Id == TEXT("NGT_A16") ? TEXT("收灯") : Id == TEXT("FED_A18") ? TEXT("停产")
 		: Skill.Kind == TEXT("终极能力") ? TEXT("充能") : TEXT("冷却");
 	FString Window = Skill.TelegraphS > 0.f ? FString::Printf(TEXT("敌方预警 %.0f 秒"), double(Skill.TelegraphS)) : TEXT("无预警");
+	if (const auto* Burst = FRealmAbilityResolver::BurstFor(Skill.OwnerId); Burst && Burst->IsSalvo())
+	{
+		const TCHAR* Pattern = Burst->Shape == FRealmGroundBurst::EShape::BombRun ? TEXT("沿直线投弹") : TEXT("打击同一落区");
+		Window += FString::Printf(TEXT("\n每隔 %.1f 秒%s一次"), FRealmGroundBurst::SalvoInterval / 20., Pattern);
+	}
 	if (Id == TEXT("FED_A04"))
 	{
 		Window = TEXT("引导 2 秒可打断");

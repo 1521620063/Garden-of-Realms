@@ -706,16 +706,16 @@ void ARealmSelectionHUD::DrawHUD()
 		const auto* Burst = Source ? FRealmAbilityResolver::BurstFor(Source->GetDefinitionId()) : nullptr;
 		const auto* Dash = Source ? FRealmAbilityResolver::DashFor(Source->GetDefinitionId()) : nullptr;
 		float MouseX = 0.f, MouseY = 0.f;
-		bool bDashAim = Dash && Player->GetMousePosition(MouseX, MouseY);
+		bool bHasAim = Player->GetMousePosition(MouseX, MouseY);
 #if WITH_DEV_AUTOMATION_TESTS
-		if (Dash && TestDashAim)
+		if (TestDashAim)
 		{
 			MouseX = TestDashAim->X;
 			MouseY = TestDashAim->Y;
-			bDashAim = true;
+			bHasAim = true;
 		}
 #endif
-		if (bDashAim)
+		if (Dash && bHasAim)
 		{
 			const auto Goal = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
 			FVector2D Start;
@@ -768,7 +768,7 @@ void ARealmSelectionHUD::DrawHUD()
 				DrawText(Hint, Color, X + 8.f, Y + 4.f);
 			}
 		}
-		else if (Source && Source->GetDefinitionId() == TEXT("NGT_U11") && Player->GetMousePosition(MouseX, MouseY))
+		else if (Source && Source->GetDefinitionId() == TEXT("NGT_U11") && bHasAim)
 		{
 			if (const auto Aim = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]))
 			{
@@ -792,7 +792,7 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 			}
 		}
-		else if (Burst && Burst->Directed() && Player->GetMousePosition(MouseX, MouseY))
+		else if (Burst && Burst->Directed() && bHasAim)
 		{
 			const auto Aim = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
 			const FVector Base(Source->GetActorLocation().X, Source->GetActorLocation().Y, 0.);
@@ -820,6 +820,16 @@ void ARealmSelectionHUD::DrawHUD()
 					for (int32 I = 0; I < Rings; ++I)
 					{
 						const FVector Center = Burst->ImpactPoint(Base, *Aim, I);
+						FVector2D Mark;
+						if (Player->ProjectWorldLocationToScreen(Center, Mark))
+						{
+							const FString Label = bRun ? FString::FromInt(I + 1)
+								: FString::Printf(TEXT("%d 轮"), FRealmGroundBurst::SalvoCount);
+							float Width, Height;
+							GetTextSize(Label, Width, Height, nullptr, 1.f);
+							DrawRect({.008f,.022f,.034f,.96f}, Mark.X - Width * .5f - 2.f, Mark.Y - Height * .5f - 1.f, Width + 4.f, Height + 2.f);
+							DrawText(Label, Mint, Mark.X - Width * .5f, Mark.Y - Height * .5f);
+						}
 						const FVector Arm(Burst->Radius, 0., 0.);
 						FVector Previous = Center + Arm;
 						for (int32 Angle = 15; Angle <= 360; Angle += 15)

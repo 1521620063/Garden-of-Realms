@@ -275,7 +275,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling") || Args[0] == TEXT("Occupied");
-	if (bDash || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
+	const bool bSalvo = Args[0] == TEXT("Salvo");
+	if (bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
 	{
@@ -292,7 +293,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 				Color.A = 255;
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
-			const FString Prefix = bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
+			const FString Prefix = bSalvo ? TEXT("Aim") : bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
 				: Args[0] == TEXT("Load") ? TEXT("Harvest")
 				: Args[0] == TEXT("Factory") || Args[0] == TEXT("Power") ? TEXT("Grid") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));
@@ -3297,6 +3298,13 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 			TestTrue(Label + TEXT(" actual command type"), bAutomatic
 				? Card.Title.Contains(TEXT("自动")) && Card.Action.IsEmpty() && Card.Direct.IsNone()
 				: Card.Title.Contains(TEXT("主动")) && !Card.Action.IsEmpty() && Card.Detail.Contains(TEXT("秒")));
+			if (Skill == TEXT("FED_A11") || Skill == TEXT("TAI_A08"))
+			{
+				TestTrue(Label + TEXT(" distinguishes immediate fire from follow-up hits"),
+					Card.Detail.Contains(TEXT("无预警")) && Card.Detail.Contains(TEXT("每隔 0.5 秒")));
+				TestTrue(Label + TEXT(" distinguishes advancing from repeated strikes"),
+					Card.Detail.Contains(Skill == TEXT("FED_A11") ? TEXT("沿直线") : TEXT("同一落区")));
+			}
 			if (Pair.Value.TelegraphS > 0)
 			{
 				TestTrue(Label + TEXT(" enemy response window"), Card.Detail.Contains(TEXT("敌方预警 8 秒")));
