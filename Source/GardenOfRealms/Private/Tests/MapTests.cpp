@@ -2,6 +2,8 @@
 
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmLayout.h"
+#include "Core/RealmMatchRules.h"
+#include "Core/RealmMatchTravel.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
@@ -10,53 +12,55 @@
 #include "Navigation/RealmRoadGraph.h"
 #include "Units/RealmUnit.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTwentyLayoutsTest, "GardenOfRealms.Map.TwentyLayouts",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayRosterTest, "GardenOfRealms.Map.BayRoster",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
-bool FRealmTwentyLayoutsTest::RunTest(const FString& Parameters)
+bool FRealmBayRosterTest::RunTest(const FString& Parameters)
 {
 	int32 ValidLayouts = 0;
 	int32 StrayMines = 0;
 	FRealmLayoutData Active;
-	for (const TCHAR* Map : {TEXT("BAY"), TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")})
+	for (const TCHAR* Retired : {TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")})
 	{
-		for (int32 Count = 2; Count <= 5; ++Count)
+		const auto Config = URealmMatchTravel::Skirmish(Retired, 2, TEXT("FED"), 0, 1);
+		TestTrue(TEXT("Only White Heron Bay can launch"), FRealmMatchRules::Validate(Config) == ERealmConfigResult::InvalidMap);
+	}
+	for (int32 Count = 2; Count <= 5; ++Count)
+	{
+		const FString Id = FString::Printf(TEXT("BAY_%d"), Count);
+		const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Id, *Id);
+		const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path, nullptr, LOAD_NoWarn);
+		if (!TestNotNull(*Id, Layout))
 		{
-			const FString Id = FString::Printf(TEXT("%s_%d"), Map, Count);
-			const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Id, *Id);
-			const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path, nullptr, LOAD_NoWarn);
-			if (!TestNotNull(*Id, Layout))
-			{
-				continue;
-			}
-			const int32 Rich = Count < 4 ? 1 : 2;
-			if (!TestTrue(*Id, Layout->Resolve(FName(Map), Count, Active)))
-			{
-				continue;
-			}
-			TestTrue(TEXT("Only active sites"), Active.Starts == Layout->Starts && Active.NearMines == Layout->NearMines
-				&& Active.Expansions == Layout->Expansions && Active.RichMines == Layout->RichMines
-				&& Active.Woodlands.Num() == Count && Active.HalfExtent == Layout->HalfExtent);
-			for (int32 I = 0; I < Active.Starts.Num() && I < Active.Woodlands.Num() && I < Active.NearMines.Num(); ++I)
-			{
-				TestTrue(TEXT("Near deposit separate from forest"),
-					FMath::IsNearlyEqual(FVector::Dist2D(Active.Starts[I], Active.NearMines[I]), 3800., 1.)
-					&& FMath::IsNearlyEqual(FVector::Dist2D(Active.Starts[I], Active.Woodlands[I].Center), 6600., 1.)
-					&& Active.Woodlands[I].Direction.IsNormalized());
-			}
-			for (const int32 Wrong : {1, 6, Count == 2 ? 5 : 2})
-			{
-				TestFalse(TEXT("Capacity mismatch"), Layout->Resolve(FName(Map), Wrong, Active));
-				TestTrue(TEXT("No deposits after rejection"), Active.Starts.IsEmpty() && Active.NearMines.IsEmpty()
-					&& Active.Expansions.IsEmpty() && Active.RichMines.IsEmpty() && Active.Woodlands.IsEmpty());
-			}
-			TestFalse(TEXT("Foreign map"), Layout->Resolve(FName(Map) == TEXT("BAY") ? TEXT("VAL") : TEXT("BAY"), Count, Active));
-			StrayMines += FMath::Max(Layout->NearMines.Num() - Count, 0)
-				+ FMath::Max(Layout->Expansions.Num() - Count, 0) + FMath::Max(Layout->RichMines.Num() - Rich, 0);
-			ValidLayouts += Layout->LayoutId == FName(*Id) && Layout->Starts.Num() == Count
-				&& Layout->NearMines.Num() == Count && Layout->Expansions.Num() == Count
-				&& Layout->RichMines.Num() == Rich && Layout->HalfExtent == 26000. + 6000. * (Count - 2);
+			continue;
 		}
+		const int32 Rich = Count < 4 ? 1 : 2;
+		if (!TestTrue(*Id, Layout->Resolve(TEXT("BAY"), Count, Active)))
+		{
+			continue;
+		}
+		TestTrue(TEXT("Only active sites"), Active.Starts == Layout->Starts && Active.NearMines == Layout->NearMines
+			&& Active.Expansions == Layout->Expansions && Active.RichMines == Layout->RichMines
+			&& Active.Woodlands.Num() == Count && Active.HalfExtent == Layout->HalfExtent);
+		for (int32 I = 0; I < Active.Starts.Num() && I < Active.Woodlands.Num() && I < Active.NearMines.Num(); ++I)
+		{
+			TestTrue(TEXT("Near deposit separate from forest"),
+				FMath::IsNearlyEqual(FVector::Dist2D(Active.Starts[I], Active.NearMines[I]), 3800., 1.)
+				&& FMath::IsNearlyEqual(FVector::Dist2D(Active.Starts[I], Active.Woodlands[I].Center), 6600., 1.)
+				&& Active.Woodlands[I].Direction.IsNormalized());
+		}
+		for (const int32 Wrong : {1, 6, Count == 2 ? 5 : 2})
+		{
+			TestFalse(TEXT("Capacity mismatch"), Layout->Resolve(TEXT("BAY"), Wrong, Active));
+			TestTrue(TEXT("No deposits after rejection"), Active.Starts.IsEmpty() && Active.NearMines.IsEmpty()
+				&& Active.Expansions.IsEmpty() && Active.RichMines.IsEmpty() && Active.Woodlands.IsEmpty());
+		}
+		TestFalse(TEXT("Foreign map"), Layout->Resolve(TEXT("VAL"), Count, Active));
+		StrayMines += FMath::Max(Layout->NearMines.Num() - Count, 0)
+			+ FMath::Max(Layout->Expansions.Num() - Count, 0) + FMath::Max(Layout->RichMines.Num() - Rich, 0);
+		ValidLayouts += Layout->LayoutId == FName(*Id) && Layout->Starts.Num() == Count
+			&& Layout->NearMines.Num() == Count && Layout->Expansions.Num() == Count
+			&& Layout->RichMines.Num() == Rich && Layout->HalfExtent == 26000. + 6000. * (Count - 2);
 	}
 	const auto* Duel = LoadObject<URealmLayout>(nullptr, TEXT("/Game/Data/Maps/DA_BAY_2.DA_BAY_2"));
 	if (Duel)
@@ -71,7 +75,7 @@ bool FRealmTwentyLayoutsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Off-map expansion"), Broken->Resolve(TEXT("BAY"), 2, Active));
 	}
 	AddInfo(FString::Printf(TEXT("Valid layouts %d, stray mines %d"), ValidLayouts, StrayMines));
-	TestTrue(TEXT("Layouts"), ValidLayouts == 20 && StrayMines == 0);
+	TestTrue(TEXT("Layouts"), ValidLayouts == 4 && StrayMines == 0);
 	return true;
 }
 
@@ -110,6 +114,28 @@ bool FRealmBayRoadsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No hit above"), Graph.TraceLayer(FRay(FVector(0,0,2000), FVector::UpVector), 1).bHit);
 	TestFalse(TEXT("Cannot bomb underneath"), Graph.CanStrike(0, 1));
 	TestFalse(TEXT("Cannot fire up through bridge"), Graph.CanStrike(1, 0));
+	for (int32 Seats = 2; Seats <= 5; ++Seats)
+	{
+		FRealmRoadGraph Layout;
+		Layout.ConfigureLayout(Seats);
+		for (bool bOpen : {false, true})
+		{
+			Layout.SetOldRoad(bOpen);
+			for (double Side : {-1., 1.})
+			{
+				const auto Ridge = Layout.Route({-19500., Side * 6200., 0.}, {-19500., -Side * 6200., 0.}, 0, 0, true);
+				TestTrue(TEXT("Heavy can flank on southern ridge"), Ridge.Points.ContainsByPredicate([](const auto& P)
+				{
+					return FMath::Abs(P.Location.X + 19500.) < 500. && P.Location.Z > 200. && P.Layer == 0;
+				}));
+				for (const auto& P : Ridge.Points)
+				{
+					const auto Hit = Layout.ProjectSurface(P.Location, 0);
+					TestTrue(TEXT("Ridge walking height matches targeting"), Hit && Hit->Equals(P.Location, .1));
+				}
+			}
+		}
+	}
 	const FVector Start(0.,-18200.,0.);
 	const FVector East(0.,18200.,0.);
 	const auto Heavy = Graph.Route(Start, East, 0, 1, true);
@@ -185,6 +211,24 @@ bool FRealmBayRoadsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Reached opposite bank"), bCrossed && Marcher->GetActorLocation().Equals(Order.Destination, .1));
 		TestEqual(TEXT("Outdoor layer"), int32(Nav->GetLayer(Mover)), 0);
 	}
+	auto* TankOnRidge = World->SpawnActor<ARealmUnit>(FVector(-19500., -6000., 0.), FRotator::ZeroRotator);
+	FRealmOrder Flank;
+	Flank.UnitIds = {TankOnRidge->Initialize(0, TEXT("FED_U06"))};
+	Flank.Sequence = 3;
+	Flank.Destination = FVector(-19500., 6000., 0.);
+	TestTrue(TEXT("Ridge order"), Router->Submit(0, Flank) == ERealmOrderResult::Accepted);
+	bool bOnSurface = true;
+	bool bAtCrest = false;
+	for (int32 I = 0; I < 650 && !Router->GetQueue(Flank.UnitIds[0]).IsEmpty(); ++I)
+	{
+		Nav->Step();
+		const FVector Point = TankOnRidge->GetActorLocation();
+		const auto Hit = Graph.ProjectSurface(Point, 0);
+		bOnSurface &= Hit && Hit->Equals(Point, .1);
+		bAtCrest |= Point.Z > 399. && Point.X < -19000.;
+	}
+	TestTrue(TEXT("Tank climbs and descends the pass"), bOnSurface && bAtCrest
+		&& TankOnRidge->GetActorLocation().Equals(Flank.Destination, .1));
 	World->DestroyWorld(false);
 	return true;
 }

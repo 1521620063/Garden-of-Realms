@@ -38,7 +38,7 @@ void URealmProductionBar::Open(const URealmCatalogAsset* Data, URealmProductionC
 	AddToViewport(3);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
-	if (TideClass && (Nav->Bay() || Nav->IsValley()))
+	if (TideClass && Nav->Bay())
 	{
 		auto* Notice = CreateWidget<URealmTideWarning>(GetOwningPlayer(), TideClass);
 		Notice->AddToViewport(3);

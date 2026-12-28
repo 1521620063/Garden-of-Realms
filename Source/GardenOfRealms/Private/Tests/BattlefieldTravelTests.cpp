@@ -39,13 +39,17 @@ bool FOpenBattlefield::Update()
 	{
 		auto* Setup = CastChecked<URealmMatchSetup>(Panels[0]);
 		Test->TestTrue(TEXT("Select map and seats"), Setup->SelectBattle(FName(*Map), Count, TEXT("EMR"), Count - 1));
+		for (const TCHAR* Former : {TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")})
+		{
+			Test->TestFalse(TEXT("Retired map"), Setup->SelectBattle(Former, Count, TEXT("FED"), 0));
+		}
 		Test->TestFalse(TEXT("Invalid map"), Setup->SelectBattle(TEXT("BAD"), Count, TEXT("FED"), 0));
 		Test->TestFalse(TEXT("Invalid spawn"), Setup->SelectBattle(TEXT("BAY"), Count, TEXT("FED"), Count));
 		Test->TestFalse(TEXT("Invalid count"), Setup->SelectBattle(TEXT("BAY"), 6, TEXT("FED"), 0));
 		Test->TestFalse(TEXT("Invalid civilization"), Setup->SelectBattle(TEXT("BAY"), 2, TEXT("BAD"), 0));
-		if (Count == 5 && Map == TEXT("STA") && FParse::Param(FCommandLine::Get(), TEXT("RealmSetupShot")))
+		if (Count == 5 && FParse::Param(FCommandLine::Get(), TEXT("RealmSetupShot")))
 		{
-			FScreenshotRequest::RequestScreenshot(TEXT("M02-Setup.png"), true, false);
+			FScreenshotRequest::RequestScreenshot(TEXT("Bay-Setup.png"), true, false);
 		}
 	}
 	return true;
@@ -135,24 +139,6 @@ bool FCheckBattlefield::Update()
 	{
 		Test->TestEqual(TEXT("Rich deposit"), Deposits.FindRef(Mine), 18000);
 	}
-	if (Map == TEXT("VAL") && !Harvest->GetWorkers(0).IsEmpty())
-	{
-		const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
-		const uint32 Worker = Harvest->GetWorkers(0)[0];
-		auto* Unit = Registry->Find(Worker);
-		const FVector Home = Unit->GetActorLocation();
-		Unit->SetActorLocation(FVector(0, -5200, 0));
-		const auto Crossing = Nav->Plan(Worker, FVector(0, 5200, 0), 0);
-		Test->TestTrue(TEXT("Valley must cross by stone bridge before tide"),
-			Crossing.Points.ContainsByPredicate([](const FRealmPathPoint& Point)
-			{
-				return FMath::Abs(FMath::Abs(Point.Location.X) - 16500.) < 950.;
-			}));
-		Test->TestTrue(TEXT("Deep water cannot be a destination"),
-			Nav->Plan(Worker, FVector(8500, 1900, 0), 0).Points.IsEmpty());
-		Test->TestTrue(TEXT("River island remains reachable"), !Nav->Plan(Worker, FVector::ZeroVector, 0).Points.IsEmpty());
-		Unit->SetActorLocation(Home);
-	}
 	Test->AddInfo(FString::Printf(TEXT("Battlefield %s cores=%d deposits=%d"), *Id, State->AliveCount(), Deposits.Num()));
 	return true;
 }
@@ -171,22 +157,20 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (const TCHAR* Map : {TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA"), TEXT("BAY")})
+	const FString Map = TEXT("BAY");
+	for (int32 Count = 2; Count <= 5; ++Count)
 	{
-		for (int32 Count = 2; Count <= 5; ++Count)
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.2f));
+		ADD_LATENT_AUTOMATION_COMMAND(FOpenBattlefield(this, Map, Count));
+		if (Count == 5)
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.2f));
-			ADD_LATENT_AUTOMATION_COMMAND(FOpenBattlefield(this, Map, Count));
-			if (Count == 5 && FString(Map) == TEXT("STA"))
-			{
-				ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
-			}
-			ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
-			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-			ADD_LATENT_AUTOMATION_COMMAND(FCheckBattlefield(this, Map, Count));
-			ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
-			ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
 		}
+		ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckBattlefield(this, Map, Count));
+		ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	}
 	return true;
 }

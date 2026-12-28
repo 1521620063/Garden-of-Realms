@@ -7,7 +7,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert not levels.is_in_play_in_editor()
 assert not ue.EditorLoadingAndSavingUtils.get_dirty_map_packages()
 assert levels.load_level("/Game/Maps/L_Boot")
-cases = [("VAL", 2, "ARC"), ("SEA", 3, "TAI"), ("SUN", 4, "NGT"), ("STA", 5, "EMR"), ("BAY", 2, "FED")]
+cases = [("BAY", 2, "ARC"), ("BAY", 3, "TAI"), ("BAY", 4, "NGT"), ("BAY", 5, "EMR"), ("BAY", 2, "FED")]
 spawns = []
 for map_id, seats, _ in cases:
     layout = ue.EditorAssetLibrary.load_asset(f"/Game/Data/Maps/DA_{map_id}_{seats}")
@@ -36,6 +36,10 @@ def check():
         if ue.GameplayStatics.get_time_seconds(world) < 1.0:
             continue
         assert ue.GameplayStatics.get_game_state(world).alive_count() == count
+        markers = [a.get_actor_label() for a in ue.GameplayStatics.get_all_actors_of_class(world, ue.StaticMeshActor)
+                   if a.get_actor_label().startswith("BayFront_")]
+        for feature in ("Ridge", "SunRing", "StonePier", "Pine"):
+            assert any(label.startswith("BayFront_" + feature) for label in markers), feature
         camera = ue.GameplayStatics.get_player_pawn(world, 0)
         assert camera
         spawn = spawns[index]
@@ -44,7 +48,7 @@ def check():
         ue.log(f"GARDEN battle {code}_{count} {faction} spawn={count - 1} camera={point}")
         index += 1
         if index == len(cases):
-            ue.log("GARDEN PIE passed, five standalone battlefields")
+            ue.log("GARDEN PIE passed, four Bay layouts and five civilizations")
             phase = "done"
             levels.editor_request_end_play()
         else:

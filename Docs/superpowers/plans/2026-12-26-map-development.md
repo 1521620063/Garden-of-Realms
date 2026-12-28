@@ -1,8 +1,8 @@
-# 五张战场、布局、界潮与正式资产 Implementation Plan
+# 白鹭湾前哨、布局、界潮与正式资产 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**目标**　制作五张具备各自战术特点的正式地图，覆盖二十套人数布局，完成美术、音效与用户界面的生产和验收。
+**目标**　制作一张融合多线战术的正式地图，覆盖四套人数布局，完成美术、音效与用户界面的生产和验收。
 
 **架构**　关卡负责几何与地形标志，布局资产负责出生、资源和路网，权威模拟决定潮态与通行。视觉和音效读取同一套状态。样板通过后再批量生产。
 
@@ -33,17 +33,13 @@
 
 ## 阶段拆分
 
-M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 在 P5 完成全部地图。M06 可从 P1 后开始试制，正式批量制作与 M07–M08 计入 P7。
+M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 在 P5 完成白鹭湾四套布局。M06 可从 P1 后开始试制，正式批量制作与 M07–M08 计入 P7。
 
 | 关卡资产 | 内容负责人需要完成的地标 | 动态道路 |
 |---|---|---|
-| `Content/Maps/L_BAY` | 东西高地、盐田、九拱桥、候车厅 | 双层桥下旧路 |
-| `Content/Maps/L_VAL` | 林道、泉口、草地环道、两座石桥 | 浅河渡口 |
-| `Content/Maps/L_SEA` | 海墙、钟楼、礁岛、中央高台 | 海床浅滩 |
-| `Content/Maps/L_SUN` | 城门、外墙、内城、环形广场 | 奇偶闸门 |
-| `Content/Maps/L_STA` | 货场、坡顶车站、悬桥与山脊 | 单向古道 |
+| `Content/Maps/L_BAY` | 九拱桥、石堤与潮标、杉林候车厅、两岸环形广场、南侧山脊 | 桥下旧路 |
 
-每张关卡在 `Content/Data/Maps/` 创建四份 `DA_地图代码_人数` 布局，如 `DA_BAY_2`。按[布局明细](../specs/2026-12-26-maps.md)填写出生次序，禁止只关闭多余出生点。
+在 `Content/Data/Maps/` 维护 `DA_BAY_2` 至 `DA_BAY_5`。按[布局明细](../specs/2026-12-26-maps.md)填写出生次序，禁止只关闭多余出生点。
 
 ### M01　白鹭湾三路灰盒
 
@@ -65,19 +61,19 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **依赖**　M01、G03
 
-**目标文件**　`模块/Public/Core/RealmLayout.h` 与 `模块/Private/Core/RealmLayout.cpp`、`Content/Data/Maps`、`Content/Maps/L_VAL`、`Content/Maps/L_SEA`、`Content/Maps/L_SUN`、`Content/Maps/L_STA`
+**目标文件**　`模块/Public/Core/RealmLayout.h` 与 `模块/Private/Core/RealmLayout.cpp`、`Content/Data/Maps`、`Content/Maps/L_BAY`
 
-**验收入口**　`Source/GardenOfRealms/Private/Tests/MapTests.cpp` 中的 `GardenOfRealms.Map.TwentyLayouts`
+**验收入口**　`Source/GardenOfRealms/Private/Tests/MapTests.cpp` 中的 `GardenOfRealms.Map.BayRoster`
 
 **接口**　`bool URealmLayout::Resolve(FName MapId, uint8 SeatCount, FRealmLayoutData& OutLayout) const`。
 
-- [ ] 1. 设置测试场景。每图人数从 2 到 5 依次启用，额外校验 1 和 6。关键断言为 `TestTrue(TEXT("Layouts"), ValidLayouts == 20 && StrayMines == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.TwentyLayouts`，确认用例已注册，在实现前复现风险。较少席位仍能取得未启用区域的富矿，一方起点被堵。
+- [ ] 1. 设置测试场景。人数从 2 到 5 依次启用，额外校验 1 和 6。关键断言为 `TestTrue(TEXT("Layouts"), ValidLayouts == 4 && StrayMines == 0)`。
+- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.BayRoster`，确认用例已注册，在实现前复现风险。较少席位仍能取得未启用区域的富矿，一方起点被堵。
 - [ ] 3. 配置各自出生环、禁建出口、近矿、扩张矿、中央富矿、林道与林地。按布局启停对象，资源、文明和出生位分别存储。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TwentyLayouts`，确认用例通过并核对以下结果。每个出生点都有两条独立进出方向，初始资源相同，王庭 U01 与 U12 在每套布局都有可用地形。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Configure twenty balanced map layouts`。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.BayRoster`，确认用例通过并核对以下结果。每个出生点都有两条独立进出方向，初始资源相同，王庭 U01 与 U12 在每套布局都有可用地形。
+- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Configure four balanced Bay layouts`。
 
-[五图出生与矿点配置](../../Verification/P5.md#m02-五图出生与矿点配置)已通过 20 套数据资产校验。[其余四图的关卡灰盒](../../Verification/P5.md#m02-四图关卡灰盒)已通过 192 个点位检查，[单机五图开局](../../Verification/P5.md#m02-单机五图开局)已通过 20 套布局的客户端测试。[基地禁建出口](../../Verification/P5.md#m02-基地禁建出口)已覆盖 70 个起点。各图双路通行、永久道路保护和林地效果仍待实测。
+[单图整合](../../Verification/P5.md#白鹭湾单图整合)以四套布局为准。双路通行、全线道路保护和林地效果仍待完整验收。
 
 ### M03　界潮预警与关门疏散
 
@@ -91,11 +87,11 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 - [ ] 1. 设置测试场景。149、150、179、180、224、225 和 360 秒，路内外各一支队伍。关键断言为 `TestTrue(TEXT("Close"), !bNewEntry && bMayExit && bRerouted)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例已注册，在实现前复现风险。关门瞬间排队部队进入禁道，已进入者无法离开。
-- [ ] 3. 按 20 Hz 推导潮态，预警 30 秒，开路 45 秒，周期 180 秒。只禁新进入，内侧继续至出口，外侧重算路径。按奇偶周期更新闸门和单行方向。
+- [ ] 3. 按 20 Hz 推导潮态，预警 30 秒，开路 45 秒，周期 180 秒。只禁新进入，内侧继续至出口，外侧重算路径。每轮复测桥下旧路，山脊与石堤永久通行。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Tide.ExitAfterClose`，确认用例通过并核对以下结果。三声站钟和静音图标一致，闸口无掉头、驻守、错误捷径或穿越。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Schedule tide entrances and safe exits`。
 
-[白鹭湾首轮验证](../../Verification/P5.md)已覆盖时序、停驻疏散、反向指令和桥外改道，双人五席已核对两端开关。[双向车队](../../Verification/P5.md#m03-双向车队疏散)已验证每侧 6 辆车的疏散间距。[混编疏散](../../Verification/P5.md#m03-混编车队绕开出口车辆)已核对每侧两辆停驻车和快慢车混编。[抵岸选路](../../Verification/P5.md#m03-抵岸时选路与连续占位)已验证关路后车辆驶入和每岸连续 9 个占位。[抵岸后避让](../../Verification/P5.md#m03-抵岸后避让与闸口停车)已验证头车上岸后新增占位和闸口停车。[三声站钟和专用控件](../../Verification/P5.md#m03-三声站钟与桥下预警)已完成白鹭湾双人开声与静音复测。[五图临时通路](../../Verification/P5.md#m03-五图临时通路与奇偶轮换)已通过奇偶轮换规则测试。[横向来车](../../Verification/P5.md#m03-第三辆车上岸后的横向来车)已按第三辆车上岸的时点复测。[春牧谷石桥与浅河渡口](../../Verification/P5.md#m03-春牧谷石桥与浅河渡口)已通过单机开闭与疏散检查。持续封锁、春牧谷大编队和其余三图路网仍待验证。
+[白鹭湾首轮验证](../../Verification/P5.md)已覆盖时序、停驻疏散、反向指令和桥外改道，双人五席已核对两端开关。[双向车队](../../Verification/P5.md#m03-双向车队疏散)已验证每侧 6 辆车的疏散间距。[混编疏散](../../Verification/P5.md#m03-混编车队绕开出口车辆)已核对每侧两辆停驻车和快慢车混编。[抵岸选路](../../Verification/P5.md#m03-抵岸时选路与连续占位)已验证关路后车辆驶入和每岸连续 9 个占位。[抵岸后避让](../../Verification/P5.md#m03-抵岸后避让与闸口停车)已验证头车上岸后新增占位和闸口停车。[三声站钟和专用控件](../../Verification/P5.md#m03-三声站钟与桥下预警)已完成白鹭湾双人开声与静音复测。[单图整合](../../Verification/P5.md#白鹭湾单图整合)保留桥下旧路，持续封锁和整图通路仍待验证。
 
 ### M04　永久可达与建筑阻挡
 
@@ -109,8 +105,8 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 - [ ] 1. 设置测试场景。每套布局所有有序出生对、小型与大型地面和空中三类、五种潮态及边缘施工。关键断言为 `TestEqual(TEXT("Unreachable"), UnreachablePairs, 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例已注册，在实现前复现风险。最后两方被道路或玩家建筑永久隔开。
-- [ ] 3. 对常态、预警、奇偶开放、关闭过渡进行全图遍历。保护出入口和永久宽路。水域按浅滩状态和深水区分，空军独立。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例通过并核对以下结果。共 3,000 组有序路线检查通过，临时道路全部关闭仍可到达任何核心。
+- [ ] 3. 对常态、预警、奇偶开放、关闭过渡进行全图遍历。保护出入口和永久宽路。桥面和桥下分层，空军独立。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例通过并核对以下结果。共 600 组有序路线检查通过，临时道路全部关闭仍可到达任何核心。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Protect permanent routes for all armies`。
 
 ### M05　资源与地理公平性
@@ -126,7 +122,7 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 - [ ] 1. 设置测试场景。同型采集者、三次往返、相同部队、每个出生位和开放潮态。关键断言为 `TestTrue(TEXT("Fair"), HarvestSpread <= 0.05 && MarchSpread <= 0.10)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例已注册，在实现前复现风险。同一文明只因出生点不同而稳定获得更快采集或进攻。
 - [ ] 3. 记录近矿往返中位数和等价争夺区行军时间，差值除以均值，超标优先移动矿、路口或出生位置并复测。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例通过并核对以下结果。全部 20 份布局留有时间表和起始截图，再轮换文明检查异常地利。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例通过并核对以下结果。全部 4 份布局留有时间表和起始截图，再轮换文明检查异常地利。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Balance starting travel and expansion routes`。
 
 ### M06　五件样板与导出校验
@@ -167,12 +163,12 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　由 G02 目录读取 `MeshKey` 和 `IconKey`，输出缺失、临时、无授权与无法加载四类列表。
 
-**批量顺序**　先按[剪影图](../../Art/SilhouetteStudy.svg)为五方各做 U01、U02、U06、U08 和 B01，合计 25 个主体，复用 M06 的 FED_U01 和 EMR_B01。按[首轮评图](../specs/2026-12-27-faction-art-direction.md#首轮评图)用实机远景图分别检查功能和文明。余下 110 个主体含 M06 的 FED_B07 和 EMR_U09，按骨架分批并对照[同功能建筑](../specs/2026-12-27-faction-art-direction.md#同功能建筑对照)。九拱桥单跨归入环境模块。换上正式 EMR_B03 复测迁营，随后补五图地表、地标、界潮过渡和图标。使用[环境美术表](../specs/2026-12-26-art-production.md#五张地图的环境美术)逐图比对常态和开路状态。
+**批量顺序**　先按[剪影图](../../Art/SilhouetteStudy.svg)为五方各做 U01、U02、U06、U08 和 B01，合计 25 个主体，复用 M06 的 FED_U01 和 EMR_B01。按[首轮评图](../specs/2026-12-27-faction-art-direction.md#首轮评图)用实机远景图分别检查功能和文明。余下 110 个主体含 M06 的 FED_B07 和 EMR_U09，按骨架分批并对照[同功能建筑](../specs/2026-12-27-faction-art-direction.md#同功能建筑对照)。九拱桥单跨归入环境模块。换上正式 EMR_B03 复测迁营，随后补白鹭湾地表、地标、界潮过渡和图标。使用[环境美术表](../specs/2026-12-26-art-production.md#白鹭湾环境美术)分区比对常态和开路状态。
 
-- [ ] 1. 设置测试场景。完整目录、五张战场、打包后资产清单和缺失样本。关键断言为 `TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing == 0)`。
+- [ ] 1. 设置测试场景。完整目录、白鹭湾、打包后资产清单和缺失样本。关键断言为 `TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing == 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例已注册，在实现前复现风险。有数据却无可见资产，打包遗漏软引用或遗留调试几何体。
 - [ ] 3. 对照 135 行[动作表](../../Data/AnimationBriefs.csv)登记主体、骨架或机构、动作、挂点、伤损与退场。完成 195 个基础及研究图标、主动技能图和地标。每项登记源文件、许可、导出配置与对应 ID。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例通过并核对以下结果。全量加载无遗漏，按[识别测试](../specs/2026-12-26-animation-vfx.md#给验收人员的检查场景)核对 20 个样本、核心与工坊，检查正式迁营、图标缩放和五图地标。替换后 M04 与 M05 仍通过。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例通过并核对以下结果。全量加载无遗漏，按[识别测试](../specs/2026-12-26-animation-vfx.md#给验收人员的检查场景)核对 20 个样本、核心与工坊，检查正式迁营、图标缩放和白鹭湾地标。替换后 M04 与 M05 仍通过。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete final faction and map asset coverage`。
 
 ### M08　声音、特效与视觉可读性
@@ -195,4 +191,4 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 ## 计算口径
 
-每张图有 2×1 + 3×2 + 4×3 + 5×4 = 40 个不同起止的有序出生对。5 张图 × 40 对 × 3 类移动 × 5 种潮态 = 3,000 组基础检查。逆向古道与特殊闭路另做回归。最终报告对照 [TestMatrix](../../Data/TestMatrix.csv) 记录地图修订。
+四套布局共 2×1 + 3×2 + 4×3 + 5×4 = 40 个不同起止的有序出生对。40 对 × 3 类移动 × 5 种潮态 = 600 组基础检查。桥下旧路关闭疏散另做回归。最终报告对照 [TestMatrix](../../Data/TestMatrix.csv) 记录地图修订。

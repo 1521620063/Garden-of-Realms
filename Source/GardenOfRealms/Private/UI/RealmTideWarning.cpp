@@ -31,7 +31,7 @@ void URealmTideWarning::RefreshSignal()
 	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	const auto* Bay = Nav->Bay();
-	if (!Player || (!Bay && !Nav->IsValley()) || Player->IsEliminated())
+	if (!Player || !Bay || Player->IsEliminated())
 	{
 		Caption.Reset();
 		Seconds = INDEX_NONE;
@@ -40,8 +40,8 @@ void URealmTideWarning::RefreshSignal()
 
 	auto* Clock = GetWorld()->GetSubsystem<URealmTideSubsystem>();
 	const auto Tide = Clock->Evaluate(Player->HasAuthority() ? Nav->SimulationStep() : Player->BattleView().Step);
-	const bool bPassable = Bay ? Bay->IsOldRoadOpen() : Nav->FordOpen();
-	if (Bay && StationBell && Clock->ConsumeStationBell(Tide, bPassable))
+	const bool bPassable = Bay->IsOldRoadOpen();
+	if (StationBell && Clock->ConsumeStationBell(Tide, bPassable))
 	{
 		UGameplayStatics::SpawnSound2D(this, StationBell, .7f);
 	}
@@ -55,7 +55,7 @@ void URealmTideWarning::RefreshSignal()
 	Seconds = Left;
 	bOpen = bPassable;
 	bWarning = Tide.bWarning;
-	const TCHAR* Road = Bay ? TEXT("桥下旧路") : TEXT("浅河渡口");
+	const TCHAR* Road = TEXT("桥下旧路");
 	if (!Seconds)
 	{
 		Caption = bOpen ? TEXT("桥下旧路　已开放") : TEXT("桥下旧路　已关闭");

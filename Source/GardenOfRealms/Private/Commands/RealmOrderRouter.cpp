@@ -10,7 +10,6 @@
 #include "Units/RealmUnit.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
-#include "Navigation/RealmValley.h"
 
 void URealmOrderRouter::EndMatch()
 {
@@ -234,18 +233,6 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	}
 
 	const auto* Navigation = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
-	if (Navigation->IsValley() && (Order.Kind == K::Move || Order.Kind == K::AttackMove))
-	{
-		for (int32 Index = 0; Index < Sources.Num(); ++Index)
-		{
-			const uint32 Id = Sources[Index];
-			if (!Navigation->IsAir(Id) && (Order.RoadLayer != 0 || RealmValley::Water(Order.Destination)
-				|| RealmValley::Water(Navigation->FormationSlot(Id, Order.Destination, Order.RoadLayer, Index, Sources.Num(), HalfMap))))
-			{
-				return R::InvalidDestination;
-			}
-		}
-	}
 	// Validate every member before mutating any queue. Each entry retains only its recipient.
 	for (int32 Index = 0; Index < Sources.Num(); ++Index)
 	{

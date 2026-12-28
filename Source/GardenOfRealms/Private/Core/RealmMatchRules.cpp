@@ -16,8 +16,7 @@ ERealmConfigResult FRealmMatchRules::Validate(const FRealmMatchConfig& Config)
 	{
 		return EResult::ContentMismatch;
 	}
-	static const TSet<FName> Maps{TEXT("BAY"), TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")};
-	if (!Maps.Contains(Config.MapId))
+	if (Config.MapId != TEXT("BAY"))
 	{
 		return EResult::InvalidMap;
 	}

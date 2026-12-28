@@ -94,7 +94,7 @@ bool FRealmMatchConfigTest::RunTest(const FString& Parameters)
 	}
 	const FCsvParser Csv(MoveTemp(Text));
 	const auto& Rows = Csv.GetRows();
-	TestEqual(TEXT("Planned configurations"), Rows.Num() - 1, 1600);
+	TestEqual(TEXT("Planned configurations"), Rows.Num() - 1, 320);
 	for (int32 Index = 1; Index < Rows.Num(); ++Index)
 	{
 		const auto& Row = Rows[Index];

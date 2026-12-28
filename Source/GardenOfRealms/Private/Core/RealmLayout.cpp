@@ -19,8 +19,7 @@ bool URealmLayout::Resolve(FName MapId, uint8 SeatCount, FRealmLayoutData& OutLa
 {
 	// A failed switch must not leave resources from the previous layout active.
 	OutLayout = {};
-	static const TSet<FName> Maps{TEXT("BAY"), TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")};
-	if (SeatCount < 2 || SeatCount > 5 || !Maps.Contains(MapId)
+	if (SeatCount < 2 || SeatCount > 5 || MapId != TEXT("BAY")
 		|| LayoutId != FName(*FString::Printf(TEXT("%s_%d"), *MapId.ToString(), SeatCount))
 		|| !FMath::IsFinite(HalfExtent) || HalfExtent <= 0. || Starts.Num() != SeatCount
 		|| NearMines.Num() != SeatCount || Expansions.Num() != SeatCount || RichMines.Num() != (SeatCount < 4 ? 1 : 2))

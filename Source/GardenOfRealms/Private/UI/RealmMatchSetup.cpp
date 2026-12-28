@@ -28,21 +28,12 @@ bool URealmMatchSetup::Launch(bool bEmerald, int32 Spawn)
 
 namespace
 {
-const FName Maps[] = {TEXT("BAY"), TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")};
 const FName Factions[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
 }
 
 FString URealmMatchSetup::MapTitle(FName Id)
 {
-	static const TCHAR* Titles[] = {TEXT("白鹭湾前哨"), TEXT("春牧谷"), TEXT("沉海"), TEXT("日冕城"), TEXT("山顶旧站")};
-	for (int32 I = 0; I < UE_ARRAY_COUNT(Maps); ++I)
-	{
-		if (Id == Maps[I])
-		{
-			return Titles[I];
-		}
-	}
-	return {};
+	return Id == TEXT("BAY") ? TEXT("白鹭湾前哨") : TEXT("");
 }
 
 FString URealmMatchSetup::FactionTitle(FName Id)
@@ -137,16 +128,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 34)).ColorAndOpacity(Ivory)
 		.Text_Lambda([this]() { return FText::FromString(MapTitle(Battlefield)); })
 	];
-	Content->AddSlot().AutoHeight()
-	[
-		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15)).ColorAndOpacity(Ivory)
-		.Text_Lambda([this]()
-		{
-			return FText::FromString(Battlefield == TEXT("BAY") ? TEXT("守住核心，利用九拱桥和潮汐旧路进攻。")
-				: Battlefield == TEXT("VAL") ? TEXT("从两座石桥过河，界潮时可抄近路穿过浅河渡口。")
-				: TEXT("测试地图　·　地形通行限制和界潮路线尚未开放"));
-		})
-	];
+	Content->AddSlot().AutoHeight()[Label(TEXT("北上石堤，南绕山脊。沿林道伏击，界潮时抢占桥下旧路。"), 15, Ivory)];
 	auto Options = [&](const TCHAR* Heading, int32 Num, auto Visible, auto Selected, auto Title, auto Choose)
 	{
 		Content->AddSlot().AutoHeight().Padding(0,18,0,7)[Label(Heading, 14, Gold)];
@@ -172,9 +154,6 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		Content->AddSlot().AutoHeight()[Row];
 	};
 	auto Always = [](int32) { return true; };
-	Options(TEXT("战场"), UE_ARRAY_COUNT(Maps), Always, [this](int32 I) { return Battlefield == Maps[I]; },
-		[](int32 I) { return MapTitle(Maps[I]); },
-		[this](int32 I) { SelectBattle(Maps[I], SeatCount, Faction, SpawnIndex); });
 	Options(TEXT("总席位"), MaxRealmSeats - 1, Always, [this](int32 I) { return SeatCount == I + 2; },
 		[](int32 I) { return FString::Printf(TEXT("%d 人"), I + 2); },
 		[this](int32 I) { SelectBattle(Battlefield, I + 2, Faction, SpawnIndex < I + 2 ? SpawnIndex : INDEX_NONE); });
@@ -191,7 +170,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		{
 			if (bLaunchFailed)
 			{
-				return FText::FromString(TEXT("无法载入该战场，请检查游戏文件或改选其他地图。"));
+				return FText::FromString(TEXT("无法载入该战场，请检查游戏文件。"));
 			}
 			const auto Config = URealmMatchTravel::Skirmish(Battlefield, SeatCount, Faction, SpawnIndex, 0);
 			TArray<FString> Names;

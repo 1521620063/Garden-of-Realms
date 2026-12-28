@@ -9,7 +9,6 @@
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
-#include "Navigation/RealmValley.h"
 #include "Network/RealmSeatView.h"
 #include "Units/RealmUnit.h"
 
@@ -116,16 +115,19 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 				ProtectRoad({X, Y});
 			}
 		}
-	}
-	if (MapId == TEXT("VAL"))
-	{
-		for (int32 X = -121; X <= 105; ++X)
+		// Both bridgehead plazas connect the causeway, forest road and ridge on each bank.
+		for (int32 Side : {-1, 1})
 		{
-			for (int32 Y = -27; Y <= 27; ++Y)
+			for (int32 X = -101; X <= 66; ++X)
 			{
-				if (RealmValley::Protected(Center({X, Y})))
+				for (int32 Y = 17; Y <= 40; ++Y)
 				{
-					ProtectRoad({X, Y});
+					const double Radius = FMath::Sqrt(double(X * X + (Y - 30) * (Y - 30)));
+					const bool bApron = X <= -94 || X >= 59 || (X >= -55 && X <= -50) || FMath::Abs(X) <= 4;
+					if ((Y <= 31 && bApron) || FMath::Abs(Y - 30) <= 2 || (Radius >= 5. && Radius <= 10.))
+					{
+						ProtectRoad({X, Y * Side});
+					}
 				}
 			}
 		}

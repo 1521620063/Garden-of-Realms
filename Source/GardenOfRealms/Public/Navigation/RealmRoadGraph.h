@@ -7,7 +7,7 @@ struct FRealmPath;
 
 enum class ERealmBayRoute : uint8
 {
-	Shore, Bridge, OldRoad, Hall, Salt, Outer
+	Shore, Bridge, OldRoad, Hall, Salt, Outer, Ridge
 };
 
 struct FRealmRoadHit

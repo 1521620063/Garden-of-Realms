@@ -37,8 +37,41 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 	if (Player && Fog->Active())
 	{
-		const uint8 Seat = Player->GetSeatId();
 		Box(Inset, Field, {.008f, .023f, .032f});
+	}
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	if (Bay)
+	{
+		// Public terrain stays visible under fog. Draw contacts on top of it.
+		auto Road = [&](FVector Start, FVector End, FLinearColor Color, double Width)
+		{
+			const FVector2D A = Inset + Camera->GroundToMap(Start) * Field;
+			const FVector2D B = Inset + Camera->GroundToMap(End) * Field;
+			Box({FMath::Min(A.X, B.X) - Width * .5, FMath::Min(A.Y, B.Y) - Width * .5},
+				{FMath::Abs(A.X - B.X) + Width, FMath::Abs(A.Y - B.Y) + Width}, Color);
+		};
+		const double Edge = Bay->MapHalfExtent();
+		const double Bank = FRealmRoadGraph::Bank;
+		const double RiverWidth = Bank * Field.X / Edge;
+		Box({Size.X * .5 - RiverWidth * .5, Inset.Y}, {RiverWidth, Field.Y}, {.016f,.09f,.16f});
+		for (double Side : {-1., 1.})
+		{
+			Road({-19500., Side * 6000., 0.}, {12500., Side * 6000., 0.}, {.12f,.23f,.22f}, 2.);
+			if (Edge > 26000.)
+			{
+				const double X = Side * (Edge < 38000. ? FRealmRoadGraph::ShortRingRadius : 34000.);
+				Road({X, -Bank, 0.}, {X, Bank, 0.}, {.28f,.39f,.35f}, 2.);
+			}
+		}
+		for (double X : {-19500., -10500., 0., 12500.})
+		{
+			Road({X, -6000., 0.}, {X, 6000., 0.}, X == 0. ? Gold : FLinearColor(.41f,.51f,.45f),
+				X == -10500. ? 1. : 3.);
+		}
+	}
+	if (Player && Fog->Active())
+	{
+		const uint8 Seat = Player->GetSeatId();
 		for (const auto& Pair : Fog->Contacts(Seat))
 		{
 			const auto& Marker = Pair.Value;
@@ -76,9 +109,9 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	Line({A.X,B.Y}, A, FLinearColor::White, 2.f);
 	if (Player)
 	{
-		if (const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+		if (Bay)
 		{
-			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->BattleView().Step);
+			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->HasAuthority() ? GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep() : Player->BattleView().Step);
 			const bool bOpen = Bay->IsOldRoadOpen();
 			const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
 				Tide.bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);

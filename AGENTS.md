@@ -6,7 +6,7 @@
 
 - **世界观**以[原稿正文及附卷一](GardenOfRealms-Lore.md)为准。卷二记载五个故乡，卷三讲述九拱桥之战，[大事年表](GardenOfRealms-Lore.md#大事年表)从 2177 年大交汇开始。会战发生在 2184 年之后。八章故事用于百科、地图介绍和场景叙事。
 - **对局规则**以[游戏设计总纲](Docs/superpowers/specs/2026-12-26-game-design.md)为准。原稿附卷二和早期原型提案保留为历史资料。首发只有一种独立会战，单机或局域网下 2–5 席同图自由混战。真人与 AI 共用文明名额，每种文明每局最多一席。
-- **战场与胜负**见[地图与界潮](Docs/superpowers/specs/2026-12-26-maps.md)。白鹭湾前哨、春牧谷、沉海、日冕城、山顶旧站各有 2、3、4、5 人布局，共 20 套。界潮只改变通路。每席有一座不可重建的固定核心，最后存活方获胜。若最后几座核心在同一模拟步全部被毁，该步出局者平局。
+- **战场与胜负**见[地图与界潮](Docs/superpowers/specs/2026-12-26-maps.md)。唯一会战地图为白鹭湾前哨 `BAY`，按 2、3、4、5 人使用四套布局。界潮只改变通路。每席有一座不可重建的固定核心，最后存活方获胜。若最后几座核心在同一模拟步全部被毁，该步出局者平局。
 - **文明与标识**见[五大文明](Docs/superpowers/specs/2026-12-26-civilizations.md)。曙光联邦 `FED`、奥术议会 `ARC`、太虚仙盟 `TAI`、翡翠王庭 `EMR`、永夜帝国 `NGT`。跨表引用使用稳定 ID，例如 `FED_U01`。
 
 ## 按任务查资料
@@ -17,7 +17,7 @@
 | 命令、AI、联机与迷雾 | 遵循[技术架构](Docs/superpowers/specs/2026-12-26-technical-architecture.md)。玩家与 AI 经过同一命令校验，监听服务器裁决，按席位视野同步。C++ 处理规则与结算，UMG、蓝图和 Niagara 负责表现。 |
 | 造型、地图、UI 与工具 | 查[五文明美术设定](Docs/superpowers/specs/2026-12-27-faction-art-direction.md)和[造型、剪影与分镜图](Docs/Art/)。镜头、比例、Blender、MCP 和 FBX 验证记录见[美术制作方案](Docs/superpowers/specs/2026-12-26-art-production.md)。 |
 | 动画、特效与声音 | 按[动作与特效设计](Docs/superpowers/specs/2026-12-26-animation-vfx.md)，用单位或建筑 ID 查[动作表](Docs/Data/AnimationBriefs.csv)，用能力 ID 查[特效表](Docs/Data/EffectBriefs.csv)。 |
-| 测试与发布 | 依照[验收计划](Docs/superpowers/plans/2026-12-26-testing-release.md)选择用例。[测试矩阵](Docs/Data/TestMatrix.csv)列出待测地图、文明和席位组合，实测结果另行记录。 |
+| 测试与发布 | 依照[验收计划](Docs/superpowers/plans/2026-12-26-testing-release.md)选择用例。[测试矩阵](Docs/Data/TestMatrix.csv)列出白鹭湾各人数的文明和席位组合，实测结果另行记录。 |
 
 ## 红警与 C&C 源码参考
 

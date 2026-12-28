@@ -3,34 +3,12 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "RealmTideSubsystem.generated.h"
 
-enum class ERealmTidePassage : uint8
-{
-	Invalid,
-	BayOldRoad,
-	ValleyFord,
-	SeaShoals,
-	SunFirstPair,
-	SunSecondPair,
-	StationForward,
-	StationReverse
-};
-
-enum class ERealmTideSignal : uint8
-{
-	Closed,
-	Warning,
-	Open
-};
-
 struct FRealmTideState
 {
 	int64 Cycle = 0;
 	int32 StepsLeft = 0;
 	bool bWarning = false;
 	bool bOpen = false;
-
-	ERealmTideSignal SignalFor(ERealmTidePassage Passage) const;
-	bool AllowsEntry(ERealmTidePassage Passage) const { return SignalFor(Passage) == ERealmTideSignal::Open; }
 };
 
 UCLASS()

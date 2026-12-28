@@ -11,29 +11,6 @@ constexpr int32 Warning = 30 * 20;
 constexpr int32 Duration = 45 * 20;
 }
 
-ERealmTideSignal FRealmTideState::SignalFor(ERealmTidePassage Passage) const
-{
-	// Cycle is the upcoming opening during a warning and the current one while open.
-	const bool bOdd = Cycle % 2 != 0;
-	const auto Signal = bOpen ? ERealmTideSignal::Open :
-		bWarning ? ERealmTideSignal::Warning : ERealmTideSignal::Closed;
-	switch (Passage)
-	{
-	case ERealmTidePassage::BayOldRoad:
-	case ERealmTidePassage::ValleyFord:
-	case ERealmTidePassage::SeaShoals:
-		return Signal;
-	case ERealmTidePassage::SunFirstPair:
-	case ERealmTidePassage::StationForward:
-		return bOdd ? Signal : ERealmTideSignal::Closed;
-	case ERealmTidePassage::SunSecondPair:
-	case ERealmTidePassage::StationReverse:
-		return bOdd ? ERealmTideSignal::Closed : Signal;
-	default:
-		return ERealmTideSignal::Closed;
-	}
-}
-
 FRealmTideState URealmTideSubsystem::Evaluate(int64 Step) const
 {
 	Step = FMath::Max<int64>(0, Step);

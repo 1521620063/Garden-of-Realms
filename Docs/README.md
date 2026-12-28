@@ -8,10 +8,10 @@
 
 | 首发规则 | 约定 |
 |---|---|
-| 人数 | 每张地图支持 2、3、4、5 席，自由混战。支持单机与 AI、局域网真人或混合对战 |
+| 人数 | 白鹭湾支持 2、3、4、5 席，自由混战。支持单机与 AI、局域网真人或混合对战 |
 | 文明 | 真人与 AI 均不得重复。五人满房恰好五个不同文明。禁止组队与结盟 |
-| 战役 | 选图直接进入独立会战。八章内容保留为历史背景和百科，不制作章节任务 |
-| 地图 | 白鹭湾前哨、春牧谷、沉海、日冕城、山顶旧站。共 20 套人数布局 |
+| 战役 | 按人数进入独立会战。八章内容保留为历史背景和百科，不制作章节任务 |
+| 地图 | 白鹭湾前哨，单机和局域网共用 4 套人数布局 |
 | 规模 | 每方 50 → 65 → 80 名可指挥单位，全场最多 400。核心固定且不可重建 |
 | 胜负 | 最后一座核心存活者胜出。界潮仅改变战术通路，无占点积分 |
 | 交付 | UE 5.9 C++、Windows PC、中文键鼠。分阶段内部验证，完整内容通过验收后一次发布 |
@@ -23,10 +23,10 @@
 | [游戏总纲](superpowers/specs/2026-12-26-game-design.md) | 世界背景、单局流程、建造、经济、战斗、出局、掉线和重开 |
 | [五大文明](superpowers/specs/2026-12-26-civilizations.md) | 各方如何取胜、怎样反制、10 组双人对抗问题 |
 | [兵种、建筑与科技](superpowers/specs/2026-12-26-units-buildings.md) | 全部名录、依赖、计费方式和伤害矩阵 |
-| [战场与界潮](superpowers/specs/2026-12-26-maps.md) | 五图地标、20 套布局、潮期、路线与公平性阈值 |
+| [战场与界潮](superpowers/specs/2026-12-26-maps.md) | 白鹭湾地标、4 套布局、潮期、路线与公平性阈值 |
 | [技术架构](superpowers/specs/2026-12-26-technical-architecture.md) | C++ 接口、联机、迷雾、存档、独立实现与参考工程 |
 | [五文明美术设定](superpowers/specs/2026-12-27-faction-art-direction.md) | 五个故乡的建筑、军队、徽记与关键画面，参考作品的用法、能量色、界面主题和 60 座建筑的识别特征 |
-| [美术风格与工具](superpowers/specs/2026-12-26-art-production.md) | 五文明造型与配色、五图光照和环境、镜头、界面、样板与 Blender 工具验证 |
+| [美术风格与工具](superpowers/specs/2026-12-26-art-production.md) | 五文明造型与配色、白鹭湾光照和环境、镜头、界面、样板与 Blender 工具验证 |
 | [动作、特效与战斗声音](superpowers/specs/2026-12-26-animation-vfx.md) | 兵种步态、施工与损毁、技能分镜、音效、镜头反馈及五方混战验收 |
 
 **看设计图**　[五座核心与玩家配色](Art/RealmStyleGuide.svg)　·　[五枚徽记与主战部队](Art/FactionFieldGuide.svg)　·　[25 个剪影对照](Art/SilhouetteStudy.svg)　·　[五种终极能力分镜](Art/UltimateStoryboards.svg)
@@ -57,7 +57,7 @@
 | [Abilities.csv](Data/Abilities.csv) | 86 | [技能效果测试表](Verification/AbilityCoverage.csv)对应 75 条单位能力、5 套文明机制、5 个终极能力与 1 个联邦工厂指令 |
 | [AnimationBriefs.csv](Data/AnimationBriefs.csv) | 135 | 每个单位与建筑的待机、移动或施工、工作、受击和退场、挂点与远景特征 |
 | [EffectBriefs.csv](Data/EffectBriefs.csv) | 86 | 每项能力的预警、启动、生效、收尾、视野限制、低画质提示和音效 |
-| [TestMatrix.csv](Data/TestMatrix.csv) | 1,600 | 五图所有合法席位排列，共 130 组地图与文明组合。其中 375 行安排 1,550 局平衡测试 |
+| [TestMatrix.csv](Data/TestMatrix.csv) | 320 | 白鹭湾所有合法席位排列，共 26 组文明组合。其中 75 行安排 310 局平衡测试 |
 
 **阅读边界**　价格、伤害、时长、研究效果、性能目标和 670–1,220 人日估算都是首轮建议。按实测结果逐步校准。上述 CSV 可用 Excel 以 UTF-8 打开。测试矩阵列出待测组合，实际结果另存于[验收记录](Verification/)。
 

@@ -468,7 +468,6 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 {
 	// Layout starts are keyed by SpawnIndex, independent of the controlling seat.
 	const int32 Count = Config.Seats.Num();
-	const bool bBay = Config.MapId == TEXT("BAY");
 	FRealmLayoutData Sites;
 	ActiveLayout = URealmLayout::LoadForMatch(Config, Sites);
 	if (!ActiveLayout)
@@ -480,17 +479,10 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
 	auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	Nav->Configure(Catalog, false);
-	if (bBay)
+	Nav->ConfigureBay(Count);
+	if (Count == 3)
 	{
-		Nav->ConfigureBay(Count);
-		if (Count == 3)
-		{
-			FRealmBlockout::ShortRing(GetWorld());
-		}
-	}
-	else if (Config.MapId == TEXT("VAL"))
-	{
-		Nav->ConfigureValley();
+		FRealmBlockout::ShortRing(GetWorld());
 	}
 	auto* Local = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
 	for (const FRealmSeat& Seat : Config.Seats)
@@ -515,7 +507,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 		}
 	}
 #if !UE_BUILD_SHIPPING
-	if (bBay && bWorkshopPreview)
+	if (bWorkshopPreview)
 	{
 		const FVector Start = Sites.Starts[0];
 		auto* Site = GetWorld()->SpawnActor<ARealmBuilding>(Start + FVector(1700,1100,0), FRotator::ZeroRotator);

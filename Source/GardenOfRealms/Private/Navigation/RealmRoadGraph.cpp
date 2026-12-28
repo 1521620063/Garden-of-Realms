@@ -7,6 +7,7 @@ namespace
 {
 constexpr double Salt = 12500.;
 constexpr double Hall = -10500.;
+constexpr double Ridge = -19500.;
 
 double OldRoadX(double Y)
 {
@@ -18,6 +19,10 @@ double Crossing(double X, double Ring, bool bHeavy)
 	if (Ring > 0. && FMath::Abs(X) >= Ring - 5000.)
 	{
 		return X > 0. ? Ring : -Ring;
+	}
+	if (FMath::Abs(X - Ridge) < 3200.)
+	{
+		return Ridge;
 	}
 	if (FMath::Abs(X - Salt) < 4300.)
 	{
@@ -84,38 +89,40 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 	{
 		return {true, ERealmBayRoute::Shore, Ground, 0};
 	}
-	const double Height = FMath::IsNearlyZero(Ray.Direction.Y) ? SurfaceZ(Ground.Y) : 800.;
-	const FVector Top = Ground + Ray.Direction * (Height / Ray.Direction.Z);
-	// Bay is viewed along +X. Solve the two ramp planes for oblique click rays as well.
-	FVector Deck = Top;
-	if (!FMath::IsNearlyZero(Ray.Direction.Y))
+	// Intersect a flat crown and its two approach ramps, including oblique camera rays.
+	auto RaisedRoad = [&](double Center, double Width, double Height) -> TOptional<FVector>
 	{
-		for (int32 Sign : {-1, 1})
+		for (int32 Sign : {0, -1, 1})
 		{
-			const double Slope = Sign * 800. / 1400.;
+			const double Slope = Sign * Height / 1400.;
 			const double Denominator = Ray.Direction.Z + Slope * Ray.Direction.Y;
 			if (FMath::IsNearlyZero(Denominator))
 			{
 				continue;
 			}
-			const double T = (1600. - Ray.Origin.Z - Slope * Ray.Origin.Y) / Denominator;
-			const FVector Ramp = Ray.Origin + Ray.Direction * T;
-			if (T >= 0. && Ramp.Y * Sign >= 1400. && Ramp.Y * Sign <= Bank)
+			const double T = ((Sign ? 2. : 1.) * Height - Ray.Origin.Z - Slope * Ray.Origin.Y) / Denominator;
+			const FVector P = Ray.Origin + Ray.Direction * T;
+			const bool bInside = Sign ? P.Y * Sign >= 1400. && P.Y * Sign <= Bank : FMath::Abs(P.Y) <= 1400.;
+			if (T >= 0. && bInside && FMath::Abs(P.X - Center) <= Width)
 			{
-				Deck = Ramp;
+				return P;
 			}
 		}
-	}
-	const bool bDeck = FMath::Abs(Deck.X) <= 480. && Deck.Z <= Ray.Origin.Z
-		&& FMath::IsNearlyEqual(Deck.Z, SurfaceZ(Deck.Y), .01);
+		return {};
+	};
+	const auto Deck = RaisedRoad(0., 480., 800.);
 	const bool bLower = bOldRoad && FMath::Abs(Ground.X - OldRoadX(Ground.Y)) <= 330.;
-	if (bLower && (!bDeck || PreferredLayer == 1))
+	if (bLower && (!Deck || PreferredLayer == 1))
 	{
 		return {true, ERealmBayRoute::OldRoad, Ground, 1};
 	}
-	if (bDeck)
+	if (Deck)
 	{
-		return {true, ERealmBayRoute::Bridge, Deck, 0};
+		return {true, ERealmBayRoute::Bridge, *Deck, 0};
+	}
+	if (const auto Pass = RaisedRoad(Ridge, 700., 400.))
+	{
+		return {true, ERealmBayRoute::Ridge, *Pass, 0};
 	}
 	if (FMath::Abs(Ground.X - Salt) <= 800.)
 	{
@@ -174,7 +181,7 @@ FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint
 	Path.bUsedAlternate = (Preferred == 1 && !bLow) || (bHeavy && FMath::Abs(Goal.X - Hall) < 3600.);
 	auto Point = [&](double Y)
 	{
-		return FVector((bLow ? OldRoadX(Y) : X) + 170. * D, Y, X == 0. && !bLow ? SurfaceZ(Y) : 0.);
+		return FVector((bLow ? OldRoadX(Y) : X) + 170. * D, Y, X == Ridge ? SurfaceZ(Y) * .5 : X == 0. && !bLow ? SurfaceZ(Y) : 0.);
 	};
 	if (bToRoad && (Crossing(Goal.X, Ring, false) != X || (bInside && Preferred != Transit)))
 	{
