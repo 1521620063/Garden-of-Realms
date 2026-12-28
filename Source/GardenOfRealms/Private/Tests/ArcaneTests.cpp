@@ -77,7 +77,8 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		}
 		return nullptr;
 	};
-	const auto* Home = Find(0, TEXT("FED_B01"));
+	const uint8 Federation = FParse::Param(FCommandLine::Get(), TEXT("RealmFiveUltimatesPIE")) ? 1 : 0;
+	const auto* Home = Find(Federation, TEXT("FED_B01"));
 	const auto* Core = Find(Arc, TEXT("ARC_B01"));
 	if (!Home || !Core || !State || !Civ || !Civ->Combat.IsValid())
 	{
@@ -101,6 +102,7 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 			Tower->SetMaxHealth(950);
 			Build->Rules.OnBuilt.Broadcast(Tower);
 		}
+		SurfaceSample.AsVariable()->Set(1, ECVF_SetByCode);
 		UE_LOG(LogTemp, Display, TEXT("GARDEN terrain setup step=%lld core=%u"), State->Step(), Core->GetEntityId());
 	}
 	else if (Action == TEXT("Cast") && Civ->Elements.Energy(Arc) >= 9)
@@ -131,7 +133,7 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 	}
 	else if (Action == TEXT("Reveal"))
 	{
-		Spawn(1, TEXT("EMR_U02"), Point + FVector(0,950,0));
+		Spawn(Federation == 0 ? 1 : 0, TEXT("EMR_U02"), Point + FVector(0,950,0));
 	}
 	else if (Action == TEXT("Eliminate"))
 	{

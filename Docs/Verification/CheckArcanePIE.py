@@ -9,15 +9,74 @@ assert levels.load_level("/Game/Maps/L_Boot")
 
 
 mixed = "-RealmMixedTerrainPIE" in ue.SystemLibrary.get_command_line()
+siege = mixed and "-RealmSiegeInterceptPIE" in ue.SystemLibrary.get_command_line()
 mark = 0.0
+
+
+def probe(player, action):
+    ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestMixedTerrain " + action, player)
+    return ue.SystemLibrary.get_console_variable_int_value("Realm.TestSurfaceSample")
+
+
+def siege_check(host, guest):
+    global phase, mark
+
+    def warnings(action):
+        ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestWarnings " + action, host)
+
+    now = ue.GameplayStatics.get_time_seconds(host.get_world())
+    elapsed = now - mark
+    if phase == 5:
+        assert (probe(host, "Read"), probe(guest, "Read")) == (0, 100)
+        assert probe(host, "Setup") == 1, "Missing terrain setup for EMR host and FED guest"
+        warnings("Setup")
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        mark = now
+    elif phase == 6:
+        if elapsed < 182:
+            return False
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+        assert host.observed_areas() == guest.observed_areas() == 0
+        warnings("Cast")
+        warnings("Observe")
+        mark = now
+    else:
+        # Seconds after launch, host / guest area counts, then local terrain samples.
+        checkpoints = [
+            (1.2, 4, 3, 0, 100),
+            (4.0, 4, 3, 0, 100),
+            (5.0, 4, 3, 0, 123),
+            (6.5, 4, 3, 23, 123),
+            (9.0, 2, 1, 0, 100),
+            (11.5, 1, 0, 0, 100),
+            (12.35, 0, 0, 0, 100),
+            (14.0, 0, 0, 0, 100),
+        ]
+        due, *expected = checkpoints[phase - 7]
+        if elapsed < due:
+            return False
+        actual = [host.observed_areas(), guest.observed_areas(), probe(host, "Read"), probe(guest, "Read")]
+        assert elapsed < due + 0.35 and actual == expected, (phase, elapsed, actual, expected)
+        assert host.observed_elements() == guest.observed_elements() == 0
+        alive = ue.GameplayStatics.get_game_state(host.get_world()).alive_count()
+        assert alive == (5 if phase < 11 else 4), (elapsed, alive)
+        ue.log(f"GARDEN mixed siege phase={phase} elapsed={elapsed:.3f} peers={actual} alive={alive}")
+        warnings("Observe")
+        if phase == 8:
+            paid = probe(host, "Cast")
+            assert paid == 9, paid
+            ue.log(f"GARDEN terrain paid={paid}")
+        elif phase == 9:
+            probe(host, "Reveal")
+        elif phase == 14:
+            ue.log("GARDEN PIE passed, five seats local areas 4/2/1/0, guest 3/1/0, mixed siege")
+            return True
+    phase += 1
+    return False
 
 
 def terrain_check(host, guest):
     global phase, mark
-
-    def probe(player, action):
-        ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestMixedTerrain " + action, player)
-        return ue.SystemLibrary.get_console_variable_int_value("Realm.TestSurfaceSample")
 
     if phase == 5:
         assert (probe(host, "Read"), probe(guest, "Read")) == (0, 100)
@@ -60,7 +119,7 @@ home = original = before = None
 
 def check():
     global phase, last, home, original, before
-    if frames - last < 20:
+    if (not siege or phase < 5) and frames - last < 20:
         return False
     if phase < 5:
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
@@ -69,15 +128,15 @@ def check():
             return False
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
-            host.choose(0, 'FED')
+            host.choose(0, 'EMR' if siege else 'FED')
             for i, civ in enumerate(['ARC' if mixed else 'EMR', 'TAI', 'NGT'], 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
         elif phase == 1:
             assert str(guest.choice(4)) == 'NGT'
-            guest.choose(1, 'EMR' if mixed else 'ARC')
+            guest.choose(1, 'FED' if siege else 'EMR' if mixed else 'ARC')
         elif phase == 2:
-            assert str(host.choice(1)) == ('EMR' if mixed else 'ARC')
+            assert str(host.choice(1)) == ('FED' if siege else 'EMR' if mixed else 'ARC')
             host.launch()
             assert '准备' in host.notice()
             guest.ready(True)
@@ -98,6 +157,8 @@ def check():
     host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
+    if siege:
+        return siege_check(host, guest)
     if mixed:
         last = frames
         return terrain_check(host, guest)

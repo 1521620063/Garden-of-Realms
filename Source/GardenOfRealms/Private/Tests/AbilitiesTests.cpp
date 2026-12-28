@@ -394,7 +394,15 @@ FRealmOrder SiegeOrder(UWorld* World, const URealmOrderRouter& Router, const ARe
 // Orders still require normal vision, charging and server-side validation.
 void WarningFixture(const TArray<FString>& Args, UWorld* World)
 {
-	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_Standalone || Args.Num() != 1)
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	const bool bPeerSiege = World->GetNetMode() == NM_ListenServer
+		&& FParse::Param(FCommandLine::Get(), TEXT("RealmMixedTerrainPIE"))
+		&& FParse::Param(FCommandLine::Get(), TEXT("RealmFiveUltimatesPIE"))
+		&& FParse::Param(FCommandLine::Get(), TEXT("RealmSiegeInterceptPIE"));
+	if (World->GetNetMode() != NM_Standalone && !bPeerSiege)
 	{
 		return;
 	}
@@ -645,7 +653,7 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
-FAutoConsoleCommandWithWorldAndArgs WarningProbe(TEXT("Realm.TestWarnings"), TEXT("Set up or launch overlapping ultimate warnings in standalone PIE"),
+FAutoConsoleCommandWithWorldAndArgs WarningProbe(TEXT("Realm.TestWarnings"), TEXT("Set up or launch overlapping ultimate warnings in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WarningFixture));
 
 FAutoConsoleCommandWithWorldAndArgs AirControlProbe(TEXT("Realm.TestAirControl"), TEXT("Spawn, move or inspect the interceptor in PIE"),
