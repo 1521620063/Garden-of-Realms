@@ -495,4 +495,318 @@ bool FRealmFederationNightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcaneTaixuTest, "GardenOfRealms.Matchups.ArcaneTaixu",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmArcaneTaixuTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto Run = [&](uint8 Arc, bool bDefense, bool bSpread)
+	{
+		const uint8 Tai = 1 - Arc;
+		FMatchup M(Data, Arc ? TEXT("TAI") : TEXT("ARC"), Arc ? TEXT("ARC") : TEXT("TAI"));
+		const FString Case = FString::Printf(TEXT("ARC%d defense=%d spread=%d"), Arc, bDefense, bSpread);
+		const double D = Arc ? 1. : -1.;
+		const FVector Center(7000,8000,0);
+		const uint32 Anchor = M.Site(Tai, TEXT("TAI_B04"));
+		M.Registry->Find(Anchor)->SetActorLocation(Center - FVector(600 * D,0,0));
+		auto* Mage = M.Spawn(Arc, TEXT("ARC_U08"), Center + FVector(1000 * D,0,0));
+		const uint32 Fire = Mage->GetEntityId();
+		const FVector Hold = Center + FVector(0,3000,0);
+		TestTrue(Case + TEXT(" hold mage"), M.Issue(Arc, Fire, NAME_None, 0, Hold));
+		TArray<ARealmUnit*> Students;
+		for (int32 I : {0, -1, 1})
+		{
+			auto* Student = M.Spawn(Tai, TEXT("TAI_U03"), Center + FVector(0,I * (bSpread ? 750. : 300.),0));
+			Students.Add(Student);
+			TestTrue(Case + TEXT(" hold student"), M.Issue(Tai, Student->GetEntityId(), NAME_None, 0, Hold));
+		}
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(0, M.Nav->RoadLayers());
+		const int32 Balance = M.Harvest->GetEconomy(Tai)->GetBalance();
+		TestTrue(Case + TEXT(" sword"), M.Issue(Tai, Anchor, TEXT("TAI_A16")));
+		if (bDefense)
+		{
+			TestTrue(Case + TEXT(" defense"), M.Issue(Tai, Anchor, TEXT("TAI_A16")));
+		}
+		for (auto* Student : Students)
+		{
+			const uint32 Id = Student->GetEntityId();
+			TestTrue(Case + TEXT(" all three in formation"), bDefense ? M.Civ->Cultivation.Reduction(Id) > 0.
+				: M.Civ->Cultivation.InSwordFormation(Id));
+		}
+		TestEqual(Case + TEXT(" free formation"), M.Harvest->GetEconomy(Tai)->GetBalance(), Balance);
+		const int32 Energy = M.Civ->Elements.Energy(Arc);
+		TestTrue(Case + TEXT(" fire"), M.Issue(Arc, Fire, TEXT("ARC_A08"), 0, Center));
+		const int32 Paid = Energy - M.Civ->Elements.Energy(Arc);
+		TestEqual(Case + TEXT(" fire cost"), Paid, 0);
+		// Allow one countershot, then hold movement pending to isolate the six burns.
+		const uint32 First = Students[0]->GetEntityId();
+		FRealmOrder Attack;
+		Attack.Sequence = ++M.Sequence[Tai];
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.UnitIds = {First};
+		Attack.TargetEntityId = Fire;
+		TestTrue(Case + TEXT(" counter"), M.Router->Submit(Tai, Attack) == ERealmOrderResult::Accepted);
+		M.Advance(1);
+		const int32 Counter = Mage->GetMaxHealth() - Mage->GetHealth();
+		TestEqual(Case + TEXT(" counter damage"), Counter, bDefense ? 16 : 18);
+		TestTrue(Case + TEXT(" hold again"), M.Issue(Tai, First, NAME_None, 0, Hold));
+		M.Advance(18);
+		TestEqual(Case + TEXT(" no early damage"), Students[0]->GetHealth(), 155);
+		for (int32 Pulse = 1; Pulse <= 6; ++Pulse)
+		{
+			M.Advance(Pulse == 1 ? 1 : 20);
+			for (int32 I = 0; I < Students.Num(); ++I)
+			{
+				const int32 Damage = (bSpread && I > 0) ? 0 : Pulse * (bDefense ? 21 : 25);
+				TestEqual(Case + FString::Printf(TEXT(" pulse %d student %d"), Pulse, I), Students[I]->GetHealth(), 155 - Damage);
+			}
+		}
+		TestTrue(Case + TEXT(" fire expired"), M.Civ->Elements.Zones().IsEmpty());
+		TestEqual(Case + TEXT(" ARC core"), M.CoreLoss(Arc), 0);
+		TestEqual(Case + TEXT(" TAI core"), M.CoreLoss(Tai), 0);
+		AddInfo(FString::Printf(TEXT("%s TAI_A16@0 anchor=%u cost=0/0 counter=%d ARC_A08@0 caster=%u cost=0/%d ")
+			TEXT("hp@120 %u=%d %u=%d %u=%d cores=%d,%d"), *Case, Anchor, Counter, Fire, Paid,
+			First, Students[0]->GetHealth(), Students[1]->GetEntityId(), Students[1]->GetHealth(),
+			Students[2]->GetEntityId(), Students[2]->GetHealth(), M.CoreLoss(Arc), M.CoreLoss(Tai)));
+	};
+	for (uint8 Arc = 0; Arc < 2; ++Arc)
+	{
+		for (bool bDefense : {false, true})
+		{
+			Run(Arc, bDefense, false);
+			Run(Arc, bDefense, true);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcaneEmeraldTest, "GardenOfRealms.Matchups.ArcaneEmerald",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmArcaneEmeraldTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto Run = [&](uint8 Arc, bool bFreeze, bool bBypass)
+	{
+		const uint8 Emr = 1 - Arc;
+		FMatchup M(Data, Arc ? TEXT("EMR") : TEXT("ARC"), Arc ? TEXT("ARC") : TEXT("EMR"));
+		M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+		const FString Case = FString::Printf(TEXT("ARC%d frozen=%d bypass=%d"), Arc, bFreeze, bBypass);
+		const double D = Arc ? 1. : -1.;
+		auto Point = [D](double X, double Y = 0.) { return FVector(7000 + D * X, 8000 + Y, 0); };
+		auto Tick = [&](int32 Count)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Nav->Step();
+			}
+		};
+		Tick(360);
+		auto* Shop = M.World->SpawnActor<ARealmBuilding>(Point(-3700), FRotator::ZeroRotator);
+		const uint32 Id = Shop->Initialize(Emr, TEXT("EMR_B03"));
+		Shop->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("EMR_B03")).Health);
+		auto* Carrier = M.Spawn(Emr, TEXT("EMR_U09"), Point(-3000));
+		const uint32 Beast = Carrier->GetEntityId();
+		const int32 Balance = M.Harvest->GetEconomy(Emr)->GetBalance();
+		TestTrue(Case + TEXT(" train"), M.Lines->Queue(Emr, Id, TEXT("EMR_U03")) != 0);
+		Tick(60);
+		TestTrue(Case + TEXT(" pack"), M.Issue(Emr, Beast, TEXT("EMR_A09"), Id));
+		Tick(120);
+		TestNull(Case + TEXT(" workshop in transit"), M.Registry->Find(Id));
+		TestTrue(Case + TEXT(" move"), M.Issue(Emr, Beast, NAME_None, 0, bBypass ? Point(0,-1100) : Point(3000)));
+		Tick(120);
+		const uint32 Rain = M.Spawn(Arc, TEXT("ARC_U03"), Point(-200,1000))->GetEntityId();
+		const uint32 Frost = M.Spawn(Arc, TEXT("ARC_U04"), Point(200,1000))->GetEntityId();
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(M.State->Step(), M.Nav->RoadLayers());
+		auto& Field = M.Civ->Elements;
+		const int32 Start = Field.Energy(Arc);
+		if (bFreeze)
+		{
+			TestTrue(Case + TEXT(" rain"), M.Issue(Arc, Rain, TEXT("ARC_A03"), 0, Point(0)));
+		}
+		const int32 RainPaid = Start - Field.Energy(Arc);
+		TestEqual(Case + TEXT(" rain cost"), RainPaid, bFreeze ? 4 : 0);
+		TestTrue(Case + TEXT(" frost"), M.Issue(Arc, Frost, TEXT("ARC_A04"), 0, Point(0)));
+		const int32 FrostPaid = Start - RainPaid - Field.Energy(Arc);
+		TestEqual(Case + TEXT(" frost cost"), FrostPaid, 5);
+		// Withdraw both casters so the carrier crosses only the ground effect.
+		TestTrue(Case + TEXT(" withdraw rain"), M.Issue(Arc, Rain, NAME_None, 0, Point(-200,5000)));
+		TestTrue(Case + TEXT(" withdraw frost"), M.Issue(Arc, Frost, NAME_None, 0, Point(200,5000)));
+		int32 Slowed = 0;
+		bool bTurn = bBypass;
+		while (M.State->Step() < 1000)
+		{
+			if (M.Router->GetQueue(Beast).IsEmpty())
+			{
+				if (!bTurn)
+				{
+					break;
+				}
+				bTurn = false;
+				TestTrue(Case + TEXT(" turn"), M.Issue(Emr, Beast, NAME_None, 0, Point(3000)));
+			}
+			const double Rate = Field.MovementRate(*Carrier);
+			if (Rate < 1.)
+			{
+				++Slowed;
+				TestTrue(Case + TEXT(" slow strength"), FMath::IsNearlyEqual(Rate, bFreeze ? .65 : .85));
+			}
+			M.Nav->Step();
+		}
+		const int32 Arrival = int32(M.State->Step());
+		TestTrue(Case + TEXT(" arrive"), Carrier->GetActorLocation().Equals(Point(3000), 1.));
+		TestTrue(Case + TEXT(" exposure"), bBypass ? Slowed == 0 : Slowed > 0);
+		TestEqual(Case + TEXT(" no direct hits"), Carrier->GetHealth(), 893);
+		TestEqual(Case + TEXT(" paused"), Balance - M.Harvest->GetEconomy(Emr)->GetBalance(), 50);
+		const FIntPoint Cell = FRealmPlacement::Snap(Point(3700) + FVector(100,0,0));
+		TestTrue(Case + TEXT(" deploy"), M.Issue(Emr, Beast, TEXT("EMR_A09"), 0, FRealmPlacement::Center(Cell)));
+		Tick(120);
+		TestTrue(Case + TEXT(" same workshop"), M.Registry->Find(Id) == Shop
+			&& Shop->GetActorLocation().Equals(FRealmPlacement::FootprintCenter(Cell, {4,3})));
+		Tick(59);
+		TestEqual(Case + TEXT(" no early archer"), M.Site(Emr, TEXT("EMR_U03")), 0u);
+		Tick(1);
+		TestTrue(Case + TEXT(" delivered archer"), M.Site(Emr, TEXT("EMR_U03")) != 0);
+		const int32 Paid = Balance - M.Harvest->GetEconomy(Emr)->GetBalance();
+		TestEqual(Case + TEXT(" recruitment cost"), Paid, 100);
+		TestEqual(Case + TEXT(" ARC core"), M.CoreLoss(Arc), 0);
+		TestEqual(Case + TEXT(" EMR core"), M.CoreLoss(Emr), 0);
+		AddInfo(FString::Printf(TEXT("%s EMR_A09@420 %u->%u deploy@%d cell=%d,%d ARC_A03@660 %u cost=%d/%d ")
+			TEXT("ARC_A04@660 %u cost=5/%d exposure=%d archer@%lld cost=100/%d cores=%d,%d"), *Case, Beast, Id,
+			Arrival, Cell.X, Cell.Y, bFreeze ? Rain : 0u, bFreeze ? 4 : 0, RainPaid, Frost, FrostPaid, Slowed,
+			M.State->Step(), Paid, M.CoreLoss(Arc), M.CoreLoss(Emr)));
+		return Arrival;
+	};
+	for (uint8 Arc = 0; Arc < 2; ++Arc)
+	{
+		const int32 Dry = Run(Arc, false, false);
+		const int32 Frozen = Run(Arc, true, false);
+		const int32 Bypass = Run(Arc, true, true);
+		TestTrue(TEXT("Ice delays deployment more than dry frost or detouring"), Frozen > Dry && Frozen > Bypass);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcaneNightTest, "GardenOfRealms.Matchups.ArcaneNight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmArcaneNightTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto Run = [&](uint8 Arc, bool bFull, bool bSecondCaster)
+	{
+		const uint8 Night = 1 - Arc;
+		FMatchup M(Data, Arc ? TEXT("NGT") : TEXT("ARC"), Arc ? TEXT("ARC") : TEXT("NGT"));
+		const FString Case = FString::Printf(TEXT("ARC%d full=%d second=%d"), Arc, bFull, bSecondCaster);
+		const double D = Arc ? 1. : -1.;
+		const FVector Center(7000,8000,0);
+		const FVector A = Center + FVector(0,-600,0);
+		const FVector B = Center + FVector(0,600,0);
+		const uint32 Tower = M.Site(Night, TEXT("NGT_B04"));
+		M.Registry->Find(Tower)->SetActorLocation(Center - FVector(900 * D,0,0));
+		const int32 Base = bFull ? 1800 : 0;
+		M.Advance(Base);
+		auto Hold = [&](uint8 Seat, FName Kind, FVector At)
+		{
+			const uint32 Id = M.Spawn(Seat, Kind, At)->GetEntityId();
+			TestTrue(Case + TEXT(" hold"), M.Issue(Seat, Id, NAME_None, 0, Center + FVector(0,3000,0)));
+			return Id;
+		};
+		const uint32 Fire = Hold(Arc, TEXT("ARC_U08"), Center + FVector(900 * D,-200,0));
+		const uint32 Reserve = bSecondCaster ? Hold(Arc, TEXT("ARC_U08"), Center + FVector(900 * D,200,0)) : 0u;
+		const uint32 Bolt = Hold(Arc, TEXT("ARC_U05"), Center + FVector(1100 * D,0,0));
+		const uint32 First = Hold(Night, TEXT("NGT_U03"), A);
+		const uint32 Other = Hold(Night, TEXT("NGT_U03"), B);
+		const uint32 Later = Hold(Night, TEXT("NGT_U03"), A + FVector(220 * D,0,0));
+		TestTrue(Case + TEXT(" two deaths then one"), M.Combat->ScheduleImpact(Arc, First, 999, Base + 1)
+			&& M.Combat->ScheduleImpact(Arc, Other, 999, Base + 1) && M.Combat->ScheduleImpact(Arc, Later, 999, Base + 25));
+		M.Advance(1);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Refresh(M.State->Step(), M.Nav->RoadLayers());
+		auto LampOf = [&](uint32 Death)
+		{
+			for (uint32 Id : M.Registry->OwnedIds(Night))
+			{
+				const auto* Lamp = Cast<ARealmSoulLamp>(M.Registry->Find(Id));
+				if (Lamp && Lamp->DeathId == Death)
+				{
+					return Id;
+				}
+			}
+			return 0u;
+		};
+		const uint32 Left = LampOf(First);
+		const uint32 Right = LampOf(Other);
+		if (!TestTrue(Case + TEXT(" visible lamps"), Left && Right && Fog->CanObserve(Arc, Left) && Fog->CanObserve(Arc, Right)))
+		{
+			return;
+		}
+		const auto& Field = M.Civ->Elements;
+		const int32 Energy = Field.Energy(Arc);
+		TestEqual(Case + TEXT(" starting elements"), Energy, bFull ? 30 : 0);
+		if (bFull)
+		{
+			TestFalse(Case + TEXT(" lamp is not a unit"), M.Issue(Arc, Bolt, TEXT("ARC_A05"), Left));
+			TestEqual(Case + TEXT(" rejection preserves cooldown"), Field.Cooldown(Bolt), 0);
+		}
+		TestTrue(Case + TEXT(" cover first lamp"), M.Issue(Arc, Fire, TEXT("ARC_A08"), 0, A));
+		TestFalse(Case + TEXT(" same mage cannot cover both"), M.Issue(Arc, Fire, TEXT("ARC_A08"), 0, B));
+		if (bSecondCaster)
+		{
+			TestTrue(Case + TEXT(" another mage can"), M.Issue(Arc, Reserve, TEXT("ARC_A08"), 0, B));
+		}
+		const int32 Paid = Energy - Field.Energy(Arc);
+		TestEqual(Case + TEXT(" no element cost"), Paid, 0);
+		TestEqual(Case + TEXT(" fire cooldown"), Field.Cooldown(Fire), 520);
+		M.Advance(19);
+		TestTrue(Case + TEXT(" before burn"), LampOf(First) == Left && LampOf(Other) == Right);
+		M.Advance(1);
+		TestEqual(Case + TEXT(" first burned"), LampOf(First), 0u);
+		TestEqual(Case + TEXT(" second area"), LampOf(Other), bSecondCaster ? 0u : Right);
+		M.Advance(4);
+		const uint32 Third = LampOf(Later);
+		TestTrue(Case + TEXT(" second wave lamp"), Third != 0);
+		M.Advance(15);
+		const auto Stored = M.Civ->Souls.Stored(Night);
+		const uint32 Recovered = bSecondCaster ? Later : Other;
+		TestTrue(Case + TEXT(" recovery beats next pulse"), Stored.Num() == 1 && Stored[0].DeathId == Recovered);
+		TestEqual(Case + TEXT(" later lamp at recovery"), LampOf(Later), bSecondCaster ? 0u : Third);
+		M.Advance(1);
+		TestEqual(Case + TEXT(" no later lamp after second pulse"), LampOf(Later), 0u);
+		M.Advance(39);
+		TestEqual(Case + TEXT(" no double recovery"), M.Civ->Souls.Stored(Night).Num(), 1);
+		TestEqual(Case + TEXT(" ARC core"), M.CoreLoss(Arc), 0);
+		TestEqual(Case + TEXT(" NGT core"), M.CoreLoss(Night), 0);
+		AddInfo(FString::Printf(TEXT("%s ARC_A08@%d sources=%u,%u energy=%d cost=0/%d ARC_A05=%u lamps=%u,%u,%u ")
+			TEXT("deaths=%u,%u,%u tower=%u recovered@%d=%u cores=%d,%d"), *Case, Base + 1, Fire, Reserve, Energy,
+			Paid, bFull ? Bolt : 0u, Left, Right, Third, First, Other, Later, Tower, Base + 40,
+			Stored.IsEmpty() ? 0u : Stored[0].DeathId, M.CoreLoss(Arc), M.CoreLoss(Night)));
+	};
+	for (uint8 Arc = 0; Arc < 2; ++Arc)
+	{
+		for (bool bFull : {false, true})
+		{
+			Run(Arc, bFull, false);
+			Run(Arc, bFull, true);
+		}
+	}
+	return true;
+}
+
 #endif
