@@ -809,4 +809,274 @@ bool FRealmArcaneNightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTaixuEmeraldTest, "GardenOfRealms.Matchups.TaixuEmerald",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTaixuEmeraldTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto Run = [&](uint8 Tai, bool bPrepared)
+	{
+		const uint8 Emr = 1 - Tai;
+		FMatchup M(Data, Tai ? TEXT("EMR") : TEXT("TAI"), Tai ? TEXT("TAI") : TEXT("EMR"));
+		const FString Case = FString::Printf(TEXT("TAI%d prepared=%d"), Tai, bPrepared);
+		M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+		auto Until = [&](int64 Step)
+		{
+			while (M.State->Step() < Step && !M.State->IsFinished())
+			{
+				M.Nav->Step();
+			}
+		};
+		const double D = Tai ? 1. : -1.;
+		auto Point = [D](double X, double Y = 0.) { return FVector(7000 + D * X, 8000 + Y, 0); };
+		const uint32 Anchor = M.Site(Tai, TEXT("TAI_B04"));
+		M.Registry->Find(Anchor)->SetActorLocation(Point(4000));
+		const uint32 Student = M.Spawn(Tai, TEXT("TAI_U03"), Point(3400))->GetEntityId();
+		auto* Worker = CastChecked<ARealmUnit>(M.Registry->Find(M.Harvest->GetWorkers(Tai)[0]));
+		Worker->SetActorLocation(Point(3000,550));
+		const int32 Pack = bPrepared ? 9880 : 10000;
+		Until(Pack - 60);
+		auto* Shop = M.World->SpawnActor<ARealmBuilding>(Point(-2200), FRotator::ZeroRotator);
+		const uint32 Id = Shop->Initialize(Emr, TEXT("EMR_B03"));
+		Shop->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("EMR_B03")).Health);
+		auto* Carrier = M.Spawn(Emr, TEXT("EMR_U09"), Point(-1500));
+		const uint32 Beast = Carrier->GetEntityId();
+		auto* Wallet = M.Harvest->GetEconomy(Emr);
+		const int32 Balance = Wallet->GetBalance();
+		TestTrue(Case + TEXT(" archer"), M.Lines->Queue(Emr, Id, TEXT("EMR_U03")) != 0);
+		Until(Pack);
+		TestTrue(Case + TEXT(" pack"), M.Issue(Emr, Beast, TEXT("EMR_A09"), Id));
+		Until(10000);
+		auto& Training = M.Civ->Cultivation;
+		const int32 Points = Training.Points(Student);
+		TestEqual(Case + TEXT(" ready"), Points, 100);
+		TestTrue(Case + TEXT(" retreat"), M.Issue(Tai, Student, TEXT("TAI_A16"), Anchor));
+		Until(Pack + 120);
+		TestTrue(Case + TEXT(" transfer"), M.Issue(Emr, Beast, NAME_None, 0, Point(1500)));
+		Until(Pack + 290);
+		TestTrue(Case + TEXT(" arrived"), Carrier->GetActorLocation().Equals(Point(1500), 1.));
+		TestEqual(Case + TEXT(" paused payment"), Balance - Wallet->GetBalance(), 50);
+		const FIntPoint Cell = FRealmPlacement::Snap(Point(2100) + FVector(100,0,0));
+		TestTrue(Case + TEXT(" deploy"), M.Issue(Emr, Beast, TEXT("EMR_A09"), 0, FRealmPlacement::Center(Cell)));
+		if (bPrepared)
+		{
+			Until(10349);
+			TestEqual(Case + TEXT(" no early recruit"), M.Site(Emr, TEXT("EMR_U03")), 0u);
+			// Production precedes combat, so the archer can fire on its deployment step.
+			for (int32 Shot = 0; Shot < 3; ++Shot)
+			{
+				Until(10349 + Shot * 20);
+				TestEqual(Case + TEXT(" before shot"), Worker->GetHealth(), 340 - 13 * Shot);
+				M.Nav->Step();
+				TestTrue(Case + TEXT(" archer present"), M.Site(Emr, TEXT("EMR_U03")) != 0);
+				TestEqual(Case + TEXT(" after shot"), Worker->GetHealth(), 340 - 13 * (Shot + 1));
+			}
+		}
+		Until(10399);
+		const uint32 Archer = M.Site(Emr, TEXT("EMR_U03"));
+		const int32 Loss = Worker->GetMaxHealth() - Worker->GetHealth();
+		TestTrue(Case + TEXT(" still training"), Training.Retreating(Student));
+		TestEqual(Case + TEXT(" front established"), Archer != 0, bPrepared);
+		TestEqual(Case + TEXT(" worker hit before breakthrough"), Loss, bPrepared ? 39 : 0);
+		Until(10400);
+		const int32 Spent = Points - Training.Points(Student);
+		TestEqual(Case + TEXT(" cultivation paid"), Spent, 100);
+		TestEqual(Case + TEXT(" breakthrough"), int32(Training.Rank(Student)), 1);
+		if (!bPrepared)
+		{
+			Until(10469);
+			TestEqual(Case + TEXT(" late order still training"), M.Site(Emr, TEXT("EMR_U03")), 0u);
+			Until(10470);
+		}
+		const int32 Paid = Balance - Wallet->GetBalance();
+		TestEqual(Case + TEXT(" one payment"), Paid, 100);
+		TestTrue(Case + TEXT(" original workshop and archer"), M.Registry->Find(Id) == Shop && M.Site(Emr, TEXT("EMR_U03")) != 0);
+		TestEqual(Case + TEXT(" TAI core"), M.CoreLoss(Tai), 0);
+		TestEqual(Case + TEXT(" EMR core"), M.CoreLoss(Emr), 0);
+		AddInfo(FString::Printf(TEXT("%s TAI_A16@10000 %u->%u cost=100/%d EMR_A09@%d %u->%u deploy@%d cell=%d,%d ")
+			TEXT("archer=%u cost=100/%d worker=%u loss@10399=%d cores=%d,%d"), *Case, Student, Anchor, Spent,
+			Pack, Beast, Id, Pack + 290, Cell.X, Cell.Y, M.Site(Emr, TEXT("EMR_U03")), Paid, Worker->GetEntityId(),
+			Loss, M.CoreLoss(Tai), M.CoreLoss(Emr)));
+	};
+	for (uint8 Tai = 0; Tai < 2; ++Tai)
+	{
+		Run(Tai, true);
+		Run(Tai, false);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTaixuNightTest, "GardenOfRealms.Matchups.TaixuNight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTaixuNightTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto Run = [&](uint8 Tai, bool bRecover)
+	{
+		const uint8 Night = 1 - Tai;
+		FMatchup M(Data, Tai ? TEXT("NGT") : TEXT("TAI"), Tai ? TEXT("TAI") : TEXT("NGT"));
+		const FString Case = FString::Printf(TEXT("TAI%d recover=%d"), Tai, bRecover);
+		const uint32 Anchor = M.Site(Tai, TEXT("TAI_B04"));
+		const uint32 Tower = M.Site(Night, TEXT("NGT_B04"));
+		const uint32 Hall = M.Site(Tai, TEXT("TAI_B07"));
+		const uint32 Stable = M.Site(Night, TEXT("NGT_B07"));
+		const uint32 Elite = M.Spawn(Tai, TEXT("TAI_U06"), M.Registry->Find(Anchor)->GetActorLocation() + FVector(0,800,0))->GetEntityId();
+		const FVector Grave = M.Registry->Find(Tower)->GetActorLocation() + FVector(0,bRecover ? 900 : 1900,0);
+		const uint32 Knight = M.Spawn(Night, TEXT("NGT_U06"), Grave)->GetEntityId();
+		TestTrue(Case + TEXT(" second age"), M.Lines->Queue(Tai, M.Site(Tai, TEXT("TAI_B06")), TEXT("Age2"))
+			&& M.Lines->Queue(Night, M.Site(Night, TEXT("NGT_B06")), TEXT("Age2")));
+		M.Advance(10000);
+		auto& Training = M.Civ->Cultivation;
+		const int32 Points = Training.Points(Elite);
+		TestTrue(Case + TEXT(" retreat"), M.Issue(Tai, Elite, TEXT("TAI_A16"), Anchor));
+		M.Advance(400);
+		const int32 Spent = Points - Training.Points(Elite);
+		TestEqual(Case + TEXT(" rank cost"), Spent, 100);
+		const int32 EliteHP = CastChecked<ARealmUnit>(M.Registry->Find(Elite))->GetMaxHealth();
+		TestEqual(Case + TEXT(" veteran"), EliteHP, 784);
+		TestTrue(Case + TEXT(" simultaneous losses"), M.Combat->ScheduleImpact(Night, Elite, 999, 10401)
+			&& M.Combat->ScheduleImpact(Tai, Knight, 999, 10401));
+		M.Advance(1);
+		const uint32 Lamp = M.Site(Night, TEXT("SoulLamp"));
+		TestTrue(Case + TEXT(" one lamp"), Lamp && !M.Site(Tai, TEXT("SoulLamp")) && !M.Registry->Find(Elite) && !M.Registry->Find(Knight));
+		auto* TaiWallet = M.Harvest->GetEconomy(Tai);
+		auto* NightWallet = M.Harvest->GetEconomy(Night);
+		const int32 TaiStart = TaiWallet->GetBalance();
+		const int32 NightStart = NightWallet->GetBalance();
+		TestTrue(Case + TEXT(" replace disciple"), M.Lines->Queue(Tai, Hall, TEXT("TAI_U06")) != 0);
+		if (!bRecover)
+		{
+			TestTrue(Case + TEXT(" replace knight"), M.Lines->Queue(Night, Stable, TEXT("NGT_U06")) != 0);
+		}
+		M.Advance(39);
+		TestEqual(Case + TEXT(" tower collection"), M.Issue(Night, Tower, TEXT("NGT_A16"), Knight), bRecover);
+		M.Advance(299);
+		TestEqual(Case + TEXT(" no early knight"), M.Site(Night, TEXT("NGT_U06")), 0u);
+		M.Advance(1);
+		TestEqual(Case + TEXT(" reformed at 10740"), M.Site(Night, TEXT("NGT_U06")) != 0, bRecover);
+		M.Advance(60);
+		TestEqual(Case + TEXT(" no early disciple"), M.Site(Tai, TEXT("TAI_U06")), 0u);
+		TestEqual(Case + TEXT(" before normal recruitment"), M.Site(Night, TEXT("NGT_U06")) != 0, bRecover);
+		M.Advance(1);
+		const uint32 NewElite = M.Site(Tai, TEXT("TAI_U06"));
+		const uint32 NewKnight = M.Site(Night, TEXT("NGT_U06"));
+		if (!TestTrue(Case + TEXT(" both replaced"), NewElite && NewKnight))
+		{
+			return;
+		}
+		TestEqual(Case + TEXT(" new disciple base health"), CastChecked<ARealmUnit>(M.Registry->Find(NewElite))->GetMaxHealth(), 713);
+		TestEqual(Case + TEXT(" rank not inherited"), int32(Training.Rank(NewElite)), 0);
+		const int32 TaiPaid = TaiStart - TaiWallet->GetBalance();
+		const int32 NightPaid = NightStart - NightWallet->GetBalance();
+		TestEqual(Case + TEXT(" disciple price"), TaiPaid, 515);
+		TestEqual(Case + TEXT(" knight price"), NightPaid, bRecover ? 255 : 425);
+		TestEqual(Case + TEXT(" TAI core"), M.CoreLoss(Tai), 0);
+		TestEqual(Case + TEXT(" NGT core"), M.CoreLoss(Night), 0);
+		AddInfo(FString::Printf(TEXT("%s TAI_A16@10000 %u->%u cost=100/%d veteranHP=%d lamp=%u NGT_A16@10440 %u->%u ")
+			TEXT("TAI_U06=%u cost=515/%d NGT_U06=%u cost=%d/%d cores=%d,%d"), *Case, Elite, Anchor, Spent, EliteHP,
+			Lamp, Tower, Knight, NewElite, TaiPaid, NewKnight, bRecover ? 255 : 425, NightPaid, M.CoreLoss(Tai), M.CoreLoss(Night)));
+	};
+	for (uint8 Tai = 0; Tai < 2; ++Tai)
+	{
+		Run(Tai, true);
+		Run(Tai, false);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldNightTest, "GardenOfRealms.Matchups.EmeraldNight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmEmeraldNightTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto Run = [&](uint8 Emr, bool bBypass, bool bRush)
+	{
+		const uint8 Night = 1 - Emr;
+		FMatchup M(Data, Emr ? TEXT("NGT") : TEXT("EMR"), Emr ? TEXT("EMR") : TEXT("NGT"));
+		M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+		const FString Case = FString::Printf(TEXT("EMR%d flank=%d rush=%d"), Emr, bBypass, bRush);
+		const double D = Emr ? -1. : 1.;
+		auto Point = [D](double X, double Y = 0.) { return FVector(7000 + D * X, 8000 + Y, 0); };
+		const uint32 Tower = M.Site(Night, TEXT("NGT_B04"));
+		M.Registry->Find(Tower)->SetActorLocation(Point(0,2000));
+		auto* Guard = M.World->SpawnActor<ARealmBuilding>(Point(0,800), FRotator::ZeroRotator);
+		Guard->Initialize(Night, TEXT("NGT_B05"));
+		Guard->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B05")).Health);
+		auto* Miner = CastChecked<ARealmUnit>(M.Registry->Find(M.Harvest->GetWorkers(Night)[0]));
+		Miner->SetActorLocation(Point(3200));
+		auto* Rider = M.Spawn(Emr, TEXT("EMR_U07"), Point(-2400));
+		const uint32 Id = Rider->GetEntityId();
+		const uint32 Death = M.Spawn(Night, TEXT("NGT_U03"), Point(600,1000))->GetEntityId();
+		TestTrue(Case + TEXT(" casualty"), M.Combat->ScheduleImpact(Emr, Death, 999, 1));
+		M.Nav->Step();
+		const uint32 Lamp = M.Site(Night, TEXT("SoulLamp"));
+		TestTrue(Case + TEXT(" contested ground"), Lamp != 0);
+		auto* Wallet = M.Harvest->GetEconomy(Emr);
+		const int32 Start = Wallet->GetBalance();
+		if (bRush)
+		{
+			TestTrue(Case + TEXT(" rush"), M.Issue(Emr, Id, TEXT("EMR_A07")));
+		}
+		const int32 Paid = Start - Wallet->GetBalance();
+		TestEqual(Case + TEXT(" rush free"), Paid, 0);
+		auto Move = [&](FVector To)
+		{
+			TestTrue(Case + TEXT(" move"), M.Issue(Emr, Id, NAME_None, 0, To));
+			for (int32 I = 0; I < 200 && !M.Router->GetQueue(Id).IsEmpty(); ++I)
+			{
+				M.Nav->Step();
+			}
+			TestTrue(Case + TEXT(" arrived"), Rider->GetActorLocation().Equals(To, 1.));
+		};
+		if (bBypass)
+		{
+			Move(Point(0,-1800));
+		}
+		Move(Point(2400));
+		const int32 Loss = Rider->GetMaxHealth() - Rider->GetHealth();
+		TestEqual(Case + TEXT(" tower exposure"), Loss, bBypass ? 0 : 70);
+		const auto Stored = M.Civ->Souls.Stored(Night);
+		TestTrue(Case + TEXT(" tower keeps lamp"), !M.Registry->Find(Lamp) && Stored.Num() == 1 && Stored[0].DeathId == Death);
+		const int64 Arrival = M.State->Step();
+		for (int32 I = 0; I < 2 && Miner->GetHealth() == Miner->GetMaxHealth(); ++I)
+		{
+			M.Nav->Step();
+		}
+		const int32 Hit = Miner->GetMaxHealth() - Miner->GetHealth();
+		TestEqual(Case + TEXT(" raid reaches miner"), Hit, bRush ? 59 : 24);
+		TestEqual(Case + TEXT(" EMR core"), M.CoreLoss(Emr), 0);
+		TestEqual(Case + TEXT(" NGT core"), M.CoreLoss(Night), 0);
+		AddInfo(FString::Printf(TEXT("%s EMR_A07@1 rider=%u cost=0/%d guard=%u loss=%d lamp=%u tower=%u recovered=%u ")
+			TEXT("arrival=%lld miner=%u damage=%d cores=%d,%d"), *Case, Id, Paid, Guard->GetEntityId(), Loss, Lamp, Tower,
+			Stored.IsEmpty() ? 0u : Stored[0].DeathId, Arrival, Miner->GetEntityId(), Hit, M.CoreLoss(Emr), M.CoreLoss(Night)));
+		return Arrival;
+	};
+	for (uint8 Emr = 0; Emr < 2; ++Emr)
+	{
+		const int64 Direct = Run(Emr, false, true);
+		const int64 Flank = Run(Emr, true, true);
+		const int64 Walk = Run(Emr, true, false);
+		TestTrue(TEXT("Rush recovers some of the detour time"), Direct < Flank && Flank < Walk);
+	}
+	return true;
+}
+
 #endif
