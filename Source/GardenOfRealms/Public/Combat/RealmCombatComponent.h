@@ -75,6 +75,7 @@ private:
 
 	TMap<uint8, FRealmBattleReport> Reports;
 	TMap<uint32, int64> ReadyAt;
+	TMap<uint32, uint32> PulseTargets;
 	TArray<FRealmImpact> Impacts;
 	TArray<FRealmShot> Shots;
 	TSet<uint8> Surrenders;

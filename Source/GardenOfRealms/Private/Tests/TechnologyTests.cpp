@@ -439,4 +439,127 @@ bool FRealmResearchHealth::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchFire, "GardenOfRealms.Technology.FederationWeapons",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmResearchFire::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("FED"));
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+		TestTrue(TEXT("Completed"), M.Lines->GetJobs(M.Lab).IsEmpty());
+	};
+	const FVector Origin(0,-8500,0);
+	auto Unit = [&](uint8 Seat, FName Definition, double X)
+	{
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Origin + FVector(X,0,0), FRotator::ZeroRotator);
+		Actor->Initialize(Seat, Definition);
+		Actor->SetMaxHealth(10000);
+		return Actor;
+	};
+	auto Advance = [&](int32 Steps)
+	{
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+	};
+	auto Expect = [&](ARealmUnit* Target, int32 Steps, int32 Expected, const TCHAR* Label)
+	{
+		const int32 Before = Target->GetHealth();
+		Advance(Steps);
+		TestEqual(Label, Before - Target->GetHealth(), Expected);
+	};
+	auto* Gunner = Unit(0, TEXT("FED_U03"), 0.);
+	auto* Light = Unit(1, TEXT("ARC_U01"), 800.);
+	auto* Other = Unit(1, TEXT("ARC_U01"), 1000.);
+	Expect(Light, 21, 28, TEXT("Baseline two shots"));
+	Study(TEXT("FED_T04"), 400);
+	Expect(Light, 20, 14, TEXT("First shot after study"));
+	Expect(Light, 19, 0, TEXT("No faster reload"));
+	Expect(Light, 1, 16, TEXT("Pulse applies on second shot"));
+	Expect(Light, 20, 16, TEXT("Pulse does not stack"));
+	FRealmOrder Attack;
+	Attack.Kind = ERealmOrderKind::Attack;
+	Attack.UnitIds = {Gunner->GetEntityId()};
+	auto Focus = [&](ARealmUnit* Enemy)
+	{
+		++Attack.Sequence;
+		Attack.TargetEntityId = Enemy->GetEntityId();
+		TestTrue(TEXT("Manual focus fire"), M.Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+	};
+	Focus(Other);
+	Advance(1);
+	Focus(Light);
+	Expect(Light, 19, 14, TEXT("Switching away and back during reload breaks the sequence"));
+	M.Router->Complete(Gunner->GetEntityId());
+	Expect(Light, 20, 16, TEXT("Continued fire on same target"));
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->SetConcealed(Light->GetEntityId(), true);
+	Fog->SetConcealed(Other->GetEntityId(), true);
+	Advance(1);
+	Fog->SetConcealed(Light->GetEntityId(), false);
+	Fog->SetConcealed(Other->GetEntityId(), false);
+	Expect(Light, 19, 14, TEXT("Reacquired target starts at base damage"));
+	Other->SetActorLocation(Origin + FVector(600,0,0));
+	Expect(Other, 20, 14, TEXT("Changing target clears pulse"));
+	Expect(Other, 20, 16, TEXT("New target earns pulse"));
+	Other->SetActorLocation(Origin + FVector(1800,0,0));
+	Light->SetActorLocation(Origin + FVector(2000,0,0));
+	Advance(1);
+	Other->SetActorLocation(Origin + FVector(600,0,0));
+	Expect(Other, 19, 14, TEXT("Interrupted fire clears pulse"));
+	Gunner->Destroy();
+	Other->Destroy();
+	Study(TEXT("Age2"), 1200);
+	Study(TEXT("FED_T05"), 700);
+	auto* Tank = Unit(0, TEXT("FED_U06"), 0.);
+	auto* Heavy = Unit(1, TEXT("ARC_U06"), 1200.);
+	Expect(Heavy, 1, 127, TEXT("Railgun against heavy armor"));
+	Heavy->Destroy();
+	Light->SetActorLocation(Origin + FVector(900,0,0));
+	Expect(Light, 40, 82, TEXT("No railgun bonus against light armor"));
+	Tank->Destroy();
+	Light->Destroy();
+	Study(TEXT("FED_T07"), 400);
+	Study(TEXT("FED_T08"), 700);
+	Study(TEXT("Age3"), 1800);
+	auto* Spotter = Unit(0, TEXT("FED_U01"), 2150.);
+	auto* Bomber = Unit(0, TEXT("FED_U11"), 0.);
+	auto* Target = Unit(1, TEXT("ARC_U01"), 1600.);
+	Expect(Target, 1, 0, TEXT("No extended range before T06"));
+	Study(TEXT("FED_T06"), 1100);
+	Expect(Target, 1, 138, TEXT("Bomber at sixteen meters"));
+	Bomber->Destroy();
+	auto* Mech = Unit(0, TEXT("FED_U14"), 0.);
+	Target->SetActorLocation(Origin + FVector(2301,0,0));
+	Expect(Target, 1, 0, TEXT("Mech out of range by one centimeter"));
+	Target->SetActorLocation(Origin + FVector(2300,0,0));
+	Expect(Target, 1, 135, TEXT("Mech at twenty-three meters"));
+	Mech->Destroy();
+	Target->Destroy();
+	const uint32 Tower = M.Building(TEXT("_B09"), Origin);
+	CastChecked<ARealmBuilding>(M.Registry->Find(Tower))->SetMaxHealth(1000);
+	auto* Plane = Unit(1, TEXT("ARC_U10"), 2700.);
+	Expect(Plane, 1, 0, TEXT("Base defense cannot reach plane"));
+	Study(TEXT("FED_T09"), 1100);
+	Plane->SetActorLocation(Origin + FVector(2701,0,0));
+	Expect(Plane, 1, 0, TEXT("Air defense outside upgraded range"));
+	Spotter->SetActorLocation(FVector::ZeroVector);
+	Plane->SetActorLocation(Origin + FVector(2700,0,0));
+	Expect(Plane, 1, 0, TEXT("Extended range does not reveal targets"));
+	Spotter->SetActorLocation(Origin + FVector(2150,0,0));
+	Expect(Plane, 1, 69, TEXT("Spotted plane at twenty-seven meters"));
+	return true;
+}
+
 #endif

@@ -140,7 +140,8 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	using K = ERealmOrderKind;
 	const auto& Data = Catalog->GetCatalog();
 	const uint32 Id = Source->GetEntityId();
-	const auto Weapon = WeaponFor(Data, Source->GetDefinitionId());
+	const FName Definition = Source->GetDefinitionId();
+	const auto Weapon = WeaponFor(Data, Definition);
 	auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
 	const auto& Queue = Router->GetQueue(Id);
 	const K Kind = Queue.IsEmpty() ? K::Guard : Queue[0].Kind;
@@ -154,6 +155,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	}
 	if (Kind == K::Move || Kind == K::Interact)
 	{
+		PulseTargets.Remove(Id);
 		return;
 	}
 	const uint8 Seat = Source->GetOwnerSeat();
@@ -164,7 +166,8 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const uint8 SourceLayer = Origin ? Origin->Layer : Nav->GetLayer(Id);
 	const uint32 Requested = Kind == K::Attack ? Queue[0].TargetEntityId : 0;
 	ARealmEntity* Best = nullptr;
-	double Distance = FMath::Square(Weapon.Range);
+	const auto* Research = Production->ResearchFor(Seat);
+	double Distance = FMath::Square(Research ? Research->WeaponRange(Definition, Weapon.Range) : Weapon.Range);
 	FName Armor;
 	for (auto* Entity : Seen)
 	{
@@ -187,6 +190,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		{
 			if (Requested)
 			{
+				PulseTargets.Remove(Id);
 				Router->Complete(Id);
 				return;
 			}
@@ -197,6 +201,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 		{
 			if (Requested)
 			{
+				PulseTargets.Remove(Id);
 				// Movement ran after the last fog sample. Never write an unobserved position into the order.
 				Router->TrackAttack(Id, Contact ? Contact->Position : Entity->GetActorLocation(), false);
 				return;
@@ -230,6 +235,11 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Production->Civilization->Cultivation.RecordEngagement(Id);
 	}
+	const bool bPulse = Definition == TEXT("FED_U03") && Research && Research->HasCompleted(TEXT("FED_T04"));
+	if (bPulse && (!Best || PulseTargets.FindRef(Id) != Best->GetEntityId()))
+	{
+		PulseTargets.Remove(Id);
+	}
 	if (!Best || Step < ReadyAt.FindRef(Id))
 	{
 		return;
@@ -239,8 +249,20 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Bonus = Civ->Cultivation.DamageFactor(Id);
 	}
+	if (bPulse && PulseTargets.Contains(Id))
+	{
+		Bonus *= 1.12;
+	}
+	if (Definition == TEXT("FED_U06") && Armor == TEXT("重甲") && Research && Research->HasCompleted(TEXT("FED_T05")))
+	{
+		Bonus *= 1.15;
+	}
 	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step))
 	{
+		if (bPulse)
+		{
+			PulseTargets.Add(Id, Best->GetEntityId());
+		}
 		auto* Civ = Production->Civilization.Get();
 		if (Civ)
 		{
@@ -256,6 +278,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 {
 	const uint32 Id = Entity->GetEntityId();
 	ReadyAt.Remove(Id);
+	PulseTargets.Remove(Id);
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
 	Production->LoseFacility(Id);
 	if (auto* Civ = Production->Civilization.Get())

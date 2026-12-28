@@ -671,15 +671,23 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	{
 		const auto* Asset = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 		const FName Type = Unit->GetDefinitionId();
+		const auto* Lines = GetProduction();
+		const auto* Research = Lines ? Lines->ResearchFor(Seat) : nullptr;
+		if (Type == TEXT("FED_B09"))
+		{
+			const double Range = Research ? Research->WeaponRange(Type, 2300.) : 2300.;
+			return FString::Printf(TEXT("天盾系统　·　对空 %.0f 米　·　基础伤害 55"), Range / 100.);
+		}
 		const auto* Spec = Asset ? Asset->GetCatalog().FindUnit(Type) : nullptr;
 		if (Spec)
 		{
 			const auto* Actor = CastChecked<ARealmUnit>(Unit);
+			const double Range = Research ? Research->WeaponRange(Type, Spec->RangeCm) : Spec->RangeCm;
 			const auto* Row = LocalView.Entities.FindByPredicate([Actor](const auto& Item) { return Item.Id == Actor->GetEntityId(); });
 			const int32 HP = HasAuthority() ? Actor->GetHealth() : Row ? Row->Health : 0;
 			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Row ? Row->MaxHealth : 0;
 			return FString::Printf(TEXT("%s %d/%d　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, HP, MaxHP, *Spec->Role, *Spec->Armor.ToString(),
-				Spec->HasWeapon() ? *FString::Printf(TEXT("对%s %.0f 米"), *Spec->Targets.ToString(), Spec->RangeCm / 100.f) : TEXT("无普通攻击"),
+				Spec->HasWeapon() ? *FString::Printf(TEXT("对%s %.0f 米"), *Spec->Targets.ToString(), Range / 100.) : TEXT("无普通攻击"),
 				*GroupMessage);
 		}
 	}

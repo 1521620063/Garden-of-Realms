@@ -9,7 +9,8 @@ assert levels.load_level("/Game/Maps/L_Boot")
 
 
 health_test = "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "NGT" if health_test else "ARC"
+weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "FED" if weapons_test else "NGT" if health_test else "ARC"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = None
@@ -27,8 +28,8 @@ def check():
             return False
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
-            host.choose(0, 'FED')
-            for i, civ in enumerate(['EMR', 'ARC' if health_test else 'NGT', 'TAI'], 2):
+            host.choose(0, 'NGT' if weapons_test else 'FED')
+            for i, civ in enumerate(['EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'TAI'], 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
         elif phase == 1:
@@ -104,6 +105,54 @@ def check():
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif weapons_test:
+        if phase == 9:
+            click("FED_T04")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 1500:
+                return False
+            assert guest.observed_studies() == 1
+            click("FED_T05")
+            click("FED_B08")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 720:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+        elif phase == 12:
+            click("FED_U11")
+        elif phase == 13:
+            bomber = next((u for u in units if u.actor_has_tag("FED_U11_Mesh")), None)
+            if not bomber or guest.observed_balance() < 800:
+                return False
+            plane_name = bomber.get_name()
+            select(bomber.get_actor_location())
+            assert "对地 13 米" in guest.get_selection_message(), guest.get_selection_message()
+            click("FED_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 14:
+            if len(buildings) < 7 or guest.observed_balance() < 1800:
+                return False
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 15:
+            assert guest.observed_studies() == 2
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 16:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("FED_T06")
+        elif phase == 17:
+            if guest.observed_studies() != 3:
+                return False
+            bomber = next(u for u in units if u.get_name() == plane_name)
+            select(bomber.get_actor_location())
+            assert "对地 16 米" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest FED_U11 range 13m to 16m after three military studies")
+            return True
     elif health_test:
         if phase == 9:
             click("NGT_U03")
