@@ -303,6 +303,7 @@ ERealmOrderResult FRealmElementField::CastOrder(const FRealmOrder& Order, ARealm
 	}
 	if (Cost)
 	{
+		CastChecked<ARealmUnit>(&Source)->RecordCombat();
 		Stored.Add(Seat, Energy(Seat) - Cost);
 		Last.Add(Seat, Id);
 	}

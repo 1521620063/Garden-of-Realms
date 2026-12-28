@@ -29,6 +29,12 @@ void CheckSupportPatient(const TArray<FString>& Args, UWorld* World)
 	}
 	for (TActorIterator<ARealmUnit> It(World); It; ++It)
 	{
+		if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_U03") && Args[0] == TEXT("Barrier"))
+		{
+			It->ApplyDamagePoints(10);
+			UE_LOG(LogTemp, Display, TEXT("Roster barrier %u shield %d/%d health %d"), It->GetEntityId(),
+				It->GetShield(), It->GetShieldCapacity(), It->GetHealth());
+		}
 		if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_U10"))
 		{
 			if (Args[0] == TEXT("Wound"))
@@ -40,7 +46,7 @@ void CheckSupportPatient(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
-FAutoConsoleCommandWithWorldAndArgs SupportPatient(TEXT("Realm.TestPatient"), TEXT("Wound or observe the interceptor in the roster PIE fixture"),
+FAutoConsoleCommandWithWorldAndArgs SupportPatient(TEXT("Realm.TestPatient"), TEXT("Wound or observe the interceptor or test the apprentice barrier in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CheckSupportPatient));
 }
 

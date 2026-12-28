@@ -17,6 +17,7 @@ struct FRealmImpact
 	uint32 Target;
 	FRealmHit Hit;
 	int64 Due;
+	bool bStarSlow;
 };
 
 USTRUCT()
@@ -79,7 +80,7 @@ private:
 	TArray<FRealmImpact> Impacts;
 	TArray<FRealmShot> Shots;
 	TSet<uint8> Surrenders;
-	bool QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due);
+	bool QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, bool bStarSlow = false);
 	void Arm(ARealmEntity* Entity);
 	void Aim(ARealmEntity* Source, int64 Step, const TArray<ARealmEntity*>& Seen);
 	void RemoveEntity(ARealmEntity* Entity);

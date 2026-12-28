@@ -649,8 +649,12 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			Skill->Id == TEXT("ARC_A05") ? TEXT("Ctrl + 右键敌军") : TEXT("Ctrl + 右键地面");
 		const int32 Cost = FRealmElementField::CostOf(Skill->Id);
 		const FString Price = Cost ? FString::Printf(TEXT(" −%d"), Cost) : FString();
-		return FString::Printf(TEXT("%s　%s%s　·　%s　·　元素 %d / %d"), *GroupMessage, *Skill->NameZh, *Price, *Ready,
-			Civ ? Civ->Elements.Energy(Seat) : LocalView.Elements, Civ ? Civ->Elements.Capacity(Seat) : LocalView.ElementCapacity);
+		const auto* Actor = CastChecked<ARealmUnit>(Unit);
+		const int32 Capacity = HasAuthority() ? Actor->GetShieldCapacity() : Record ? Record->ShieldCapacity : 0;
+		const int32 Shield = HasAuthority() ? Actor->GetShield() : Record ? Record->Shield : 0;
+		const FString Barrier = Capacity ? FString::Printf(TEXT("　·　护盾 %d/%d"), Shield, Capacity) : FString();
+		return FString::Printf(TEXT("%s　%s%s　·　%s　·　元素 %d / %d%s"), *GroupMessage, *Skill->NameZh, *Price, *Ready,
+			Civ ? Civ->Elements.Energy(Seat) : LocalView.Elements, Civ ? Civ->Elements.Capacity(Seat) : LocalView.ElementCapacity, *Barrier);
 	}
 	if (Civ && Unit && Unit->GetDefinitionId() == TEXT("EMR_U09"))
 	{

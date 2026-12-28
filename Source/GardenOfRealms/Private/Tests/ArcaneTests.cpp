@@ -136,7 +136,14 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	Step(1);
 	TestEqual(TEXT("Tower pulse"), Field.Energy(0), 1);
 	TestFalse(TEXT("Insufficient energy"), CastSpell(Rain, TEXT("ARC_A03")));
-	Step(1740);
+	Harvest->GetEconomy(0)->Refund(250);
+	TestTrue(TEXT("Research barrier"), Lines->Queue(0, Lab, TEXT("ARC_T07")) != 0);
+	Step(1541);
+	Rain->ApplyDamagePoints(10);
+	Frost->ApplyDamagePoints(10);
+	Bolt->ApplyDamagePoints(10);
+	Second->ApplyDamagePoints(10);
+	Step(199);
 	const auto Own = FRealmSeatView::Build(0, *Harvest, *Lines);
 	const auto Other = FRealmSeatView::Build(1, *Harvest, *Lines);
 	TestTrue(TEXT("Owner-only energy"), Own.Elements == 30 && Own.ElementCapacity == 30
@@ -161,6 +168,9 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Pay once per accepted cast"), Field.Energy(0), 14);
 	Step(1);
 	TestEqual(TEXT("Two primary hits"), Targets[0]->GetHealth(), 210);
+	TestEqual(TEXT("Lightning delays barrier recharge without a weapon shot"), Bolt->GetShield(), 15);
+	TestEqual(TEXT("Rain counts as combat"), Rain->GetShield(), 15);
+	TestEqual(TEXT("Rejected cast does not interrupt recovery"), Frost->GetShield(), 25);
 	const int32 ExtraHits = Targets.FilterByPredicate([](auto* Victim) { return Victim->GetHealth() == 307; }).Num();
 	const int32 CrossLayerHits = 340 - Below->GetHealth();
 	TestTrue(TEXT("Chain"), ExtraHits == 3 && CrossLayerHits == 0);
@@ -168,7 +178,11 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Dry frost"), CastSpell(Frost, TEXT("ARC_A04")));
 	TestEqual(TEXT("Dry speed"), Civ->MovementRate(*Targets[0]), .85);
 	TestEqual(TEXT("Frost cost"), Field.Energy(0), 9);
-	Step(360);
+	Step(198);
+	TestEqual(TEXT("Cast still prevents recharge at step 199"), Bolt->GetShield(), 15);
+	Step(1);
+	TestEqual(TEXT("Barrier returns 200 steps after the cast"), Bolt->GetShield(), 25);
+	Step(161);
 	Air->SetActorLocation(FVector(0,450,1200));
 	TestTrue(TEXT("Rain renewed"), CastSpell(Rain, TEXT("ARC_A03")));
 	TestTrue(TEXT("Convert rain"), CastSpell(Frost, TEXT("ARC_A04")));

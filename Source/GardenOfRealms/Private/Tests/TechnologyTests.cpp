@@ -562,4 +562,131 @@ bool FRealmResearchFire::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcaneDefenses, "GardenOfRealms.Technology.ArcaneDefenses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmArcaneDefenses::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("ARC"));
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	auto Advance = [&](int32 Steps)
+	{
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+	};
+	auto Unit = [&](uint8 Seat, FName Definition, FVector Position)
+	{
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
+		Actor->Initialize(Seat, Definition);
+		Actor->SetMaxHealth(Data->GetCatalog().FindUnit(Definition)->Health);
+		return Actor;
+	};
+	const FVector Point(0,-7000,0);
+	auto* Mage = Unit(0, TEXT("ARC_U03"), Point);
+	const uint32 Id = Mage->GetEntityId();
+	auto Hit = [&](int32 Amount)
+	{
+		TestTrue(TEXT("Confirmed damage"), M.Combat->ScheduleImpact(1, Id, Amount, M.State->Step() + 1));
+	};
+	Study(TEXT("ARC_T07"), 400);
+	Hit(15);
+	Advance(1);
+	TestEqual(TEXT("Barrier absorbs damage first"), Mage->GetHealth(), 122);
+	TestEqual(TEXT("Partial shield remains"), Mage->GetShield(), 10);
+	const auto OwnView = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Row = OwnView.Own(TEXT("ARC_U03"));
+	TestTrue(TEXT("Shield in seat view"), Row && Row->Shield == 10 && Row->ShieldCapacity == 25);
+	for (FName Type : {FName(TEXT("ARC_U04")), FName(TEXT("ARC_U05")), FName(TEXT("ARC_U06"))})
+	{
+		auto* Recruit = Unit(0, Type, FVector(-6000,-6000,0));
+		Recruit->ApplyResearch(*M.Lines->ResearchFor(0), 0);
+		TestEqual(TEXT("Only basic infantry get the barrier"), Recruit->GetShield(), Type == TEXT("ARC_U06") ? 0 : 25);
+		Recruit->Destroy();
+	}
+	Study(TEXT("Age2"), 1200);
+	Hit(5);
+	Hit(12);
+	Advance(1);
+	TestEqual(TEXT("Two hits share remaining barrier without age refill"), Mage->GetHealth(), 115);
+	Advance(199);
+	Hit(1);
+	Advance(1);
+	TestEqual(TEXT("Regenerate on step 200"), Mage->GetHealth(), 115);
+	TestEqual(TEXT("Restored before incoming hit"), Mage->GetShield(), 24);
+	Hit(24);
+	Advance(1);
+	Advance(180);
+	auto* Decoy = Unit(1, TEXT("FED_U01"), Point + FVector(650,0,0));
+	Advance(1);
+	TestTrue(TEXT("Outgoing fire delays regeneration"), Decoy->GetHealth() < Decoy->GetMaxHealth());
+	Decoy->Destroy();
+	Advance(19);
+	Hit(5);
+	Advance(1);
+	TestEqual(TEXT("No early regeneration after attacking"), Mage->GetHealth(), 110);
+	Study(TEXT("ARC_T08"), 700);
+	ARealmBuilding* Tower = nullptr;
+	for (uint32 Key : M.Registry->OwnedIds(0))
+	{
+		auto* Site = M.Registry->Find(Key);
+		if (Site->GetDefinitionId() == TEXT("ARC_B04"))
+		{
+			Tower = Cast<ARealmBuilding>(Site);
+		}
+	}
+	if (!TestNotNull(TEXT("Element tower"), Tower))
+	{
+		return false;
+	}
+	const int32 HP = Tower->GetHealth();
+	auto* Gun = Unit(1, TEXT("FED_U08"), Tower->GetActorLocation() + FVector(500,0,0));
+	Advance(1);
+	TestEqual(TEXT("Siege reduced on B04"), HP - Tower->GetHealth(), 259);
+	Gun->Destroy();
+	M.Combat->ScheduleImpact(1, Tower->GetEntityId(), 100, M.State->Step() + 1);
+	Advance(1);
+	TestEqual(TEXT("Fixed damage bypasses siege-only mitigation"), HP - Tower->GetHealth(), 359);
+	Study(TEXT("Age3"), 1800);
+	Study(TEXT("ARC_T09"), 1100);
+	const FVector Sky(8100,9000,0);
+	const uint32 Spire = M.Building(TEXT("_B09"), Sky);
+	CastChecked<ARealmBuilding>(M.Registry->Find(Spire))->SetMaxHealth(1000);
+	auto* Plane = Unit(1, TEXT("FED_U10"), Sky + FVector(600,0,1300));
+	Advance(1);
+	TestTrue(TEXT("Air defense slow"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Plane), .85));
+	Advance(20);
+	TestTrue(TEXT("Second hit refreshes without stacking"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Plane), .85));
+	const auto AirView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* ObservedPlane = AirView.Own(TEXT("FED_U10"));
+	TestTrue(TEXT("Plane owner sees refreshed timer"), ObservedPlane && ObservedPlane->StarSlowSteps == 40);
+	Plane->SetActorLocation(FVector(14000,0,1300));
+	Advance(39);
+	TestTrue(TEXT("Slow active on step 39"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Plane), .85));
+	Advance(1);
+	TestEqual(TEXT("Slow ends after forty steps"), M.Civ->MovementRate(*Plane), 1.);
+	TestNotNull(TEXT("Shield visible in snapshot"), FRealmObservedEntity::StaticStruct()->FindPropertyByName(TEXT("Shield")));
+	Advance(137);
+	TestTrue(TEXT("Ready for lethal threshold check"), Mage->GetShield() == 25 && Mage->GetHealth() == 110);
+	Hit(134);
+	Advance(1);
+	TestTrue(TEXT("Shield prevents premature death"), M.Registry->Find(Id) && Mage->GetHealth() == 1);
+	Hit(1);
+	Advance(1);
+	TestNull(TEXT("Lethal overflow retires unit once"), M.Registry->Find(Id));
+	return true;
+}
+
 #endif

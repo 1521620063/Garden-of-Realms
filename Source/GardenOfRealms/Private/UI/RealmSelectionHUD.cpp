@@ -6,6 +6,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "GameFramework/GameModeBase.h"
@@ -180,6 +181,8 @@ void ARealmSelectionHUD::DrawHUD()
 				DrawShot(Shot.Source, Shot.Target);
 			}
 		}
+		const auto* Production = Player->GetProduction();
+		const bool bBulwark = Production && Production->HasTechnology(Seat, TEXT("ARC_T08"));
 		for (const auto& Pair : Fog->Contacts(Seat))
 		{
 			const auto* Entity = Entities->Find(Pair.Key);
@@ -209,6 +212,9 @@ void ARealmSelectionHUD::DrawHUD()
 			const FRealmEntityDefinition* Spec = Building ?
 				static_cast<const FRealmEntityDefinition*>(Data.GetBuildings().Find(Entity->GetDefinitionId())) :
 				Data.GetUnits().Find(Entity->GetDefinitionId());
+			int32 Shield = Unit ? Unit->GetShield() : 0;
+			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
+			int32 Slow = Unit ? Unit->GetStarSlowSteps() : 0;
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
 			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
 			if (!Mode)
@@ -216,9 +222,13 @@ void ARealmSelectionHUD::DrawHUD()
 				const auto* Item = Player->BattleView().Entities.FindByPredicate([&](const auto& Row) { return Row.Id == Pair.Key; });
 				HP = Item ? Item->Health : 0;
 				MaxHP = Item ? Item->MaxHealth : 0;
+				Shield = Item ? Item->Shield : 0;
+				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
+				Slow = Item ? Item->StarSlowSteps : 0;
 			}
 			FVector2D P;
-			if (!Spec || !HP || HP >= MaxHP || !Player->ProjectWorldLocationToScreen(
+			const bool bProtected = bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04");
+			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected) || !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
 				continue;
@@ -227,6 +237,30 @@ void ARealmSelectionHUD::DrawHUD()
 			DrawRect(FLinearColor(.01f,.02f,.03f,.94f), P.X - Width * .5f - 2.f, P.Y - 2.f, Width + 4.f, 10.f);
 			DrawRect(Pair.Value.bOwned ? Mint : FLinearColor(1.f,.31f,.19f), P.X - Width * .5f,
 				P.Y, Width * HP / MaxHP, 6.f);
+			if (bProtected)
+			{
+				const float X = P.X - Width * .5f - 12.f;
+				const FLinearColor Ward(.54f,.84f,1.f);
+				DrawRect(FLinearColor(.01f,.02f,.03f,.94f), X - 8.f, P.Y - 5.f, 16.f, 16.f);
+				for (float Y : {P.Y - 2.f, P.Y + 3.f})
+				{
+					DrawLine(X - 5.f, Y, X, Y + 3.f, Ward, 2.f);
+					DrawLine(X, Y + 3.f, X + 5.f, Y, Ward, 2.f);
+				}
+			}
+			if (ShieldCapacity > 0)
+			{
+				const FLinearColor Glass(.54f,.84f,1.f);
+				const float X = P.X - Width * .5f;
+				DrawRect(FLinearColor(.01f,.02f,.03f,.94f), X - 2.f, P.Y - 10.f, Width + 4.f, 8.f);
+				DrawRect(Glass, X, P.Y - 8.f, Width * Shield / ShieldCapacity, 4.f);
+				DrawLine(X - 10.f, P.Y - 6.f, X - 4.f, P.Y - 6.f, Glass, 2.f);
+				DrawLine(X - 7.f, P.Y - 9.f, X - 7.f, P.Y - 3.f, Glass, 2.f);
+			}
+			if (Slow > 0)
+			{
+				DrawText(FString::Printf(TEXT("减速 %.1f 秒"), Slow * .05), FLinearColor::White, P.X - 32.f, P.Y - 32.f);
+			}
 		}
 	}
 	if (const auto Drag = Player->GetDragRect())

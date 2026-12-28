@@ -138,6 +138,9 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		else if (const auto* Unit = Cast<ARealmUnit>(Entity))
 		{
 			Item.Health = Unit->GetHealth();
+			Item.Shield = Unit->GetShield();
+			Item.ShieldCapacity = Unit->GetShieldCapacity();
+			Item.StarSlowSteps = Unit->GetStarSlowSteps();
 			const auto& Spec = Data.GetUnits().FindChecked(Item.Definition);
 			Item.MaxHealth = Unit->GetMaxHealth() ? Unit->GetMaxHealth() : Spec.Health;
 			Item.bAir = Spec.Movement == TEXT("空");

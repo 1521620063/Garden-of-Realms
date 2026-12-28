@@ -10,6 +10,7 @@ assert levels.load_level("/Game/Maps/L_Boot")
 
 health_test = "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
 weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
+barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "FED" if weapons_test else "NGT" if health_test else "ARC"
 phase = 0
 last = 0
@@ -101,10 +102,41 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test:
+        if health_test or barrier_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif barrier_test:
+        if phase == 9:
+            click("ARC_U03")
+        elif phase == 10:
+            mage = next((u for u in units if u.actor_has_tag("ARC_U03_Mesh")), None)
+            if not mage:
+                return False
+            soldier_name = mage.get_name()
+            select(mage.get_actor_location())
+            assert "护盾" not in guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 11:
+            click("ARC_T07")
+        elif phase == 12:
+            if guest.observed_studies() != 1:
+                return False
+            mage = next(u for u in units if u.get_name() == soldier_name)
+            select(mage.get_actor_location())
+            assert "护盾 25/25" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestPatient Barrier", host)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 13:
+            assert "护盾 15/25" in guest.get_selection_message(), guest.get_selection_message()
+        elif phase == 14:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 10.3:
+                return False
+            assert "护盾 25/25" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest ARC_U03 shield 25 to 15 to 25 after ten seconds")
+            return True
     elif weapons_test:
         if phase == 9:
             click("FED_T04")

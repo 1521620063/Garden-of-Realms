@@ -110,7 +110,7 @@ bool URealmCombatComponent::ScheduleImpact(uint8 Seat, uint32 Target, int32 Dama
 	return QueueHit(Seat, Target, {Damage, NAME_None, NAME_None, 1., 0., true}, Due);
 }
 
-bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due)
+bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, bool bStarSlow)
 {
 	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Hit.Base <= 0 || Due <= State->Step())
 	{
@@ -121,7 +121,7 @@ bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit&
 	{
 		return false;
 	}
-	Impacts.Add({Seat, Target, Hit, Due});
+	Impacts.Add({Seat, Target, Hit, Due, bStarSlow});
 	return true;
 }
 
@@ -257,8 +257,13 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Bonus *= 1.15;
 	}
-	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step))
+	const bool bStarSlow = Definition == TEXT("ARC_B09") && Research && Research->HasCompleted(TEXT("ARC_T09"));
+	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step, bStarSlow))
 	{
+		if (auto* Shooter = Cast<ARealmUnit>(Source))
+		{
+			Shooter->RecordCombat();
+		}
 		if (bPulse)
 		{
 			PulseTargets.Add(Id, Best->GetEntityId());
@@ -314,6 +319,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		for (uint32 Id : Registry->OwnedIds(Seat))
 		{
 			SeenIds.Add(Id);
+			if (auto* Unit = Cast<ARealmUnit>(Registry->Find(Id)))
+			{
+				Unit->AdvanceDefenses();
+			}
 		}
 		for (uint32 Id : SeenIds)
 		{
@@ -347,6 +356,11 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (const auto* Victim = Registry->Find(Impact.Target))
 			{
 				const auto* Research = Production->ResearchFor(Victim->GetOwnerSeat());
+				if (Victim->GetDefinitionId() == TEXT("ARC_B04") && Hit.Weapon == TEXT("攻城")
+					&& Research && Research->HasCompleted(TEXT("ARC_T08")))
+				{
+					Hit.Reduction = .2;
+				}
 				if (Victim->GetDefinitionId() == TEXT("NGT_U01") && Research && Harvest->FullLoad(Impact.Target))
 				{
 					Hit.Reduction = Research->HasCompleted(TEXT("NGT_T01")) ? .2 : .1;
@@ -366,15 +380,19 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				continue;
 			}
+			auto* Target = Registry->Find(Impact.Target);
+			auto* Unit = Cast<ARealmUnit>(Target);
+			if (Unit && Impact.bStarSlow)
+			{
+				Unit->ApplyStarSlow();
+			}
 			auto& Total = Damage.FindOrAdd(Impact.Target);
 			Total = FMath::Min(Total, MAX_int32 - Applied) + Applied;
 			// Credit the first confirmed hit that takes cumulative damage across remaining HP.
 			if (!Lethal.Contains(Impact.Target))
 			{
-				const auto* Victim = Registry->Find(Impact.Target);
-				const auto* Unit = Cast<ARealmUnit>(Victim);
-				const auto* Site = Cast<ARealmBuilding>(Victim);
-				if ((Unit && Total >= Unit->GetHealth()) || (Site && Total >= Site->GetHealth()))
+				const auto* Site = Cast<ARealmBuilding>(Target);
+				if ((Unit && Total >= int64(Unit->GetHealth()) + Unit->GetShield()) || (Site && Total >= Site->GetHealth()))
 				{
 					Lethal.Add(Impact.Target, Impact.Seat);
 				}

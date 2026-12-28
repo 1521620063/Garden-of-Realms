@@ -27,6 +27,12 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 MaxHealth = 0;
 	UPROPERTY()
+	int32 Shield = 0;
+	UPROPERTY()
+	int32 ShieldCapacity = 0;
+	UPROPERTY()
+	int32 StarSlowSteps = 0;
+	UPROPERTY()
 	int32 Stock = 0;
 	UPROPERTY()
 	FName TowerElement;

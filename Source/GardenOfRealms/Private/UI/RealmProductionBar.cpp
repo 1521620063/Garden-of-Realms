@@ -117,6 +117,10 @@ FString URealmProductionBar::Status() const
 	if (Building->GetDefinitionId() == TEXT("ARC_B04"))
 	{
 		const auto* Player = CastChecked<ARealmPlayerController>(GetOwningPlayer());
+		if (Production->HasTechnology(Seat, TEXT("ARC_T08")))
+		{
+			Info += TEXT("\n守律壁垒 · 攻城减伤 20%");
+		}
 		const auto* Council = Production->Civilization.Get();
 		const int32 Amount = Council ? Council->Elements.Energy(Seat) : Player->ObservedElements();
 		const int32 Limit = Council ? Council->Elements.Capacity(Seat) : Player->BattleView().ElementCapacity;
@@ -270,7 +274,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			{
 				if (I <= 3 || (Code == TEXT("FED") && I <= 11) || (Code == TEXT("NGT") && (I == 7 || I == 8))
 					|| Tech->Id == TEXT("TAI_T07")
-					|| Tech->Id == TEXT("ARC_T04") || Tech->Id == TEXT("ARC_T10") || Tech->Id == TEXT("ARC_T11")
+					|| Tech->Id == TEXT("ARC_T04") || (Code == TEXT("ARC") && I >= 7 && I <= 11)
 					|| Tech->Id == TEXT("TAI_T10") || Tech->Id == TEXT("TAI_T11") || Tech->Id == TEXT("TAI_T12")
 					|| (Code == TEXT("NGT") && I >= 10)
 					|| Tech->Id == TEXT("EMR_T10") || Tech->Id == TEXT("EMR_T11"))
