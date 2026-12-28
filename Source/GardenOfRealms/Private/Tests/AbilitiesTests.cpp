@@ -2,6 +2,7 @@
 
 #include "Tests/RealmResearchMatch.h"
 #include "UI/RealmAbilityBar.h"
+#include "UI/RealmSelectionHUD.h"
 #include "Civilizations/RealmFactionProfile.h"
 #include "Commands/RealmPlayerController.h"
 #include "EngineUtils.h"
@@ -196,13 +197,31 @@ void AirControlFixture(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
+void PreviewDash(const TArray<FString>& Args, UWorld* World)
+{
+	auto* Player = World && World->WorldType == EWorldType::PIE ? World->GetFirstPlayerController() : nullptr;
+	auto* HUD = Player ? Cast<ARealmSelectionHUD>(Player->GetHUD()) : nullptr;
+	if (HUD)
+	{
+		HUD->TestDashAim.Reset();
+		if (Args.Num() == 2)
+		{
+			HUD->TestDashAim = FVector2D(FCString::Atod(*Args[0]), FCString::Atod(*Args[1]));
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs DashAim(TEXT("Realm.TestDashAim"), TEXT("Set or clear a PIE dash preview pixel"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&PreviewDash));
+
 void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
 	{
 		return;
 	}
-	if (Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
+	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling");
+	if (bDash || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
 	{
@@ -219,7 +238,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 				Color.A = 255;
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
-			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
+			const FString Prefix = bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
 				: Args[0] == TEXT("Load") ? TEXT("Harvest")
 				: Args[0] == TEXT("Factory") || Args[0] == TEXT("Power") ? TEXT("Grid") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));

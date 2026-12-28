@@ -621,6 +621,14 @@ def check():
             walker = next((u for u in units if u.actor_has_tag("ARC_U07_Mesh")), None)
             if not walker:
                 return False
+            def preview(point):
+                pixel = screen(point)
+                command = f"Realm.TestDashAim {pixel.x:.3f} {pixel.y:.3f}"
+                ue.SystemLibrary.execute_console_command(guest.get_world(), command, guest)
+
+            def capture(stage):
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot " + stage, guest)
+
             if phase == 13:
                 original = walker.get_actor_location()
                 select(original)
@@ -628,6 +636,13 @@ def check():
                 assert "闪电步" in message and "6 米" in message and "Ctrl" in message, message
                 ue.log("GARDEN dash " + message)
                 ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                preview(original + ue.Vector(450, 0, 0))
+            elif phase == 14:
+                capture("Ready")
+                preview(original + ue.Vector(800, 0, 0))
+            elif phase == 15:
+                capture("Far")
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestDashAim", guest)
                 # Outside the bay, then on the shore beyond the six-metre dash limit.
                 assert not guest.cast_element_at(ue.Vector2D(-100000, -100000))
                 feedback = guest.get_selection_message()
@@ -648,14 +663,20 @@ def check():
                 ue.log(f"GARDEN dash aim dx={aim.x:.1f} dy={aim.y:.1f}")
                 assert 400 < aim.x < 500 and abs(aim.y) < 50, aim
                 assert guest.cast_element_at(pixel)
-            elif phase == 14:
+            elif phase == 16:
                 message = guest.get_selection_message()
                 if "冷却" not in message:
                     return False
+                assert "闪电步" not in host.get_selection_message()
+                preview(original)
+            elif phase == 17:
+                capture("Cooling")
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestDashAim", guest)
+                message = guest.get_selection_message()
+                assert "冷却" in message, message
                 delta = walker.get_actor_location() - original
                 error = ue.MathLibrary.vector_distance(walker.get_actor_location(), dash_goal)
                 assert error < 5, (delta, error)
-                assert "闪电步" not in host.get_selection_message()
                 ue.log(f"GARDEN PIE passed, guest ARC_U07 dx={delta.x:.1f} dy={delta.y:.1f} error={error:.2f} " + message)
                 return True
         elif phase == 13:

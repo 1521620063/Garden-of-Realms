@@ -696,25 +696,71 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 		}
 	}
-	if (Selected.Num() == 1 && Player->BlueprintId.IsNone() && FSlateApplication::IsInitialized()
-		&& FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	bool bPreview = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+#if WITH_DEV_AUTOMATION_TESTS
+	bPreview |= TestDashAim.IsSet();
+#endif
+	if (Selected.Num() == 1 && Player->BlueprintId.IsNone() && bPreview)
 	{
 		const auto* Source = Registry->Find(Selected[0]);
 		const auto* Burst = Source ? FRealmAbilityResolver::BurstFor(Source->GetDefinitionId()) : nullptr;
 		const auto* Dash = Source ? FRealmAbilityResolver::DashFor(Source->GetDefinitionId()) : nullptr;
-		float MouseX, MouseY;
-		if (Dash && Player->GetMousePosition(MouseX, MouseY))
+		float MouseX = 0.f, MouseY = 0.f;
+		bool bDashAim = Dash && Player->GetMousePosition(MouseX, MouseY);
+#if WITH_DEV_AUTOMATION_TESTS
+		if (Dash && TestDashAim)
+		{
+			MouseX = TestDashAim->X;
+			MouseY = TestDashAim->Y;
+			bDashAim = true;
+		}
+#endif
+		if (bDashAim)
 		{
 			const auto Goal = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
 			FVector2D Start;
 			const FVector Origin = Source->GetActorLocation();
 			if (Player->ProjectWorldLocationToScreen(Origin, Start))
 			{
-				const auto Color = Goal && Dash->InRange(Origin, *Goal) ? Mint : FLinearColor::Red;
+				const auto* Unit = CastChecked<ARealmUnit>(Source);
+				const auto* Row = Player->HasAuthority() ? nullptr : Player->BattleView().Entities.FindByPredicate(
+					[Source](const auto& Item) { return Item.Id == Source->GetEntityId(); });
+				const int32 Remaining = Row ? Row->AbilityCooldown : Unit->CombatSkillCooldown();
+				const int32 Bound = Row ? Row->BindSteps : Unit->BindSteps();
+				const int32 Stunned = Row ? Row->StunSteps : Unit->StunSteps();
+				const bool bInRange = Goal && Dash->InRange(Origin, *Goal);
+				const bool bWaiting = Remaining || Bound || Stunned;
+				const FLinearColor Color = !bInRange ? FLinearColor(1.f,.17f,.12f)
+					: bWaiting ? FLinearColor(1.f,.67f,.16f) : Mint;
+				FString Hint;
+				if (!Goal)
+				{
+					Hint = TEXT("请选择同层地面");
+				}
+				else if (!bInRange)
+				{
+					Hint = FVector::DistSquared2D(Origin, *Goal) < 1. ? TEXT("请选择其他落点")
+						: FString::Printf(TEXT("超出 %d 米"), Dash->RangeCm / 100);
+				}
+				else if (bWaiting)
+				{
+					const TCHAR* Status = Stunned ? TEXT("眩晕") : Bound ? TEXT("定身") : TEXT("冷却");
+					Hint = FString::Printf(TEXT("%s %.1f 秒"), Status, (Stunned ? Stunned : Bound ? Bound : Remaining) * .05);
+				}
+				else
+				{
+					Hint = FString::Printf(TEXT("%.1f / %d 米"), FVector::Dist2D(Origin, *Goal) / 100., Dash->RangeCm / 100);
+				}
 				DrawLine(Start.X, Start.Y, MouseX, MouseY, FLinearColor::Black, 4.f);
 				DrawLine(Start.X, Start.Y, MouseX, MouseY, Color, 2.f);
 				DrawRect(FLinearColor::Black, MouseX - 5, MouseY - 5, 10, 10);
 				DrawRect(Color, MouseX - 3, MouseY - 3, 6, 6);
+				float Width, Height;
+				GetTextSize(Hint, Width, Height, nullptr, 1.f);
+				const float X = MouseX + Width + 32.f < Canvas->SizeX ? MouseX + 14.f : MouseX - Width - 30.f;
+				const float Y = FMath::Clamp(MouseY - Height * .5f - 4.f, 0.f, FMath::Max(0.f, Canvas->SizeY - Height - 8.f));
+				DrawRect(FLinearColor(.008f,.022f,.034f,.96f), X, Y, Width + 16.f, Height + 8.f);
+				DrawText(Hint, Color, X + 8.f, Y + 4.f);
 			}
 		}
 		else if (Source && Source->GetDefinitionId() == TEXT("NGT_U11") && Player->GetMousePosition(MouseX, MouseY))
