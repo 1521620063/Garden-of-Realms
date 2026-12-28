@@ -215,7 +215,8 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const auto* Research = Production->ResearchFor(Seat);
 	const bool bInWoodland = Definition == TEXT("EMR_U03") && Production->Civilization.IsValid()
 		&& Production->Civilization->InWoodland(Source->GetActorLocation(), Nav->GetLayer(Id));
-	const double MaxDistance = FMath::Square(Research ? Research->WeaponRange(Definition, Weapon.Range, bInWoodland) : Weapon.Range);
+	const double BaseRange = Research ? Research->WeaponRange(Definition, Weapon.Range, bInWoodland) : Weapon.Range;
+	const double MaxDistance = FMath::Square(BaseRange + (Shooter && Shooter->Braced() ? ARealmUnit::SiegeBonusCm : 0.));
 	double Distance = MaxDistance;
 	const bool bDual = Shooter && Definition == TEXT("FED_U05") && !Shooter->CombatSkillCooldown();
 	ARealmEntity* OtherAir = nullptr;

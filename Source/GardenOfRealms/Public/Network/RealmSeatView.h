@@ -38,6 +38,10 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 CloudSteps = 0;
 	UPROPERTY()
+	bool bSiegeLocked = false;
+	UPROPERTY()
+	uint8 DeploySteps = 0;
+	UPROPERTY()
 	uint8 AirSlowPercent = 0;
 	UPROPERTY()
 	bool bInWoodland = false;

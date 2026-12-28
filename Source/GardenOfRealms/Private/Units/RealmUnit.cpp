@@ -152,11 +152,21 @@ void ARealmUnit::SlowFlight(bool bThunder)
 	}
 }
 
+void ARealmUnit::ToggleSiege()
+{
+	bSiegeLocked = !bSiegeLocked;
+	DeployRemaining = bSiegeLocked ? 60 : 0;
+}
+
 void ARealmUnit::AdvanceDefenses()
 {
 	if (!HasAuthority() || Health <= 0)
 	{
 		return;
+	}
+	if (DeployRemaining)
+	{
+		--DeployRemaining;
 	}
 	if (CombatSkillReadyIn)
 	{

@@ -20,6 +20,11 @@ public:
 	void SlowFlight(bool bThunder);
 	void ApplyCloudSlow() { CloudRemaining = 100; }
 	uint8 CloudSteps() const { return CloudRemaining; }
+	bool SiegeLocked() const { return bSiegeLocked; }
+	uint8 DeploySteps() const { return DeployRemaining; }
+	bool Braced() const { return bSiegeLocked && !DeployRemaining; }
+	static constexpr double SiegeBonusCm = 800.;
+	void ToggleSiege();
 	int32 CombatSkillCooldown() const { return CombatSkillReadyIn; }
 	uint8 ChargeSteps() const { return StationarySteps; }
 	void Discharge() { StationarySteps = 0; }
@@ -70,6 +75,8 @@ private:
 	uint8 ShatterRemaining = 0;
 	uint8 StunRemaining = 0;
 	uint8 CloudRemaining = 0;
+	bool bSiegeLocked = false;
+	uint8 DeployRemaining = 0;
 	uint8 RushRemaining = 0;
 	bool bRushArmed = false;
 	int32 BeastRemaining = 0;

@@ -12,6 +12,7 @@ periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 salvo_test = "-RealmGroundSalvosPIE" in ue.SystemLibrary.get_command_line()
+siege_test = "-RealmSiegeDeployPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmDragonBreathPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
@@ -31,7 +32,7 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if salvo_test or weapons_test else "NGT" if dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if siege_test or salvo_test or weapons_test else "NGT" if dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -51,7 +52,7 @@ def check():
             return False
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
-            host.choose(0, 'NGT' if salvo_test or weapons_test else 'FED')
+            host.choose(0, 'NGT' if siege_test or salvo_test or weapons_test else 'FED')
             ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if mobile_test else 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
@@ -335,6 +336,60 @@ def check():
             if phase == 16:
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
+    elif siege_test:
+        if phase == 9:
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
+                return False
+            click("FED_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 680:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("FED_U08")
+        elif phase == 13:
+            gun = next((u for u in units if u.actor_has_tag("FED_U08_Mesh")), None)
+            if not gun:
+                return False
+            original = gun.get_actor_location()
+            select(original)
+            message = guest.get_selection_message()
+            assert "对地 32 米" in message and "右键自身架炮" in message, message
+            ue.log("GARDEN siege " + message.replace("\n", " "))
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            guest.command_at(screen(original), False, False)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 14:
+            message = guest.get_selection_message()
+            assert "展开中" in message and "无法移动" in message and "对地 32 米" in message, message
+            ue.log("GARDEN siege " + message.replace("\n", " "))
+        elif phase == 15:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 3.4:
+                return False
+            message = guest.get_selection_message()
+            assert "已架稳" in message and "对地 40 米" in message and "冷却" in message, message
+            ue.log("GARDEN siege " + message.replace("\n", " "))
+        elif phase == 16:
+            if "右键自身解除" not in guest.get_selection_message():
+                return False
+            guest.command_at(screen(original), False, False)
+        elif phase == 17:
+            message = guest.get_selection_message()
+            assert "可移动" in message and "对地 32 米" in message and "冷却" in message, message
+            ue.log("GARDEN siege " + message.replace("\n", " "))
+            guest.command_at(screen(original + ue.Vector(1100, 0, 0)), False, False)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 18:
+            gun = next(u for u in units if u.actor_has_tag("FED_U08_Mesh"))
+            if ue.MathLibrary.vector_distance(gun.get_actor_location(), original) < 200:
+                assert ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 6, "Gun could not move"
+                return False
+            ue.log("GARDEN PIE passed, guest FED_U08 moved after release")
+            return True
     elif salvo_test:
         if phase == 9:
             click("Age2")

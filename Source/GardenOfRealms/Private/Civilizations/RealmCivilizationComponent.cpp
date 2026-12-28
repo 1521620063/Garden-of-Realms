@@ -93,7 +93,7 @@ void URealmCivilizationComponent::AddWoodland(FVector Center, FVector Direction)
 double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 {
 	const auto* Actor = Cast<ARealmUnit>(&Unit);
-	if (RootSteps(Unit.GetEntityId()) > 0 || (Actor && (Actor->BindSteps() || Actor->StunSteps())))
+	if (RootSteps(Unit.GetEntityId()) > 0 || (Actor && (Actor->BindSteps() || Actor->StunSteps() || Actor->SiegeLocked())))
 	{
 		return 0.;
 	}

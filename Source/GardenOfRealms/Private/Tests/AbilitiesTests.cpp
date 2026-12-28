@@ -1779,4 +1779,111 @@ bool FRealmDragonBreath::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSiegeDeploy, "GardenOfRealms.Abilities.SiegeDeploy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSiegeDeploy::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("FED"));
+	const FVector Base(0,-9000,0);
+	auto* Gun = M.World->SpawnActor<ARealmUnit>(Base, FRotator::ZeroRotator);
+	const uint32 Id = Gun->Initialize(0, TEXT("FED_U08"));
+	Gun->SetMaxHealth(Data->GetCatalog().FindUnit(TEXT("FED_U08"))->Health);
+	auto* Spotter = M.World->SpawnActor<ARealmUnit>(Base + FVector(3850,0,0), FRotator::ZeroRotator);
+	const uint32 Scout = Spotter->Initialize(0, TEXT("FED_U01"));
+	Spotter->SetMaxHealth(Data->GetCatalog().FindUnit(TEXT("FED_U01"))->Health);
+	auto* Site = M.World->SpawnActor<ARealmBuilding>(Base + FVector(4001,0,0), FRotator::ZeroRotator);
+	Site->Initialize(1, TEXT("ARC_B03"));
+	Site->SetMaxHealth(3000);
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Advance();
+	TestTrue(TEXT("Spotter sees beyond deployed reach"), Fog->CanObserve(0, Site->GetEntityId()));
+	using K = ERealmOrderKind;
+	uint32 Sequence = 0;
+	auto Send = [&](K Kind, uint32 Target = 0, bool bGroup = false, bool bAppend = false)
+	{
+		FRealmOrder Order;
+		Order.Sequence = ++Sequence;
+		Order.Kind = Kind;
+		Order.UnitIds = {Id};
+		if (bGroup)
+		{
+			Order.UnitIds.Add(Scout);
+		}
+		Order.TargetEntityId = Target;
+		Order.bAppend = bAppend;
+		if (Kind == K::Ability)
+		{
+			Order.DefinitionId = TEXT("FED_A08");
+		}
+		if (Kind == K::Move || Kind == K::AttackMove)
+		{
+			Order.Destination = Base + FVector(0,2500,0);
+		}
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	auto Advance = [&](int32 End)
+	{
+		Fog->Advance();
+		for (int64 Step = M.State->Step() + 1; Step <= End; ++Step)
+		{
+			M.Combat->ResolveStep(Step);
+		}
+	};
+	TestTrue(TEXT("March before deploying"), Send(K::Move));
+	TestFalse(TEXT("No direct target"), Send(K::Ability, Site->GetEntityId()));
+	TestTrue(TEXT("Rejected deployment keeps march"), !M.Router->GetQueue(Id).IsEmpty());
+	TestTrue(TEXT("Deploy gun"), Send(K::Ability));
+	TestFalse(TEXT("Cannot toggle twice"), Send(K::Ability));
+	TestTrue(TEXT("Old route cleared"), M.Router->GetQueue(Id).IsEmpty());
+	TestEqual(TEXT("Lock starts when legs open"), M.Civ->MovementRate(*Gun), 0.);
+	TestEqual(TEXT("Start cooldown"), Gun->CombatSkillCooldown(), 100);
+	TestFalse(TEXT("No moving while unfolding"), Send(K::Move));
+	TestFalse(TEXT("No queued advance"), Send(K::AttackMove, 0, false, true));
+	TestTrue(TEXT("Other group members can still move"), Send(K::Move, 0, true));
+	TestTrue(TEXT("Only mobile recipient moves"), M.Router->GetQueue(Id).IsEmpty() && !M.Router->GetQueue(Scout).IsEmpty());
+	Site->SetActorLocation(Base + FVector(4000,0,0));
+	Advance(59);
+	TestEqual(TEXT("No early range bonus"), Site->GetHealth(), 3000);
+	const auto Opening = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Legs = Opening.Own(TEXT("FED_U08"));
+	TestTrue(TEXT("Final deployment step replicated"), Legs && Legs->bSiegeLocked && Legs->DeploySteps == 1 && Legs->AbilityCooldown == 41);
+	Site->SetActorLocation(Base + FVector(4001,0,0));
+	Advance(60);
+	TestEqual(TEXT("One cm out of range"), Site->GetHealth(), 3000);
+	TestTrue(TEXT("Braced at step sixty"), Gun->Braced());
+	TestFalse(TEXT("No move when braced"), Send(K::Move));
+	Site->SetActorLocation(Base + FVector(4000,0,0));
+	Fog->Advance();
+	TestTrue(TEXT("Can focus fire when braced"), Send(K::Attack, Site->GetEntityId()));
+	Advance(61);
+	TestTrue(TEXT("Fire at forty metres"), Site->GetHealth() < 3000);
+	const int32 AfterShot = Site->GetHealth();
+	Advance(99);
+	TestFalse(TEXT("Cannot release early"), Send(K::Ability));
+	Advance(100);
+	TestTrue(TEXT("Release on deadline"), Send(K::Ability));
+	TestTrue(TEXT("Movement restored"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Gun), 1.));
+	const auto Released = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Wheels = Released.Own(TEXT("FED_U08"));
+	TestTrue(TEXT("Released state replicated"), Wheels && !Wheels->bSiegeLocked && !Wheels->DeploySteps && Wheels->AbilityCooldown == 100);
+	TestTrue(TEXT("Move after release"), Send(K::Move));
+	TestTrue(TEXT("Stop for base range check"), Send(K::Stop));
+	TestFalse(TEXT("No immediate redeploy"), Send(K::Ability));
+	Site->SetActorLocation(Base + FVector(3201,0,0));
+	Advance(199);
+	TestEqual(TEXT("No lingering bonus"), Site->GetHealth(), AfterShot);
+	Site->SetActorLocation(Base + FVector(3200,0,0));
+	Advance(200);
+	TestTrue(TEXT("Mobile weapon fires at thirty-two metres"), Site->GetHealth() < AfterShot);
+	TestTrue(TEXT("Deploy again after cooldown"), Send(K::Ability));
+	return true;
+}
+
 #endif

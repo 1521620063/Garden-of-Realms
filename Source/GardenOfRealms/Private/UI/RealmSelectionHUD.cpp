@@ -497,6 +497,41 @@ void ARealmSelectionHUD::DrawHUD()
 	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	const auto* Job = Rules.Current(Player->GetSeatId());
 	const auto Selected = Player->GetSelectedIds();
+	if (Selected.Num() == 1 && Rules.GetData())
+	{
+		const auto* Gun = Cast<ARealmUnit>(Registry->Find(Selected[0]));
+		if (Gun && Gun->GetDefinitionId() == TEXT("FED_U08"))
+		{
+			const auto* Row = Player->BattleView().Entities.FindByPredicate([Gun](const auto& Item) { return Item.Id == Gun->GetEntityId(); });
+			const bool bBraced = Player->HasAuthority() ? Gun->Braced() : Row && Row->bSiegeLocked && !Row->DeploySteps;
+			const auto* Cannon = Rules.GetData()->GetCatalog().FindUnit(Gun->GetDefinitionId());
+			if (Cannon)
+			{
+				const double Reach = Cannon->RangeCm + (bBraced ? ARealmUnit::SiegeBonusCm : 0.);
+				const FLinearColor Tint = bBraced ? FLinearColor(1.f,.76f,.27f) : Mint;
+				FVector2D Prior = FVector2D::ZeroVector;
+				bool bPrior = false;
+				for (int32 Index = 0; Index <= 96; ++Index)
+				{
+					const double Angle = Index * UE_DOUBLE_PI / 48.;
+					const FVector Point = Gun->GetActorLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Reach;
+					FVector2D Pixel;
+					if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+					{
+						bPrior = false;
+						continue;
+					}
+					if (bPrior)
+					{
+						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, FLinearColor::Black, 4.f);
+						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, Tint, 2.f);
+					}
+					Prior = Pixel;
+					bPrior = true;
+				}
+			}
+		}
+	}
 	if (Selected.Num() == 1 && Player->BlueprintId.IsNone() && FSlateApplication::IsInitialized()
 		&& FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{

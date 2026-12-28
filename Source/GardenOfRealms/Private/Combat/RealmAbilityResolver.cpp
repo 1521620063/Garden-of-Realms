@@ -5,6 +5,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Combat/RealmCombatComponent.h"
+#include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
@@ -149,6 +150,10 @@ const FRealmGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
 
 FName FRealmAbilityResolver::SelfSkillFor(FName Unit)
 {
+	if (Unit == TEXT("FED_U08"))
+	{
+		return TEXT("FED_A08");
+	}
 	if (const auto* Burst = BurstFor(Unit); Burst && !Burst->Directed())
 	{
 		return Burst->Skill;
@@ -236,6 +241,16 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+	if (AbilityId == TEXT("FED_A08"))
+	{
+		if (!Unit->SiegeLocked())
+		{
+			World->GetSubsystem<URealmOrderRouter>()->Retire(Id);
+		}
+		Unit->ToggleSiege();
+		Unit->StartCombatCooldown(Cooldown);
+		return R::Accepted;
+	}
 	if (const auto* Burst = BurstFor(Unit->GetDefinitionId()))
 	{
 		FVector Forward = FVector::ZeroVector;

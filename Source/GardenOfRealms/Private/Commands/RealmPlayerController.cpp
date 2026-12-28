@@ -966,6 +966,19 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			const double Range = Research ? Research->WeaponRange(Type, Spec->RangeCm, bInWoodland) : Spec->RangeCm;
 			const int32 HP = HasAuthority() ? Actor->GetHealth() : Row ? Row->Health : 0;
 			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+			if (Type == TEXT("FED_U08"))
+			{
+				const bool bLocked = HasAuthority() ? Actor->SiegeLocked() : Row && Row->bSiegeLocked;
+				const int32 Steps = HasAuthority() ? Actor->DeploySteps() : Row ? Row->DeploySteps : 0;
+				const int32 Cooldown = HasAuthority() ? Actor->CombatSkillCooldown() : Row ? Row->AbilityCooldown : 0;
+				const double Reach = Range + (bLocked && !Steps ? ARealmUnit::SiegeBonusCm : 0.);
+				const FString Position = Steps ? FString::Printf(TEXT("展开中 %.1f 秒，无法移动"), Steps * .05)
+					: bLocked ? TEXT("已架稳，无法移动") : TEXT("可移动");
+				const FString Action = Cooldown ? FString::Printf(TEXT("冷却 %.1f 秒"), Cooldown * .05)
+					: bLocked ? TEXT("右键自身解除") : TEXT("右键自身架炮，3 秒后射程增加 8 米");
+				return FString::Printf(TEXT("攻城炮车 %d/%d　·　对地 %.0f 米　·　%s\n架炮　·　%s　·　无消耗　·　切换间隔 5 秒"),
+					HP, MaxHP, Reach / 100., *Position, *Action);
+			}
 			if (Type == TEXT("NGT_U03"))
 			{
 				const bool bWall = HasAuthority() ? Actor->InShieldWall() : Row && Row->bShieldWall;

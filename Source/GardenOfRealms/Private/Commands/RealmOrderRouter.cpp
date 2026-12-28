@@ -137,6 +137,19 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 		}
 		Sources.AddUnique(Id);
 	}
+	if (Order.Kind == K::Move || Order.Kind == K::AttackMove)
+	{
+		// A deployed gun keeps its fire order while the rest of the formation moves.
+		Sources.RemoveAll([Registry](uint32 Id)
+		{
+			const auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			return Unit && Unit->SiegeLocked();
+		});
+		if (Sources.IsEmpty())
+		{
+			return R::InvalidSource;
+		}
+	}
 	Sources.Sort();
 	FRealmOrder Validated = Order;
 	if (Order.Kind == K::Attack || Order.Kind == K::Interact)
