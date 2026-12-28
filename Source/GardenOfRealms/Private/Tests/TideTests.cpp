@@ -357,7 +357,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.Con
 void FRealmTideConvoyTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutParameters) const
 {
 	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked"), TEXT("LateArrivals"), TEXT("NineLanes"),
-		TEXT("AfterLanding"), TEXT("GateStop")};
+		TEXT("AfterLanding"), TEXT("GateStop"), TEXT("LateMerge")};
 	OutParameters = OutNames;
 }
 
@@ -366,7 +366,8 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	const bool bMixed = Parameters != TEXT("Harvesters");
 	const bool bLate = Parameters == TEXT("LateArrivals");
 	const bool bWall = Parameters == TEXT("NineLanes");
-	const bool bAfterLanding = Parameters == TEXT("AfterLanding");
+	const bool bMerge = Parameters == TEXT("LateMerge");
+	const bool bAfterLanding = bMerge || Parameters == TEXT("AfterLanding");
 	const bool bGate = Parameters == TEXT("GateStop");
 	TArray<FString> Errors;
 	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
@@ -393,7 +394,7 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		{
 			const FVector Start(-920. + Direction * 170., -Direction * (3200. + Index * 400.), 0.);
 			auto* Car = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
-			const FName Type = bMixed && Index % 2 ? TEXT("FED_U02") : TEXT("FED_U01");
+			const FName Type = bMixed && !bMerge && Index % 2 ? TEXT("FED_U02") : TEXT("FED_U01");
 			Car->Initialize(0, Type);
 			Cars.Add(Car);
 			FRealmOrder Order;
@@ -444,11 +445,13 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	bool bOrdered = false;
 	for (int32 Step = 0; Step < 600; ++Step)
 	{
-		const bool bLanded = -Cars[0]->GetActorLocation().Y > FRealmRoadGraph::Bank
-			&& Cars[PerSide]->GetActorLocation().Y > FRealmRoadGraph::Bank;
+		const int32 Leader = bMerge ? 2 : 0;
+		const bool bLanded = -Cars[Leader]->GetActorLocation().Y > FRealmRoadGraph::Bank
+			&& Cars[PerSide + Leader]->GetActorLocation().Y > FRealmRoadGraph::Bank;
 		if (!bOrdered && (((bLate || bGate) && Step == 1) || (bAfterLanding && bLanded)))
 		{
 			bOrdered = true;
+			AddInfo(FString::Printf(TEXT("Park issued step=%d lead=%.1f"), Step, -Cars[0]->GetActorLocation().Y));
 			for (int32 I = 0; I < Parked.Num(); ++I)
 			{
 				FRealmOrder Move;
@@ -491,7 +494,12 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	for (int32 I = 0; I < Cars.Num(); ++I)
 	{
 		const double Along = Cars[I]->GetActorLocation().Y * (I < PerSide ? -1 : 1);
+		const double Landing = FRealmRoadGraph::Bank + 350. + (PerSide - 1 - I % PerSide) * 360.;
 		Clear += Along >= FRealmRoadGraph::Bank + 350. && Nav->GetLayer(Cars[I]->GetEntityId()) == 0;
+		if (bMerge)
+		{
+			TestTrue(TEXT("Every harvester reaches its assigned row"), FMath::IsNearlyEqual(Along, Landing, .01));
+		}
 	}
 	AddInfo(FString::Printf(TEXT("Tide convoy clear=%d/%d closest=%.1f cm final=%.1f cm"), Clear, Cars.Num(), MinGap, FinalGap));
 	TestTrue(TEXT("All cars clear the gates without turning or climbing"), Clear == Cars.Num() && bForward && bGround);

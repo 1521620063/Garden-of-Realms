@@ -300,7 +300,7 @@ bool UpdateShorePath(FRealmMarch& March, const FVector& From, const TArray<FVect
 }
 }
 
-void URealmNavigationSubsystem::CollectShoreObstacles(TArray<FVector>& Obstacles) const
+void URealmNavigationSubsystem::CollectShoreObstacles(TArray<FVector>& Obstacles, int8 Direction, double Depth) const
 {
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
@@ -314,11 +314,33 @@ void URealmNavigationSubsystem::CollectShoreObstacles(TArray<FVector>& Obstacles
 				continue;
 			}
 			FVector Point = Entity->GetActorLocation();
-			const auto* Unit = UnitSpec(Id);
-			if (FMath::Abs(Point.Y) >= Bank && Unit && Unit->Movement != TEXT("空"))
+			const double Along = Direction * Point.Y;
+			if (Along < Bank || Along > Depth + Gap)
 			{
-				Point.Z = 0.;
-				Obstacles.Add(Point);
+				continue;
+			}
+			const auto* Unit = UnitSpec(Id);
+			if (!Unit || Unit->Movement == TEXT("空"))
+			{
+				continue;
+			}
+			Point.Z = 0.;
+			Obstacles.Add(Point);
+			if (March && March->Path.Points.IsValidIndex(March->Next))
+			{
+				// A crossing vehicle can reach the lane before a convoy can turn aside.
+				// Reserve only its next second of travel on this bank, never a remote goal.
+				const auto& Target = March->Path.Points[March->Next];
+				if (Target.Layer == 0 && Target.Location.Y * Direction >= Bank)
+				{
+					const FVector Sweep = (Target.Location - Point).GetClampedToMaxSize2D(March->Speed);
+					const int32 Samples = FMath::CeilToInt(Sweep.Size2D() / (Gap * .25));
+					for (int32 Index = 1; Index <= Samples; ++Index)
+					{
+						const auto Predicted = Point + Sweep * (double(Index) / Samples);
+						Obstacles.Add(FVector(Predicted.X, Predicted.Y, 0.));
+					}
+				}
 			}
 		}
 	}
@@ -492,8 +514,8 @@ void URealmNavigationSubsystem::Step()
 		return First == Second ? A < B : First > Second;
 	});
 	TMap<int32, double> Tail;
-	TArray<FVector> ShoreObstacles;
-	bool bCollectedShore = false;
+	TArray<FVector> ShoreObstacles[2];
+	bool bCollectedShore[2] = {};
 	for (uint32 Id : Moving)
 	{
 		auto& March = Marches.FindChecked(Id);
@@ -501,12 +523,15 @@ void URealmNavigationSubsystem::Step()
 		const FVector From = Entity->GetActorLocation();
 		if (March.bEvacuating && March.Direction * From.Y >= Bank)
 		{
-			if (!bCollectedShore)
+			const int32 Side = March.Direction > 0;
+			if (!bCollectedShore[Side])
 			{
-				CollectShoreObstacles(ShoreObstacles);
-				bCollectedShore = true;
+				// Leaders are processed first and have the deepest landing on each bank.
+				const double Depth = March.Direction * March.Path.Points.Last().Location.Y;
+				CollectShoreObstacles(ShoreObstacles[Side], March.Direction, Depth);
+				bCollectedShore[Side] = true;
 			}
-			if (!UpdateShorePath(March, From, ShoreObstacles, Graph.MapHalfExtent()))
+			if (!UpdateShorePath(March, From, ShoreObstacles[Side], Graph.MapHalfExtent()))
 			{
 				Tail.Add(TrafficLane(0, 1, March.Direction), From.Y * March.Direction);
 				continue;

@@ -81,6 +81,7 @@ def tide_check(host, guest):
     convoy = "-RealmConvoyPIE" in ue.SystemLibrary.get_command_line()
     station = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
     landed = convoy and "-RealmAfterLandingPIE" in ue.SystemLibrary.get_command_line()
+    merge = landed and "-RealmLateMergePIE" in ue.SystemLibrary.get_command_line()
     late = landed or (convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line())
 
     def sample(player, action):
@@ -109,7 +110,7 @@ def tide_check(host, guest):
         if late and phase == 8:
             if landed:
                 leaders = tuple(sample(p, "Landed") for p in (host, guest))
-                if min(leaders) < 1:
+                if min(leaders) < (3 if merge else 1):
                     return False
                 ue.log(f"GARDEN convoy landed before new orders elapsed={elapsed:.2f} counts={leaders}")
             assert sample(host, "Park") == 4
@@ -259,7 +260,8 @@ home = original = before = None
 
 def check():
     global phase, last, home, original, before
-    if (not siege or phase < 5) and frames - last < 20:
+    watch_merge = phase == 8 and "-RealmLateMergePIE" in ue.SystemLibrary.get_command_line()
+    if not watch_merge and (not siege or phase < 5) and frames - last < 20:
         return False
     if phase < 5:
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)

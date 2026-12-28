@@ -64,7 +64,7 @@ private:
 	friend struct FRealmSoulLedger;
 	friend class URealmTideSubsystem;
 	void AdvanceTide();
-	void CollectShoreObstacles(TArray<FVector>& Obstacles) const;
+	void CollectShoreObstacles(TArray<FVector>& Obstacles, int8 Direction, double Depth) const;
 	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
 	const struct FRealmUnitDefinition* UnitSpec(uint32 Id) const;
 	UPROPERTY(Transient)
