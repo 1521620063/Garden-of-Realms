@@ -122,6 +122,14 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	int32 ReconCooldown(uint32 Id) const;
 	int32 DetectionRadius(uint32 Id) const;
 	void OnFire(uint32 Id);
+	struct FAreaUltimate
+	{
+		int32 RadiusCm;
+		int32 Pulses;
+		int32 Damage;
+		bool bHitsAir;
+	};
+	static FAreaUltimate AreaUltimate(FName Skill, const URealmProductionComponent& Lines, uint8 Seat);
 	static FName UltimateFor(FName Building);
 	void Configure(URealmProductionComponent* Lines);
 	void Register(ARealmBuilding* Site, bool bNew);
@@ -173,6 +181,8 @@ private:
 	struct FCast
 	{
 		FRealmAreaCue Area;
+		int32 Damage = 0;
+		bool bHitsAir = false;
 		uint8 Owner = 0;
 		int64 Next = 0;
 		// Each cast owns its own per-core budget, including after the tower is gone.

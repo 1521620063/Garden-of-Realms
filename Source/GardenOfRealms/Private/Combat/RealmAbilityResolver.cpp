@@ -537,6 +537,27 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 	return R::Accepted;
 }
 
+FRealmAbilityResolver::FAreaUltimate FRealmAbilityResolver::AreaUltimate(FName Skill, const URealmProductionComponent& Lines, uint8 Seat)
+{
+	if (Skill == TEXT("FED_A17"))
+	{
+		return {1000, 1, 1800, false};
+	}
+	if (Skill == TEXT("ARC_A17"))
+	{
+		return {1200, Lines.HasTechnology(Seat, TEXT("ARC_T12")) ? 6 : 5, 320, false};
+	}
+	if (Skill == TEXT("TAI_A17"))
+	{
+		return {1000, 4, 380, true};
+	}
+	if (Skill == TEXT("EMR_A17"))
+	{
+		return {1500, Lines.HasTechnology(Seat, TEXT("EMR_T12")) ? 15 : 12, 0, false};
+	}
+	return {};
+}
+
 FName FRealmAbilityResolver::UltimateFor(FName Building)
 {
 	static const TMap<FName, FName> Skills = {
@@ -619,14 +640,19 @@ ERealmOrderResult FRealmAbilityResolver::Launch(const FRealmOrder& Order, const 
 	{
 		return R::InvalidDestination;
 	}
-	const bool bStars = Skill->Id == TEXT("ARC_A17");
+	const auto Effect = AreaUltimate(Skill->Id, *Production.Get(), Seat);
+	if (!Effect.Pulses)
+	{
+		return R::InvalidSource;
+	}
 	const bool bHeal = Skill->Id == TEXT("EMR_A17");
 	auto& Cast = Casts.AddDefaulted_GetRef();
 	Cast.Area.Ability = Skill->Id;
 	Cast.Area.Center = Center;
-	Cast.Area.Radius = bStars ? 1200 : bHeal ? 1500 : 1000;
-	Cast.Area.Pulses = bStars ? (Production->HasTechnology(Seat, TEXT("ARC_T12")) ? 6 : 5)
-		: bHeal ? (Production->HasTechnology(Seat, TEXT("EMR_T12")) ? 15 : 12) : Skill->Id == TEXT("TAI_A17") ? 4 : 1;
+	Cast.Area.Radius = Effect.RadiusCm;
+	Cast.Area.Pulses = Effect.Pulses;
+	Cast.Damage = Effect.Damage;
+	Cast.bHitsAir = Effect.bHitsAir;
 	Cast.Owner = Seat;
 	Cast.Next = Clock + (bHeal ? 20 : FMath::RoundToInt(Skill->TelegraphS * 20.f));
 	Started.Add(Id, Clock);
@@ -825,7 +851,6 @@ void FRealmAbilityResolver::Advance(URealmCombatComponent& Combat, int64 Step)
 	{
 		auto& Area = Event.Area;
 		const bool bHeal = Area.Ability == TEXT("EMR_A17");
-		const bool bLightning = Area.Ability == TEXT("TAI_A17");
 		if (!bHeal && Step < Event.Next)
 		{
 			continue;
@@ -858,11 +883,11 @@ void FRealmAbilityResolver::Advance(URealmCombatComponent& Combat, int64 Step)
 					}
 					continue;
 				}
-				if (!bLightning && Nav->IsAir(Id))
+				if (!Event.bHitsAir && Nav->IsAir(Id))
 				{
 					continue;
 				}
-				int32 Damage = bLightning ? 380 : Area.Ability == TEXT("ARC_A17") ? 320 : 1800;
+				int32 Damage = Event.Damage;
 				if (Site && Site->GetDefinitionId().ToString().EndsWith(TEXT("_B01")))
 				{
 					auto& Used = Event.Spent.FindOrAdd(Id);

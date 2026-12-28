@@ -55,7 +55,7 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	}
 	if (Id == TEXT("NGT_A17"))
 	{
-		return TEXT("生产栏重塑前 5 盏魂灯");
+		return TEXT("在生产栏发动");
 	}
 	if (Id == TEXT("TAI_A16"))
 	{
@@ -160,10 +160,29 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	Card.Action = AbilityTarget(Skill, Card.Direct);
 	Card.Title = Skill.NameZh + TEXT("　·　主动　·　") + Card.Action;
 	Card.Detail = FString::Printf(TEXT("%s　·　%s %d 秒　·　%s"), *Price, Timer, Seconds, *Window);
-	if (Id == TEXT("EMR_A17"))
+	if (Id == TEXT("NGT_A16"))
 	{
-		const int32 Duration = Lines.HasTechnology(Seat, TEXT("EMR_T12")) ? 15 : 12;
-		Card.Detail += FString::Printf(TEXT("\n15 米内己方部队每秒恢复 60 生命，减伤 20%%，持续 %d 秒"), Duration);
+		const int32 Reach = Lines.HasTechnology(Seat, TEXT("NGT_T11")) ? 18 : 15;
+		Card.Detail += FString::Printf(TEXT("\n自动回收 %d 米内己方魂灯，重塑工时 75%%，向上取整"), Reach);
+	}
+	else if (Id == TEXT("NGT_A17"))
+	{
+		Card.Detail += TEXT("\n按入库顺序取至多 5 盏，重塑时间减半，仍占人口和守名塔队列");
+	}
+	else if (Skill.Kind == TEXT("终极能力"))
+	{
+		const auto Effect = FRealmAbilityResolver::AreaUltimate(Id, Lines, Seat);
+		if (Id == TEXT("EMR_A17"))
+		{
+			Card.Detail += FString::Printf(TEXT("\n%d 米内己方部队每秒恢复 60 生命，减伤 20%%，持续 %d 秒"),
+				Effect.RadiusCm / 100, Effect.Pulses);
+		}
+		else if (Effect.Damage > 0)
+		{
+			const TCHAR* Targets = Effect.bHitsAir ? TEXT("地面、空中和建筑") : TEXT("地面和建筑");
+			Card.Detail += FString::Printf(TEXT("\n半径 %d 米，敌方%s　·　%d 批，每批 %d 伤害%s\n锁定落点，单次施法对每座核心上限 25%%"),
+				Effect.RadiusCm / 100, Targets, Effect.Pulses, Effect.Damage, Effect.Pulses > 1 ? TEXT("，间隔 1 秒") : TEXT(""));
+		}
 	}
 	if (Remaining > 0)
 	{

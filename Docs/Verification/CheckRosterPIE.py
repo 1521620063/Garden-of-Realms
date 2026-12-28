@@ -171,7 +171,8 @@ def check():
             for player in (host, guest):
                 probe(player, "Observe")
                 if phase != 13:
-                    probe(player, {12: "Shield", 14: "Ward", 15: "Expired"}[phase])
+                    stage = {12: "Shield", 14: "Ward", 15: "Expired"}[phase]
+                    ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
         elif phase == 16:
             ue.log("GARDEN PIE passed, eagle shield expired before restoration")
             return True
@@ -880,6 +881,12 @@ def check():
                 return False
             assert "充能剩余" in guest.get_selection_message(), guest.get_selection_message()
             assert host.observed_studies() == 0
+            card = ability_bar(guest)
+            assert "半径 12 米" in card and "6 批，每批 320" in card and "每座核心上限 25%" in card, card
+            assert "敌方预警 8 秒" in card and not ability_bar(host), card
+            ue.log("GARDEN stars " + card.replace("\n", " "))
+            for player in (host, guest):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Meteor", player)
             ue.log("GARDEN public warning visible to host and guest")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 19:

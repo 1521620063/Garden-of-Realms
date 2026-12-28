@@ -196,13 +196,13 @@ void AirControlFixture(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
-void RestorationFixture(const TArray<FString>& Args, UWorld* World)
+void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
 	{
 		return;
 	}
-	if (Args[0] == TEXT("Shield") || Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired"))
+	if (Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield") || Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired"))
 	{
 		// The global screenshot command captures the first viewport in single-process PIE.
 		auto* Client = World->GetGameViewport();
@@ -217,12 +217,24 @@ void RestorationFixture(const TArray<FString>& Args, UWorld* World)
 				Color.A = 255;
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
-			const FString File = FPaths::ScreenShotDir() / (TEXT("Eagle") + Role + Args[0] + TEXT(".png"));
+			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : TEXT("Eagle");
+			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));
 			if (FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y)))
 			{
-				UE_LOG(LogTemp, Display, TEXT("GARDEN eagle image %s"), *File);
+				UE_LOG(LogTemp, Display, TEXT("GARDEN ability image %s"), *File);
 			}
 		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs AbilityCapture(TEXT("Realm.TestAbilityScreenshot"), TEXT("Capture the current PIE player viewport"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&AbilityScreenshot));
+
+void RestorationFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
 		return;
 	}
 	if (Args[0] == TEXT("Observe"))
@@ -531,6 +543,20 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 			auto* Observer = M.World->SpawnActor<ARealmPlayerController>();
 			Observer->AssignSeat(1);
 			const int32 Charge = bOrbit && bStudy ? 3300 : 3600;
+			if (!bHeal)
+			{
+				const auto& Skill = Data->GetCatalog().GetAbilities().FindChecked(M.Type(TEXT("_A17")));
+				const auto Card = FRealmAbilityCard::Describe(Skill, *M.Lines, 0, Charge, 0);
+				const int32 ExpectedBatches = bOrbit ? 1 : bStars ? (bStudy ? 6 : 5) : 4;
+				const int32 ExpectedDamage = bOrbit ? 1800 : bStars ? 320 : 380;
+				const FString Effect = FString::Printf(TEXT("%d 批，每批 %d"), ExpectedBatches, ExpectedDamage);
+				TestTrue(M.Code + TEXT(" ultimate charge and warning"), Card.Detail.Contains(TEXT("敌方预警 8 秒"))
+					&& Card.Detail.Contains(FString::Printf(TEXT("充能 %d 秒"), Charge / 20)));
+				TestTrue(M.Code + TEXT(" ultimate target and damage"), Card.Detail.Contains(Effect)
+					&& Card.Detail.Contains(bStars ? TEXT("半径 12 米") : TEXT("半径 10 米"))
+					&& Card.Detail.Contains(bOrbit || bStars ? TEXT("地面和建筑") : TEXT("地面、空中和建筑"))
+					&& Card.Detail.Contains(TEXT("每座核心上限 25%")));
+			}
 			if (!bStudy)
 			{
 				TestTrue(TEXT("Destroy relay"), M.Combat->ScheduleImpact(1, Site, 2500, M.State->Step() + Charge - 1));
@@ -2546,6 +2572,46 @@ bool FRealmNightfallTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("One step early"), CastAt(Center));
 	Advance(600);
 	TestTrue(TEXT("Ready at deadline"), CastAt(Center));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSoulCards, "GardenOfRealms.Abilities.SoulCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSoulCards::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("NGT"));
+	auto CheckCards = [&](bool bStudied)
+	{
+		const auto& Skills = Data->GetCatalog().GetAbilities();
+		const auto Tower = FRealmAbilityCard::Describe(Skills.FindChecked(TEXT("NGT_A16")), *M.Lines, 0, 40, 0);
+		const auto Palace = FRealmAbilityCard::Describe(Skills.FindChecked(TEXT("NGT_A17")), *M.Lines, 0, 3600, 0);
+		const TCHAR* Price = bStudied ? TEXT("原价 55%") : TEXT("原价 60%");
+		TestTrue(TEXT("Both soul cards reflect current cost"), Tower.Detail.Contains(Price) && Palace.Detail.Contains(Price));
+		TestTrue(TEXT("Collection radius and reform time"), !Tower.bWaiting && Tower.Detail.Contains(bStudied ? TEXT("18 米") : TEXT("15 米"))
+			&& Tower.Detail.Contains(TEXT("工时 75%")));
+		TestTrue(TEXT("Palace describes admission and reservation"), Palace.bWaiting && Palace.Detail.Contains(TEXT("充能 180 秒"))
+			&& Palace.Detail.Contains(TEXT("至多 5 盏")) && Palace.Detail.Contains(TEXT("重塑时间减半"))
+			&& Palace.Detail.Contains(TEXT("人口")) && Palace.Detail.Contains(TEXT("队列")));
+	};
+	CheckCards(false);
+	for (const FName Id : {FName("NGT_T10"), FName("Age2"), FName("NGT_T11"), FName("Age3"), FName("NGT_T12")})
+	{
+		if (!TestTrue(*Id.ToString(), M.Queue(Id) != 0))
+		{
+			return false;
+		}
+		M.Work(M.Lines->GetJobs(M.Lab)[0].Duration);
+	}
+	TestTrue(TEXT("Transfer and cost studies complete"), M.Lines->HasTechnology(0, TEXT("NGT_T11"))
+		&& M.Lines->HasTechnology(0, TEXT("NGT_T12")));
+	CheckCards(true);
 	return true;
 }
 
