@@ -54,7 +54,7 @@
 | [Units.csv](Data/Units.csv) | 75 | 生产设施、造价、人口、护甲、武器、视野及克制 |
 | [Buildings.csv](Data/Buildings.csv) | 60 | 5 个固定核心与 55 种可施工建筑的条件、占地及功能 |
 | [Technologies.csv](Data/Technologies.csv) | 60 | 每方 4 条研究线，每条 3 阶，含前置、费用和效果 |
-| [Abilities.csv](Data/Abilities.csv) | 86 | 75 条单位能力、5 套文明机制、5 个终极能力与 1 个联邦工厂指令 |
+| [Abilities.csv](Data/Abilities.csv) | 86 | [技能效果测试表](Verification/AbilityCoverage.csv)对应 75 条单位能力、5 套文明机制、5 个终极能力与 1 个联邦工厂指令 |
 | [AnimationBriefs.csv](Data/AnimationBriefs.csv) | 135 | 每个单位与建筑的待机、移动或施工、工作、受击和退场、挂点与远景特征 |
 | [EffectBriefs.csv](Data/EffectBriefs.csv) | 86 | 每项能力的预警、启动、生效、收尾、视野限制、低画质提示和音效 |
 | [TestMatrix.csv](Data/TestMatrix.csv) | 1,600 | 五图所有合法席位排列，共 130 组地图与文明组合。其中 375 行安排 1,550 局平衡测试 |

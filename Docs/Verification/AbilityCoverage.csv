@@ -1,0 +1,87 @@
+AbilityId,NameZh,TestPath,Assertion,CheckZh
+FED_A01,自动卸载,GardenOfRealms.Technology.HarvestEffects,%s single payout %d,按载量单次发放运晶收入
+FED_A02,光学扫描,GardenOfRealms.Abilities.ScoutDetection,At radius,扫描范围边缘能反隐
+FED_A03,短点射,GardenOfRealms.Abilities.AttackTempo,Fire at step %d,短点射期间核对实际射击步
+FED_A04,锁定齐射,GardenOfRealms.Abilities.TargetedVolleys,One piercing round on step 40,静止 40 步只追加一发穿甲弹
+FED_A05,双联追踪,GardenOfRealms.Abilities.WeaponSkills,Secondary takes half damage,第二架敌机受到半额伤害
+FED_A06,电容蓄能,GardenOfRealms.Abilities.WeaponSkills,Charged shot adds 25 percent,静止蓄能后首击增伤
+FED_A07,轮式加速,GardenOfRealms.Abilities.MobileDefenses,Actual travel during skill,地面加速改变实际位移
+FED_A08,架炮,GardenOfRealms.Abilities.SiegeDeploy,Fire at forty metres,架稳后命中 40 米目标
+FED_A09,工程修复,GardenOfRealms.Roster.FieldSupport,Service cost,修复按每秒 2 庭晶结算
+FED_A10,追击加速,GardenOfRealms.Abilities.MobileDefenses,Actual travel during skill,空中追击加速改变实际位移
+FED_A11,地毯轰炸,GardenOfRealms.Abilities.GroundSalvos,Second impact stays on original path,第二枚炸弹沿锁定路线命中
+FED_A12,光学隐形,GardenOfRealms.Abilities.ActiveCloak,Revealed after attack,开火解除隐形
+FED_A13,电磁干扰,GardenOfRealms.Abilities.FieldSkills,Twenty five step interval,干扰将射击间隔延长至 25 步
+FED_A14,磁盾,GardenOfRealms.Abilities.MobileDefenses,Remaining shield,护盾吸收伤害后核对余量
+FED_A15,护航机群,GardenOfRealms.Abilities.PeriodicSkills,Ten pulses,持续十次对空打击
+FED_A16,电力调度,GardenOfRealms.Federation.DisconnectGrid,Faster defense,通电使防御射击间隔缩短
+FED_A17,轨道天基打击,GardenOfRealms.Abilities.CoreDamageCap,Cap per cast,天基打击对核心限伤
+FED_A18,切换生产线,GardenOfRealms.Federation.DisconnectGrid,Heavy line,切换停产后进入重装线
+ARC_A01,浮游牵引,GardenOfRealms.Technology.HarvestEffects,Still unloading,按 30 步卸货，入账前一步仍保留货物
+ARC_A02,星辉照明,GardenOfRealms.Abilities.ScoutDetection,Detection expires,星辉照明到期撤销反隐
+ARC_A03,雨幕,GardenOfRealms.Arcane.WetChain,Surface and private cooldown,生成雨幕并同步己方冷却
+ARC_A04,寒霜刻印,GardenOfRealms.Arcane.WetChain,Wet speed,湿地转冰后移动倍率降至 0.65
+ARC_A05,引雷,GardenOfRealms.Arcane.WetChain,Chain,引雷只弹射三个同层目标
+ARC_A06,符文甲,GardenOfRealms.Technology.ArcaneMilitary,Rune mitigation,首击触发符文甲后减伤
+ARC_A07,闪电步,GardenOfRealms.Abilities.DashSkills,Reached legal endpoint,闪电步到达 6 米合法落点
+ARC_A08,陨火,GardenOfRealms.Arcane.WetChain,Six burns,陨火结算六次灼烧
+ARC_A09,治愈术,GardenOfRealms.Roster.FieldSupport,One second of work,完成一秒治疗后增加生命
+ARC_A10,疾风羽,GardenOfRealms.Abilities.AirControl,Passive triggers again,命中空军触发减速，冷却后可再触发
+ARC_A11,龙息,GardenOfRealms.Abilities.DirectionalSkills,Included angular or lateral edge,扇形边界目标受到伤害
+ARC_A12,折叠空间,GardenOfRealms.Arcane.WetChain,Exact landing,同层合法落点精确瞬移
+ARC_A13,元素禁锢,GardenOfRealms.Technology.ArcaneMilitary,Immobile for all 40 steps,禁锢持续 40 步
+ARC_A14,守律,GardenOfRealms.Abilities.FieldSkills,Overlapping protection applied once,范围内减伤且不重复叠加
+ARC_A15,重构领域,GardenOfRealms.Abilities.FieldSkills,Slow at edge,重构领域作用至边界
+ARC_A16,元素储备,GardenOfRealms.Arcane.WetChain,Full tower,元素储备达到单塔上限
+ARC_A17,群星陨落,GardenOfRealms.Abilities.CoreDamageCap,Next cast has an independent budget,第二次群星陨落独立计算核心限伤
+TAI_A01,引晶,GardenOfRealms.Technology.HarvestEffects,Base return speed,基础满载返程速度提高 10%
+TAI_A02,望气,GardenOfRealms.Abilities.ScoutDetection,Detection follows scout,望气反隐随斥候移动
+TAI_A03,剑气,GardenOfRealms.Technology.TaixuMilitary,Nearest three,剑气选取路线内最近三人
+TAI_A04,破罡,GardenOfRealms.Technology.TaixuMilitary,Damage at duration boundary,破罡增伤在持续时间边界生效
+TAI_A05,雷缚,GardenOfRealms.Abilities.AirControl,Actual first step,雷缚影响首步飞行距离
+TAI_A06,金丹护体,GardenOfRealms.Abilities.MobileDefenses,Full cooldown and shield,金丹护体提供初始护盾
+TAI_A07,御剑冲锋,GardenOfRealms.Abilities.DashSkills,Only first weapon shot doubled,御剑冲锋只强化首次普攻
+TAI_A08,剑雨,GardenOfRealms.Abilities.GroundSalvos,Late entrant receives final hit,末轮剑雨命中后来进入者
+TAI_A09,丹药,GardenOfRealms.Roster.FieldSupport,Instant medicine,丹药即时恢复生命
+TAI_A10,凌云,GardenOfRealms.Abilities.MobileDefenses,Last step still protected,凌云最后一步仍减伤
+TAI_A11,天舟齐射,GardenOfRealms.Abilities.DirectionalSkills,Fixed reach independent of click distance,天舟齐射沿指定方向保持固定射程
+TAI_A12,遁影,GardenOfRealms.Abilities.ActiveCloak,Revealed after attack,开火解除遁影
+TAI_A13,万剑归宗,GardenOfRealms.Taixu.RetreatInterrupted,Storm damages nearby enemy,运行剑阵内的万剑归宗命中附近敌军
+TAI_A14,化神,GardenOfRealms.Abilities.AttackTempo,Speed while active,化神提高移速并缩短射击间隔
+TAI_A15,真龙吐息,GardenOfRealms.Abilities.DragonBreath,Matched slow,真龙吐息使受击单位减速
+TAI_A16,闭关结阵,GardenOfRealms.Taixu.Breakthrough,Rank one,完成闭关获得首个境界
+TAI_A17,九天雷劫,GardenOfRealms.Abilities.CoreDamageCap,Lightning also hits air,九天雷劫命中空军
+EMR_A01,兽径,GardenOfRealms.Technology.HarvestEffects,Base return speed,未研究时林道移速提高 15%
+EMR_A02,鹰眼,GardenOfRealms.Abilities.ScoutDetection,Last active step,鹰眼最后一步仍可反隐
+EMR_A03,林间齐射,GardenOfRealms.Abilities.TargetedVolleys,Closest valid neighbour,林间齐射选择最近合法副目标
+EMR_A04,扎根,GardenOfRealms.Technology.CourtDefenses,Still rooted and protected on step 120,扎根时停止移动并减伤
+EMR_A05,穿羽,GardenOfRealms.Abilities.WeaponSkills,Second consecutive hit adds 24,连续命中同一目标追加 24 点
+EMR_A06,咆哮,GardenOfRealms.Abilities.FieldSkills,"Roar persists, law ends on exit",咆哮保护已标记友军
+EMR_A07,奔袭,GardenOfRealms.Technology.EmeraldMilitary,One bonus strike,奔袭首击额外伤害只触发一次
+EMR_A08,裂木弹,GardenOfRealms.Abilities.WeaponSkills,Siege building hit adds 95,裂木弹对建筑追加 95 点
+EMR_A09,迁营,GardenOfRealms.Emerald.MoveWorkshop,Single original workshop,迁营后仅恢复原工坊
+EMR_A10,盘旋,GardenOfRealms.Abilities.MobileDefenses,Remaining shield,盘旋护盾吸收伤害
+EMR_A11,雷翼扑击,GardenOfRealms.Abilities.GroundBursts,Only dive hits buildings,雷翼扑击命中地面建筑
+EMR_A12,林影,GardenOfRealms.Emerald.Woodland,Hidden after three seconds,林内静止三秒后隐形
+EMR_A13,缠绕,GardenOfRealms.Abilities.FieldSkills,Air eligibility,缠绕只降低地面敌军速度
+EMR_A14,践踏,GardenOfRealms.Technology.EmeraldMilitary,No retaliation for 20 steps,践踏使敌军 20 步内无法还击
+EMR_A15,古树庇护,GardenOfRealms.Abilities.PeriodicSkills,Ten pulses,古树庇护持续十次治疗
+EMR_A16,生命泉涌,GardenOfRealms.Roster.LifeSpring,Ten meters and overlap heals once,生命泉覆盖边界，重叠只治疗一次
+EMR_A17,万物复苏,GardenOfRealms.Abilities.CoreDamageCap,Heal pulses and last protected step,万物复苏末步同时治疗和减伤
+NGT_A01,冥晶装载,GardenOfRealms.Technology.HarvestEffects,Cargo damage reduction,引魂矿车满载时减伤
+NGT_A02,幽光,GardenOfRealms.Abilities.ScoutDetection,At radius,幽光在半径边界反隐
+NGT_A03,骸骨列阵,GardenOfRealms.Technology.NightMilitary,Shield wall mitigation,骸骨列阵生效后减伤
+NGT_A04,碎甲,GardenOfRealms.Abilities.ShatterArmor,Piercing on marked target,穿甲弹命中碎甲目标时增伤
+NGT_A05,锁翼,GardenOfRealms.Abilities.AirControl,Actual first step,锁翼影响首步飞行距离
+NGT_A06,黑甲守护,GardenOfRealms.Technology.NightMilitary,Initial shield,黑甲守护获得护盾
+NGT_A07,梦魇冲锋,GardenOfRealms.Abilities.DashSkills,First contact by travel order,按路径顺序撞击首名敌军
+NGT_A08,腐蚀,GardenOfRealms.Abilities.PeriodicSkills,Sixth tick,腐蚀结算第六次伤害
+NGT_A09,引魂,GardenOfRealms.EternalNight.LampLifecycle,Delivered to tower,祭司将魂灯运回塔中入库
+NGT_A10,夜翼,GardenOfRealms.Abilities.MobileDefenses,Actual travel during skill,夜翼加速改变实际飞行距离
+NGT_A11,夜幕,GardenOfRealms.Abilities.Nightfall,Exactly 70 percent sight,区域内视野缩短至 70%
+NGT_A12,无声潜行,GardenOfRealms.Abilities.ActiveCloak,Revealed after attack,开火解除无声潜行
+NGT_A13,凋零,GardenOfRealms.Abilities.FieldSkills,Only one attacker weakened,凋零降低区域内射手伤害
+NGT_A14,断骨,GardenOfRealms.Abilities.GroundBursts,Last stun step,断骨使地面敌军眩晕至最后一步
+NGT_A15,骨龙吐息,GardenOfRealms.Abilities.DragonBreath,Exactly five ground ticks,灰烬结算五次地面伤害
+NGT_A16,魂灯重塑,GardenOfRealms.EternalNight.ConsumeOnce,First reform accepted,接受一次魂灯重塑
+NGT_A17,亡者归来,GardenOfRealms.EternalNight.DeadReturn,"FIFO recovered, full cost, half duration",亡者归来按原价支付，工时减半
