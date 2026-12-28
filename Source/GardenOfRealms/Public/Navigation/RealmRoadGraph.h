@@ -33,6 +33,7 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
 	static double SurfaceZ(double Y);
 	FRealmRoadHit TraceLayer(const FRay& Ray, uint8 PreferredLayer) const;
+	TOptional<FVector> ProjectSurface(FVector Point, uint8 Layer) const;
 	FVector FormationSlot(FVector Goal, uint8 Preferred, bool bHeavy, int32 Index, int32 Count, double HalfMap) const;
 	FRealmPath Route(FVector Start, FVector Goal, uint8 Layer, uint8 Preferred, bool bHeavy) const;
 

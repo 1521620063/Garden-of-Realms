@@ -83,7 +83,10 @@ def terrain_check(host, guest):
 
     if phase == 5:
         assert (probe(host, "Read"), probe(guest, "Read")) == (0, 100)
-        center = ue.GameplayStatics.get_player_pawn(host.get_world(), 0).get_actor_location()
+        camera = ue.GameplayStatics.get_player_pawn(host.get_world(), 0)
+        if "-RealmBridgeTerrainPIE" in ue.SystemLibrary.get_command_line():
+            camera.focus_ground(ue.Vector(500, 1750, 0))
+        center = camera.get_actor_location()
         ue.GameplayStatics.get_player_pawn(guest.get_world(), 0).focus_ground(center)
         assert probe(host, "Setup") == 1
     elif phase == 6:

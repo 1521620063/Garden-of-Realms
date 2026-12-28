@@ -14,6 +14,7 @@
 #include "Units/RealmUnit.h"
 #include "Camera/RealmCameraPawn.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 
 FString ARealmSelectionHUD::ReconCaption(const FRealmObservedEntity& Scout, uint8 Seat)
 {
@@ -327,8 +328,19 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			DrawText(Item.Message, Tint, Label.X - HalfWidth + 38., Label.Y - 10., nullptr, 1.1f);
 		}
+		const auto* Navigation = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+		const auto* Bay = Navigation ? Navigation->Bay() : nullptr;
 		for (const auto& Surface : Player->BattleView().Surfaces)
 		{
+			const auto VisibleSurface = [&](FVector Point) -> TOptional<FVector>
+			{
+				const auto Sample = Bay ? Bay->ProjectSurface(Point, Surface.Layer) : TOptional<FVector>(Point);
+				if (!Sample || !Fog->Visible(Seat, *Sample, Surface.Layer))
+				{
+					return {};
+				}
+				return Sample;
+			};
 			const bool bFire = Surface.Effect == TEXT("ARC_A08");
 			const bool bIce = Surface.Effect == TEXT("ARC_A04");
 			const auto Tint = bFire ? FLinearColor(1.f,.38f,.08f) :
@@ -341,7 +353,8 @@ void ARealmSelectionHUD::DrawHUD()
 				const double Radius = Surface.Radius * (I % 2 && Surface.bFrozen ? .88 : 1.);
 				const FVector Point = Surface.Center + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius;
 				FVector2D Pixel = FVector2D::ZeroVector;
-				const bool bVisible = Fog->Visible(Seat, Point, Surface.Layer) && Player->ProjectWorldLocationToScreen(Point, Pixel);
+				const auto Sample = VisibleSurface(Point);
+				const bool bVisible = Sample && Player->ProjectWorldLocationToScreen(*Sample, Pixel);
 				if (bVisible && bConnected && (!bIce || Surface.bFrozen || I % 4 < 2))
 				{
 					DrawLine(Previous.X, Previous.Y, Pixel.X, Pixel.Y, Tint, 2.f);
@@ -353,10 +366,10 @@ void ARealmSelectionHUD::DrawHUD()
 				bConnected = bVisible;
 			}
 			// Leave the center clear for units. Stay on the visible part of this road layer.
-			const FVector Upper = Surface.Center + FVector(Surface.Radius * .42, 0., 0.);
-			const FVector Anchor = Fog->Visible(Seat, Upper, Surface.Layer) ? Upper : Surface.Center;
+			const auto Center = VisibleSurface(Surface.Center);
+			const auto Upper = VisibleSurface(Surface.Center + FVector(Surface.Radius * .42, 0., 0.));
 			FVector2D Mark;
-			if (!Fog->Visible(Seat, Surface.Center, Surface.Layer) || !Player->ProjectWorldLocationToScreen(Anchor, Mark))
+			if (!Center || !Player->ProjectWorldLocationToScreen(Upper ? *Upper : *Center, Mark))
 			{
 				continue;
 			}

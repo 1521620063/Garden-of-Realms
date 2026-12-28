@@ -31,6 +31,9 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 	}
 	const FString& Action = Args[0];
 	const bool bDry = FParse::Param(FCommandLine::Get(), TEXT("RealmDryFrostPIE"));
+	const bool bBridge = FParse::Param(FCommandLine::Get(), TEXT("RealmBridgeTerrainPIE"));
+	const FVector Deck(240,1050,800);
+	const FVector Ramp(0,2450,200);
 	SurfaceSample.AsVariable()->Set(-1, ECVF_SetByCode);
 	if (Action == TEXT("Read"))
 	{
@@ -43,7 +46,7 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		int32 Mask = 0;
 		for (const auto& Zone : View.Surfaces)
 		{
-			if (Zone.Layer)
+			if (Zone.Layer || (bBridge && !Zone.Center.Equals(Zone.Effect == TEXT("ARC_A04") ? Deck : Ramp, 1.)))
 			{
 				continue;
 			}
@@ -91,8 +94,8 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const FVector Point = Home->GetActorLocation();
-	const FVector Ice = Point + FVector(-700,0,0);
-	const FVector Fire = Point + FVector(700,0,0);
+	const FVector Ice = bBridge ? Deck : Point + FVector(-700,0,0);
+	const FVector Fire = bBridge ? Ramp : Point + FVector(700,0,0);
 	auto Spawn = [&](uint8 Seat, FName Type, FVector Location)
 	{
 		auto* Unit = World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
@@ -114,9 +117,18 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 	else if (Action == TEXT("Cast") && Civ->Elements.Energy(Arc) >= 9)
 	{
 		const int32 Before = Civ->Elements.Energy(Arc);
+		if (bBridge)
+		{
+			Spawn(Federation, TEXT("FED_U01"), FVector(-380,1750,600));
+		}
 		auto CastAt = [&](FName Type, FName Skill, FVector Ground, double Offset)
 		{
-			auto* Unit = World->SpawnActor<ARealmUnit>(Ground + FVector(Offset,-850,0), FRotator::ZeroRotator);
+			FVector Source = Ground + FVector(Offset,-850,0);
+			if (bBridge)
+			{
+				Source.Z = FRealmRoadGraph::SurfaceZ(Source.Y);
+			}
+			auto* Unit = World->SpawnActor<ARealmUnit>(Source, FRotator::ZeroRotator);
 			Unit->Initialize(Arc, Type);
 			Unit->SetMaxHealth(Build->Rules.GetData()->GetCatalog().GetUnits().FindChecked(Type).Health);
 			World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(State->Step(), World->GetSubsystem<URealmNavigationSubsystem>()->RoadLayers());
@@ -139,7 +151,7 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 	}
 	else if (Action == TEXT("Reveal"))
 	{
-		Spawn(Federation == 0 ? 1 : 0, TEXT("EMR_U02"), Point + FVector(0,950,0));
+		Spawn(Federation == 0 ? 1 : 0, TEXT("EMR_U02"), bBridge ? FVector(-300,2100,400) : Point + FVector(0,950,0));
 	}
 	else if (Action == TEXT("Eliminate"))
 	{

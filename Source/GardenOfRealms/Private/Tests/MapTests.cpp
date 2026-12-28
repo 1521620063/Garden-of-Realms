@@ -26,6 +26,19 @@ bool FRealmBayRoadsTest::RunTest(const FString& Parameters)
 	const auto Underpass = Graph.TraceLayer(Ray, 1);
 	TestTrue(TEXT("Deck height"), FMath::IsNearlyEqual(Surface.Position.Z, 800., .1));
 	TestTrue(TEXT("Underpass height"), Underpass.bHit && FMath::IsNearlyZero(Underpass.Position.Z));
+	// Ground effect decals must follow playable surfaces, including the sloped approach.
+	const auto DeckMark = Graph.ProjectSurface({0,0,0}, 0);
+	const auto LowerMark = Graph.ProjectSurface({0,0,800}, 1);
+	const auto RampMark = Graph.ProjectSurface({0,2100,800}, 0);
+	TestTrue(TEXT("Surface mark on deck"), DeckMark && FMath::IsNearlyEqual(DeckMark->Z, 800.));
+	TestTrue(TEXT("Surface mark under deck"), LowerMark && FMath::IsNearlyZero(LowerMark->Z));
+	TestTrue(TEXT("Surface mark follows ramp"), RampMark && FMath::IsNearlyEqual(RampMark->Z, 400.));
+	TestFalse(TEXT("Surface mark skips water"), Graph.ProjectSurface({481,0,800}, 0).IsSet());
+	TestFalse(TEXT("Lower mark cannot snap to deck"), Graph.ProjectSurface({331,0,0}, 1).IsSet());
+	TestFalse(TEXT("Upper mark cannot snap below"), Graph.ProjectSurface({-920,1200,800}, 0).IsSet());
+	TestTrue(TEXT("Lower mark before exit"), Graph.ProjectSurface({-920,1399,0}, 1).IsSet());
+	TestFalse(TEXT("Lower mark stops at exit"), Graph.ProjectSurface({-920,1400,0}, 1).IsSet());
+	TestTrue(TEXT("Open entrance is ground"), Graph.ProjectSurface({-920,1400,0}, 0).IsSet());
 	TestTrue(TEXT("South hall"), Graph.TraceLayer(FRay(FVector(-10500,0,5000), -FVector::UpVector), 0).Route == ERealmBayRoute::Hall);
 	TestTrue(TEXT("North salt"), Graph.TraceLayer(FRay(FVector(12500,0,5000), -FVector::UpVector), 0).Route == ERealmBayRoute::Salt);
 	TestFalse(TEXT("Open water"), Graph.TraceLayer(FRay(FVector(6000,0,5000), -FVector::UpVector), 0).bHit);

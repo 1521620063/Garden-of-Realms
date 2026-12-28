@@ -287,12 +287,12 @@ ERealmOrderResult FRealmElementField::CastOrder(const FRealmOrder& Order, ARealm
 	}
 	else if (const auto* Bay = Nav->Bay())
 	{
-		const auto Hit = Bay->TraceLayer(FRay(Point + FVector(0,0,2000), FVector::DownVector), Layer);
-		if (!Hit.bHit || FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer) != Layer)
+		const auto Projected = Bay->ProjectSurface(Point, Layer);
+		if (!Projected)
 		{
 			return R::InvalidDestination;
 		}
-		Point = Hit.Position;
+		Point = *Projected;
 	}
 	const double Reach = Id == Blink ? 1200. : Caster->RangeCm;
 	if (!Fog->Visible(Seat, Point, Layer) || FVector::DistSquared2D(Source.GetActorLocation(), Point) > Reach * Reach)

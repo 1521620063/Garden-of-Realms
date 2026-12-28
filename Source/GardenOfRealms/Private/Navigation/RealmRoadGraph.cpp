@@ -41,6 +41,21 @@ uint8 FRealmRoadGraph::LayerAt(FVector Position, uint8 RouteLayer)
 	return RouteLayer == 1 && FMath::Abs(Position.Y) < 1400. ? 1 : 0;
 }
 
+TOptional<FVector> FRealmRoadGraph::ProjectSurface(FVector Point, uint8 Layer) const
+{
+	if (Point.ContainsNaN() || Layer > 1)
+	{
+		return {};
+	}
+	const auto Hit = TraceLayer(FRay(FVector(Point.X, Point.Y, 2000.), FVector::DownVector), Layer);
+	// A click can fall back to another route. A surface effect cannot change layers.
+	if (!Hit.bHit || LayerAt(Hit.Position, Hit.Layer) != Layer)
+	{
+		return {};
+	}
+	return Hit.Position;
+}
+
 FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer) const
 {
 	if (Ray.Direction.Z >= -UE_SMALL_NUMBER || Ray.Origin.ContainsNaN() || Ray.Direction.ContainsNaN())
