@@ -56,6 +56,18 @@ TOptional<FVector> FRealmRoadGraph::ProjectSurface(FVector Point, uint8 Layer) c
 	return Hit.Position;
 }
 
+TOptional<FVector> FRealmRoadGraph::ProjectExistingEffect(FVector Point, uint8 Layer) const
+{
+	// Closing the entrances does not remove the road underneath departing units.
+	if (!bOldRoad)
+	{
+		FRealmRoadGraph Terrain = *this;
+		Terrain.SetOldRoad(true);
+		return Terrain.ProjectSurface(Point, Layer);
+	}
+	return ProjectSurface(Point, Layer);
+}
+
 FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer) const
 {
 	if (Ray.Direction.Z >= -UE_SMALL_NUMBER || Ray.Origin.ContainsNaN() || Ray.Direction.ContainsNaN())

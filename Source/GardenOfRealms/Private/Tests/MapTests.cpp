@@ -62,6 +62,10 @@ bool FRealmBayRoadsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Convoy via salt"), Salt.Points.ContainsByPredicate(
 		[](const auto& P) { return P.Location.X > 11000. && FMath::Abs(P.Location.Y) < 3500.; }));
 	Graph.SetOldRoad(false);
+	TestTrue(TEXT("Existing lower effect stays on the road while occupants leave"), Graph.ProjectExistingEffect({0,0,0}, 1).IsSet());
+	TestFalse(TEXT("Closed road cannot receive a new spell"), Graph.ProjectSurface({0,0,0}, 1).IsSet());
+	TestFalse(TEXT("Closed road still stops at the exit"), Graph.ProjectExistingEffect({-920,1400,0}, 1).IsSet());
+	TestTrue(TEXT("Closing still blocks new lower picks"), Graph.TraceLayer(Ray, 1).Layer == 0);
 	const auto Exit = Graph.Route({0,0,0}, East, 1, 0, false);
 	TestTrue(TEXT("No jump when closed"), Exit.Points.Num() > 1 && Exit.Points[0].Layer == 1);
 	TArray<FString> Errors;

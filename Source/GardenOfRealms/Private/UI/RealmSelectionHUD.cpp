@@ -334,7 +334,7 @@ void ARealmSelectionHUD::DrawHUD()
 		{
 			const auto VisibleSurface = [&](FVector Point) -> TOptional<FVector>
 			{
-				const auto Sample = Bay ? Bay->ProjectSurface(Point, Surface.Layer) : TOptional<FVector>(Point);
+				const auto Sample = Bay ? Bay->ProjectExistingEffect(Point, Surface.Layer) : TOptional<FVector>(Point);
 				if (!Sample || !Fog->Visible(Seat, *Sample, Surface.Layer))
 				{
 					return {};
@@ -375,7 +375,12 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			const float X = Mark.X;
 			const float Y = Mark.Y;
-			DrawRect({.006f,.018f,.035f,.92f}, X - 11.f, Y - 11.f, 22.f, 22.f);
+			const bool bUnderpass = Surface.Layer == 1;
+			DrawRect({.006f,.018f,.035f,.92f}, X - 11.f, Y - 11.f, bUnderpass ? 60.f : 22.f, 22.f);
+			if (bUnderpass)
+			{
+				DrawText(TEXT("桥下"), FLinearColor::White, X + 12.f, Y - 10.f);
+			}
 			auto DrawSymbolLine = [&](float AX, float AY, float BX, float BY)
 			{
 				DrawLine(X + AX, Y + AY, X + BX, Y + BY, Tint, 1.8f);

@@ -192,6 +192,8 @@ struct GARDENOFREALMS_API FRealmSeatView
 	UPROPERTY()
 	int32 ElementCapacity = 0;
 	UPROPERTY()
+	bool bOldRoadOpen = false;
+	UPROPERTY()
 	TArray<FRealmSurfaceView> Surfaces;
 	UPROPERTY()
 	TArray<FRealmAreaCue> Areas;

@@ -75,6 +75,52 @@ def siege_check(host, guest):
     return False
 
 
+def underpass_check(host, guest):
+    global phase, mark
+    now = ue.GameplayStatics.get_time_seconds(host.get_world())
+    if phase == 5:
+        for player in (host, guest):
+            assert probe(player, "Gate") == 0
+            ue.GameplayStatics.get_player_pawn(player.get_world(), 0).focus_ground(ue.Vector(400, 0, 0))
+        assert probe(host, "Setup") == 1
+        mark = now
+    elif phase == 6:
+        if now - mark > 2.0:
+            gates = tuple(probe(p, "Gate") for p in (host, guest))
+            assert gates == (1, 1), gates
+        cost = probe(host, "Cast")
+        if cost == -1:
+            return False
+        assert cost == 9, cost
+        mark = now
+    else:
+        elapsed = now - mark
+        gates = tuple(probe(p, "Gate") for p in (host, guest))
+        pair = tuple(probe(p, "Read") for p in (host, guest))
+        assert elapsed < 4.5, (phase, gates, pair)
+        if phase == 7:
+            if elapsed < 0.7:
+                return False
+            assert gates == (1, 1) and pair == (11, 112), (gates, pair)
+            for player in (host, guest):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Terrain", player)
+            probe(host, "Close")
+        elif phase == 8:
+            if gates != (0, 0) or elapsed < 1.35:
+                return False
+            assert pair == (11, 112), pair
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Fog", guest)
+            assert probe(host, "Eliminate") == 1
+        else:
+            if pair != (0, 100) or ue.GameplayStatics.get_game_state(host.get_world()).alive_count() != 4:
+                return False
+            ue.log(f"GARDEN PIE passed, underpass layers isolated and cleared at {elapsed:.2f}s")
+            return True
+        ue.log(f"GARDEN underpass phase={phase} gates={gates} views={pair} elapsed={elapsed:.2f}")
+    phase += 1
+    return False
+
+
 def terrain_check(host, guest):
     global phase, mark
 
@@ -173,6 +219,8 @@ def check():
         return siege_check(host, guest)
     if mixed:
         last = frames
+        if "-RealmUnderpassPIE" in ue.SystemLibrary.get_command_line():
+            return underpass_check(host, guest)
         return terrain_check(host, guest)
     assert host.observed_elements() == 0
     buildings = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmBuilding)

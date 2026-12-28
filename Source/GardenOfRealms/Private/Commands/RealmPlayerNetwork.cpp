@@ -9,6 +9,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "GameFramework/GameModeBase.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Practice/RealmPracticeBar.h"
 #include "UI/RealmBuildPreview.h"
 #include "UI/RealmProductionBar.h"
@@ -134,6 +135,10 @@ void ARealmPlayerController::ClientSeatView_Implementation(const FRealmSeatView&
 		return;
 	}
 	LocalView = View;
+	if (auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+	{
+		Bay->SetOldRoad(View.bOldRoadOpen);
+	}
 	GetWorld()->GetSubsystem<URealmEntityRegistry>()->ApplyView(View, RemoteCatalog);
 	GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->ApplyView(View, RemoteCatalog);
 	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.ApplyView(View);

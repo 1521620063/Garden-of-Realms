@@ -30,11 +30,19 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const FString& Action = Args[0];
-	const bool bDry = FParse::Param(FCommandLine::Get(), TEXT("RealmDryFrostPIE"));
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	auto* Bay = Nav->Bay();
+	const bool bUnderpass = FParse::Param(FCommandLine::Get(), TEXT("RealmUnderpassPIE"));
+	const bool bDry = bUnderpass || FParse::Param(FCommandLine::Get(), TEXT("RealmDryFrostPIE"));
 	const bool bBridge = FParse::Param(FCommandLine::Get(), TEXT("RealmBridgeTerrainPIE"));
 	const FVector Deck(240,1050,800);
 	const FVector Ramp(0,2450,200);
 	SurfaceSample.AsVariable()->Set(-1, ECVF_SetByCode);
+	if (bUnderpass && Action == TEXT("Gate"))
+	{
+		SurfaceSample.AsVariable()->Set(Bay && Bay->IsOldRoadOpen() ? 1 : 0, ECVF_SetByCode);
+		return;
+	}
 	if (Action == TEXT("Read"))
 	{
 		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
@@ -46,7 +54,17 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		int32 Mask = 0;
 		for (const auto& Zone : View.Surfaces)
 		{
-			if (Zone.Layer || (bBridge && !Zone.Center.Equals(Zone.Effect == TEXT("ARC_A04") ? Deck : Ramp, 1.)))
+			if (bUnderpass)
+			{
+				const bool bLower = Zone.Effect == TEXT("ARC_A03");
+				const FVector Expected(0,0,bLower ? 0 : 800);
+				if (Zone.Layer != uint8(bLower) || !Zone.Center.Equals(Expected, 1.) || !Bay
+					|| !Bay->ProjectExistingEffect(Zone.Center, Zone.Layer))
+				{
+					continue;
+				}
+			}
+			else if (Zone.Layer || (bBridge && !Zone.Center.Equals(Zone.Effect == TEXT("ARC_A04") ? Deck : Ramp, 1.)))
 			{
 				continue;
 			}
@@ -94,16 +112,26 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const FVector Point = Home->GetActorLocation();
-	const FVector Ice = bBridge ? Deck : Point + FVector(-700,0,0);
-	const FVector Fire = bBridge ? Ramp : Point + FVector(700,0,0);
+	const FVector Ice = bUnderpass ? FVector::ZeroVector : bBridge ? Deck : Point + FVector(-700,0,0);
+	const FVector Fire = bUnderpass ? FVector(0,0,800) : bBridge ? Ramp : Point + FVector(700,0,0);
 	auto Spawn = [&](uint8 Seat, FName Type, FVector Location)
 	{
 		auto* Unit = World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
 		Unit->Initialize(Seat, Type);
 		Unit->SetMaxHealth(Build->Rules.GetData()->GetCatalog().GetUnits().FindChecked(Type).Health);
+		return Unit;
 	};
+	if (bUnderpass && Action == TEXT("Close"))
+	{
+		Bay->SetOldRoad(false);
+		return;
+	}
 	if (Action == TEXT("Setup"))
 	{
+		if (bUnderpass)
+		{
+			Bay->SetOldRoad(true);
+		}
 		for (int32 I = -1; I <= 1; ++I)
 		{
 			auto* Tower = World->SpawnActor<ARealmBuilding>(Core->GetActorLocation() + FVector(1000 * I,-1800,0), FRotator::ZeroRotator);
@@ -116,11 +144,38 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 	}
 	else if (Action == TEXT("Cast") && Civ->Elements.Energy(Arc) >= 9)
 	{
-		const int32 Before = Civ->Elements.Energy(Arc);
-		if (bBridge)
+		ARealmUnit* Apprentice = nullptr;
+		if (bUnderpass)
+		{
+			auto Enter = [&](uint8 Owner, FName Type, double Y)
+			{
+				auto* Unit = Spawn(Owner, Type, FVector(-920,-3200,0));
+				FRealmOrder Move;
+				Move.Kind = ERealmOrderKind::Move;
+				Move.Sequence = Router->LastConsumed(Owner) + 1;
+				Move.UnitIds = {Unit->GetEntityId()};
+				Move.RoadLayer = 1;
+				Move.Destination = FVector(0,Y,0);
+				return Router->Submit(Owner, Move) == ERealmOrderResult::Accepted ? Unit : nullptr;
+			};
+			Apprentice = Enter(Arc, TEXT("ARC_U03"), 450.);
+			auto* Guest = Enter(1, TEXT("EMR_U01"), -450.);
+			for (int32 I = 0; I < 250; ++I)
+			{
+				Nav->Step();
+			}
+			if (!Guest || !Apprentice || Nav->GetLayer(Guest->GetEntityId()) != 1 || Nav->GetLayer(Apprentice->GetEntityId()) != 1)
+			{
+				SurfaceSample.AsVariable()->Set(-3, ECVF_SetByCode);
+				return;
+			}
+			Spawn(Federation, TEXT("FED_U01"), FVector(-180,650,800));
+		}
+		else if (bBridge)
 		{
 			Spawn(Federation, TEXT("FED_U01"), FVector(-380,1750,600));
 		}
+		const int32 Before = Civ->Elements.Energy(Arc);
 		auto CastAt = [&](FName Type, FName Skill, FVector Ground, double Offset)
 		{
 			FVector Source = Ground + FVector(Offset,-850,0);
@@ -128,11 +183,10 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 			{
 				Source.Z = FRealmRoadGraph::SurfaceZ(Source.Y);
 			}
-			auto* Unit = World->SpawnActor<ARealmUnit>(Source, FRotator::ZeroRotator);
-			Unit->Initialize(Arc, Type);
-			Unit->SetMaxHealth(Build->Rules.GetData()->GetCatalog().GetUnits().FindChecked(Type).Health);
-			World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(State->Step(), World->GetSubsystem<URealmNavigationSubsystem>()->RoadLayers());
+			auto* Unit = Apprentice && Skill == TEXT("ARC_A03") ? Apprentice : Spawn(Arc, Type, Source);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(State->Step(), Nav->RoadLayers());
 			FRealmOrder Order;
+			Order.RoadLayer = Nav->GetLayer(Unit->GetEntityId());
 			Order.Sequence = Router->LastConsumed(Arc) + 1;
 			Order.Kind = ERealmOrderKind::Ability;
 			Order.UnitIds = {Unit->GetEntityId()};
