@@ -800,7 +800,10 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			if (Burst->IsSalvo())
 			{
 				const bool bBombs = Burst->Shape == FRealmGroundBurst::EShape::BombRun;
-				const FString Pattern = bBombs ? TEXT("沿 12 米直线投 3 枚炸弹") : TEXT("32 米内同一落点 3 轮剑雨");
+				const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+				const auto* Cannon = Data ? Data->GetCatalog().FindUnit(Unit->GetDefinitionId()) : nullptr;
+				const FString Pattern = bBombs ? FString(TEXT("沿 12 米直线投 3 枚炸弹"))
+					: FString::Printf(TEXT("%.0f 米内同一落点 %d 轮剑雨"), Cannon ? Cannon->RangeCm / 100. : 0., FRealmGroundBurst::SalvoCount);
 				return FString::Printf(TEXT("%s　·　%s　·　%s\n半径 %d 米，每 0.5 秒对地 %d 伤害　·　无消耗　·　冷却周期 %.0f 秒"),
 					*Skill->NameZh, *Pattern, *Status, Burst->Radius / 100, Burst->Damage, double(Skill->CooldownS));
 			}
@@ -1161,6 +1164,18 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 		Rejection = TEXT("请选择同层地面");
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
 		return ERealmOrderResult::InvalidDestination;
+	}
+	if (const auto* Burst = FRealmAbilityResolver::BurstFor(Unit->GetDefinitionId());
+		Burst && Burst->Shape == FRealmGroundBurst::EShape::Rain)
+	{
+		const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		const auto* Cannon = Data ? Data->GetCatalog().FindUnit(Unit->GetDefinitionId()) : nullptr;
+		if (Cannon && !FRealmGroundBurst::InRainRange(Unit->GetActorLocation(), *Point, Cannon->RangeCm))
+		{
+			Rejection = FString::Printf(TEXT("%s　·　请选择 %.0f 米内的落区"), *Skill->NameZh, Cannon->RangeCm / 100.);
+			RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+			return ERealmOrderResult::InvalidDestination;
+		}
 	}
 	const auto* Dash = FRealmAbilityResolver::DashFor(Unit->GetDefinitionId());
 	if (Dash && !Dash->InRange(Unit->GetActorLocation(), *Point))

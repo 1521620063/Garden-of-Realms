@@ -418,7 +418,7 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 			if (Burst->Shape == FRealmGroundBurst::EShape::Rain)
 			{
 				const auto* Cannon = Data->GetCatalog().FindUnit(Unit->GetDefinitionId());
-				if (!Cannon || FVector::DistSquared2D(Point, Unit->GetActorLocation()) > FMath::Square(Cannon->RangeCm))
+				if (!Cannon || !FRealmGroundBurst::InRainRange(Unit->GetActorLocation(), Point, Cannon->RangeCm))
 				{
 					return R::InvalidDestination;
 				}

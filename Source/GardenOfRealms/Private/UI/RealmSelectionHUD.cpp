@@ -799,13 +799,17 @@ void ARealmSelectionHUD::DrawHUD()
 			const FVector Forward = Aim ? (*Aim - Base).GetSafeNormal2D() : FVector::ZeroVector;
 			if (Aim && (!Forward.IsZero() || Burst->Shape == FRealmGroundBurst::EShape::Rain))
 			{
+				const auto* Cannon = Burst->Shape == FRealmGroundBurst::EShape::Rain && Catalog
+					? Catalog->GetCatalog().FindUnit(Source->GetDefinitionId()) : nullptr;
+				const bool bTooFar = Cannon && !FRealmGroundBurst::InRainRange(Base, *Aim, Cannon->RangeCm);
+				const FLinearColor AimColor = bTooFar ? FLinearColor(1.f,.17f,.12f) : Mint;
 				auto Edge = [&](FVector From, FVector To)
 				{
 					FVector2D Start, End;
 					if (Player->ProjectWorldLocationToScreen(From, Start) && Player->ProjectWorldLocationToScreen(To, End))
 					{
 						DrawLine(Start.X, Start.Y, End.X, End.Y, FLinearColor::Black, 4.f);
-						DrawLine(Start.X, Start.Y, End.X, End.Y, Mint, 2.f);
+						DrawLine(Start.X, Start.Y, End.X, End.Y, AimColor, 2.f);
 					}
 				};
 				const FVector Axis = Forward * Burst->Radius;
@@ -824,11 +828,12 @@ void ARealmSelectionHUD::DrawHUD()
 						if (Player->ProjectWorldLocationToScreen(Center, Mark))
 						{
 							const FString Label = bRun ? FString::FromInt(I + 1)
+								: bTooFar ? FString::Printf(TEXT("超出 %.0f 米"), Cannon->RangeCm / 100.)
 								: FString::Printf(TEXT("%d 轮"), FRealmGroundBurst::SalvoCount);
 							float Width, Height;
 							GetTextSize(Label, Width, Height, nullptr, 1.f);
 							DrawRect({.008f,.022f,.034f,.96f}, Mark.X - Width * .5f - 2.f, Mark.Y - Height * .5f - 1.f, Width + 4.f, Height + 2.f);
-							DrawText(Label, Mint, Mark.X - Width * .5f, Mark.Y - Height * .5f);
+							DrawText(Label, AimColor, Mark.X - Width * .5f, Mark.Y - Height * .5f);
 						}
 						const FVector Arm(Burst->Radius, 0., 0.);
 						FVector Previous = Center + Arm;

@@ -824,7 +824,7 @@ def check():
                 assert "每隔 0.5 秒" in card and "无预警" in card, card
                 assert ("同一落区" if rain_test else "沿直线") in card, card
                 assert ("指定落区" if rain_test else "指定方向") in card, card
-                pixel = screen(ue.Vector(point.x + 450, point.y, 0))
+                pixel = screen(ue.Vector(point.x + (3500 if rain_test else 450), point.y, 0))
                 ue.SystemLibrary.execute_console_command(guest.get_world(), f"Realm.TestDashAim {pixel.x:.3f} {pixel.y:.3f}", guest)
             assert skill in message and ("13 米" if nightfall_test else "32 米" if rain_test else "12 米") in message and "Ctrl" in message, message
             ue.log("GARDEN salvo " + message.replace("\n", " "))
@@ -836,7 +836,18 @@ def check():
             ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Salvo", guest)
             ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestDashAim", guest)
             point = next(u for u in units if u.actor_has_tag(unit_id + "_Mesh")).get_actor_location()
+            if rain_test:
+                outside = screen(ue.Vector(point.x + 3500, point.y, 0))
+                assert not guest.cast_element_at(outside), "Out-of-range sword rain sent to server"
+                feedback = guest.get_selection_message()
+                ue.log("GARDEN rain range " + feedback)
+                assert "剑雨" in feedback and "32 米内" in feedback, feedback
+                assert "32 米内" not in host.get_selection_message()
+                assert "冷却剩余" not in ability_bar(guest)
             assert guest.cast_element_at(screen(ue.Vector(point.x + 450, point.y, 0)))
+            if rain_test:
+                assert "请选择 32 米内" not in guest.get_selection_message()
+                assert not host.observed_areas()
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == (14 if nightfall_test else 15):
             if not guest.observed_areas():

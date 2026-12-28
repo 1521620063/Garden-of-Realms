@@ -2210,6 +2210,15 @@ bool FRealmGroundSalvos::RunTest(const FString& Parameters)
 			auto* Scout = Spawn(0, TEXT("TAI_U01"), Origin + FVector(3201,0,0));
 			Fog->Advance();
 			TestTrue(TEXT("Spotter exposes distant point"), Fog->Visible(0, Scout->GetActorLocation(), 0));
+			const auto* Cannon = Data->GetCatalog().FindUnit(Source->GetDefinitionId());
+			if (!TestNotNull(TEXT("Sword cannon definition"), Cannon))
+			{
+				return false;
+			}
+			TestTrue(TEXT("Sword rain reaches the exact horizontal limit"), FRealmGroundBurst::InRainRange(
+				Origin + FVector(0,0,800), Origin + FVector(3200,0,0), Cannon->RangeCm));
+			TestFalse(TEXT("Preview rejects a visible point one centimetre over"), FRealmGroundBurst::InRainRange(
+				Origin, Scout->GetActorLocation(), Cannon->RangeCm));
 			TestFalse(TEXT("Visible but one cm beyond cannon reach"), CastAt(Scout->GetActorLocation()));
 		}
 		TestTrue(*FString::Printf(TEXT("%s salvo"), Code), CastAt(Aim));

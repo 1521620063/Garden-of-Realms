@@ -59,6 +59,10 @@ struct FRealmGroundBurst
 	bool IsSalvo() const { return Shape == EShape::BombRun || Shape == EShape::Rain; }
 	static constexpr int32 SalvoCount = 3;
 	static constexpr int32 SalvoInterval = 10;
+	static bool InRainRange(FVector Origin, FVector Point, double RangeCm)
+	{
+		return RangeCm > 0. && FVector::DistSquared2D(Origin, Point) <= FMath::Square(RangeCm);
+	}
 	FVector ImpactPoint(FVector Base, FVector Aim, int32 Index) const;
 	bool Contains(FVector Offset, FVector Forward) const;
 };
