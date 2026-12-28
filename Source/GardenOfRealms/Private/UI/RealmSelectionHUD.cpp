@@ -220,6 +220,7 @@ void ARealmSelectionHUD::DrawHUD()
 			bool bRunesArmed = Unit && Unit->RunesArmed();
 			int32 Rune = Unit ? Unit->RuneSteps() : 0;
 			int32 Bound = Unit ? Unit->BindSteps() : 0;
+			int32 Broken = Unit ? Unit->ArmorBreakSteps() : 0;
 			int32 Root = Conditions ? Conditions->RootSteps(Pair.Key) : 0;
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
 			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
@@ -235,11 +236,12 @@ void ARealmSelectionHUD::DrawHUD()
 				bRunesArmed = Item && Item->bRunesArmed;
 				Rune = Item ? Item->RuneSteps : 0;
 				Bound = Item ? Item->BindSteps : 0;
+				Broken = Item ? Item->ArmorBreakSteps : 0;
 				Root = Item ? Item->RootSteps : 0;
 			}
 			FVector2D P;
 			const bool bProtected = Rune || bShieldWall || (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
-			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root && !Bound && !bRunesArmed)
+			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root && !Bound && !Broken && !bRunesArmed)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
@@ -257,6 +259,11 @@ void ARealmSelectionHUD::DrawHUD()
 			if (bRunesArmed || Rune)
 			{
 				DrawText(Rune ? FString::Printf(TEXT("符文甲 %.1f 秒"), Rune * .05) : FString(TEXT("符文待发")), Violet, P.X - 35.f, P.Y - 25.f);
+			}
+			if (Broken)
+			{
+				const FLinearColor Amber(1.f,.65f,.24f);
+				DrawText(FString::Printf(TEXT("破罡 %.1f 秒"), Broken * .05), Amber, P.X - 32.f, P.Y - (Rune || bRunesArmed || Root ? 46.f : 25.f));
 			}
 			if (Bound)
 			{

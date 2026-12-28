@@ -76,8 +76,12 @@ void ARealmUnit::TriggerRunes(bool bUpgraded)
 	RuneRemaining = (bUpgraded ? 140 : 100) + 1;
 }
 
-void ARealmUnit::FinishArcaneStep()
+void ARealmUnit::FinishEffectStep()
 {
+	if (ArmorBreakRemaining)
+	{
+		--ArmorBreakRemaining;
+	}
 	if (RuneRemaining)
 	{
 		--RuneRemaining;

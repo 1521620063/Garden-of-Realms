@@ -106,7 +106,17 @@ ERealmFormationKind FRealmCultivation::Formation(uint32 Id) const
 
 double FRealmCultivation::DamageFactor(uint32 Id) const
 {
-	return Disciples.Contains(Id) ? (1. + .1 * Rank(Id)) * (InSwordFormation(Id) ? 1.15 : 1.) : 1.;
+	double Factor = Disciples.Contains(Id) ? (1. + .1 * Rank(Id)) * (InSwordFormation(Id) ? 1.15 : 1.) : 1.;
+	if (Active.Contains(Id) && Production.IsValid())
+	{
+		const auto* Unit = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+		if (Unit && (Unit->GetDefinitionId() == TEXT("TAI_U10") || Unit->GetDefinitionId() == TEXT("TAI_U14"))
+			&& Production->HasTechnology(Unit->GetOwnerSeat(), TEXT("TAI_T06")))
+		{
+			Factor *= 1.12;
+		}
+	}
+	return Factor;
 }
 
 double FRealmCultivation::Reduction(uint32 Id) const
@@ -130,7 +140,8 @@ bool FRealmCultivation::InRange(const ARealmEntity& Unit, const ARealmEntity& Si
 void FRealmCultivation::OnProductionCompleted(FName Definition)
 {
 	// Production finishes after cultivation but before weapons fire. Do not advance the clock twice.
-	if (!Modes.IsEmpty() && (Definition == TEXT("TAI_T11") || Definition == MasterId || IsDisciple(Definition)))
+	if (!Modes.IsEmpty() && (Definition == TEXT("TAI_T11") || Definition == MasterId
+		|| Definition == TEXT("TAI_U14") || IsDisciple(Definition)))
 	{
 		UpdateFormations();
 	}
@@ -143,7 +154,7 @@ void FRealmCultivation::UpdateFormations(uint32 Removed)
 	Guarding.Reset();
 	TArray<uint32> Sites;
 	TArray<uint32> Candidates;
-	TArray<uint32> Towers;
+	TArray<uint32> Beneficiaries;
 	for (const auto& Pair : Registry->Entities)
 	{
 		const auto* Entity = Registry->Find(Pair.Key);
@@ -156,9 +167,9 @@ void FRealmCultivation::UpdateFormations(uint32 Removed)
 		{
 			Sites.Add(Pair.Key);
 		}
-		else if (Id == TEXT("TAI_B05"))
+		else if (Id == TEXT("TAI_B05") || Id == TEXT("TAI_U14"))
 		{
-			Towers.Add(Pair.Key);
+			Beneficiaries.Add(Pair.Key);
 		}
 		else if (IsDisciple(Id) || Id == MasterId)
 		{
@@ -195,8 +206,8 @@ void FRealmCultivation::UpdateFormations(uint32 Removed)
 		{
 			const auto Mode = Modes.FindChecked(SiteId);
 			Active.Add(SiteId, Mode);
-			// A tower can benefit from one running site, but never fills a disciple slot.
-			for (uint32 Id : Towers)
+			// Towers and sword lords benefit without filling a disciple slot.
+			for (uint32 Id : Beneficiaries)
 			{
 				if (!Active.Contains(Id) && InRange(*Registry->Find(Id), *Site))
 				{
@@ -329,6 +340,82 @@ void FRealmCultivation::OnEntityRemoved(uint32 Id)
 	}
 }
 
+bool FRealmCultivation::CastSwordSkill(const FRealmOrder& Order, ARealmEntity& Source)
+{
+	const uint32 Id = Source.GetEntityId();
+	const uint8 Seat = Source.GetOwnerSeat();
+	auto* World = Source.GetWorld();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(Order.DefinitionId) : nullptr;
+	const auto* Caster = Data ? Data->GetCatalog().FindUnit(Source.GetDefinitionId()) : nullptr;
+	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	if (!Skill || !Caster || Skill->OwnerId != Caster->Id || !Source.IsA<ARealmUnit>() || Order.JobId
+		|| !Combat.IsValid() || Cooldown(Id) || Retreating(Id) || !Fog->CanObserve(Seat, Id))
+	{
+		return false;
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const FVector Origin = Source.GetActorLocation();
+	auto Enemy = [&](uint32 Other) -> ARealmUnit*
+	{
+		auto* Unit = Cast<ARealmUnit>(Registry->Find(Other));
+		return Unit && Unit->GetOwnerSeat() != Seat && Fog->CanObserve(Seat, Other)
+			&& Nav->GetLayer(Other) == Order.RoadLayer && !Nav->IsAir(Other) ? Unit : nullptr;
+	};
+	if (Order.DefinitionId == TEXT("TAI_A04"))
+	{
+		auto* Target = Enemy(Order.TargetEntityId);
+		const auto* Spec = Target ? Data->GetCatalog().FindUnit(Target->GetDefinitionId()) : nullptr;
+		if (!Spec || Spec->Armor != TEXT("重甲") || !Order.Destination.IsZero()
+			|| FVector::DistSquared2D(Origin, Target->GetActorLocation()) > FMath::Square(Caster->RangeCm))
+		{
+			return false;
+		}
+		Target->BreakArmor(Production->HasTechnology(Seat, TEXT("TAI_T05")));
+	}
+	else
+	{
+		const FVector Direction = (Order.Destination - Origin).GetSafeNormal2D();
+		if (Order.TargetEntityId || Direction.IsZero() || !FMath::IsNearlyZero(Order.Destination.Z, .01)
+			|| !Fog->Visible(Seat, Order.Destination, Order.RoadLayer))
+		{
+			return false;
+		}
+		// The click sets direction. Resolve the entire eight-metre path in stable order.
+		struct FContact
+		{
+			double Along;
+			uint32 Target;
+		};
+		TArray<FContact> Contacts;
+		for (uint32 Other : Registry->VisibleIds(Seat))
+		{
+			if (const auto* Target = Enemy(Other))
+			{
+				const FVector Offset = Target->GetActorLocation() - Origin;
+				const double Along = FVector::DotProduct(Offset, Direction);
+				const double Across = Offset.X * Direction.Y - Offset.Y * Direction.X;
+				if (Along > 0. && Along <= 800. && FMath::Abs(Across) <= Target->GetPickRadius())
+				{
+					Contacts.Add({Along, Other});
+				}
+			}
+		}
+		Contacts.Sort([](const FContact& A, const FContact& B)
+		{
+			return A.Along == B.Along ? A.Target < B.Target : A.Along < B.Along;
+		});
+		const int32 Limit = Production->HasTechnology(Seat, TEXT("TAI_T04")) ? 4 : 3;
+		for (int32 I = 0; I < FMath::Min(Limit, Contacts.Num()); ++I)
+		{
+			Combat->ScheduleImpact(Seat, Contacts[I].Target, 20, Clock + 1);
+		}
+	}
+	AbilityReady.Add(Id, Clock + FMath::RoundToInt(Skill->CooldownS * 20.f));
+	return true;
+}
+
 bool FRealmCultivation::CastStorm(uint32 Source)
 {
 	if (!Combat.IsValid() || Cooldown(Source))
@@ -371,6 +458,10 @@ ERealmOrderResult FRealmCultivation::ApplyOrder(const FRealmOrder& Order, ARealm
 	if (!Production.IsValid() || Order.bRepair || Order.RoadLayer != Production->GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Id))
 	{
 		return R::InvalidSource;
+	}
+	if (Order.DefinitionId == TEXT("TAI_A03") || Order.DefinitionId == TEXT("TAI_A04"))
+	{
+		return CastSwordSkill(Order, Source) ? R::Accepted : R::InvalidTarget;
 	}
 	if (Order.DefinitionId == StormId)
 	{

@@ -1430,4 +1430,175 @@ bool FRealmArcaneMilitary::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTaixuMilitary, "GardenOfRealms.Technology.TaixuMilitary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTaixuMilitary::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("TAI"));
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Actor->Initialize(Seat, Type);
+		Actor->SetMaxHealth(Data->GetCatalog().FindUnit(Type)->Health);
+		return Actor;
+	};
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	uint32 Sequence[2] = {};
+	auto HoldFire = [&](ARealmUnit* Actor)
+	{
+		const uint8 Seat = Actor->GetOwnerSeat();
+		FRealmOrder Move;
+		Move.Sequence = ++Sequence[Seat];
+		Move.UnitIds = {Actor->GetEntityId()};
+		Move.Destination = Actor->GetActorLocation() + FVector(0,2000,0);
+		TestTrue(TEXT("Hold fire while marching"), M.Router->Submit(Seat, Move) == ERealmOrderResult::Accepted);
+	};
+	auto CastSkill = [&](ARealmEntity* Actor, FName Skill, uint32 Target = 0, FVector Point = FVector::ZeroVector)
+	{
+		FRealmOrder Order;
+		Order.Sequence = ++Sequence[0];
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = Skill;
+		Order.UnitIds = {Actor->GetEntityId()};
+		Order.Destination = Point;
+		Order.TargetEntityId = Target;
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	auto Advance = [&](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			M.Civ->AdvanceOneStep();
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+	};
+	const FVector Origin(0,-8000,0);
+	auto* Blade = Spawn(0, TEXT("TAI_U03"), Origin);
+	auto* Edge = Spawn(1, TEXT("FED_U01"), Origin + FVector(800,0,0));
+	auto* First = Spawn(1, TEXT("FED_U01"), Origin + FVector(200,0,0));
+	auto* Second = Spawn(1, TEXT("FED_U01"), Origin + FVector(400,0,0));
+	auto* Third = Spawn(1, TEXT("FED_U01"), Origin + FVector(600,0,0));
+	auto* Side = Spawn(1, TEXT("FED_U01"), Origin + FVector(100,106,0));
+	auto* Far = Spawn(1, TEXT("FED_U01"), Origin + FVector(801,0,0));
+	auto* Air = Spawn(1, TEXT("FED_U10"), Origin + FVector(100,0,1200));
+	auto* Ally = Spawn(0, TEXT("TAI_U01"), Origin + FVector(150,0,0));
+	auto* Hidden = Spawn(1, TEXT("FED_U01"), Origin + FVector(120,0,0));
+	Fog->SetConcealed(Hidden->GetEntityId(), true);
+	Fog->Advance();
+	HoldFire(Blade);
+	const FName Wave(TEXT("TAI_A03"));
+	const FVector Aim = Origin + FVector(800,0,0);
+	TestFalse(TEXT("Zero direction"), CastSkill(Blade, Wave, 0, Origin));
+	TestFalse(TEXT("Wrong caster"), CastSkill(Ally, Wave, 0, Aim));
+	TestTrue(TEXT("Launch wave"), CastSkill(Blade, Wave, 0, Aim));
+	Advance(1);
+	for (auto* Target : {First, Second, Third})
+	{
+		TestEqual(TEXT("Nearest three"), Target->GetHealth(), 320);
+	}
+	TestEqual(TEXT("Fourth excluded before upgrade"), Edge->GetHealth(), 340);
+	Study(TEXT("TAI_T04"), 400);
+	Advance(318);
+	TestFalse(TEXT("Still cooling down"), CastSkill(Blade, Wave, 0, Aim));
+	Advance(1);
+	TestTrue(TEXT("Ready at 16 seconds"), CastSkill(Blade, Wave, 0, Aim));
+	Advance(1);
+	TestEqual(TEXT("Fourth included at eight metres"), Edge->GetHealth(), 320);
+	for (auto* Target : {Side, Far, Air, Ally, Hidden})
+	{
+		TestEqual(TEXT("Outside wave"), Target->GetHealth(), Target->GetMaxHealth());
+	}
+
+	const FVector Camp(7000,-8000,0);
+	auto* Breaker = Spawn(0, TEXT("TAI_U04"), Camp);
+	auto* Tank = Spawn(1, TEXT("FED_U06"), Camp + FVector(1601,0,0));
+	auto* Light = Spawn(1, TEXT("FED_U01"), Camp + FVector(500,0,0));
+	Fog->Advance();
+	HoldFire(Breaker);
+	HoldFire(Tank);
+	const FName Fracture(TEXT("TAI_A04"));
+	auto Break = [&]() { return CastSkill(Breaker, Fracture, Tank->GetEntityId()); };
+	TestFalse(TEXT("Light armor"), CastSkill(Breaker, Fracture, Light->GetEntityId()));
+	TestFalse(TEXT("Unobserved target"), Break());
+	Spawn(0, TEXT("TAI_U01"), Camp + FVector(900,400,0));
+	Fog->Advance();
+	TestTrue(TEXT("Spotter reveals distant tank"), Fog->CanObserve(0, Tank->GetEntityId()));
+	TestFalse(TEXT("Beyond weapon range"), Break());
+	Tank->SetActorLocation(Camp + FVector(1600,0,0));
+	Fog->Advance();
+	Fog->SetConcealed(Tank->GetEntityId(), true);
+	Fog->Advance();
+	TestFalse(TEXT("Concealed tank in range"), Break());
+	Fog->SetConcealed(Tank->GetEntityId(), false);
+	Fog->Advance();
+	TestTrue(TEXT("Break heavy armor"), Break());
+	const auto Defender = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Broken = Defender.Own(TEXT("FED_U06"));
+	TestTrue(TEXT("Defender sees debuff duration"), Broken && Broken->ArmorBreakSteps == 100);
+	const auto Attacker = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Ready = Attacker.Own(TEXT("TAI_U04"));
+	TestTrue(TEXT("Attacker sees cooldown"), Ready && Ready->AbilityCooldown == 380);
+	TestFalse(TEXT("Cooldown applies"), Break());
+	auto Strike = [&](int32 Count, int32 Expected)
+	{
+		const int32 Before = Tank->GetHealth();
+		TestTrue(TEXT("Schedule tank hit"), M.Combat->ScheduleImpact(0, Tank->GetEntityId(), 20, M.State->Step() + Count));
+		Advance(Count);
+		TestEqual(TEXT("Damage at duration boundary"), Before - Tank->GetHealth(), Expected);
+	};
+	Strike(1, 23);
+	Study(TEXT("Age2"), 1200);
+	Study(TEXT("TAI_T05"), 700);
+	Strike(99, 23);
+	Strike(1, 20);
+	Advance(278);
+	TestFalse(TEXT("Step 379"), Break());
+	Advance(1);
+	TestTrue(TEXT("Ready after 19 seconds"), Break());
+	Strike(140, 23);
+	Strike(1, 20);
+
+	const FVector Center(-7000,-8000,0);
+	auto* Anchor = M.Registry->Find(M.Building(TEXT("_B04"), Center));
+	auto* Guard = Spawn(0, TEXT("TAI_U10"), Center + FVector(600,0,1200));
+	auto* Lord = Spawn(0, TEXT("TAI_U14"), Center + FVector(1000,0,0));
+	Spawn(0, TEXT("TAI_U03"), Center - FVector(600,0,0));
+	Fog->Advance();
+	TestFalse(TEXT("Lord cannot fill third slot"), CastSkill(Anchor, TEXT("TAI_A16")));
+	auto* Member = Spawn(0, TEXT("TAI_U03"), Center - FVector(0,600,0));
+	Fog->Advance();
+	TestTrue(TEXT("Three disciples"), CastSkill(Anchor, TEXT("TAI_A16")));
+	auto CheckPower = [&](double GuardPower, double LordPower)
+	{
+		TestTrue(TEXT("Guard damage"), FMath::IsNearlyEqual(M.Civ->Cultivation.DamageFactor(Guard->GetEntityId()), GuardPower));
+		TestTrue(TEXT("Lord damage"), FMath::IsNearlyEqual(M.Civ->Cultivation.DamageFactor(Lord->GetEntityId()), LordPower));
+	};
+	CheckPower(1.15, 1.);
+	Study(TEXT("Age3"), 1800);
+	Study(TEXT("TAI_T06"), 1100);
+	CheckPower(1.15 * 1.12, 1.12);
+	TestTrue(TEXT("Defense formation"), CastSkill(Anchor, TEXT("TAI_A16")));
+	CheckPower(1.12, 1.12);
+	TestEqual(TEXT("No disciple protection for lord"), M.Civ->Cultivation.Reduction(Lord->GetEntityId()), 0.);
+	Lord->SetActorLocation(Center + FVector(1001,0,0));
+	Advance(1);
+	CheckPower(1.12, 1.);
+	Member->SetActorLocation(Center - FVector(0,1300,0));
+	Advance(1);
+	CheckPower(1., 1.);
+	return true;
+}
+
 #endif

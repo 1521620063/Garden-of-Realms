@@ -62,5 +62,6 @@ private:
 	bool TryExit(uint32 Id, FDisciple& State);
 	bool BeginRetreat(uint32 Id, uint32 Anchor);
 	bool ToggleFormation(uint32 Anchor);
+	bool CastSwordSkill(const FRealmOrder& Order, ARealmEntity& Source);
 	bool CastStorm(uint32 Source);
 };

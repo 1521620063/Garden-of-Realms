@@ -553,12 +553,12 @@ void ARealmPlayerController::UseGroup(uint8 Index, bool bStore, double Time)
 
 namespace
 {
-const FRealmAbilityDefinition* ElementSkill(const ARealmEntity* Unit)
+const FRealmAbilityDefinition* TargetedSkill(const ARealmEntity* Unit)
 {
 	const auto* Catalog = Unit ? Unit->GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData() : nullptr;
 	const auto* Spec = Catalog ? Catalog->GetCatalog().GetUnits().Find(Unit->GetDefinitionId()) : nullptr;
 	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A06"),
-		TEXT("ARC_A08"), TEXT("ARC_A12"), TEXT("ARC_A13")};
+		TEXT("ARC_A08"), TEXT("ARC_A12"), TEXT("ARC_A13"), TEXT("TAI_A03"), TEXT("TAI_A04")};
 	return Spec && Supported.Contains(Spec->AbilityId) ? Catalog->GetCatalog().GetAbilities().Find(Spec->AbilityId) : nullptr;
 }
 }
@@ -619,7 +619,7 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		return FString::Printf(TEXT("守名塔 %d/%d · 已入库 %d 盏 · 右键本塔重塑最早记录"), HP, MaxHP, Stored);
 	}
 	if (Unit && (FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) || FRealmCultivation::IsAnchor(Unit->GetDefinitionId())
-		|| Unit->GetDefinitionId() == TEXT("TAI_U13")))
+		|| Unit->GetDefinitionId() == TEXT("TAI_U13") || Unit->GetDefinitionId() == TEXT("TAI_U14")))
 	{
 		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
 		const uint32 Id = Unit->GetEntityId();
@@ -637,12 +637,33 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			const int32 Time = Civ ? Civ->Cultivation.Cooldown(Id) : Row ? Row->AbilityCooldown : 0;
 			return FString::Printf(TEXT("%s　·　万剑归宗　·　%s"), Mode, Time ? *FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) : TEXT("剑阵中 Ctrl + 右键施放"));
 		}
+		const FName Type = Unit->GetDefinitionId();
+		const auto* Lines = GetProduction();
+		const bool bMastery = Lines && Lines->HasTechnology(Seat, TEXT("TAI_T06")) && Kind != ERealmFormationKind::None;
+		if (Type == TEXT("TAI_U14"))
+		{
+			return FString::Printf(TEXT("化神剑尊　·　%s%s"), Mode, bMastery ? TEXT("　·　万剑天心增伤 12%") : TEXT(""));
+		}
 		const int32 Rank = Civ ? Civ->Cultivation.Rank(Id) : Row ? Row->Rank : 0;
 		const int32 Points = Civ ? Civ->Cultivation.Points(Id) : Row ? Row->Cultivation : 0;
-		return FString::Printf(TEXT("%s　·　突破 %d / 2　·　修为 %d　·　%s"), Mode, Rank, Points,
+		FString Status = FString::Printf(TEXT("%s　·　突破 %d / 2　·　修为 %d　·　%s"), Mode, Rank, Points,
 			Rank >= 2 ? TEXT("境界已满") : TEXT("满 100 右键附近阵眼闭关"));
+		if (Type == TEXT("TAI_U03") || Type == TEXT("TAI_U04"))
+		{
+			const bool bWave = Type == TEXT("TAI_U03");
+			const int32 Time = Civ ? Civ->Cultivation.Cooldown(Id) : Row ? Row->AbilityCooldown : 0;
+			Status += bWave ? FString::Printf(TEXT("　·　剑气至多 %d 人"), Lines && Lines->HasTechnology(Seat, TEXT("TAI_T04")) ? 4 : 3)
+				: FString::Printf(TEXT("　·　破罡 %d 秒"), Lines && Lines->HasTechnology(Seat, TEXT("TAI_T05")) ? 7 : 5);
+			Status += Time ? FString::Printf(TEXT("　·　冷却 %.1f 秒"), Time * .05)
+				: bWave ? TEXT("　·　Ctrl + 右键地面") : TEXT("　·　Ctrl + 右键重甲");
+		}
+		else if (Type == TEXT("TAI_U10") && bMastery)
+		{
+			Status += TEXT("　·　万剑天心增伤 12%");
+		}
+		return Status;
 	}
-	if (const auto* Skill = ElementSkill(Unit))
+	if (const auto* Skill = TargetedSkill(Unit))
 	{
 		const auto* Record = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
 		const int32 Time = Civ ? Civ->Elements.Cooldown(Ids[0]) : Record ? Record->AbilityCooldown : 0;
@@ -877,23 +898,25 @@ bool ARealmPlayerController::DeployWorkshop(FVector2D Pixel)
 
 bool ARealmPlayerController::CastElementAt(FVector2D Pixel)
 {
-	const auto Result = ElementOrder(Pixel);
+	const auto Result = TargetedSkillOrder(Pixel);
 	return Result == ERealmOrderResult::Pending || Result == ERealmOrderResult::Accepted;
 }
 
-ERealmOrderResult ARealmPlayerController::ElementOrder(FVector2D Pixel)
+ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 {
 	const auto Ids = GetSelectedIds();
-	const auto* Skill = Ids.Num() == 1 ? ElementSkill(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0])) : nullptr;
+	const auto* Unit = Ids.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
+	const auto* Skill = TargetedSkill(Unit);
 	if (!Skill)
 	{
 		return ERealmOrderResult::InvalidSource;
 	}
-	if (Skill->Id == TEXT("ARC_A06"))
+	const FName Ability = Skill->Id;
+	if (Ability == TEXT("ARC_A06"))
 	{
-		return UseAbility(Skill->Id);
+		return UseAbility(Ability);
 	}
-	if (Skill->Id == TEXT("ARC_A05"))
+	if (Ability == TEXT("ARC_A05") || Ability == TEXT("TAI_A04"))
 	{
 		const auto* Target = Pick(Pixel, false);
 		if (!Target)
@@ -901,7 +924,7 @@ ERealmOrderResult ARealmPlayerController::ElementOrder(FVector2D Pixel)
 			GroupMessage = TEXT("请指定可见的敌军");
 			return ERealmOrderResult::InvalidTarget;
 		}
-		return UseAbility(Skill->Id, Target->GetEntityId());
+		return UseAbility(Ability, Target->GetEntityId());
 	}
 	FVector Origin, Ray;
 	if (!DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Ray) || FMath::IsNearlyZero(Ray.Z))
@@ -921,7 +944,7 @@ ERealmOrderResult ARealmPlayerController::ElementOrder(FVector2D Pixel)
 		}
 		Point = FVector(Hit.Position.X, Hit.Position.Y, 0.);
 	}
-	return UseAbility(Skill->Id, 0, false, Point);
+	return UseAbility(Ability, 0, false, Point);
 }
 
 ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove)
@@ -931,9 +954,9 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 	const auto Ids = GetSelectedIds();
 	const auto* Unit = Ids.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	if (!bAttackMove && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown()
-		&& ElementSkill(Unit))
+		&& TargetedSkill(Unit))
 	{
-		return ElementOrder(Pixel);
+		return TargetedSkillOrder(Pixel);
 	}
 	if (!bAttackMove && Unit)
 	{

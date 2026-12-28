@@ -118,7 +118,8 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.bInWoodland = Item.Definition == TEXT("EMR_U03") && Civ->InWoodland(Entity->GetActorLocation(), Item.Layer);
 			const auto& Training = Civ->Cultivation;
-			Item.AbilityCooldown = Item.Definition == TEXT("TAI_U13") ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
+			const bool bSword = Item.Definition == TEXT("TAI_U03") || Item.Definition == TEXT("TAI_U04") || Item.Definition == TEXT("TAI_U13");
+			Item.AbilityCooldown = bSword ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
 			if (Item.Definition == TEXT("NGT_B12") || Item.Definition == TEXT("NGT_U09") || Item.Definition == TEXT("NGT_B04"))
 			{
 				Item.AbilityCooldown = Civ->Souls.Cooldown(Item.Id);
@@ -163,6 +164,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.bRunesArmed = Unit->RunesArmed();
 			Item.RuneSteps = Unit->RuneSteps();
 			Item.BindSteps = Unit->BindSteps();
+			Item.ArmorBreakSteps = Unit->ArmorBreakSteps();
 			if (Item.Owner == SeatId && Item.Definition == TEXT("NGT_U06"))
 			{
 				Item.GuardSteps = Unit->GuardSteps();

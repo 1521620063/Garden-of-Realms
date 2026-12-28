@@ -339,7 +339,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	TArray<uint32> Owned[MaxRealmSeats];
 	TArray<ARealmUnit*> Soldiers[MaxRealmSeats];
 	TArray<ARealmUnit*> Guards;
-	TArray<ARealmUnit*> ArcaneTimers;
+	TArray<ARealmUnit*> EffectTimers;
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	for (uint8 Seat : State->Alive)
 	{
@@ -350,9 +350,9 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
-				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed())
+				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps())
 				{
-					ArcaneTimers.Add(Unit);
+					EffectTimers.Add(Unit);
 				}
 				if (Unit->GetDefinitionId() == TEXT("NGT_U03"))
 				{
@@ -444,6 +444,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				Hit.Reduction = .2;
 			}
+			if (Unit && Unit->ArmorBreakSteps())
+			{
+				Hit.Bonus *= 1.15;
+			}
 			const int32 Applied = FRealmDamage::Resolve(Hit);
 			if (!Applied)
 			{
@@ -502,9 +506,9 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			}
 		}
 	}
-	for (auto* Unit : ArcaneTimers)
+	for (auto* Unit : EffectTimers)
 	{
-		Unit->FinishArcaneStep();
+		Unit->FinishEffectStep();
 	}
 	for (auto* Unit : Guards)
 	{

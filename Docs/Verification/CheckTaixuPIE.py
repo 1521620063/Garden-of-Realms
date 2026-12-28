@@ -9,7 +9,9 @@ assert levels.load_level("/Game/Maps/L_Boot")
 
 
 defense_test = "-RealmTaixuDefensePIE" in ue.SystemLibrary.get_command_line()
+military_test = "-RealmTaixuMilitaryPIE" in ue.SystemLibrary.get_command_line()
 start_age = 0
+swords = {}
 phase = 0
 last = 0
 home = original = None
@@ -76,7 +78,7 @@ def check():
             return False
         home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)
         original = {u.get_name() for u in units}
-        if defense_test:
+        if defense_test or military_test:
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
             mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
             mine = min(mines, key=lambda m: ue.MathLibrary.vector_distance(m.get_actor_location(), home))
@@ -95,8 +97,8 @@ def check():
         if len(buildings) < 4:
             return False
         select(home + ue.Vector(-1400, -1400, 0))
-        for _ in range(3):
-            assert guest.order_production('TAI_U03')
+        for i in range(3):
+            assert guest.order_production('TAI_U04' if military_test and i == 2 else 'TAI_U03')
     elif phase == 8:
         for unit in units:
             name = unit.get_name()
@@ -104,6 +106,11 @@ def check():
                 continue
             select(unit.get_actor_location())
             assert '修为' in guest.get_selection_message()
+            if military_test:
+                message = guest.get_selection_message()
+                key = "破罡" if "破罡" in message else "剑气"
+                assert ("破罡 5 秒" if key == "破罡" else "剑气至多 3 人") in message, message
+                swords[key] = name
             goal = home + ue.Vector(800, -1800 + len(moved) * 400, 0)
             guest.command_at(screen(goal), False, False)
             moved.add(name)
@@ -130,7 +137,7 @@ def check():
         if '聚灵阵' not in message or '修为 0' in message:
             return False
         assert host.battle_seat() == 0 and '修为' not in host.get_selection_message()
-        if not defense_test:
+        if not defense_test and not military_test:
             ue.log("GARDEN PIE passed, guest " + message + ", host " + host.get_selection_message())
             return True
         click("TAI_B06")
@@ -139,6 +146,49 @@ def check():
         if len(buildings) < 5:
             return False
         select(home + ue.Vector(-1900, 900, 0))
+    elif military_test:
+        def sword(key):
+            return next(u.get_actor_location() for u in units if u.get_name() == swords[key])
+
+        if phase == 15:
+            click("TAI_T04")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 16:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 84 or guest.observed_balance() < 1350:
+                return False
+            assert guest.observed_studies() == 1
+            click("TAI_T05")
+            click("TAI_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 17:
+            if len(buildings) < 6 or guest.observed_studies() != 2 or guest.observed_balance() < 1800:
+                return False
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 18:
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 19:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("TAI_T06")
+        elif phase == 20:
+            if guest.observed_studies() != 3:
+                return False
+            select(sword("破罡"))
+            assert "破罡 7 秒" in guest.get_selection_message(), guest.get_selection_message()
+            ue.log("GARDEN TAI " + guest.get_selection_message())
+            select(sword("剑气"))
+            assert "剑气至多 4 人" in guest.get_selection_message(), guest.get_selection_message()
+            assert guest.cast_element_at(screen(sword("剑气") + ue.Vector(0, -600, 0)))
+        elif phase == 21:
+            message = guest.get_selection_message()
+            if "冷却" not in message:
+                return False
+            assert "剑气至多 4 人" in message and "聚灵阵" in message, message
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest " + message)
+            return True
     elif phase == 15:
         click("TAI_T07")
         click("Age2")
@@ -196,7 +246,7 @@ def tick(_dt):
                 ue.unregister_slate_post_tick_callback(handle)
                 ue.EditorPythonScripting.set_keep_python_script_alive(False)
             return
-        if time.monotonic() - started > (250 if defense_test else 155):
+        if time.monotonic() - started > (250 if defense_test or military_test else 155):
             raise RuntimeError("PIE timeout in phase %s" % phase)
         if levels.is_in_play_in_editor():
             frames += 1
