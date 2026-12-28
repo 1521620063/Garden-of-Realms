@@ -337,15 +337,6 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bOpen = Bay->IsOldRoadOpen();
 			const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
 				Tide.bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);
-			const int32 Seconds = FMath::DivideAndRoundUp(Tide.StepsLeft, 20);
-			const FString Message = bOpen != Tide.bOpen ? FString(bOpen ? TEXT("旧路已开放") : TEXT("旧路已关闭")) :
-				Tide.bWarning ? FString::Printf(TEXT("界潮　%d 秒后开路"), Seconds) :
-				bOpen ? FString::Printf(TEXT("旧路　%d 秒后关闭"), Seconds) :
-				FString::Printf(TEXT("旧路关闭　%d 秒后开放"), Seconds + 30);
-			const float X = Canvas->SizeX * .5f;
-			DrawRect({.006f,.018f,.035f,.94f}, X - 111.f, 55.f, 222.f, 28.f);
-			DrawRect(Signal, X - 111.f, 55.f, 4.f, 28.f);
-			DrawText(Message, Signal, X - 93.f, 58.f, nullptr, 1.05f);
 			for (int32 Side : {-1, 1})
 			{
 				FVector2D Gate;

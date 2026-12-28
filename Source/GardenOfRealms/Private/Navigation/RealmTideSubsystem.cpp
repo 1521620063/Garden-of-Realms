@@ -27,6 +27,17 @@ FRealmTideState URealmTideSubsystem::Evaluate(int64 Step) const
 	return {Cycle + 1, Period - Warning - Phase, false, false};
 }
 
+bool URealmTideSubsystem::ConsumeStationBell(const FRealmTideState& Tide, bool bRoadOpen)
+{
+	// A peer can miss the first step or rebuild its widget during the same warning.
+	if (!Tide.bWarning || bRoadOpen || Tide.Cycle <= LastBellCycle)
+	{
+		return false;
+	}
+	LastBellCycle = Tide.Cycle;
+	return true;
+}
+
 bool URealmTideSubsystem::CanEnter(uint32 UnitId, uint32 EdgeId) const
 {
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();

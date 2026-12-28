@@ -18,6 +18,10 @@ class GARDENOFREALMS_API URealmTideSubsystem : public UWorldSubsystem
 
 public:
 	FRealmTideState Evaluate(int64 Step) const;
+	bool ConsumeStationBell(const FRealmTideState& Tide, bool bRoadOpen);
 	bool CanEnter(uint32 UnitId, uint32 EdgeId) const;
 	static constexpr uint32 BayOldRoad = 1;
+
+private:
+	int64 LastBellCycle = 0;
 };

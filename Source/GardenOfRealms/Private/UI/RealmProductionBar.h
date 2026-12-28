@@ -22,6 +22,8 @@ private:
 	UPROPERTY()
 	TSubclassOf<class URealmAbilityBar> AbilityClass;
 	UPROPERTY()
+	TSubclassOf<class URealmTideWarning> TideClass;
+	UPROPERTY()
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	UPROPERTY()
 	TObjectPtr<URealmProductionComponent> Production;

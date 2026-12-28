@@ -10,6 +10,8 @@
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmTideSubsystem.h"
+#include "Sound/SoundWave.h"
+#include "UI/RealmTideWarning.h"
 #include "Units/RealmUnit.h"
 
 namespace
@@ -148,6 +150,37 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 
 FAutoConsoleCommandWithWorldAndArgs ConvoyProbe(TEXT("Realm.TestConvoy"), TEXT("PIE evacuation at both Bay exits"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TideConvoyPIE));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideWarningTest, "GardenOfRealms.Tide.StationWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTideWarningTest::RunTest(const FString& Parameters)
+{
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Tide = World->GetSubsystem<URealmTideSubsystem>();
+	auto Ring = [Tide](int64 Step, bool bOpen = false)
+	{
+		return Tide->ConsumeStationBell(Tide->Evaluate(Step), bOpen);
+	};
+	TestFalse(TEXT("Quiet before the warning"), Ring(2999));
+	TestTrue(TEXT("Ring at 150 seconds"), Ring(3000));
+	TestFalse(TEXT("No echo on a repeated snapshot"), Ring(3000));
+	TestFalse(TEXT("No echo on the last warning step"), Ring(3599));
+	TestFalse(TEXT("No alarm for an open gate"), Ring(3600, true));
+	TestFalse(TEXT("Manual opening suppresses warning"), Ring(6600, true));
+	TestTrue(TEXT("Catch a skipped boundary on the next snapshot"), Ring(6603));
+	TestFalse(TEXT("Discard an older warning"), Ring(3001));
+	World->DestroyWorld(false);
+
+	const auto* Panel = LoadClass<URealmTideWarning>(nullptr, TEXT("/Game/UI/WBP_TideWarning.WBP_TideWarning_C"));
+	const auto* Bell = LoadObject<USoundWave>(nullptr, TEXT("/Game/Audio/S_BayStationBell.S_BayStationBell"));
+	if (TestNotNull(TEXT("Station bell"), Bell) && TestNotNull(TEXT("Tide warning widget"), Panel))
+	{
+		TestTrue(TEXT("Widget references the station cue"), Panel->GetDefaultObject<URealmTideWarning>()->StationBell == Bell);
+		TestTrue(TEXT("Short non-looping warning"), Bell->Duration > 2.f && Bell->Duration < 5.f && !Bell->bLooping);
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideExitTest, "GardenOfRealms.Tide.ExitAfterClose",

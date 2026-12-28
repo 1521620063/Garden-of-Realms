@@ -79,6 +79,7 @@ def tide_check(host, guest):
     global phase, mark
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
     convoy = "-RealmConvoyPIE" in ue.SystemLibrary.get_command_line()
+    station = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
     landed = convoy and "-RealmAfterLandingPIE" in ue.SystemLibrary.get_command_line()
     late = landed or (convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line())
 
@@ -115,6 +116,22 @@ def tide_check(host, guest):
             ue.log(f"GARDEN late park after closure elapsed={elapsed:.2f} gates={gates}")
             phase += 1
             return False
+        if station:
+            captions = []
+            playing = []
+            for player in (host, guest):
+                panels = [p for p in ue.ObjectIterator(ue.RealmTideWarning)
+                          if p.get_world() == player.get_world() and p.is_in_viewport()]
+                assert len(panels) == 1, len(panels)
+                captions.append(panels[0].tide_caption())
+                playing.append(sum(1 for a in ue.ObjectIterator(ue.AudioComponent)
+                                   if a.get_world() == player.get_world() and a.is_playing()
+                                   and a.get_editor_property("sound") == panels[0].get_editor_property("station_bell")))
+            ue.log(f"GARDEN station elapsed={elapsed:.2f} caption={captions} playing={playing}")
+            label = {"Fog": "界潮预警", "Terrain": "旧路通行", "Cleared": "旧路关闭"}[stage]
+            assert all(label in c and "桥下旧路" in c and "秒后" in c for c in captions), captions
+            audible = stage == "Fog" and "-nosound" not in ue.SystemLibrary.get_command_line().lower()
+            assert playing == [int(audible)] * 2, playing
         ue.log(f"GARDEN tide elapsed={elapsed:.2f} gates={gates}")
         if convoy:
             if phase == 6:

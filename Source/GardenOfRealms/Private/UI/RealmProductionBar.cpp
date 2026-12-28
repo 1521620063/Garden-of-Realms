@@ -1,5 +1,7 @@
 #include "UI/RealmProductionBar.h"
 #include "UI/RealmAbilityBar.h"
+#include "UI/RealmTideWarning.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 #include "Buildings/RealmBuilding.h"
@@ -18,6 +20,8 @@ URealmProductionBar::URealmProductionBar(const FObjectInitializer& Initializer) 
 {
 	static ConstructorHelpers::FClassFinder<URealmAbilityBar> Bar(TEXT("/Game/UI/WBP_AbilityBar"));
 	AbilityClass = Bar.Class;
+	static ConstructorHelpers::FClassFinder<URealmTideWarning> Warning(TEXT("/Game/UI/WBP_TideWarning"));
+	TideClass = Warning.Class;
 }
 
 const FRealmObservedEntity* URealmProductionBar::Observed(uint32 Id) const
@@ -33,6 +37,12 @@ void URealmProductionBar::Open(const URealmCatalogAsset* Data, URealmProductionC
 	Production = Lines;
 	AddToViewport(3);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (TideClass && GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+	{
+		auto* Notice = CreateWidget<URealmTideWarning>(GetOwningPlayer(), TideClass);
+		Notice->AddToViewport(3);
+		Notice->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
 	if (AbilityClass)
 	{
 		CreateWidget<URealmAbilityBar>(GetOwningPlayer(), AbilityClass)->Open(Data, Lines);
