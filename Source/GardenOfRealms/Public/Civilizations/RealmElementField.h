@@ -35,6 +35,7 @@ struct GARDENOFREALMS_API FRealmElementField
 	void BindCombat(URealmCombatComponent* InCombat);
 	void RegisterTower(ARealmBuilding* Site);
 	void Remove(uint32 Id);
+	void LoseSeat(uint8 Seat);
 	void AdvanceOneStep();
 	int32 Energy(uint8 Seat) const { return Stored.FindRef(Seat); }
 	int32 Capacity(uint8 Seat) const { return Limits.FindRef(Seat); }

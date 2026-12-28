@@ -653,6 +653,122 @@ FAutoConsoleCommandWithWorldAndArgs AirControlProbe(TEXT("Realm.TestAirControl")
 }
 
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMixedSurfaceTest, "GardenOfRealms.Abilities.MixedSurfaceElimination",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmMixedSurfaceTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (bool bCore : {false, true})
+	{
+		FResearchMatch M(Data, TEXT("ARC"), TEXT("NGT"));
+		const FString Case = bCore ? TEXT("Core") : TEXT("Relay");
+		const uint32 Relay = M.Building(TEXT("_B12"), FVector(-3400,0,0));
+		auto* Site = CastChecked<ARealmBuilding>(M.Registry->Find(Relay));
+		Site->SetMaxHealth(2500);
+		M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		auto Advance = [&](int32 Count)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Civ->AdvanceOneStep();
+				M.Lines->AdvanceOneStep();
+				M.Combat->ResolveStep(M.State->Step() + 1);
+			}
+		};
+		Advance(3601);
+		const FVector Center(7000,8000,0);
+		const FVector Ice = Center - FVector(700,0,0);
+		const FVector Fire = Center + FVector(700,0,0);
+		uint32 Sequence[2] = {};
+		auto Hold = [&](uint8 Seat, FName Type, FVector Point)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmOrder Order;
+			Order.Sequence = ++Sequence[Seat];
+			Order.Kind = ERealmOrderKind::Move;
+			Order.Destination = Center + FVector(0,3000,0);
+			Order.UnitIds = {Unit->GetEntityId()};
+			TestTrue(Case + TEXT(" hold"), M.Router->Submit(Seat, Order) == ERealmOrderResult::Accepted);
+			return Unit;
+		};
+		auto* Target = CastChecked<ARealmBuilding>(M.Registry->Find(M.Harvest->GetCore(1)));
+		Hold(0, TEXT("ARC_U01"), Target->GetActorLocation() + FVector(0,700,0));
+		auto* Rain = Hold(0, TEXT("ARC_U03"), Ice + FVector(-200,900,0));
+		auto* Frost = Hold(0, TEXT("ARC_U04"), Ice + FVector(200,900,0));
+		auto* Mage = Hold(0, TEXT("ARC_U08"), Fire + FVector(0,900,0));
+		auto* Slow = Hold(1, TEXT("FED_U06"), Ice);
+		auto* Burn = Hold(1, TEXT("FED_U06"), Fire);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		auto CastAt = [&](uint32 Id, FName Skill, FVector Point)
+		{
+			FRealmOrder Order;
+			Order.Sequence = ++Sequence[0];
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.UnitIds = {Id};
+			Order.DefinitionId = Skill;
+			Order.Destination = Point;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		const uint32 RainId = Rain->GetEntityId();
+		const uint32 FrostId = Frost->GetEntityId();
+		const uint32 MageId = Mage->GetEntityId();
+		const int64 Start = M.State->Step();
+		const uint32 Victim = bCore ? M.Harvest->GetCore(0) : Relay;
+		TestTrue(Case + TEXT(" meteor"), CastAt(Relay, TEXT("ARC_A17"), Target->GetActorLocation()));
+		TestTrue(Case + TEXT(" third party"), M.Combat->ScheduleImpact(2, Victim, 6500, Start + 160));
+		Advance(140);
+		auto& Field = M.Civ->Elements;
+		const int32 Energy = Field.Energy(0);
+		TestTrue(Case + TEXT(" rain"), CastAt(Rain->GetEntityId(), TEXT("ARC_A03"), Ice));
+		TestEqual(Case + TEXT(" rain cost"), Energy - Field.Energy(0), 4);
+		TestTrue(Case + TEXT(" freeze"), CastAt(Frost->GetEntityId(), TEXT("ARC_A04"), Ice));
+		TestTrue(Case + TEXT(" burn"), CastAt(Mage->GetEntityId(), TEXT("ARC_A08"), Fire));
+		const int32 Paid = Energy - Field.Energy(0);
+		TestEqual(Case + TEXT(" surface cost"), Paid, 9);
+		auto View = [&](uint8 Seat) { return FRealmSeatView::Build(Seat, *M.Harvest, *M.Lines); };
+		Advance(19);
+		const auto Before = View(1);
+		const auto Remote = View(2);
+		TestTrue(Case + TEXT(" visible mix"), Before.Areas.Num() == 1 && Before.Surfaces.Num() == 2
+			&& Before.Surfaces.ContainsByPredicate([](const auto& S) { return S.bFrozen && S.Effect == TEXT("ARC_A04"); })
+			&& Before.Surfaces.ContainsByPredicate([](const auto& S) { return S.Effect == TEXT("ARC_A08"); }));
+		TestTrue(Case + TEXT(" public warning but no hidden terrain"), Remote.Areas.Num() == 1 && Remote.Surfaces.IsEmpty());
+		TestEqual(Case + TEXT(" before burn"), Burn->GetHealth(), 620);
+		TestEqual(Case + TEXT(" active ice"), Field.MovementRate(*Slow), .65);
+		Advance(1);
+		TestEqual(Case + TEXT(" simultaneous burn"), Burn->GetHealth(), 595);
+		TestEqual(Case + TEXT(" simultaneous meteor"), Target->GetHealth(), 6180);
+		TestEqual(Case + TEXT(" elimination"), M.State->Eliminated(0), bCore);
+		const auto After = View(1);
+		TestEqual(Case + TEXT(" warning count"), After.Areas.Num(), bCore ? 0 : 1);
+		TestEqual(Case + TEXT(" surface count"), After.Surfaces.Num(), bCore ? 0 : 2);
+		TestEqual(Case + TEXT(" ice after strike"), Field.MovementRate(*Slow), bCore ? 1. : .65);
+		Advance(20);
+		TestEqual(Case + TEXT(" second burn"), Burn->GetHealth(), bCore ? 595 : 570);
+		TestEqual(Case + TEXT(" second meteor"), Target->GetHealth(), bCore ? 6180 : 5860);
+		Advance(80);
+		const auto End = View(1);
+		TestTrue(Case + TEXT(" no stale effects"), End.Surfaces.IsEmpty() && End.Areas.IsEmpty() && Field.Zones().IsEmpty());
+		TestEqual(Case + TEXT(" final burn"), Burn->GetHealth(), bCore ? 595 : 470);
+		TestEqual(Case + TEXT(" final meteor"), Target->GetHealth(), bCore ? 6180 : 4900);
+		AddInfo(FString::Printf(TEXT("%s ARC_A17@%lld %u->%u ARC_A03/04/08@%lld sources=%u,%u,%u targets=%u,%u ")
+			TEXT("elements=9/%d NGT->%u surfaces=%d areas=%d burn=%d FEDcore=%d"), *Case, Start, Relay,
+			Target->GetEntityId(), Start + 140, RainId, FrostId, MageId,
+			Slow->GetEntityId(), Burn->GetEntityId(), Paid, Victim, After.Surfaces.Num(), After.Areas.Num(),
+			620 - Burn->GetHealth(), 6500 - Target->GetHealth()));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmInterruptionTest, "GardenOfRealms.Abilities.ThirdPartyElimination",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

@@ -58,6 +58,12 @@ void FRealmElementField::Remove(uint32 Id)
 	}
 }
 
+void FRealmElementField::LoseSeat(uint8 Seat)
+{
+	Active.RemoveAll([Seat](const FRealmElementZone& Zone) { return Zone.Cell.Seat == Seat; });
+	Last.Remove(Seat);
+}
+
 int32 FRealmElementField::CostOf(FName Id)
 {
 	return Id == Rain ? 4 : Id == Frost ? 5 : Id == Bolt ? 6 : 0;
