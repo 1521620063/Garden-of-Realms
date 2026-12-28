@@ -220,9 +220,29 @@ void ARealmSelectionHUD::DrawHUD()
 				const double Offset = Extent + HalfWidth + 16.;
 				const bool bLeft = Center.X < Mid.X;
 				Aim = Center - FVector2D(0, 60.);
-				if (bPublic && ((bLeft && Center.X - Offset >= Left) || (!bLeft && Center.X + Offset <= Right)))
+				if (bPublic || bHeal)
 				{
-					Aim = Center + FVector2D(bLeft ? -Offset : Offset, 0.);
+					// Keep warning cards beyond the rim and away from unit health bars.
+					FVector2D Top;
+					const double Height = Player->ProjectWorldLocationToScreen(Area.Center + FVector(Area.Radius, 0, 0), Top)
+						? FMath::Abs(Top.Y - Center.Y) : Extent;
+					const double Gap = Height + 30.;
+					if (Center.Y - Gap >= 82. && (Center.Y < Mid.Y || Center.Y + Gap > Bottom))
+					{
+						Aim.Y = Center.Y - Gap;
+					}
+					else if (Center.Y + Gap <= Bottom)
+					{
+						Aim.Y = Center.Y + Gap;
+					}
+					else if ((bLeft && Center.X - Offset >= Left) || (!bLeft && Center.X + Offset <= Right))
+					{
+						Aim = Center + FVector2D(bLeft ? -Offset : Offset, 0.);
+					}
+					else
+					{
+						Aim.Y = Center.Y < Mid.Y ? 82. : Bottom;
+					}
 				}
 			}
 			FVector2D Label(FMath::Clamp(Aim.X, Left, Right), FMath::Clamp(Aim.Y, 82., Bottom));
@@ -423,6 +443,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Corrosion = Building && Conditions ? Conditions->Abilities.CorrosionSteps(Pair.Key) : 0;
 			int32 SlowPercent = Unit ? Unit->AirSlowPercent() : 0;
 			bool bShieldWall = Unit && Unit->InShieldWall();
+			bool bRestoration = Unit && Pair.Value.bOwned && Conditions && Conditions->Abilities.Protected(Pair.Key);
 			bool bRunesArmed = Unit && Unit->RunesArmed();
 			int32 Rune = Unit ? Unit->RuneSteps() : 0;
 			int32 Bound = Unit ? Unit->BindSteps() : 0;
@@ -450,6 +471,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Corrosion = Item ? Item->CorrosionSteps : 0;
 				SlowPercent = Item ? Item->AirSlowPercent : 0;
 				bShieldWall = Item && Item->bShieldWall;
+				bRestoration = Item && Item->bRestorationWard;
 				bRunesArmed = Item && Item->bRunesArmed;
 				Rune = Item ? Item->RuneSteps : 0;
 				Bound = Item ? Item->BindSteps : 0;
@@ -466,7 +488,7 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			FVector2D P;
 			const auto* Mobile = MobileSteps ? FRealmAbilityResolver::MobileFor(Entity->GetDefinitionId()) : nullptr;
-			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
+			const bool bProtected = bRestoration || Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
 				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile && !Lock && !bDimmed)
@@ -574,6 +596,13 @@ void ARealmSelectionHUD::DrawHUD()
 					DrawLine(X, P.Y + 10.f, X, P.Y + 25.f, Violet, 2.f);
 					DrawLine(X, P.Y + 25.f, X - Side * 6.f, P.Y + 25.f, Violet, 2.f);
 				}
+			}
+			if (bRestoration)
+			{
+				const float X = P.X - Width * .5f - 30.f;
+				DrawRect(FLinearColor(.01f,.02f,.03f,.94f), X - 8.f, P.Y - 5.f, 16.f, 16.f);
+				DrawRect(Mint, X - 5.f, P.Y + 1.5f, 10.f, 3.f);
+				DrawRect(Mint, X - 1.5f, P.Y - 2.f, 3.f, 10.f);
 			}
 			if (bProtected || Root)
 			{

@@ -1,4 +1,4 @@
-"""Capture simultaneous warnings in the four-seat BAY preview with standalone PIE."""
+"""Capture simultaneous warnings in the four- or five-seat BAY preview with standalone PIE."""
 import time
 import traceback
 
@@ -6,6 +6,7 @@ import unreal as ue
 
 levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
+five = "-RealmFiveUltimatesPIE" in ue.SystemLibrary.get_command_line()
 phase = 0
 started = time.monotonic()
 mark = 0.0
@@ -19,7 +20,7 @@ def check():
         for gate in ue.ObjectIterator(ue.RealmMatchTravel):
             world = gate.get_world()
             if world and world.get_name().endswith("L_Boot") and "UEDPIE" in world.get_path_name():
-                assert gate.launch_bay_preview(4, False)
+                assert gate.launch_bay_preview(5 if five else 4, five)
                 phase = 1
                 return False
         return False
@@ -49,26 +50,34 @@ def check():
         run("Realm.TestWarnings Cast")
         mark = now
     elif phase == 3 and elapsed > 1.0:
-        assert pc.observed_areas() == 3, pc.observed_areas()
+        assert pc.observed_areas() == (4 if five else 3), pc.observed_areas()
         run("shot showui")
     elif phase == 4 and elapsed > 2.0:
         camera.focus_ground(ue.Vector(0, 0, 0))
     elif phase == 5 and elapsed > 3.0:
-        assert pc.observed_areas() == 3
+        assert pc.observed_areas() == (4 if five else 3)
         run("shot showui")
     elif phase == 6 and elapsed > 5.0:
         camera.focus_ground(origin)
     elif phase == 7 and elapsed > 8.4:
-        assert pc.observed_areas() == 2, pc.observed_areas()
+        assert pc.observed_areas() == (3 if five else 2), pc.observed_areas()
         run("shot showui")
     elif phase == 8 and elapsed > 11.4:
-        assert pc.observed_areas() == 1, pc.observed_areas()
+        assert pc.observed_areas() == (2 if five else 1), pc.observed_areas()
     elif phase == 9 and elapsed > 12.4:
         assert not pc.observed_areas()
-        ue.log("GARDEN PIE passed, standalone overlapping warnings 3/2/1/0")
+        if not five:
+            ue.log("GARDEN PIE passed, standalone overlapping warnings 3/2/1/0")
+            return True
+    elif phase == 10 and elapsed > 14.0:
+        assert not pc.observed_areas()
+        run("Realm.TestWarnings Observe")
+        ue.log("GARDEN PIE passed, five seats local areas 4/3/2/0")
         return True
     else:
         return False
+    if five and phase >= 2:
+        run("Realm.TestWarnings Observe")
     ue.log(f"GARDEN warning phase {phase} time {now:.1f} areas {pc.observed_areas()}")
     phase += 1
     return False

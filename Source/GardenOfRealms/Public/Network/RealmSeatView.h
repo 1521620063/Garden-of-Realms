@@ -56,6 +56,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	bool bShieldWall = false;
 	UPROPERTY()
+	bool bRestorationWard = false;
+	UPROPERTY()
 	uint8 GuardSteps = 0;
 	UPROPERTY()
 	bool bRunesArmed = false;

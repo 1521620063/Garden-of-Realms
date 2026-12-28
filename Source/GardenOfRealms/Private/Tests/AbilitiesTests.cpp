@@ -192,7 +192,7 @@ void AirControlFixture(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
-// Four-seat BAY preview. Only set up missing production buildings and spotters.
+// BAY preview. The five-seat case uses the workshop layout with the player as EMR.
 // Orders still require normal vision, charging and server-side validation.
 void WarningFixture(const TArray<FString>& Args, UWorld* World)
 {
@@ -203,14 +203,22 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	auto* Router = World->GetSubsystem<URealmOrderRouter>();
 	const auto* Civ = Router->Civilization.Get();
-	const auto* Lines = Router->Production.Get();
-	if (!Civ || !Lines)
+	auto* Lines = Router->Production.Get();
+	auto* State = World->GetGameState<ARealmGameState>();
+	auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
+	if (!Civ || !Civ->Combat.IsValid() || !Lines || !State || !Mode)
 	{
 		return;
 	}
-	const FName Factions[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI")};
-	const ARealmEntity* Bases[4] = {};
-	for (uint8 Seat = 0; Seat < 4; ++Seat)
+	const bool bFive = FParse::Param(FCommandLine::Get(), TEXT("RealmFiveUltimatesPIE"));
+	const uint8 Count = bFive ? 5 : 4;
+	FName Factions[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
+	if (bFive)
+	{
+		Swap(Factions[0], Factions[1]);
+	}
+	const ARealmEntity* Bases[5] = {};
+	for (uint8 Seat = 0; Seat < Count; ++Seat)
 	{
 		for (uint32 Id : Registry->OwnedIds(Seat))
 		{
@@ -225,8 +233,59 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			return;
 		}
 	}
-	for (uint8 Seat : {0, 2, 3})
+	const FVector Home = Bases[0]->GetActorLocation();
+	const FVector Grove = Home + FVector(0,-1900,0);
+	if (bFive && Args[0] == TEXT("Setup"))
 	{
+		const FVector Library = Bases[4]->GetActorLocation() + FVector(1800,1200,0);
+		auto* Tower = World->SpawnActor<ARealmBuilding>(Library, FRotator::ZeroRotator);
+		Tower->Initialize(4, TEXT("NGT_B04"));
+		Tower->SetMaxHealth(950);
+		World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Tower);
+		FRealmOrder Rally;
+		Rally.Kind = ERealmOrderKind::Rally;
+		Rally.Sequence = Router->LastConsumed(4) + 1;
+		Rally.UnitIds = {Tower->GetEntityId()};
+		Rally.Destination = Library + FVector(0,2200,0);
+		const auto Accepted = Router->Submit(4, Rally);
+		UE_LOG(LogTemp, Display, TEXT("GARDEN rally tower=%u result=%d"), Tower->GetEntityId(), int32(Accepted));
+		for (int32 I = 0; I < 6; ++I)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Library + FVector(-500. + I * 200.,800,0), FRotator::ZeroRotator);
+			Unit->Initialize(4, TEXT("NGT_U03"));
+			Unit->SetMaxHealth(123);
+			Civ->Combat->ScheduleImpact(0, Unit->GetEntityId(), 9999, State->Step() + 1);
+		}
+		Lines->OnProduced.AddWeakLambda(State, [State](ARealmUnit* Unit)
+		{
+			if (Unit->GetOwnerSeat() == 4 && Unit->GetDefinitionId() == TEXT("NGT_U03"))
+			{
+				UE_LOG(LogTemp, Display, TEXT("GARDEN reformed step=%lld new=%u"), State->Step() + 1, Unit->GetEntityId());
+			}
+		});
+	}
+	if (bFive && Args[0] == TEXT("Observe"))
+	{
+		for (uint8 Seat = 0; Seat < Count; ++Seat)
+		{
+			const auto View = Mode->BuildSeatView(Seat);
+			const auto* Tower = View.Own(TEXT("NGT_B04"));
+			const auto* Scout = View.Own(TEXT("EMR_U02"));
+			const auto* Core = CastChecked<ARealmBuilding>(Bases[Seat]);
+			const int32 Healing = View.Areas.FilterByPredicate([](const auto& Area) { return Area.Ability == TEXT("EMR_A17"); }).Num();
+			const int32 Wards = View.Entities.FilterByPredicate([](const auto& Row) { return Row.bRestorationWard; }).Num();
+			UE_LOG(LogTemp, Display, TEXT("GARDEN view step=%lld seat=%d attacks=%d healing=%d wards=%d scout=%d jobs=%d stored=%d core=%d funds=%d"),
+				State->Step(), Seat, View.Areas.Num() - Healing, Healing, Wards, Scout ? Scout->Health : 0,
+				Tower ? Tower->Jobs.Num() : 0, View.Souls.Num(), Core->GetHealth(), View.Balance);
+		}
+		return;
+	}
+	for (uint8 Seat = 0; Seat < Count; ++Seat)
+	{
+		if (!bFive && Seat == 1)
+		{
+			continue;
+		}
 		const FName Type(*(Factions[Seat].ToString() + TEXT("_B12")));
 		uint32 Tower = 0;
 		for (uint32 Id : Registry->OwnedIds(Seat))
@@ -237,7 +296,10 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 				break;
 			}
 		}
-		const FVector Point = Bases[0]->GetActorLocation() + FVector(Seat == 3 ? -500 : 450, Seat == 0 ? -450 : 400, 0);
+		const bool bNight = Seat == 4;
+		const bool bGarden = Factions[Seat] == TEXT("EMR");
+		const FVector Point = bNight ? FVector::ZeroVector : bGarden ? Grove
+			: Home + FVector(Seat == 3 ? -500 : 450, Factions[Seat] == TEXT("FED") ? -450 : 400, 0);
 		if (Args[0] == TEXT("Setup") && !Tower)
 		{
 			auto* Site = World->SpawnActor<ARealmBuilding>(Bases[Seat]->GetActorLocation() + FVector(-2100,0,0), FRotator::ZeroRotator);
@@ -246,9 +308,23 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
 			UE_LOG(LogTemp, Display, TEXT("GARDEN relay %s charging"), *Type.ToString());
 		}
-		else if (Args[0] == TEXT("Cast") && Tower && !Civ->Abilities.Remaining(Tower))
+		else if (Args[0] == TEXT("Cast") && Tower)
 		{
-			if (Seat)
+			if (bGarden)
+			{
+				for (uint32 Id : Registry->OwnedIds(Seat))
+				{
+					auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+					if (Unit && Unit->GetDefinitionId() == TEXT("EMR_U02"))
+					{
+						Unit->SetActorLocation(Grove);
+						Unit->ApplyDamagePoints(70);
+						UE_LOG(LogTemp, Display, TEXT("GARDEN patient id=%u health=%d max=%d"), Id, Unit->GetHealth(), Unit->GetMaxHealth());
+					}
+				}
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			}
+			else if (Seat && !bNight)
 			{
 				auto* Scout = World->SpawnActor<ARealmUnit>(Point + FVector(0,-1700,0), FRotator::ZeroRotator);
 				Scout->Initialize(Seat, FName(*(Factions[Seat].ToString() + TEXT("_U02"))));
@@ -259,10 +335,23 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			Order.Kind = ERealmOrderKind::Ability;
 			Order.Sequence = Router->LastConsumed(Seat) + 1;
 			Order.UnitIds = {Tower};
-			Order.DefinitionId = FRealmAbilityResolver::UltimateFor(Type);
+			Order.DefinitionId = bNight ? FName(TEXT("NGT_A17")) : FRealmAbilityResolver::UltimateFor(Type);
 			Order.Destination = Point;
 			const auto Result = Router->Submit(Seat, Order);
-			UE_LOG(LogTemp, Display, TEXT("GARDEN warning %s result=%d"), *Type.ToString(), int32(Result));
+			UE_LOG(LogTemp, Display, TEXT("GARDEN warning %s result=%d skill=%s step=%lld source=%u sequence=%u point=%s"),
+				*Type.ToString(), int32(Result), *Order.DefinitionId.ToString(), State->Step(), Tower, Order.Sequence, *Point.ToString());
+			if (bNight)
+			{
+				const auto View = Mode->BuildSeatView(Seat);
+				if (const auto* Library = View.Own(TEXT("NGT_B04")))
+				{
+					for (const auto& Job : Library->Jobs)
+					{
+						UE_LOG(LogTemp, Display, TEXT("GARDEN reform death=%u cost=%d duration=%d accelerated=%d"),
+							Job.DeathId, Job.Cost, Job.Duration, Job.bAccelerated);
+					}
+				}
+			}
 		}
 	}
 }
@@ -399,6 +488,17 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Strike during restoration"), M.Combat->ScheduleImpact(1, Edge->GetEntityId(), 100, M.State->Step() + Duration));
 				Advance(19);
 				TestEqual(TEXT("No premature healing"), Edge->GetHealth(), 1800);
+				auto CheckWard = [&](uint8 Seat, const ARealmEntity* Target, bool bExpected)
+				{
+					const auto View = FRealmSeatView::Build(Seat, *M.Harvest, *M.Lines);
+					const auto* Item = View.Entities.FindByPredicate([Target](const auto& Row) { return Row.Id == Target->GetEntityId(); });
+					TestTrue(FString::Printf(TEXT("Restoration badge seat=%d target=%u active=%d"), Seat, Target->GetEntityId(), bExpected),
+						Item && !Item->bRemembered && Item->bRestorationWard == bExpected);
+				};
+				CheckWard(0, Edge, true);
+				CheckWard(0, Outside, false);
+				CheckWard(0, Core, false);
+				CheckWard(1, Scout, false);
 				Advance(Duration - 19);
 				TestEqual(TEXT("Heal pulses and last protected step"), Edge->GetHealth(), 1800 + Duration * 3 - 80);
 				TestEqual(TEXT("Outside restoration"), Outside->GetHealth(), 1800);
@@ -406,6 +506,7 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				TestTrue(TEXT("After restoration"), M.Combat->ScheduleImpact(1, Edge->GetEntityId(), 100, M.State->Step() + 1));
 				Advance(20);
 				TestEqual(TEXT("Protection expires"), Edge->GetHealth(), 1800 + Duration * 3 - 180);
+				CheckWard(0, Edge, false);
 				M.Nav->AfterVision.Broadcast(M.State->Step());
 				TestEqual(TEXT("Restoration removed from local map"), Local->ObservedAreas(), 0);
 				continue;

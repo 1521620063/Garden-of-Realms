@@ -1,0 +1,69 @@
+"""Validate the -RealmFiveUltimatesPIE log for the five-seat BAY test scenario."""
+import argparse
+import re
+from pathlib import Path
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def verify(log):
+    def records(pattern):
+        return re.findall(r"GARDEN " + pattern, log)
+
+    orders = records(r"warning (\w+)_B12 result=(\d+) skill=(\w+)_A17 step=(\d+) source=(\d+)")
+    codes = {"EMR", "FED", "ARC", "TAI", "NGT"}
+    require(len(orders) == 5 and {r[0] for r in orders} == codes, "Expected five different ultimates")
+    require(all(code == skill and result == "0" for code, result, skill, _, _ in orders), "Order rejected or mismatched")
+    require(len({r[3] for r in orders}) == 1 and len({r[4] for r in orders}) == 5, "Cast step or source mismatch")
+    start = int(orders[0][3])
+    jobs = records(r"reform death=(\d+) cost=(\d+) duration=(\d+) accelerated=(\d+)")
+    require(len(jobs) == 5 and len({r[0] for r in jobs}) == 5, "Expected five distinct soul records")
+    require(all(r[1:] == ("54", "50", "1") for r in jobs), "Incorrect accelerated price or duration")
+    units = records(r"reformed step=(\d+) new=(\d+)")
+    require(len({r[1] for r in units}) == 5 and [int(r[0]) - start for r in units] == [50, 100, 150, 200, 250],
+            "Expected five sequential deployments at 50-step intervals")
+    views = records(r"view step=(\d+) seat=(\d+) attacks=(\d+) healing=(\d+) wards=(\d+) scout=(\d+) "
+                    r"jobs=(\d+) stored=(\d+) core=(\d+) funds=(\d+)")
+    samples = {}
+    for row in views:
+        step, seat, attacks, heal, wards, scout, queued, stored, core, funds = map(int, row)
+        age = step - start
+        require(age >= 0 and seat in range(5), "Unexpected step or seat")
+        sample = samples.setdefault(age, {})
+        require(seat not in sample, "Duplicate seat snapshot")
+        sample[seat] = (core, funds, scout)
+        expected = sum(age < end for end in (160, 220, 240))
+        require(attacks == expected, f"Incorrect public warnings for seat {seat} at {age}")
+        require(heal == int(seat == 0 and age < 240), "Private healing zone mismatch")
+        require(bool(wards) == (seat == 0 and 0 < age <= 240), "Private ward mismatch")
+        require(stored == int(seat == 4), "Wrong number of unqueued records")
+        require(queued == (max(0, 5 - age // 50) if seat == 4 else 0), "Reformation queue mismatch")
+        if seat == 0:
+            damage = (1625 if age >= 160 else 0) + 320 * min(5, max(0, (age - 140) // 20))
+            damage += 380 * min(4, max(0, (age - 140) // 20))
+            require(core == 6500 - damage, f"Core damage mismatch at {age}")
+        else:
+            require(core == 6500, "Unexpected damage to another core")
+    require(0 in samples and max(samples) >= 250 and all(len(s) == 5 for s in samples.values()), "Incomplete seat samples")
+    for low, high in [(20, 60), (160, 220), (220, 240), (241, 250)]:
+        require(any(low <= age < high for age in samples), f"Missing observation between {low} and {high}")
+    require(samples[0][0][2] == 55 and any(s[0][2] == 125 for s in samples.values()), "Scout did not recover")
+    last = samples[max(samples)]
+    # The idle preview seats receive the same base income.
+    require(last[1][1] - last[4][1] - (samples[0][1][1] - samples[0][4][1]) == 270, "Incorrect total debit")
+    require(len(records("PIE passed, five seats local areas 4/3/2/0")) == 1 and "LogPython: Error" not in log,
+            "PIE did not finish cleanly")
+    return f"Step {start}, {len(views)} snapshots, 5 deployments, 270 crystals, core {last[0][0]}"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    args = parser.parse_args()
+    try:
+        print(verify(args.log.read_text(encoding="utf-8-sig")))
+    except ValueError as error:
+        parser.error(str(error))

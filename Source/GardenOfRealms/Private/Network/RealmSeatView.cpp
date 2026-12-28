@@ -184,6 +184,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.LockSteps = Unit->LockSteps();
 			Item.AirSlowPercent = Unit->AirSlowPercent();
 			Item.bShieldWall = Unit->InShieldWall();
+			Item.bRestorationWard = Item.Owner == SeatId && Civ && Civ->Abilities.Protected(Item.Id);
 			Item.bRunesArmed = Unit->RunesArmed();
 			Item.RuneSteps = Unit->RuneSteps();
 			Item.BindSteps = Unit->BindSteps();
