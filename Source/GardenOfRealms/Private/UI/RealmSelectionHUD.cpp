@@ -352,6 +352,55 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 				bConnected = bVisible;
 			}
+			// Leave the center clear for units. Stay on the visible part of this road layer.
+			const FVector Upper = Surface.Center + FVector(Surface.Radius * .42, 0., 0.);
+			const FVector Anchor = Fog->Visible(Seat, Upper, Surface.Layer) ? Upper : Surface.Center;
+			FVector2D Mark;
+			if (!Fog->Visible(Seat, Surface.Center, Surface.Layer) || !Player->ProjectWorldLocationToScreen(Anchor, Mark))
+			{
+				continue;
+			}
+			const float X = Mark.X;
+			const float Y = Mark.Y;
+			DrawRect({.006f,.018f,.035f,.92f}, X - 11.f, Y - 11.f, 22.f, 22.f);
+			auto DrawSymbolLine = [&](float AX, float AY, float BX, float BY)
+			{
+				DrawLine(X + AX, Y + AY, X + BX, Y + BY, Tint, 1.8f);
+			};
+			if (bIce)
+			{
+				DrawSymbolLine(0,-8,0,8);
+				DrawSymbolLine(-7,-4,7,4);
+				DrawSymbolLine(-7,4,7,-4);
+				for (float Side : {-1.f, 1.f})
+				{
+					DrawSymbolLine(0,Side * 4,3,Side * 7);
+					DrawSymbolLine(0,Side * 4,-3,Side * 7);
+				}
+			}
+			else if (bFire)
+			{
+				DrawSymbolLine(-6,2,-4,-4);
+				DrawSymbolLine(-4,-4,-2,-1);
+				DrawSymbolLine(-2,-1,1,-8);
+				DrawSymbolLine(1,-8,6,1);
+				DrawSymbolLine(6,1,5,5);
+				DrawSymbolLine(5,5,0,8);
+				DrawSymbolLine(0,8,-5,5);
+				DrawSymbolLine(-5,5,-6,2);
+				DrawSymbolLine(-2,6,1,1);
+				DrawSymbolLine(1,1,2,6);
+			}
+			else
+			{
+				for (float Side : {-1.f, 1.f})
+				{
+					DrawSymbolLine(0,-8,Side * 5,1);
+					DrawSymbolLine(Side * 5,1,Side * 4,5);
+					DrawSymbolLine(Side * 4,5,0,7);
+				}
+				DrawSymbolLine(-2,1,-1,4);
+			}
 		}
 		for (const auto& Tower : Player->BattleView().Entities)
 		{

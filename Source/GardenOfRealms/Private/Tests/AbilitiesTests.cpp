@@ -453,7 +453,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling") || Args[0] == TEXT("Occupied");
 	const bool bSalvo = Args[0] == TEXT("Salvo") || Args[0] == TEXT("Retreat");
 	const bool bOptical = Args[0] == TEXT("Cloak") || Args[0] == TEXT("Fired");
-	if (bOptical || bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
+	const bool bTerrain = Args[0] == TEXT("Fog") || Args[0] == TEXT("Terrain") || Args[0] == TEXT("Cleared");
+	if (bTerrain || bOptical || bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
@@ -474,6 +475,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 			const FString Prefix = bSalvo ? TEXT("Aim") : bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
 				: Args[0] == TEXT("Load") ? TEXT("Harvest")
 				: bOptical ? TEXT("Optical")
+				: bTerrain ? (FParse::Param(FCommandLine::Get(), TEXT("RealmDryFrostPIE")) ? TEXT("Dry") : TEXT("Mixed"))
 				: Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd") ? TEXT("Recon")
 				: Args[0] == TEXT("Factory") || Args[0] == TEXT("Power") ? TEXT("Grid") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));

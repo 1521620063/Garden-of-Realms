@@ -78,9 +78,14 @@ def siege_check(host, guest):
 def terrain_check(host, guest):
     global phase, mark
 
+    def capture(player, stage):
+        ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
+
     if phase == 5:
         assert (probe(host, "Read"), probe(guest, "Read")) == (0, 100)
-        probe(host, "Setup")
+        center = ue.GameplayStatics.get_player_pawn(host.get_world(), 0).get_actor_location()
+        ue.GameplayStatics.get_player_pawn(guest.get_world(), 0).focus_ground(center)
+        assert probe(host, "Setup") == 1
     elif phase == 6:
         paid = probe(host, "Cast")
         if paid == -1:
@@ -97,15 +102,19 @@ def terrain_check(host, guest):
             assert pair[1] == 100, pair
             if pair[0] != 23 or elapsed < 0.45:
                 return False
+            capture(guest, "Fog")
             probe(host, "Reveal")
         elif phase == 8:
             if pair != (23, 123):
                 return False
+            capture(host, "Terrain")
+            capture(guest, "Terrain")
             assert probe(host, "Eliminate") == 1
         elif phase == 9:
             if pair != (0, 100) or ue.GameplayStatics.get_game_state(host.get_world()).alive_count() != 4:
                 return False
-            ue.log(f"GARDEN PIE passed, mixed terrain cleared on both peers after {elapsed:.2f}s")
+            capture(guest, "Cleared")
+            ue.log(f"GARDEN PIE passed, terrain cleared on both peers after {elapsed:.2f}s")
             return True
         ue.log(f"GARDEN terrain phase={phase} samples={pair} elapsed={elapsed:.2f}")
     phase += 1

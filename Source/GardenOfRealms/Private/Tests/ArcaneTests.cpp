@@ -30,6 +30,7 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const FString& Action = Args[0];
+	const bool bDry = FParse::Param(FCommandLine::Get(), TEXT("RealmDryFrostPIE"));
 	SurfaceSample.AsVariable()->Set(-1, ECVF_SetByCode);
 	if (Action == TEXT("Read"))
 	{
@@ -42,11 +43,16 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 		int32 Mask = 0;
 		for (const auto& Zone : View.Surfaces)
 		{
-			if (Zone.Effect == TEXT("ARC_A04") && Zone.bFrozen && Zone.Radius == 800 && !Zone.Layer)
+			if (Zone.Layer)
+			{
+				continue;
+			}
+			if (Zone.Effect == TEXT("ARC_A04") && Zone.bFrozen == !bDry && Zone.Radius == 800)
 			{
 				Mask |= 1;
 			}
-			if (Zone.Effect == TEXT("ARC_A08") && Zone.Radius == 500 && !Zone.Layer)
+			if (bDry ? (Zone.Effect == TEXT("ARC_A03") && Zone.Radius == 800)
+				: (Zone.Effect == TEXT("ARC_A08") && Zone.Radius == 500))
 			{
 				Mask |= 2;
 			}
@@ -126,8 +132,8 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 			return Result == ERealmOrderResult::Accepted;
 		};
 		const bool bAccepted = CastAt(TEXT("ARC_U03"), TEXT("ARC_A03"), Ice, -180.)
-			&& CastAt(TEXT("ARC_U04"), TEXT("ARC_A04"), Ice, 180.)
-			&& CastAt(TEXT("ARC_U08"), TEXT("ARC_A08"), Fire, 0.);
+			&& CastAt(TEXT("ARC_U04"), TEXT("ARC_A04"), bDry ? Fire : Ice, 180.)
+			&& (bDry || CastAt(TEXT("ARC_U08"), TEXT("ARC_A08"), Fire, 0.));
 		const int32 Cost = Before - Civ->Elements.Energy(Arc);
 		SurfaceSample.AsVariable()->Set(bAccepted ? Cost : -2, ECVF_SetByCode);
 	}
