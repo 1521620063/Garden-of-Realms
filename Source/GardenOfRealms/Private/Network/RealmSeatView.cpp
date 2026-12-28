@@ -159,6 +159,12 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.Shield = Unit->GetShield();
 			Item.ShieldCapacity = Unit->GetShieldCapacity();
 			Item.StarSlowSteps = Unit->GetStarSlowSteps();
+			Item.bShieldWall = Unit->InShieldWall();
+			if (Item.Owner == SeatId && Item.Definition == TEXT("NGT_U06"))
+			{
+				Item.GuardSteps = Unit->GuardSteps();
+				Item.AbilityCooldown = Unit->GuardCooldown();
+			}
 			const auto& Spec = Data.GetUnits().FindChecked(Item.Definition);
 			Item.MaxHealth = Unit->GetMaxHealth() ? Unit->GetMaxHealth() : Spec.Health;
 			Item.bAir = Spec.Movement == TEXT("空");

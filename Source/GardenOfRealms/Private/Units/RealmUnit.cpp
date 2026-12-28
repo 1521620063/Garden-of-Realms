@@ -1,5 +1,7 @@
 #include "Units/RealmUnit.h"
 
+#include "Navigation/RealmFormation.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Technology/RealmResearch.h"
 
 ARealmUnit::ARealmUnit()
@@ -30,6 +32,43 @@ void ARealmUnit::ApplyResearch(const FRealmResearch& Research, int32 Rank)
 	}
 }
 
+void ARealmUnit::UpdateShieldWall(const TArray<ARealmUnit*>& Soldiers, const URealmNavigationSubsystem& Nav)
+{
+	bInShieldWall = false;
+	int32 Neighbors = 0;
+	const uint8 Layer = Nav.GetLayer(GetEntityId());
+	for (const auto* Other : Soldiers)
+	{
+		if (Other != this && Other->GetHealth() > 0
+			&& FVector::DistSquared2D(GetActorLocation(), Other->GetActorLocation()) <= FMath::Square(FRealmFormation::Pitch)
+			&& Nav.GetLayer(Other->GetEntityId()) == Layer && ++Neighbors == 2)
+		{
+			bInShieldWall = true;
+			break;
+		}
+	}
+}
+
+void ARealmUnit::StartBlackGuard(bool bUpgraded, int32 Cooldown)
+{
+	Shield = ShieldCapacity = bUpgraded ? 225 : 160;
+	BlackGuardSteps = 140;
+	BlackGuardCooldown = Cooldown;
+}
+
+void ARealmUnit::AdvanceBlackGuard()
+{
+	if (BlackGuardCooldown > 0)
+	{
+		--BlackGuardCooldown;
+	}
+	// The last protected step still absorbs incoming hits.
+	if (BlackGuardSteps > 0 && (--BlackGuardSteps == 0 || Shield == 0))
+	{
+		BlackGuardSteps = Shield = ShieldCapacity = 0;
+	}
+}
+
 void ARealmUnit::AdvanceDefenses()
 {
 	if (!HasAuthority() || Health <= 0)
@@ -56,7 +95,7 @@ void ARealmUnit::SetWorkshopShield(bool bEnabled)
 
 void ARealmUnit::RecordCombat()
 {
-	if (HasAuthority() && ShieldCapacity > 0 && GetDefinitionId() != TEXT("EMR_U09"))
+	if (HasAuthority() && ShieldCapacity > 0 && !BlackGuardSteps && GetDefinitionId() != TEXT("EMR_U09"))
 	{
 		BarrierRecovery = 200;
 	}

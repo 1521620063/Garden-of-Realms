@@ -1152,4 +1152,136 @@ bool FRealmNightCanopy::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightMilitary, "GardenOfRealms.Technology.NightMilitary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmNightMilitary::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("NGT"));
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Unit = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().FindUnit(Type)->Health);
+		return Unit;
+	};
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Advance = [&](int32 Steps)
+	{
+		Fog->Advance();
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			M.Civ->AdvanceOneStep();
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+	};
+	const FVector Center(0,-8000,0);
+	auto* Soldier = Spawn(0, TEXT("NGT_U03"), Center);
+	const uint32 SoldierId = Soldier->GetEntityId();
+	Spawn(0, TEXT("NGT_U03"), Center + FVector(-360,0,0));
+	auto* Mate = Spawn(0, TEXT("NGT_U03"), Center + FVector(0,360,0));
+	auto* Truck = Spawn(1, TEXT("FED_U01"), Center + FVector(1200,0,0));
+	auto Volley = [&](int32 Steps, int32 Received, int32 Dealt)
+	{
+		const int32 HP = Soldier->GetHealth();
+		const int32 EnemyHP = Truck->GetHealth();
+		TestTrue(TEXT("Incoming hit"), M.Combat->ScheduleImpact(1, SoldierId, 20, M.State->Step() + Steps));
+		Advance(Steps);
+		TestEqual(TEXT("Shield wall mitigation"), HP - Soldier->GetHealth(), Received);
+		TestEqual(TEXT("Only the central soldier is in range"), EnemyHP - Truck->GetHealth(), Dealt);
+	};
+	Volley(1, 18, 13);
+	Study(TEXT("NGT_T04"), 400);
+	Volley(20, 18, 15);
+	Mate->SetActorLocation(Center + FVector(0,361,0));
+	Spawn(0, TEXT("NGT_U01"), Center + FVector(0,-300,0));
+	Volley(20, 20, 13);
+	Mate->SetActorLocation(Center + FVector(0,360,0));
+	TestTrue(TEXT("Lethal hit on flank"), M.Combat->ScheduleImpact(1, Mate->GetEntityId(), 500, M.State->Step() + 20));
+
+	Volley(20, 18, 15);
+	TestFalse(TEXT("Loss of a flank immediately clears the wall"), Soldier->InShieldWall());
+	Volley(20, 20, 13);
+	Truck->Destroy();
+
+	const FVector Camp(-8000,8000,0);
+	auto* Knight = Spawn(0, TEXT("NGT_U06"), Camp);
+	const uint32 Id = Knight->GetEntityId();
+	Fog->Advance();
+	uint32 Sequence = 0;
+	auto Guard = [&](uint32 Source, uint32 Target = 0, uint8 Layer = 0)
+	{
+		FRealmOrder Order;
+		Order.Sequence = ++Sequence;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("NGT_A06");
+		Order.UnitIds = {Source};
+		Order.TargetEntityId = Target;
+		Order.RoadLayer = Layer;
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	TestFalse(TEXT("Wrong caster"), Guard(SoldierId));
+	TestFalse(TEXT("No external target"), Guard(Id, SoldierId));
+	TestFalse(TEXT("No cross-layer cast"), Guard(Id, 0, 1));
+	TestTrue(TEXT("Black armor"), Guard(Id));
+	auto* Scout = M.Registry->Find(M.Harvest->GetWorkers(1)[0]);
+	Scout->SetActorLocation(Camp + FVector(600,0,0));
+	Fog->Advance();
+	const auto GuardView = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Active = GuardView.Own(TEXT("NGT_U06"));
+	TestTrue(TEXT("Owner sees shield duration and cooldown"), Active && Active->Shield == 160
+		&& Active->GuardSteps == 140 && Active->AbilityCooldown == 500);
+	const auto Opponent = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Observed = Opponent.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+	TestTrue(TEXT("Enemy sees shield without private timers"), Observed && Observed->Shield == 160
+		&& !Observed->GuardSteps && !Observed->AbilityCooldown);
+	Scout->SetActorLocation(FVector(14000,0,0));
+	TestFalse(TEXT("No immediate recast"), Guard(Id));
+	TestEqual(TEXT("Initial shield"), Knight->GetShield(), 160);
+	Study(TEXT("Age2"), 1200);
+	Study(TEXT("NGT_T05"), 700);
+	TestEqual(TEXT("No retroactive refill"), Knight->GetShield(), 160);
+	TestTrue(TEXT("Final protected step"), M.Combat->ScheduleImpact(1, Id, 150, M.State->Step() + 140));
+	Advance(140);
+	TestTrue(TEXT("Shield expires after absorbing last hit"), Knight->GetShieldCapacity() == 0 && Knight->GetHealth() == 564);
+	Advance(359);
+	TestFalse(TEXT("Not ready after 499 steps"), Guard(Id));
+	Advance(1);
+	TestTrue(TEXT("Ready at 500 steps"), Guard(Id));
+	TestEqual(TEXT("Upgraded shield"), Knight->GetShield(), 225);
+	TestTrue(TEXT("Break shield"), M.Combat->ScheduleImpact(1, Id, 240, M.State->Step() + 1));
+	Advance(1);
+	TestTrue(TEXT("Only overflow reaches health"), Knight->GetHealth() == 549 && Knight->GetShieldCapacity() == 0);
+	Advance(200);
+	TestEqual(TEXT("Broken shield does not regenerate"), Knight->GetShield(), 0);
+
+	Study(TEXT("Age3"), 1800);
+	const FVector Siege(8000,-8000,0);
+	auto* Giant = Spawn(0, TEXT("NGT_U14"), Siege);
+	auto* Site = M.World->SpawnActor<ARealmBuilding>(Siege + FVector(900,0,0), FRotator::ZeroRotator);
+	Site->Initialize(1, TEXT("FED_B03"));
+	Site->SetMaxHealth(1100);
+	Advance(1);
+	TestEqual(TEXT("Normal armor piercing shot"), Site->GetHealth(), 1005);
+	Study(TEXT("NGT_T06"), 1100);
+	Advance(52);
+	TestEqual(TEXT("Oath multiplies before rounding"), Site->GetHealth(), 886);
+	Site->Destroy();
+	auto* Vehicle = Spawn(1, TEXT("FED_U01"), Giant->GetActorLocation() + FVector(800,0,0));
+	Advance(52);
+	TestEqual(TEXT("No bonus against units"), Vehicle->GetHealth(), 213);
+	return true;
+}
+
 #endif

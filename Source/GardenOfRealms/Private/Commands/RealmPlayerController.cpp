@@ -706,6 +706,22 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			return FString::Printf(TEXT("藤桥卫士 %d/%d　·　对地 %.0f 米　·　%s　·　扎根减伤 %d%%"),
 				HP, MaxHP, Spec ? Spec->RangeCm / 100. : 0., *Status, Percent);
 		}
+		if (Type == TEXT("NGT_U06"))
+		{
+			const auto* Knight = CastChecked<ARealmUnit>(Unit);
+			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+			const int32 Steps = HasAuthority() ? Knight->GuardSteps() : Row ? Row->GuardSteps : 0;
+			const int32 Cooldown = HasAuthority() ? Knight->GuardCooldown() : Row ? Row->AbilityCooldown : 0;
+			if (Steps)
+			{
+				const int32 Shield = HasAuthority() ? Knight->GetShield() : Row->Shield;
+				const int32 Capacity = HasAuthority() ? Knight->GetShieldCapacity() : Row->ShieldCapacity;
+				return FString::Printf(TEXT("黑甲骑士　·　护盾 %d/%d　·　剩余 %.1f 秒"), Shield, Capacity, Steps * .05);
+			}
+			const int32 Amount = Lines && Lines->HasTechnology(Seat, TEXT("NGT_T05")) ? 225 : 160;
+			return Cooldown ? FString::Printf(TEXT("黑甲骑士　·　黑甲守护冷却 %.1f 秒"), Cooldown * .05)
+				: FString::Printf(TEXT("黑甲骑士　·　右键自身获得 %d 点护盾，持续 7 秒"), Amount);
+		}
 		if (Type == TEXT("NGT_B09"))
 		{
 			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
@@ -752,6 +768,17 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			const double Range = Research ? Research->WeaponRange(Type, Spec->RangeCm, bInWoodland) : Spec->RangeCm;
 			const int32 HP = HasAuthority() ? Actor->GetHealth() : Row ? Row->Health : 0;
 			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+			if (Type == TEXT("NGT_U03"))
+			{
+				const bool bWall = HasAuthority() ? Actor->InShieldWall() : Row && Row->bShieldWall;
+				const TCHAR* Status = !bWall ? TEXT("3.6 米内需两名同型友军") : Lines && Lines->HasTechnology(Seat, TEXT("NGT_T04"))
+					? TEXT("列阵减伤 10%　·　增伤 12%") : TEXT("列阵减伤 10%");
+				return FString::Printf(TEXT("骸骨步兵 %d/%d　·　对地 12 米　·　%s"), HP, MaxHP, Status);
+			}
+			if (Type == TEXT("NGT_U14") && Lines && Lines->HasTechnology(Seat, TEXT("NGT_T06")))
+			{
+				return FString::Printf(TEXT("深渊骨巨人 %d/%d　·　对地 20 米　·　对建筑增伤 25%%"), HP, MaxHP);
+			}
 			return FString::Printf(TEXT("%s %d/%d　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, HP, MaxHP, *Spec->Role, *Spec->Armor.ToString(),
 				Spec->HasWeapon() ? *FString::Printf(TEXT("对%s %.0f 米"), *Spec->Targets.ToString(), Range / 100.) : TEXT("无普通攻击"),
 				*GroupMessage);
@@ -780,7 +807,8 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04"))
+	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
+		|| Ability == TEXT("NGT_A06"))
 	{
 		Rejection = Result == ERealmOrderResult::Accepted || Result == ERealmOrderResult::Pending ? FString() : RealmOrderMessage(Result, Order.Kind);
 		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
@@ -901,6 +929,10 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		if (Target && Target->IsA<ARealmSoulLamp>() && Target->GetOwnerSeat() == Seat && Unit->GetDefinitionId() == TEXT("NGT_U09"))
 		{
 			return UseAbility(TEXT("NGT_A09"), Target->GetEntityId());
+		}
+		if (Target == Unit && Unit->GetDefinitionId() == TEXT("NGT_U06") && !bAppend)
+		{
+			return UseAbility(TEXT("NGT_A06"));
 		}
 		if (Target == Unit && Unit->GetDefinitionId() == TEXT("EMR_U04") && !bAppend)
 		{

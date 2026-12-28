@@ -39,6 +39,10 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 CanopySteps = 0;
 	UPROPERTY()
+	bool bShieldWall = false;
+	UPROPERTY()
+	uint8 GuardSteps = 0;
+	UPROPERTY()
 	uint8 CampPhase = MAX_uint8;
 	UPROPERTY()
 	uint8 CampSteps = 0;

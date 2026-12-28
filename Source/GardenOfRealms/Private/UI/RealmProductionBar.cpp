@@ -272,8 +272,8 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			if (const auto* Tech = Data.GetTechnologies().Find(Definition(TEXT("T"), I)))
 			{
-				if (I <= 3 || (Code == TEXT("FED") && I <= 11)
-					|| ((Code == TEXT("TAI") || Code == TEXT("NGT")) && I >= 7)
+				if (I <= 3 || Code == TEXT("NGT") || (Code == TEXT("FED") && I <= 11)
+					|| (Code == TEXT("TAI") && I >= 7)
 					|| Tech->Id == TEXT("ARC_T04") || (Code == TEXT("ARC") && I >= 7 && I <= 11)
 					|| Tech->Id == TEXT("EMR_T04")
 					|| (Code == TEXT("EMR") && I >= 7 && I <= 11))

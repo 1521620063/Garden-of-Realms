@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
 health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
 weapons_test = "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_line()
@@ -15,7 +16,7 @@ barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if wind_test or root_test or cargo_test else "FED" if weapons_test else "NGT" if health_test else "ARC"
+guest_civ = "EMR" if wind_test or root_test or cargo_test else "FED" if weapons_test else "NGT" if health_test or night_test else "ARC"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = None
@@ -111,6 +112,72 @@ def check():
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif night_test:
+        if phase == 9:
+            click("NGT_T04")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 800:
+                return False
+            assert guest.observed_studies() == 1
+            click("NGT_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 425:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("NGT_U06")
+        elif phase == 13:
+            knight = next((u for u in units if u.actor_has_tag("NGT_U06_Mesh")), None)
+            if not knight:
+                return False
+            soldier_name = knight.get_name()
+            select(knight.get_actor_location())
+            assert "160 点护盾" in guest.get_selection_message(), guest.get_selection_message()
+            guest.command_at(screen(knight.get_actor_location()), False, False)
+        elif phase == 14:
+            assert "护盾 160/160" in guest.get_selection_message(), guest.get_selection_message()
+            ue.log("GARDEN guard " + guest.get_selection_message())
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 15:
+            if guest.observed_balance() < 550:
+                return False
+            click("NGT_T05")
+        elif phase == 16:
+            if guest.observed_studies() != 2:
+                return False
+            knight = next(u for u in units if u.get_name() == soldier_name)
+            select(knight.get_actor_location())
+            assert "225 点护盾" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            guest.command_at(screen(knight.get_actor_location()), False, False)
+        elif phase == 17:
+            assert "护盾 225/225" in guest.get_selection_message(), guest.get_selection_message()
+            ue.log("GARDEN guard " + guest.get_selection_message())
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 18:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 7.2:
+                return False
+            assert "黑甲守护冷却" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 19:
+            if guest.observed_balance() < 1800:
+                return False
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 20:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("NGT_T06")
+        elif phase == 21:
+            if guest.observed_studies() != 3:
+                return False
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest NGT_U06 shield 160 to 225 and cooldown, three military studies")
+            return True
     elif cargo_test:
         camp = home + ue.Vector(-1400, -1400, 0)
         staging = home + ue.Vector(-720, -1300, 0)

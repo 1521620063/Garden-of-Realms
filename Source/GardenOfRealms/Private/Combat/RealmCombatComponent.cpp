@@ -272,6 +272,15 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Bonus *= 1.15;
 	}
+	if (Definition == TEXT("NGT_U03") && CastChecked<ARealmUnit>(Source)->InShieldWall()
+		&& Research && Research->HasCompleted(TEXT("NGT_T04")))
+	{
+		Bonus *= 1.12;
+	}
+	if (Definition == TEXT("NGT_U14") && Best->IsA<ARealmBuilding>() && Research && Research->HasCompleted(TEXT("NGT_T06")))
+	{
+		Bonus *= 1.25;
+	}
 	const bool bStarSlow = Definition == TEXT("ARC_B09") && Research && Research->HasCompleted(TEXT("ARC_T09"));
 	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step, Id, bStarSlow))
 	{
@@ -328,6 +337,9 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	Shots.RemoveAll([Step](const auto& Shot) { return Step - Shot.Step >= 4; });
 	// Expire effects for every seat before any weapon checks the target's status.
 	TArray<uint32> Owned[MaxRealmSeats];
+	TArray<ARealmUnit*> Soldiers[MaxRealmSeats];
+	TArray<ARealmUnit*> Guards;
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	for (uint8 Seat : State->Alive)
 	{
 		Owned[Seat] = Registry->OwnedIds(Seat);
@@ -337,11 +349,23 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
+				if (Unit->GetDefinitionId() == TEXT("NGT_U03"))
+				{
+					Soldiers[Seat].Add(Unit);
+				}
+				if (Unit->GuardCooldown())
+				{
+					Guards.Add(Unit);
+				}
 			}
 			else if (auto* Site = Cast<ARealmBuilding>(Entity))
 			{
 				Site->AdvanceCanopy();
 			}
+		}
+		for (auto* Soldier : Soldiers[Seat])
+		{
+			Soldier->UpdateShieldWall(Soldiers[Seat], *Nav);
 		}
 	}
 	for (uint8 Seat : State->Alive)
@@ -379,7 +403,9 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		if (Impact.Due == Step)
 		{
 			FRealmHit Hit = Impact.Hit;
-			if (const auto* Victim = Registry->Find(Impact.Target))
+			auto* Target = Registry->Find(Impact.Target);
+			auto* Unit = Cast<ARealmUnit>(Target);
+			if (const auto* Victim = Target)
 			{
 				const auto* Research = Production->ResearchFor(Victim->GetOwnerSeat());
 				if (Victim->GetDefinitionId() == TEXT("ARC_B04") && Hit.Weapon == TEXT("攻城")
@@ -405,13 +431,15 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					Hit.Bonus *= 1. - Civ->Cultivation.Reduction(Impact.Target);
 				}
 			}
+			if (Unit && Unit->InShieldWall())
+			{
+				Hit.Reduction = .1;
+			}
 			const int32 Applied = FRealmDamage::Resolve(Hit);
 			if (!Applied)
 			{
 				continue;
 			}
-			auto* Target = Registry->Find(Impact.Target);
-			auto* Unit = Cast<ARealmUnit>(Target);
 			if (Unit && Impact.bStarSlow)
 			{
 				Unit->ApplyStarSlow();
@@ -458,6 +486,21 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (Building->GetHealth() == 0)
 			{
 				Dead.Add(Pair.Key);
+			}
+		}
+	}
+	for (auto* Unit : Guards)
+	{
+		Unit->AdvanceBlackGuard();
+	}
+	// Damage uses the wall at the start of the volley. Observers see survivors only.
+	for (uint8 Seat : State->Alive)
+	{
+		if (Soldiers[Seat].ContainsByPredicate([](const auto* Soldier) { return !Soldier->GetHealth(); }))
+		{
+			for (auto* Soldier : Soldiers[Seat])
+			{
+				Soldier->UpdateShieldWall(Soldiers[Seat], *Nav);
 			}
 		}
 	}

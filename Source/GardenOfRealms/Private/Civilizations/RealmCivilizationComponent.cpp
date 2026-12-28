@@ -229,6 +229,23 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	}
 	if (Source && EternalNight && EternalNight->Orders.Contains(Order.DefinitionId))
 	{
+		if (Order.DefinitionId == TEXT("NGT_A06"))
+		{
+			const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+			const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(Order.DefinitionId) : nullptr;
+			auto* Knight = Cast<ARealmUnit>(Source);
+			if (!Skill || !Knight || Knight->GetDefinitionId() != Skill->OwnerId || Knight->GuardCooldown())
+			{
+				return R::InvalidSource;
+			}
+			if (Order.TargetEntityId || Order.bRepair || Order.JobId || !Order.Destination.IsZero()
+				|| Order.RoadLayer != GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Id))
+			{
+				return R::InvalidTarget;
+			}
+			Knight->StartBlackGuard(Production->HasTechnology(Knight->GetOwnerSeat(), TEXT("NGT_T05")), FMath::RoundToInt(Skill->CooldownS * 20.f));
+			return R::Accepted;
+		}
 		return Souls.ApplyOrder(Order, *Source);
 	}
 	if (Source && Arcane && Arcane->Orders.Contains(Order.DefinitionId))

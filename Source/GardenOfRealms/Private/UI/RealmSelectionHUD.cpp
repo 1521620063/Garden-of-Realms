@@ -216,6 +216,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Shield = Unit ? Unit->GetShield() : 0;
 			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
 			int32 Slow = Unit ? Unit->GetStarSlowSteps() : 0;
+			bool bShieldWall = Unit && Unit->InShieldWall();
 			int32 Root = Conditions ? Conditions->RootSteps(Pair.Key) : 0;
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
 			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
@@ -227,10 +228,11 @@ void ARealmSelectionHUD::DrawHUD()
 				Shield = Item ? Item->Shield : 0;
 				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
 				Slow = Item ? Item->StarSlowSteps : 0;
+				bShieldWall = Item && Item->bShieldWall;
 				Root = Item ? Item->RootSteps : 0;
 			}
 			FVector2D P;
-			const bool bProtected = bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04");
+			const bool bProtected = bShieldWall || (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root) || !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
