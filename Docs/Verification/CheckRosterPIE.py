@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
 air_control_test = "-RealmAirControlPIE" in ue.SystemLibrary.get_command_line()
 mobile_test = air_control_test or "-RealmMobilePIE" in ue.SystemLibrary.get_command_line()
 scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -23,7 +24,7 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test else "ARC"
+guest_civ = "EMR" if wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -149,10 +150,51 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test:
+        if health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif shatter_test:
+        if phase == 9:
+            click("NGT_U04")
+        elif phase == 10:
+            guard = next((u for u in units if u.actor_has_tag("NGT_U04_Mesh")), None)
+            if not guard:
+                return False
+            select(guard.get_actor_location())
+            message = guest.get_selection_message()
+            assert "碎甲" in message and "穿甲伤害提高 20%" in message and "16 米" in message, message
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestShatter Spawn", host)
+        elif phase == 11:
+            tank = next((u for u in units if u.actor_has_tag("FED_U06_Mesh")), None)
+            if not tank:
+                return False
+            assert guest.cast_element_at(screen(tank.get_actor_location()))
+        elif phase == 12:
+            message = guest.get_selection_message()
+            assert "碎甲" in message and "冷却" in message, message
+            soldier_name = next(u for u in units if u.actor_has_tag("NGT_U04_Mesh")).get_name()
+            ue.log("GARDEN shatter " + message)
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestShatter Observe", guest)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 13:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.5:
+                return False
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestShatter Observe", guest)
+        elif phase == 14:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 5.4:
+                return False
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestShatter Observe", guest)
+            caster_alive = any(u.get_name() == soldier_name for u in units)
+            message = guest.get_selection_message()
+            ue.log("GARDEN shatter caster_alive=%s selection=%s" % (caster_alive, message))
+            if caster_alive:
+                assert "冷却" in message and "碎甲" in message, message
+            else:
+                assert guest.get_selection_count() == 0 and "碎甲" not in message, message
+            ue.log("GARDEN PIE passed, guest 碎甲 on Federation tank")
+            return True
     elif air_control_test:
         if phase == 9:
             click("TAI_U05")

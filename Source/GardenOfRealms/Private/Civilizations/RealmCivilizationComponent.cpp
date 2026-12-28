@@ -242,7 +242,7 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	{
 		return R::InvalidSource;
 	}
-	if (Caster && !Order.DefinitionId.IsNone() && (FRealmAbilityResolver::TargetsAircraft(Order.DefinitionId)
+	if (Caster && !Order.DefinitionId.IsNone() && (FRealmAbilityResolver::TargetsEnemyUnit(Order.DefinitionId)
 		|| FRealmAbilityResolver::SelfSkillFor(Caster->GetDefinitionId()) == Order.DefinitionId))
 	{
 		for (const auto* Profile : {Federation.Get(), Arcane.Get(), Taixu.Get(), Emerald.Get(), EternalNight.Get()})

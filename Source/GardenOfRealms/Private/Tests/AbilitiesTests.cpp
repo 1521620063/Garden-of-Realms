@@ -7,6 +7,44 @@
 
 namespace
 {
+void ShatterFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	if (World->GetNetMode() == NM_Client && Args[0] == TEXT("Observe"))
+	{
+		if (const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.Definition == TEXT("FED_U06") && Row.Owner == 0)
+				{
+					UE_LOG(LogTemp, Display, TEXT("Shatter guest steps=%d health=%d"), Row.ShatterSteps, Row.Health);
+				}
+			}
+		}
+		return;
+	}
+	if (World->GetNetMode() == NM_ListenServer && Args[0] == TEXT("Spawn"))
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("NGT_U04"))
+			{
+				auto* Tank = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(900,0,0), FRotator::ZeroRotator);
+				Tank->Initialize(0, TEXT("FED_U06"));
+				Tank->SetMaxHealth(3000);
+				return;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs ShatterProbe(TEXT("Realm.TestShatter"), TEXT("Spawn or inspect an enemy heavy tank in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ShatterFixture));
+
 void AirControlFixture(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
@@ -708,6 +746,91 @@ bool FRealmAirControl::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Passive triggers again"), M.Civ->MovementRate(*Plane), .85);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmShatterArmor, "GardenOfRealms.Abilities.ShatterArmor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmShatterArmor::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("NGT"));
+	auto Spawn = [&](uint8 Seat, FName Name, int32 X, int32 Y)
+	{
+		auto* Unit = M.World->SpawnActor<ARealmUnit>(FVector(X,Y,0), FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Name);
+		Unit->SetMaxHealth(10000);
+		return Unit;
+	};
+	auto* Guard = Spawn(0, TEXT("NGT_U04"), 0,-8000);
+	auto* Tank = Spawn(1, TEXT("FED_U06"), 1200,-8000);
+	auto* Friend = Spawn(0, TEXT("NGT_U06"), -1100,-8000);
+	auto* Light = Spawn(1, TEXT("FED_U07"), 1400,-8500);
+	auto* Distant = Spawn(1, TEXT("FED_U06"), 1700,-8000);
+	Spawn(0, TEXT("NGT_U02"), 2400,-8500);
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Advance();
+	uint32 Seq = 0;
+	auto CastSkill = [&](ARealmUnit* Target, uint8 Layer = 0)
+	{
+		FRealmOrder Order;
+		Order.UnitIds = {Guard->GetEntityId()};
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("NGT_A04");
+		Order.Sequence = ++Seq;
+		Order.TargetEntityId = Target ? Target->GetEntityId() : 0;
+		Order.RoadLayer = Layer;
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	TestFalse(TEXT("No target"), CastSkill(nullptr));
+	TestFalse(TEXT("Light armor"), CastSkill(Light));
+	TestFalse(TEXT("Friendly"), CastSkill(Friend));
+	Friend->SetActorLocation(FVector(-3000,-8000,0));
+	TestTrue(TEXT("Spotter reveals distant tank"), Fog->CanObserve(0, Distant->GetEntityId()));
+	TestFalse(TEXT("Beyond sixteen metres"), CastSkill(Distant));
+	TestFalse(TEXT("Forged layer"), CastSkill(Tank, 1));
+	TestTrue(TEXT("Shatter armor"), CastSkill(Tank));
+	TestFalse(TEXT("No immediate repeat"), CastSkill(Tank));
+	const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Row = View.Own(TEXT("NGT_U04"));
+	TestTrue(TEXT("Twenty second cooldown"), Row && Row->AbilityCooldown == 400);
+	const auto EnemyView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Marked = EnemyView.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Tank->GetEntityId(); });
+	const auto* Other = EnemyView.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Distant->GetEntityId(); });
+	TestTrue(TEXT("Only the selected tank is marked"), Marked && Marked->ShatterSteps == 100 && !Marked->ArmorBreakSteps
+		&& Other && !Other->ShatterSteps);
+	auto Advance = [&](int32 Count)
+	{
+		const int32 Before = Tank->GetHealth();
+		for (int32 I = 0; I < Count; ++I)
+		{
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+		return Before - Tank->GetHealth();
+	};
+	TestEqual(TEXT("Piercing on marked target"), Advance(1), 99);
+	TestTrue(TEXT("Nonweapon damage"), M.Combat->ScheduleImpact(0, Tank->GetEntityId(), 100, 2));
+	TestEqual(TEXT("Fixed damage unchanged"), Advance(1), 100);
+	Spawn(0, TEXT("NGT_U03"), 400,-8000);
+	Fog->Advance();
+	TestEqual(TEXT("Light weapon unchanged"), Advance(1), 5);
+	Advance(96);
+	Spawn(0, TEXT("NGT_U04"), 500,-8500);
+	Fog->Advance();
+	TestEqual(TEXT("Other piercing shooter on last step"), Advance(1), 99);
+	Spawn(0, TEXT("NGT_U04"), 500,-7500);
+	Fog->Advance();
+	TestEqual(TEXT("Normal shot after expiration"), Advance(1), 82);
+	Advance(298);
+	TestFalse(TEXT("One step early"), CastSkill(Tank));
+	Advance(1);
+	TestTrue(TEXT("Ready at twenty seconds"), CastSkill(Tank));
 	return true;
 }
 

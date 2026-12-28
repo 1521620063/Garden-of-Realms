@@ -93,33 +93,43 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 	const auto* Mobile = Unit ? MobileFor(Unit->GetDefinitionId()) : nullptr;
 	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(AbilityId) : nullptr;
-	const bool bAir = TargetsAircraft(AbilityId);
-	if (!Unit || !Skill || Skill->OwnerId != Unit->GetDefinitionId() || Unit->AirSkillCooldown()
-		|| (!bAir && SelfSkillFor(Unit->GetDefinitionId()) != AbilityId)
+	const bool bEnemySkill = TargetsEnemyUnit(AbilityId);
+	if (!Unit || !Skill || Skill->OwnerId != Unit->GetDefinitionId() || Unit->CombatSkillCooldown()
+		|| (!bEnemySkill && SelfSkillFor(Unit->GetDefinitionId()) != AbilityId)
 		|| Unit->StunSteps() || Unit->MobileCooldown() || ReconCooldown(Id) || !Unit->IsVisibleTo(Unit->GetOwnerSeat()))
 	{
 		return R::InvalidSource;
 	}
 	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
-	if ((!bAir && Order.TargetEntityId) || !Order.Destination.IsZero() || Order.RoadLayer != Nav->GetLayer(Id))
+	if ((!bEnemySkill && Order.TargetEntityId) || !Order.Destination.IsZero() || Order.RoadLayer != Nav->GetLayer(Id))
 	{
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
-	if (bAir)
+	if (bEnemySkill)
 	{
 		const uint32 Other = Order.TargetEntityId;
 		auto* Target = Cast<ARealmUnit>(World->GetSubsystem<URealmEntityRegistry>()->Find(Other));
 		const auto* Source = Data->GetCatalog().FindUnit(Unit->GetDefinitionId());
-		if (!Source || !Target || Target->GetOwnerSeat() == Unit->GetOwnerSeat() || !Nav->IsAir(Other)
+		const auto* Victim = Target ? Data->GetCatalog().FindUnit(Target->GetDefinitionId()) : nullptr;
+		const bool bShatter = AbilityId == TEXT("NGT_A04");
+		if (!Source || !Victim || Target->GetOwnerSeat() == Unit->GetOwnerSeat()
+			|| (bShatter ? Victim->Armor != TEXT("重甲") || Nav->IsAir(Other) : !Nav->IsAir(Other))
 			|| !World->GetSubsystem<URealmFogOfWarSubsystem>()->CanObserve(Unit->GetOwnerSeat(), Other)
 			|| Nav->GetLayer(Other) != Order.RoadLayer
 			|| FVector::DistSquared2D(Unit->GetActorLocation(), Target->GetActorLocation()) > FMath::Square(Source->RangeCm))
 		{
 			return R::InvalidTarget;
 		}
-		Target->SlowFlight(AbilityId == TEXT("TAI_A05"));
-		Unit->StartAirCooldown(Cooldown);
+		if (bShatter)
+		{
+			Target->ShatterArmor();
+		}
+		else
+		{
+			Target->SlowFlight(AbilityId == TEXT("TAI_A05"));
+		}
+		Unit->StartCombatCooldown(Cooldown);
 		return R::Accepted;
 	}
 	if (Mobile)

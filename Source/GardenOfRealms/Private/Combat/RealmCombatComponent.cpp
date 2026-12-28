@@ -401,7 +401,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
-				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps()
+				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps() || Unit->ShatterSteps()
 					|| Unit->BeastCooldown() || Unit->StunSteps() || Unit->MobileCooldown())
 				{
 					EffectTimers.Add(Unit);
@@ -511,6 +511,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				Hit.Bonus *= 1.15;
 			}
+			if (Unit && Unit->ShatterSteps() && !Hit.bFixed && Hit.Weapon == TEXT("穿甲"))
+			{
+				Hit.Bonus *= 1.2;
+			}
 			const int32 Applied = FRealmDamage::Resolve(Hit);
 			if (!Applied)
 			{
@@ -523,13 +527,13 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (Unit && Impact.Source && Nav->IsAir(Impact.Target))
 			{
 				auto* Archer = Cast<ARealmUnit>(Registry->Find(Impact.Source));
-				if (Archer && Archer->GetDefinitionId() == TEXT("ARC_U10") && !Archer->AirSkillCooldown())
+				if (Archer && Archer->GetDefinitionId() == TEXT("ARC_U10") && !Archer->CombatSkillCooldown())
 				{
 					const auto* Gust = Catalog->GetCatalog().GetAbilities().Find(TEXT("ARC_A10"));
 					if (Gust && Gust->OwnerId == Archer->GetDefinitionId())
 					{
 						Unit->ApplyStarSlow();
-						Archer->StartAirCooldown(FMath::RoundToInt(Gust->CooldownS * 20.f));
+						Archer->StartCombatCooldown(FMath::RoundToInt(Gust->CooldownS * 20.f));
 					}
 				}
 			}

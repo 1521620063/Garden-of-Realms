@@ -311,6 +311,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Rune = Unit ? Unit->RuneSteps() : 0;
 			int32 Bound = Unit ? Unit->BindSteps() : 0;
 			int32 Broken = Unit ? Unit->ArmorBreakSteps() : 0;
+			int32 Shattered = Unit ? Unit->ShatterSteps() : 0;
 			int32 Stun = Unit ? Unit->StunSteps() : 0;
 			int32 Rush = Unit ? Unit->RushSteps() : 0;
 			int32 MobileSteps = Unit ? Unit->MobileSteps() : 0;
@@ -332,6 +333,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Rune = Item ? Item->RuneSteps : 0;
 				Bound = Item ? Item->BindSteps : 0;
 				Broken = Item ? Item->ArmorBreakSteps : 0;
+				Shattered = Item ? Item->ShatterSteps : 0;
 				Stun = Item ? Item->StunSteps : 0;
 				Rush = Item ? Item->RushSteps : 0;
 				MobileSteps = Item ? Item->MobileSteps : 0;
@@ -343,7 +345,7 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
-				&& !Bound && !Broken && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
+				&& !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
@@ -365,7 +367,7 @@ void ARealmSelectionHUD::DrawHUD()
 			if (Stun)
 			{
 				const FLinearColor Gold(1.f,.82f,.26f);
-				const float Y = P.Y - 14.f - (Root || Rune || bRunesArmed ? 21.f : 0.f) - (Broken ? 21.f : 0.f);
+				const float Y = P.Y - 14.f - (Root || Rune || bRunesArmed ? 21.f : 0.f) - (Broken ? 21.f : 0.f) - (Shattered ? 21.f : 0.f);
 				for (int32 I = 0; I < 16; ++I)
 				{
 					const float A = I * PI / 8.f;
@@ -377,7 +379,7 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			if (Mobile && Mobile->IntervalReduction)
 			{
-				const float Y = P.Y - 26.f - (Stun ? 21.f : 0.f) - (Broken ? 21.f : 0.f);
+				const float Y = P.Y - 26.f - (Stun ? 21.f : 0.f) - (Broken ? 21.f : 0.f) - (Shattered ? 21.f : 0.f);
 				DrawText(FString::Printf(TEXT("间隔 -%d%%"), Mobile->IntervalReduction), Mint, P.X - 30.f, Y);
 			}
 			if (Mobile && Mobile->SpeedBonus)
@@ -388,6 +390,12 @@ void ARealmSelectionHUD::DrawHUD()
 			{
 				const FString Speed = Rush ? FString::Printf(TEXT("» %.1f"), Rush * .05) : FString();
 				DrawText(Speed + (bRushArmed ? TEXT(" +35") : TEXT("")), Mint, P.X - 30.f, P.Y + (Bound ? 31.f : 10.f));
+			}
+			if (Shattered)
+			{
+				const float Y = P.Y - 25.f - (Rune || bRunesArmed || Root ? 21.f : 0.f) - (Broken ? 21.f : 0.f);
+				DrawText(FString::Printf(TEXT("碎甲 穿甲+20%% %.1f 秒"), Shattered * .05),
+					FLinearColor(1.f,.58f,.26f), P.X - 60.f, Y);
 			}
 			if (Broken)
 			{

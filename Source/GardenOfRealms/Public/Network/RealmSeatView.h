@@ -56,6 +56,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 ArmorBreakSteps = 0;
 	UPROPERTY()
+	uint8 ShatterSteps = 0;
+	UPROPERTY()
 	uint8 StunSteps = 0;
 	UPROPERTY()
 	uint8 RushSteps = 0;

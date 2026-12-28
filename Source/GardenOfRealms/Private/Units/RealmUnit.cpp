@@ -122,6 +122,10 @@ void ARealmUnit::FinishEffectStep()
 	{
 		--BeastRemaining;
 	}
+	if (ShatterRemaining)
+	{
+		--ShatterRemaining;
+	}
 	if (ArmorBreakRemaining)
 	{
 		--ArmorBreakRemaining;
@@ -154,9 +158,9 @@ void ARealmUnit::AdvanceDefenses()
 	{
 		return;
 	}
-	if (AirSkillReadyIn)
+	if (CombatSkillReadyIn)
 	{
-		--AirSkillReadyIn;
+		--CombatSkillReadyIn;
 	}
 	if (ThunderSteps)
 	{

@@ -173,15 +173,16 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.StarSlowSteps = Unit->GetStarSlowSteps();
 			Item.AirSlowSteps = Unit->AirSlowSteps();
 			Item.AirSlowPercent = Unit->AirSlowPercent();
-			if (Item.Owner == SeatId && Unit->AirSkillCooldown())
+			if (Item.Owner == SeatId && Unit->CombatSkillCooldown())
 			{
-				Item.AbilityCooldown = Unit->AirSkillCooldown();
+				Item.AbilityCooldown = Unit->CombatSkillCooldown();
 			}
 			Item.bShieldWall = Unit->InShieldWall();
 			Item.bRunesArmed = Unit->RunesArmed();
 			Item.RuneSteps = Unit->RuneSteps();
 			Item.BindSteps = Unit->BindSteps();
 			Item.ArmorBreakSteps = Unit->ArmorBreakSteps();
+			Item.ShatterSteps = Unit->ShatterSteps();
 			Item.StunSteps = Unit->StunSteps();
 			Item.MobileSteps = Unit->MobileSteps();
 			if (Item.Owner == SeatId && Unit->MobileCooldown())

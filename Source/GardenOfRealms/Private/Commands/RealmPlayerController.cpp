@@ -563,7 +563,8 @@ const FRealmAbilityDefinition* TargetedSkill(const ARealmEntity* Unit)
 	const auto* Spec = Catalog ? Catalog->GetCatalog().GetUnits().Find(Unit->GetDefinitionId()) : nullptr;
 	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A06"),
 		TEXT("ARC_A08"), TEXT("ARC_A12"), TEXT("ARC_A13"), TEXT("TAI_A03"), TEXT("TAI_A04")};
-	return Spec && (Supported.Contains(Spec->AbilityId) || FRealmAbilityResolver::TargetsAircraft(Spec->AbilityId)) ? Catalog->GetCatalog().GetAbilities().Find(Spec->AbilityId) : nullptr;
+	return Spec && (Supported.Contains(Spec->AbilityId) || FRealmAbilityResolver::TargetsEnemyUnit(Spec->AbilityId))
+		? Catalog->GetCatalog().GetAbilities().Find(Spec->AbilityId) : nullptr;
 }
 }
 
@@ -612,17 +613,21 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			: FString::Printf(TEXT("右键自身施放，持续 %d 秒"), Recon->Duration / 20);
 		SelfSkillHint = FString::Printf(TEXT("%s　·　%s　·　%s"), Ability ? *Ability->NameZh : TEXT("侦察"), *Detail, *Status);
 	}
-	if (Unit && (Unit->GetDefinitionId() == TEXT("TAI_U05") || Unit->GetDefinitionId() == TEXT("NGT_U05")
+	if (Unit && (Unit->GetDefinitionId() == TEXT("NGT_U04") || Unit->GetDefinitionId() == TEXT("TAI_U05")
+		|| Unit->GetDefinitionId() == TEXT("NGT_U05")
 		|| Unit->GetDefinitionId() == TEXT("ARC_U10")))
 	{
 		const auto* Actor = CastChecked<ARealmUnit>(Unit);
 		const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
-		const int32 Left = HasAuthority() ? Actor->AirSkillCooldown() : Row ? Row->AbilityCooldown : 0;
+		const int32 Left = HasAuthority() ? Actor->CombatSkillCooldown() : Row ? Row->AbilityCooldown : 0;
 		const bool bPassive = Unit->GetDefinitionId() == TEXT("ARC_U10");
-		const TCHAR* Detail = bPassive ? TEXT("疾风羽　·　命中空军减速 15% 持续 2 秒")
+		const bool bShatter = Unit->GetDefinitionId() == TEXT("NGT_U04");
+		const TCHAR* Detail = bShatter ? TEXT("碎甲　·　穿甲伤害提高 20% 持续 5 秒")
+			: bPassive ? TEXT("疾风羽　·　命中空军减速 15% 持续 2 秒")
 			: Unit->GetDefinitionId() == TEXT("TAI_U05") ? TEXT("雷缚　·　减速 40% 持续 4 秒") : TEXT("锁翼　·　减速 25% 持续 5 秒");
 		const FString Status = Left ? FString::Printf(TEXT("冷却 %.1f 秒"), Left * .05)
-			: bPassive ? TEXT("自动触发") : TEXT("Ctrl + 右键 19 米内敌方空军");
+			: bPassive ? TEXT("自动触发") : bShatter ? TEXT("Ctrl + 右键 16 米内敌方重甲")
+			: TEXT("Ctrl + 右键 19 米内敌方空军");
 		SelfSkillHint = FString::Printf(TEXT("%s　·　%s"), Detail, *Status);
 	}
 	if (!SelfSkillHint.IsEmpty() && !FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) && Unit->GetDefinitionId() != TEXT("TAI_U14"))
@@ -926,8 +931,8 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	Order.bRepair = bRepair;
 	const auto* Source = Order.UnitIds.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Order.UnitIds[0]) : nullptr;
 	const bool bSelfSkill = Source && !Ability.IsNone() && FRealmAbilityResolver::SelfSkillFor(Source->GetDefinitionId()) == Ability;
-	const bool bAirSkill = FRealmAbilityResolver::TargetsAircraft(Ability);
-	if (Order.UnitIds.Num() == 1 && (bSelfSkill || bAirSkill || Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
+	const bool bEnemySkill = FRealmAbilityResolver::TargetsEnemyUnit(Ability);
+	if (Order.UnitIds.Num() == 1 && (bSelfSkill || bEnemySkill || Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
 		|| Ability.ToString().StartsWith(TEXT("ARC_"))
 		|| Ability.ToString().StartsWith(TEXT("TAI_"))))
 	{
@@ -935,7 +940,7 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (bSelfSkill || bAirSkill || Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
+	if (bSelfSkill || bEnemySkill || Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
 		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
 		|| (Ability.ToString().EndsWith(TEXT("_A17")) && Ability != TEXT("NGT_A17")))
 	{
@@ -1005,7 +1010,7 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 	{
 		return UseAbility(Ability);
 	}
-	if (Ability == TEXT("ARC_A05") || Ability == TEXT("TAI_A04") || FRealmAbilityResolver::TargetsAircraft(Ability))
+	if (Ability == TEXT("ARC_A05") || Ability == TEXT("TAI_A04") || FRealmAbilityResolver::TargetsEnemyUnit(Ability))
 	{
 		const auto* Target = Pick(Pixel, false);
 		if (!Target)

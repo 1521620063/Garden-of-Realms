@@ -18,8 +18,8 @@ public:
 	uint8 AirSlowPercent() const { return ThunderSteps ? 40 : WingLockSteps ? 25 : StarSlowSteps ? 15 : 0; }
 	uint8 AirSlowSteps() const { return ThunderSteps ? ThunderSteps : WingLockSteps ? WingLockSteps : StarSlowSteps; }
 	void SlowFlight(bool bThunder);
-	int32 AirSkillCooldown() const { return AirSkillReadyIn; }
-	void StartAirCooldown(int32 Steps) { AirSkillReadyIn = Steps; }
+	int32 CombatSkillCooldown() const { return CombatSkillReadyIn; }
+	void StartCombatCooldown(int32 Steps) { CombatSkillReadyIn = Steps; }
 	bool InShieldWall() const { return bInShieldWall; }
 	void UpdateShieldWall(const TArray<ARealmUnit*>& Soldiers, const class URealmNavigationSubsystem& Nav);
 	int32 GuardCooldown() const { return BlackGuardCooldown; }
@@ -33,6 +33,8 @@ public:
 	void TriggerRunes(bool bUpgraded);
 	void BindGround() { BindRemaining = 40; }
 	uint8 ArmorBreakSteps() const { return ArmorBreakRemaining; }
+	uint8 ShatterSteps() const { return ShatterRemaining; }
+	void ShatterArmor() { ShatterRemaining = 100; }
 	void BreakArmor(bool bUpgraded) { ArmorBreakRemaining = bUpgraded ? 140 : 100; }
 	uint8 StunSteps() const { return StunRemaining; }
 	void Stun() { StunRemaining = 20; }
@@ -61,6 +63,7 @@ private:
 	uint8 RuneRemaining = 0;
 	uint8 BindRemaining = 0;
 	uint8 ArmorBreakRemaining = 0;
+	uint8 ShatterRemaining = 0;
 	uint8 StunRemaining = 0;
 	uint8 RushRemaining = 0;
 	bool bRushArmed = false;
@@ -74,7 +77,7 @@ private:
 	int32 StarSlowSteps = 0;
 	uint8 ThunderSteps = 0;
 	uint8 WingLockSteps = 0;
-	int32 AirSkillReadyIn = 0;
+	int32 CombatSkillReadyIn = 0;
 	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;
