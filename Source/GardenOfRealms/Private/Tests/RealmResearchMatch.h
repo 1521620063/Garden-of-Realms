@@ -41,7 +41,8 @@ struct FResearchMatch
 		return Site->Initialize(0, Type(Suffix));
 	}
 
-	FResearchMatch(const URealmCatalogAsset* Data, const TCHAR* Faction, FName Third = NAME_None) : Code(Faction)
+	FResearchMatch(const URealmCatalogAsset* Data, const TCHAR* Faction, FName Third = NAME_None,
+		const TCHAR* MirrorFaction = nullptr) : Code(Faction)
 	{
 		World = UWorld::CreateWorld(EWorldType::Game, false);
 		State = World->SpawnActor<ARealmGameState>();
@@ -60,7 +61,7 @@ struct FResearchMatch
 		Seat.CivilizationId = FName(Faction);
 		Harvest->OpenSeat(Seat, FVector::ZeroVector);
 		Seat.SeatId = 1;
-		Seat.CivilizationId = Code == TEXT("FED") ? TEXT("ARC") : TEXT("FED");
+		Seat.CivilizationId = MirrorFaction ? MirrorFaction : (Code == TEXT("FED") ? TEXT("ARC") : TEXT("FED"));
 		Harvest->OpenSeat(Seat, FVector(14000,0,0));
 		if (!Third.IsNone())
 		{
@@ -73,6 +74,18 @@ struct FResearchMatch
 		Lab = Building(TEXT("_B06"), FVector(2400,0,0));
 		Building(TEXT("_B07"), FVector(-2400,0,0));
 		Building(TEXT("_B04"), FVector(900,3800,0));
+		if (MirrorFaction)
+		{
+			Harvest->GetEconomy(1)->Refund(50000);
+			auto Mirror = [&](const TCHAR* Suffix, FVector Point)
+			{
+				auto* Site = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+				Site->Initialize(1, FName(*(FString(MirrorFaction) + Suffix)));
+			};
+			Mirror(TEXT("_B06"), FVector(11600,0,0));
+			Mirror(TEXT("_B07"), FVector(16400,0,0));
+			Mirror(TEXT("_B04"), FVector(13100,3800,0));
+		}
 		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
 		Lines->Configure(Data, Harvest);
 		Civ->Configure(Harvest, Lines);
