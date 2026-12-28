@@ -202,7 +202,8 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 	{
 		return;
 	}
-	if (Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield") || Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired"))
+	if (Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
+		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired"))
 	{
 		// The global screenshot command captures the first viewport in single-process PIE.
 		auto* Client = World->GetGameViewport();
@@ -217,7 +218,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 				Color.A = 255;
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
-			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : TEXT("Eagle");
+			const FString Prefix = Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop") : TEXT("Eagle");
 			const FString File = FPaths::ScreenShotDir() / (Prefix + Role + Args[0] + TEXT(".png"));
 			if (FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y)))
 			{
@@ -2572,6 +2573,94 @@ bool FRealmNightfallTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("One step early"), CastAt(Center));
 	Advance(600);
 	TestTrue(TEXT("Ready at deadline"), CastAt(Center));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTowerCards, "GardenOfRealms.Abilities.TowerCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTowerCards::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("ARC"), TEXT("TAI")})
+	{
+		FResearchMatch M(Data, Code);
+		const auto& Skill = Data->GetCatalog().GetAbilities().FindChecked(M.Type(TEXT("_A16")));
+		auto Check = [&](bool bFirst, bool bSecond)
+		{
+			const auto Card = FRealmAbilityCard::Describe(Skill, *M.Lines, 0, 0, 0);
+			if (M.Code == TEXT("ARC"))
+			{
+				TestTrue(TEXT("Tower accrual tracks research"), Card.Detail.Contains(bFirst ? TEXT("每 2.5 秒") : TEXT("每 3 秒"))
+					&& Card.Detail.Contains(TEXT("30 点")) && Card.Direct.IsNone());
+			}
+			else
+			{
+				TestTrue(TEXT("Retreat and formation upgrades are independent"),
+					Card.Detail.Contains(bFirst ? TEXT("闭关 17 秒") : TEXT("闭关 20 秒"))
+					&& Card.Detail.Contains(bSecond ? TEXT("12 米") : TEXT("10 米"))
+					&& Card.Detail.Contains(TEXT("3 人")) && Card.Detail.Contains(TEXT("中断")));
+			}
+		};
+		Check(false, false);
+		for (const FName Id : {M.Type(TEXT("_T10")), FName("Age2"), M.Type(TEXT("_T11"))})
+		{
+			if (!TestTrue(*Id.ToString(), M.Queue(Id) != 0))
+			{
+				return false;
+			}
+			M.Work(M.Lines->GetJobs(M.Lab)[0].Duration);
+			Check(true, Id == M.Type(TEXT("_T11")));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCampCards, "GardenOfRealms.Abilities.CampCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmCampCards::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("EMR"));
+	const auto& Skills = Data->GetCatalog().GetAbilities();
+	auto Check = [&](int32 Radius, int32 Duration)
+	{
+		const auto Spring = FRealmAbilityCard::Describe(Skills.FindChecked(TEXT("EMR_A16")), *M.Lines, 0, 0, 0);
+		const auto Camp = FRealmAbilityCard::Describe(Skills.FindChecked(TEXT("EMR_A09")), *M.Lines, 0, 0, 0);
+		TestTrue(TEXT("Spring shows researched healing range and stacking rule"),
+			Spring.Detail.Contains(FString::Printf(TEXT("半径 %d 米"), Radius)) && Spring.Detail.Contains(TEXT("重叠")));
+		TestTrue(TEXT("Mobile workshop shows current packing interval"),
+			Camp.Detail.Contains(FString::Printf(TEXT("装卸各 %d 秒"), Duration)) && Camp.Detail.Contains(TEXT("停产"))
+			&& Camp.Detail.Contains(TEXT("减速 20%")) && Camp.Action.Contains(TEXT("9 米")));
+	};
+	Check(10, 6);
+	for (const FName Id : {FName("EMR_T10"), FName("Age2"), FName("EMR_T11")})
+	{
+		if (!TestTrue(*Id.ToString(), M.Queue(Id) != 0))
+		{
+			return false;
+		}
+		const int32 Steps = M.Lines->GetJobs(M.Lab)[0].Duration;
+		M.Work(Steps - 1);
+		Check(Id == TEXT("EMR_T10") ? 10 : 12, 6);
+		M.Work(1);
+		Check(12, Id == TEXT("EMR_T11") ? 4 : 6);
+	}
+	const auto EnemySpring = FRealmAbilityCard::Describe(Skills.FindChecked(TEXT("EMR_A16")), *M.Lines, 1, 0, 0);
+	const auto EnemyCamp = FRealmAbilityCard::Describe(Skills.FindChecked(TEXT("EMR_A09")), *M.Lines, 1, 0, 0);
+	TestTrue(TEXT("Research belongs to the active seat"), EnemySpring.Detail.Contains(TEXT("半径 10 米"))
+		&& EnemyCamp.Detail.Contains(TEXT("装卸各 6 秒")));
 	return true;
 }
 

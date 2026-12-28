@@ -63,7 +63,7 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	}
 	if (Id == TEXT("EMR_A09"))
 	{
-		return TEXT("右键工坊装载，Ctrl + 右键地面展开");
+		return FString::Printf(TEXT("%.0f 米内右键工坊装载，Ctrl + 右键地面展开"), FRealmMobileWorkshop::ReachCm / 100.);
 	}
 	if (Id == TEXT("TAI_A05") || Id == TEXT("NGT_A05"))
 	{
@@ -119,7 +119,20 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	if (!GetDefault<URealmCivilizationComponent>()->HasAbilityOrder(Id))
 	{
 		Card.Title = Skill.NameZh + TEXT("　·　自动");
-		Card.Detail = Skill.EffectZh;
+		if (Id == TEXT("EMR_A16"))
+		{
+			const int32 Radius = Lines.HasTechnology(Seat, TEXT("EMR_T10")) ? 12 : 10;
+			Card.Detail = FString::Printf(TEXT("半径 %d 米内己方部队每秒恢复 6 生命，重叠只生效一次"), Radius);
+		}
+		else if (Id == TEXT("ARC_A16"))
+		{
+			const TCHAR* Period = Lines.HasTechnology(Seat, TEXT("ARC_T10")) ? TEXT("2.5") : TEXT("3");
+			Card.Detail = FString::Printf(TEXT("每 %s 秒获得 1 元素，每塔最多 30 点"), Period);
+		}
+		else
+		{
+			Card.Detail = Skill.EffectZh;
+		}
 		return Card;
 	}
 
@@ -151,16 +164,29 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	}
 	if (Id == TEXT("EMR_A09"))
 	{
-		Window = TEXT("装卸各 6 秒");
+		Window = Lines.HasTechnology(Seat, TEXT("EMR_T11")) ? TEXT("装卸各 4 秒") : TEXT("装卸各 6 秒");
 	}
 	if (Id == TEXT("TAI_A16"))
 	{
-		Window = TEXT("闭关 20 秒可中断");
+		Window = Lines.HasTechnology(Seat, TEXT("TAI_T10")) ? TEXT("闭关 17 秒可中断") : TEXT("闭关 20 秒可中断");
 	}
 	Card.Action = AbilityTarget(Skill, Card.Direct);
 	Card.Title = Skill.NameZh + TEXT("　·　主动　·　") + Card.Action;
 	Card.Detail = FString::Printf(TEXT("%s　·　%s %d 秒　·　%s"), *Price, Timer, Seconds, *Window);
-	if (Id == TEXT("NGT_A16"))
+	if (Id == TEXT("EMR_A09"))
+	{
+		Card.Detail += TEXT("\n运输时工坊停产，巨兽减速 20%");
+		if (Lines.HasTechnology(Seat, TEXT("EMR_T08")))
+		{
+			Card.Detail += TEXT("，携带工坊时获得 200 点护盾");
+		}
+	}
+	else if (Id == TEXT("TAI_A16"))
+	{
+		const int32 Radius = Lines.HasTechnology(Seat, TEXT("TAI_T11")) ? 12 : 10;
+		Card.Detail += FString::Printf(TEXT("\n阵眼 %d 米内至少 3 人结阵，每次仅供一人闭关"), Radius);
+	}
+	else if (Id == TEXT("NGT_A16"))
 	{
 		const int32 Reach = Lines.HasTechnology(Seat, TEXT("NGT_T11")) ? 18 : 15;
 		Card.Detail += FString::Printf(TEXT("\n自动回收 %d 米内己方魂灯，重塑工时 75%%，向上取整"), Reach);

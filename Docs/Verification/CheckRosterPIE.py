@@ -31,7 +31,8 @@ weapons_test = tempo_test or "-RealmWeaponsPIE" in ue.SystemLibrary.get_command_
 barrier_test = "-RealmBarrierPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
-cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
+camp_test = "-RealmCampCardsPIE" in ue.SystemLibrary.get_command_line()
+cargo_test = camp_test or "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
@@ -1133,19 +1134,24 @@ def check():
         camp = home + ue.Vector(-1400, -1400, 0)
         staging = home + ue.Vector(-720, -1300, 0)
         if phase == 9:
-            click("EMR_T07")
+            click("EMR_T10" if camp_test else "EMR_T07")
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 10:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 1400:
                 return False
             assert guest.observed_studies() == 1
-            click("EMR_T08")
+            click("EMR_T11" if camp_test else "EMR_T08")
             click("EMR_B07")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
             if len(buildings) < 6 or guest.observed_balance() < 350 or guest.observed_studies() != 2:
                 return False
+            if camp_test:
+                select(home + ue.Vector(1400, -1400, 0))
+                card = ability_bar(guest)
+                assert "半径 12 米" in card and "重叠" in card, card
+                ue.log("GARDEN spring " + card.replace("\n", " "))
             select(home + ue.Vector(0, -2600, 0))
         elif phase == 12:
             click("EMR_U09")
@@ -1163,6 +1169,11 @@ def check():
                 return False
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             assert "护盾" not in guest.get_selection_message()
+            if camp_test:
+                card = ability_bar(guest)
+                assert "装卸各 4 秒" in card and "9 米" in card and "停产" in card, card
+                ue.log("GARDEN camp " + card.replace("\n", " "))
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
             guest.command_at(screen(camp), False, False)
         elif phase == 15:
             assert "装载中" in guest.get_selection_message(), guest.get_selection_message()
@@ -1170,16 +1181,32 @@ def check():
         elif phase == 16:
             if "已装载工坊" not in guest.get_selection_message():
                 return False
-            assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
+            if camp_test:
+                now = ue.GameplayStatics.get_time_seconds(host.get_world())
+                assert 3.9 <= now - start_age < 5.5, now - start_age
+                assert "护盾" not in guest.get_selection_message()
+                ue.log(f"GARDEN packed in {now - start_age:.2f}s")
+                start_age = now
+            else:
+                assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
             assert guest.deploy_workshop(screen(camp))
         elif phase == 17:
             assert "扎营中" in guest.get_selection_message(), guest.get_selection_message()
-            assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
+            if camp_test:
+                assert "护盾" not in guest.get_selection_message()
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Camp", guest)
+            else:
+                assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
         elif phase == 18:
             if "右键己方兽背工坊" not in guest.get_selection_message():
                 return False
             assert "护盾" not in guest.get_selection_message()
             assert host.observed_studies() == 0
+            if camp_test:
+                elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                assert 3.9 <= elapsed < 5.5, elapsed
+                ue.log(f"GARDEN PIE passed, 12 m spring and guest workshop deployed in {elapsed:.2f}s")
+                return True
             ue.log("GARDEN guest EMR_U09 packing, loaded, deploying and unloaded with shield 0/200/200/0")
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
             click("EMR_B09")
