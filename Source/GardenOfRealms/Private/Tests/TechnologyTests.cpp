@@ -333,4 +333,110 @@ bool FRealmResearchEconomy::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchHealth, "GardenOfRealms.Technology.HealthEffects",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmResearchHealth::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("FED"), TEXT("NGT")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bFed = M.Code == TEXT("FED");
+		const uint32 School = M.Building(TEXT("_B03"), FVector(-2500,-2000,0));
+		auto Train = [&]()
+		{
+			ARealmUnit* Unit = nullptr;
+			const auto Handle = M.Lines->OnProduced.AddLambda([&](ARealmUnit* Recruit) { Unit = Recruit; });
+			TestTrue(TEXT("Recruit infantry"), M.Lines->Queue(0, School, M.Type(TEXT("_U03"))) != 0);
+			M.Work(240);
+			M.Lines->OnProduced.Remove(Handle);
+			return Unit;
+		};
+		auto* Soldier = Train();
+		if (!TestNotNull(TEXT("First unit"), Soldier))
+		{
+			continue;
+		}
+		Soldier->SetActorLocation(FVector(0,-2600,0));
+		Soldier->ApplyDamagePoints(bFed ? 90 : 82);
+		const FName SiteId = M.Type(bFed ? TEXT("_B07") : TEXT("_B04"));
+		ARealmBuilding* Site = nullptr;
+		for (uint32 Id : M.Registry->OwnedIds(0))
+		{
+			auto* Entity = M.Registry->Find(Id);
+			if (Entity->GetDefinitionId() == SiteId)
+			{
+				Site = Cast<ARealmBuilding>(Entity);
+			}
+		}
+		if (!TestNotNull(TEXT("Existing building"), Site))
+		{
+			continue;
+		}
+		Site->ApplyDamagePoints(Site->GetHealth() / 2);
+		TestTrue(TEXT("Research armor"), M.Queue(M.Type(TEXT("_T07"))) != 0);
+		M.Work(399);
+		TestEqual(TEXT("No early armor"), Soldier->GetMaxHealth(), bFed ? 135 : 123);
+		M.Work(1);
+		const int32 Final = bFed ? 149 : 141;
+		TestEqual(TEXT("New health cap"), Soldier->GetMaxHealth(), Final);
+		TestEqual(TEXT("Preserve third health"), Soldier->GetHealth(), bFed ? 50 : 47);
+		for (const TCHAR* Suffix : {TEXT("_U04"), TEXT("_U05"), TEXT("_U06")})
+		{
+			const FName Id = M.Type(Suffix);
+			const int32 Base = Data->GetCatalog().FindUnit(Id)->Health;
+			int32 Health = Base;
+			int32 Limit = Base;
+			const auto* Research = M.Lines->ResearchFor(0);
+			Research->ApplyHealth(Id, Base, 0, Health, Limit);
+			const int32 Expected = Id == M.Type(TEXT("_U04")) ? (bFed ? 138 : 131)
+				: bFed && Id == TEXT("FED_U05") ? 127 : Base;
+			TestTrue(*Id.ToString(), Limit == Expected && Health == Expected);
+			Health = 0;
+			Limit = Base;
+			Research->ApplyHealth(Id, Base, 0, Health, Limit);
+			TestEqual(TEXT("No revival on research"), Health, 0);
+		}
+		auto* Recruit = Train();
+		TestTrue(TEXT("New recruit inherits armor"), Recruit && Recruit->GetHealth() == Final && Recruit->GetMaxHealth() == Final);
+		TestTrue(TEXT("Second age"), M.Queue(TEXT("Age2")) != 0);
+		M.Work(1200);
+		TestTrue(TEXT("Research building reinforcement"), M.Queue(M.Type(TEXT("_T08"))) != 0);
+		M.Work(700);
+		TestEqual(TEXT("No stacking on later studies"), Soldier->GetMaxHealth(), Final);
+		TestEqual(TEXT("Building half health"), Site->GetHealth(), bFed ? 1313 : 570);
+		TestTrue(TEXT("Research leaves repair lock intact"), Site->RepairLocked());
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(10, {});
+		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Item = View.Entities.FindByPredicate([Site](const auto& Row) { return Row.Id == Site->GetEntityId(); });
+		TestTrue(TEXT("Replicate building health cap"), Item && Item->MaxHealth == (bFed ? 2625 : 1140) && Item->Health == Site->GetHealth());
+		auto& Rules = M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		const FName NewId = M.Type(bFed ? TEXT("_B02") : TEXT("_B11"));
+		TestTrue(TEXT("Third age"), M.Queue(TEXT("Age3")) != 0);
+		M.Work(1800);
+		for (int32 X = -12; !Rules.Current(0) && X < 12; ++X)
+		{
+			for (int32 Y = -12; !Rules.Current(0) && Y < 12; ++Y)
+			{
+				Rules.Begin(0, NewId, {X,Y});
+			}
+		}
+		ARealmBuilding* Built = nullptr;
+		const auto Handle = Rules.OnBuilt.AddLambda([&](ARealmBuilding* NewSite) { Built = NewSite; });
+		for (int32 I = 0; I < 1300 && Rules.Current(0); ++I)
+		{
+			Rules.AdvanceOneStep();
+		}
+		Rules.OnBuilt.Remove(Handle);
+		TestTrue(TEXT("Later construction inherits reinforcement"), Built && Built->GetHealth() == (bFed ? 1875 : 2760));
+	}
+	return true;
+}
+
 #endif

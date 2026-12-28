@@ -1,5 +1,7 @@
 #include "Units/RealmUnit.h"
 
+#include "Technology/RealmResearch.h"
+
 ARealmUnit::ARealmUnit()
 {
 	PickHeight = 215.;
@@ -14,13 +16,11 @@ void ARealmUnit::SetMaxHealth(int32 Amount)
 	}
 }
 
-void ARealmUnit::SetCultivationRank(int32 Rank)
+void ARealmUnit::ApplyResearch(const FRealmResearch& Research, int32 Rank)
 {
-	if (HasAuthority() && MaxHealth > 0)
+	if (HasAuthority())
 	{
-		const int32 NewMax = FMath::RoundToInt(BaseHealth * (1. + .1 * FMath::Clamp(Rank, 0, 2)));
-		Health = FMath::RoundToInt(double(Health) * NewMax / MaxHealth);
-		MaxHealth = NewMax;
+		Research.ApplyHealth(GetDefinitionId(), BaseHealth, Rank, Health, MaxHealth);
 	}
 }
 

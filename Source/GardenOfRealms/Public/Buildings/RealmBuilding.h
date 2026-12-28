@@ -11,6 +11,8 @@ class GARDENOFREALMS_API ARealmBuilding : public ARealmEntity
 public:
 	ARealmBuilding();
 	void SetMaxHealth(int32 Amount);
+	int32 GetMaxHealth() const { return MaxHealth; }
+	void ApplyResearch(const struct FRealmResearch& Research);
 	void ApplyDamagePoints(int32 Amount);
 	int32 GetHealth() const { return Health; }
 	bool NeedsRepair() const { return Health > 0 && Health < MaxHealth; }
@@ -19,6 +21,7 @@ public:
 	void Repair(int32 Amount = 10);
 
 private:
+	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;
 	int32 LockSteps = 0;

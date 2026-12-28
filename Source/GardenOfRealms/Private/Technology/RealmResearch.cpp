@@ -7,6 +7,43 @@ int32 FRealmResearch::Capacity() const
 	return 50 + 15 * (Age - 1);
 }
 
+void FRealmResearch::ApplyHealth(FName Definition, int32 Base, int32 Rank, int32& Health, int32& MaxHealth) const
+{
+	if (Base <= 0 || MaxHealth <= 0)
+	{
+		return;
+	}
+	int32 Percent = 100;
+	if (HasCompleted(TEXT("FED_T07")) && (Definition == TEXT("FED_U03") || Definition == TEXT("FED_U04") || Definition == TEXT("FED_U05")))
+	{
+		Percent = 110;
+	}
+	else if (HasCompleted(TEXT("FED_T08")) && (Definition == TEXT("FED_B02") || Definition == TEXT("FED_B07")))
+	{
+		Percent = 125;
+	}
+	else if (HasCompleted(TEXT("NGT_T07")) && (Definition == TEXT("NGT_U03") || Definition == TEXT("NGT_U04")))
+	{
+		Percent = 115;
+	}
+	else if (HasCompleted(TEXT("NGT_T08")) && (Definition == TEXT("NGT_B04") || Definition == TEXT("NGT_B11")))
+	{
+		Percent = 120;
+	}
+	else if (Rank > 0 && HasCompleted(TEXT("TAI_T07")))
+	{
+		Percent = 110;
+	}
+	// Rank and research are independent multipliers. Round once, then preserve the health fraction.
+	const int64 Weighted = int64(Base) * Percent * (100 + 10 * FMath::Clamp(Rank, 0, 2));
+	const int32 Limit = FMath::Min<int64>((Weighted + 5000) / 10000, MAX_int32);
+	if (Limit != MaxHealth)
+	{
+		Health = Health > 0 ? FMath::Max<int32>(1, (int64(Health) * Limit + MaxHealth / 2) / MaxHealth) : 0;
+		MaxHealth = Limit;
+	}
+}
+
 int32 FRealmResearch::CargoLimit() const
 {
 	if (HasCompleted(TEXT("FED_T02")))

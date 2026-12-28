@@ -258,7 +258,11 @@ bool FRealmCultivation::TryExit(uint32 Id, FDisciple& State)
 			if (!State.bInterrupted)
 			{
 				State.Points -= 100;
-				Unit->SetCultivationRank(++State.Rank);
+				++State.Rank;
+				if (const auto* Research = Production->ResearchFor(Unit->GetOwnerSeat()))
+				{
+					Unit->ApplyResearch(*Research, State.Rank);
+				}
 			}
 			State.RetreatSite = 0;
 			// The next fog refresh decides whether the local listener can see this unit.

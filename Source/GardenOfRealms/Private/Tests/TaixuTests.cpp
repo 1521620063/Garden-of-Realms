@@ -309,8 +309,22 @@ bool FRealmTaixuTrainingTest::RunTest(const FString& Parameters)
 	const auto View = FRealmSeatView::Build(0, *Harvest, *Lines);
 	const auto* Record = View.Entities.FindByPredicate([Id](const auto& Entry) { return Entry.Id == Id; });
 	TestTrue(TEXT("Client health cap follows rank"), Record && Record->MaxHealth == 186);
+	const uint32 Lab = World->SpawnActor<ARealmBuilding>(FVector(2100,0,0), FRotator::ZeroRotator)->Initialize(0, TEXT("TAI_B06"));
 	auto* Fighter = Spawn(TEXT("TAI_U03"), 5000., 0.);
 	Fighter->SetMaxHealth(155);
+	Third->SetActorLocation(Site + FVector(0., -600., 0.));
+	TestTrue(TEXT("Enter retreat while study is pending"), Submit(Third->GetEntityId(), Anchor));
+	TestTrue(TEXT("Research golden body"), Lines->Queue(0, Lab, TEXT("TAI_T07")) != 0);
+	for (int32 Step = 0; Step < 400; ++Step)
+	{
+		Lines->AdvanceOneStep();
+	}
+	TestEqual(TEXT("Golden body and two ranks multiply once"), First->GetMaxHealth(), 205);
+	TestEqual(TEXT("Golden body at rank two"), Second->GetMaxHealth(), 190);
+	TestEqual(TEXT("Wounded rank two remains at quarter health"), Second->GetHealth(), 48);
+	TestTrue(TEXT("Hidden disciple benefits once"), Rules.Retreating(Third->GetEntityId()) && Third->GetMaxHealth() == 160);
+	Advance(400);
+	TestTrue(TEXT("Exit recalculates both multipliers from base"), Rules.Rank(Third->GetEntityId()) == 2 && Third->GetMaxHealth() == 174);
 	auto* Rival = World->SpawnActor<ARealmUnit>(Site + FVector(5600., 0., 0.), FRotator::ZeroRotator);
 	Rival->Initialize(1, TEXT("FED_U03"));
 	Rival->SetMaxHealth(1000);
@@ -321,6 +335,7 @@ bool FRealmTaixuTrainingTest::RunTest(const FString& Parameters)
 		Nav->Step();
 	}
 	TestEqual(TEXT("An engaged second grants two points"), Rules.Points(Fighter->GetEntityId()), 2);
+	TestEqual(TEXT("No golden body without breakthrough"), Fighter->GetMaxHealth(), 155);
 	World->DestroyWorld(false);
 	return true;
 }

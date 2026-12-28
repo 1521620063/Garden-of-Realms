@@ -133,7 +133,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		if (const auto* Site = Cast<ARealmBuilding>(Entity))
 		{
 			Item.Health = Site->GetHealth();
-			Item.MaxHealth = Data.GetBuildings().FindChecked(Item.Definition).Health;
+			Item.MaxHealth = Site->GetMaxHealth();
 		}
 		else if (const auto* Unit = Cast<ARealmUnit>(Entity))
 		{

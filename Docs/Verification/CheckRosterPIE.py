@@ -8,14 +8,16 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+health_test = "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "NGT" if health_test else "ARC"
 phase = 0
 last = 0
-home = original = plane_name = None
+home = original = plane_name = soldier_name = None
 start_age = 0
 
 
 def check():
-    global phase, last, home, original, start_age, plane_name
+    global phase, last, home, original, start_age, plane_name, soldier_name
     if frames - last < 20:
         return False
     if phase < 5:
@@ -26,14 +28,14 @@ def check():
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
             host.choose(0, 'FED')
-            for i, civ in enumerate(['EMR', 'NGT', 'TAI'], 2):
+            for i, civ in enumerate(['EMR', 'ARC' if health_test else 'NGT', 'TAI'], 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
         elif phase == 1:
             assert str(guest.choice(4)) == 'TAI'
-            guest.choose(1, 'ARC')
+            guest.choose(1, guest_civ)
         elif phase == 2:
-            assert str(host.choice(1)) == 'ARC'
+            assert str(host.choice(1)) == guest_civ
             host.launch()
             assert '准备' in host.notice()
             guest.ready(True)
@@ -83,22 +85,58 @@ def check():
             if worker.get_actor_location().y > home.y + 2000:
                 select(worker.get_actor_location())
                 guest.command_at(screen(mine.get_actor_location()), False, False)
-        click("ARC_B04")
+        click(guest_civ + "_B04")
         assert guest.confirm_building(screen(home + ue.Vector(1400, -1400, 0)))
     elif phase == 6:
         if len(buildings) < 3:
             return False
-        click("ARC_B03")
+        click(guest_civ + "_B03")
         assert guest.confirm_building(screen(home + ue.Vector(-1400, -1400, 0)))
     elif phase == 7:
         if len(buildings) < 4:
             return False
-        click("ARC_B06")
+        click(guest_civ + "_B06")
         assert guest.confirm_building(screen(home + ue.Vector(-1800, 1000, 0)))
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        select(home + ue.Vector(-1900, 900, 0))
+        if health_test:
+            select(home + ue.Vector(-1400, -1400, 0))
+        else:
+            select(home + ue.Vector(-1900, 900, 0))
+    elif health_test:
+        if phase == 9:
+            click("NGT_U03")
+        elif phase == 10:
+            soldier = next((u for u in units if u.actor_has_tag("NGT_U03_Mesh")), None)
+            if not soldier:
+                return False
+            soldier_name = soldier.get_name()
+            select(soldier.get_actor_location())
+            assert "123/123" in guest.get_selection_message(), guest.get_selection_message()
+            select(home + ue.Vector(1400, -1400, 0))
+            assert "950/950" in guest.get_selection_message(), guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 11:
+            click("NGT_T07")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 12:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83:
+                return False
+            assert guest.observed_studies() == 1 and host.observed_studies() == 0
+            click("NGT_T08")
+        elif phase == 13:
+            if guest.observed_studies() != 2:
+                return False
+            soldier = next(u for u in units if u.get_name() == soldier_name)
+            select(soldier.get_actor_location())
+            assert "141/141" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            select(home + ue.Vector(1400, -1400, 0))
+            assert "1140/1140" in guest.get_selection_message(), guest.get_selection_message()
+            ue.log("GARDEN PIE passed, guest NGT_U03 123/123 to 141/141 and NGT_B04 950/950 to 1140/1140")
+            return True
     elif phase == 9:
         assert guest.observed_studies() == 0
         click("ARC_T01")

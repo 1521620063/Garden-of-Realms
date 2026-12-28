@@ -1,5 +1,7 @@
 #include "Buildings/RealmBuilding.h"
 
+#include "Technology/RealmResearch.h"
+
 ARealmBuilding::ARealmBuilding()
 {
 	PickHeight = 500.;
@@ -10,7 +12,15 @@ void ARealmBuilding::SetMaxHealth(int32 Amount)
 {
 	if (Amount > 0 && MaxHealth == 0)
 	{
-		MaxHealth = Health = Amount;
+		BaseHealth = MaxHealth = Health = Amount;
+	}
+}
+
+void ARealmBuilding::ApplyResearch(const FRealmResearch& Research)
+{
+	if (HasAuthority())
+	{
+		Research.ApplyHealth(GetDefinitionId(), BaseHealth, 0, Health, MaxHealth);
 	}
 }
 

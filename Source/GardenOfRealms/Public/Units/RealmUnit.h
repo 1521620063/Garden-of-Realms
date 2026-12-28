@@ -13,7 +13,7 @@ public:
 	int32 GetHealth() const { return Health; }
 	int32 GetMaxHealth() const { return MaxHealth; }
 	void SetMaxHealth(int32 Amount);
-	void SetCultivationRank(int32 Rank);
+	void ApplyResearch(const struct FRealmResearch& Research, int32 Rank);
 	void ApplyDamagePoints(int32 Amount);
 	void RestoreHealth(int32 Amount);
 

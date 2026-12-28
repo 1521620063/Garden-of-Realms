@@ -611,7 +611,11 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	if (Unit && Unit->GetDefinitionId() == TEXT("NGT_B04"))
 	{
 		const int32 Stored = Civ ? Civ->Souls.Stored(Seat).Num() : LocalView.Souls.Num();
-		return FString::Printf(TEXT("守名塔 · 已入库 %d 盏 · 右键本塔重塑最早记录"), Stored);
+		const auto* Tower = CastChecked<ARealmBuilding>(Unit);
+		const auto* Row = LocalView.Entities.FindByPredicate([Tower](const auto& Item) { return Item.Id == Tower->GetEntityId(); });
+		const int32 HP = HasAuthority() ? Tower->GetHealth() : Row ? Row->Health : 0;
+		const int32 MaxHP = HasAuthority() ? Tower->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+		return FString::Printf(TEXT("守名塔 %d/%d · 已入库 %d 盏 · 右键本塔重塑最早记录"), HP, MaxHP, Stored);
 	}
 	if (Unit && (FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) || FRealmCultivation::IsAnchor(Unit->GetDefinitionId())
 		|| Unit->GetDefinitionId() == TEXT("TAI_U13")))

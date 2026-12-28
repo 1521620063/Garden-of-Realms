@@ -210,7 +210,7 @@ void ARealmSelectionHUD::DrawHUD()
 				static_cast<const FRealmEntityDefinition*>(Data.GetBuildings().Find(Entity->GetDefinitionId())) :
 				Data.GetUnits().Find(Entity->GetDefinitionId());
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
-			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Spec ? Spec->Health : 0;
+			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
 			if (!Mode)
 			{
 				const auto* Item = Player->BattleView().Entities.FindByPredicate([&](const auto& Row) { return Row.Id == Pair.Key; });

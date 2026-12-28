@@ -12,6 +12,7 @@ struct GARDENOFREALMS_API FRealmResearch
 	int32 Studies() const { return Completed.Num(); }
 	bool HasCompleted(FName Id) const { return Completed.Contains(Id); }
 	int32 CargoLimit() const;
+	void ApplyHealth(FName Definition, int32 Base, int32 Rank, int32& Health, int32& MaxHealth) const;
 	int32 LoadSteps(bool bBySpring) const;
 	int32 UnloadSteps(FName Civilization) const;
 	bool Eligible(const FRealmTechnologyDefinition& Tech) const;

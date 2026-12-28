@@ -56,6 +56,13 @@ void URealmProductionComponent::Configure(const URealmCatalogAsset* Data, URealm
 			Research.Add(Seat);
 		}
 	}
+	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.AddWeakLambda(this, [this](ARealmBuilding* Site)
+	{
+		if (const auto* State = ResearchFor(Site->GetOwnerSeat()))
+		{
+			Site->ApplyResearch(*State);
+		}
+	});
 	GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->ProductionPhase.AddUObject(this, &URealmProductionComponent::AdvanceOneStep);
 }
 
@@ -363,6 +370,8 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 		}
 		return nullptr;
 	}
+	Recruit->SetMaxHealth(Spec.Health);
+	Recruit->ApplyResearch(Research.FindChecked(Job.Seat), 0);
 	Harvest->RegisterWorker(Recruit->GetEntityId());
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->FollowRally(Facility->GetEntityId(), Recruit->GetEntityId());
 	return Recruit;
@@ -429,6 +438,19 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 		if (ensure(State.Complete(Job.Definition, Catalog->GetCatalog())))
 		{
 			GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.SetTier(Job.Seat, State.CurrentAge());
+			// Include hidden disciples. Recalculate from the original stats, never the previous upgrade.
+			for (uint32 Id : Registry->OwnedIds(Job.Seat))
+			{
+				auto* Entity = Registry->Find(Id);
+				if (auto* Unit = Cast<ARealmUnit>(Entity))
+				{
+					Unit->ApplyResearch(State, Civilization.IsValid() ? Civilization->Cultivation.Rank(Id) : 0);
+				}
+				else if (auto* Site = Cast<ARealmBuilding>(Entity))
+				{
+					Site->ApplyResearch(State);
+				}
+			}
 		}
 	}
 	if (Job.DeathId && Civilization.IsValid())
