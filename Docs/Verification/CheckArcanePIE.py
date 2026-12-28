@@ -108,6 +108,11 @@ def tide_check(host, guest):
                 counts = tuple(sample(player, action) for player in (host, guest))
                 ue.log(f"GARDEN convoy {action} counts={counts}")
                 assert counts == (6, 6), counts
+                if phase == 7 and "-RealmBlockedExitPIE" in ue.SystemLibrary.get_command_line():
+                    assert sample(host, "Park") == 4
+                    for player, side in ((host, -1), (guest, 1)):
+                        camera = ue.GameplayStatics.get_player_pawn(player.get_world(), 0)
+                        camera.focus_ground(ue.Vector(-920, side * 4050, 0))
         for player in (host, guest):
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
         if phase == 8:

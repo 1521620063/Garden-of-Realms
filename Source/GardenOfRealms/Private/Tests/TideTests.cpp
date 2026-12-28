@@ -56,8 +56,25 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 		ConvoySample.AsVariable()->Set(12, ECVF_SetByCode);
 		return;
 	}
+	const bool bBlocked = FParse::Param(FCommandLine::Get(), TEXT("RealmBlockedExitPIE"));
+	if (bBlocked && Args[0] == TEXT("Park") && World->GetNetMode() == NM_ListenServer)
+	{
+		for (int32 Side : {-1, 1})
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				const FVector Location(-920. + Side * 210., Side * (3150. + I * 360.), 0.);
+				auto* Parked = World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
+				Parked->Initialize(Side < 0 ? 0 : 1, Side < 0 ? TEXT("FED_U01") : TEXT("EMR_U01"));
+				Parked->SetMaxHealth(340);
+			}
+		}
+		ConvoySample.AsVariable()->Set(4, ECVF_SetByCode);
+		return;
+	}
 	const uint8 Seat = Player->GetSeatId();
 	const int32 Direction = Seat == 0 ? -1 : 1;
+	int32 ParkedCount = 0;
 	const FName Type = Seat ? TEXT("EMR_U01") : TEXT("FED_U01");
 	TArray<FVector> Positions;
 	for (const auto& Item : Player->BattleView().Entities)
@@ -65,7 +82,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 		const double Along = Item.Location.Y * Direction;
 		const bool bBelow = Item.Layer == 1 && FMath::Abs(Along) < 1400.;
 		const bool bClear = Item.Layer == 0 && Along >= 3150. && Along < 5200.
-			&& FMath::Abs(Item.Location.X + 920.) < 330.;
+			&& FMath::Abs(Item.Location.X + 920.) < (bBlocked ? 1800. : 330.);
 		if (Item.Owner == Seat && Item.Definition == Type && !Item.bRemembered
 			&& (Args[0] == TEXT("Below") ? bBelow : bClear))
 		{
@@ -76,10 +93,19 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 					return;
 				}
 			}
+			if (bBlocked && bClear && FMath::IsNearlyEqual(Item.Location.X, -920. + Direction * 210., 1.)
+				&& (FMath::IsNearlyEqual(Along, 3150., 1.) || FMath::IsNearlyEqual(Along, 3510., 1.)))
+			{
+				++ParkedCount;
+			}
 			Positions.Add(Item.Location);
 		}
 	}
-	ConvoySample.AsVariable()->Set(Positions.Num(), ECVF_SetByCode);
+	if (bBlocked && Args[0] == TEXT("Clear") && ParkedCount != 2)
+	{
+		return;
+	}
+	ConvoySample.AsVariable()->Set(Positions.Num() - ParkedCount, ECVF_SetByCode);
 }
 
 FAutoConsoleCommandWithWorldAndArgs ConvoyProbe(TEXT("Realm.TestConvoy"), TEXT("PIE evacuation at both Bay exits"),
@@ -194,11 +220,18 @@ bool FRealmTideExitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.ConvoyClearance",
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.ConvoyClearance",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+void FRealmTideConvoyTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutParameters) const
+{
+	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked")};
+	OutParameters = OutNames;
+}
 
 bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 {
+	const bool bMixed = Parameters == TEXT("MixedBlocked");
 	TArray<FString> Errors;
 	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
 	if (!TestNotNull(TEXT("Catalog"), Catalog))
@@ -224,7 +257,8 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		{
 			const FVector Start(-920. + Direction * 170., -Direction * (3200. + Index * 400.), 0.);
 			auto* Car = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
-			Car->Initialize(0, TEXT("FED_U01"));
+			const FName Type = bMixed && Index % 2 ? TEXT("FED_U02") : TEXT("FED_U01");
+			Car->Initialize(0, Type);
 			Cars.Add(Car);
 			FRealmOrder Order;
 			Order.Kind = ERealmOrderKind::Move;
@@ -246,6 +280,23 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Stationed below before closure"), Nav->GetLayer(Car->GetEntityId()) == 1
 			&& Router->GetQueue(Car->GetEntityId()).IsEmpty());
 	}
+	TArray<ARealmUnit*> Parked;
+	TArray<FVector> Stops;
+	if (bMixed)
+	{
+		for (int32 Side : {-1, 1})
+		{
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				const FVector Stop(-920. + Side * 210., Side * (3150. + 360. * Index), 0.);
+				auto* Blocker = World->SpawnActor<ARealmUnit>(Stop, FRotator::ZeroRotator);
+				Blocker->Initialize(1, TEXT("EMR_U01"));
+				Parked.Add(Blocker);
+				Stops.Add(Stop);
+			}
+		}
+	}
+	double MinObstacleGap = BIG_NUMBER;
 	double MinGap = BIG_NUMBER;
 	double FinalGap = BIG_NUMBER;
 	bool bForward = true;
@@ -265,6 +316,10 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 			const int32 Direction = I < PerSide ? -1 : 1;
 			bForward &= (Point.Y - Previous[I].Y) * Direction >= -.01;
 			bGround &= FMath::IsNearlyZero(Point.Z);
+			for (const FVector& Stop : Stops)
+			{
+				MinObstacleGap = FMath::Min(MinObstacleGap, FVector::Dist2D(Stop, Point));
+			}
 			for (int32 J = 0; J < I; ++J)
 			{
 				FinalGap = FMath::Min(FinalGap, FVector::Dist2D(Point, Cars[J]->GetActorLocation()));
@@ -282,6 +337,15 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("All cars clear the gates without turning or climbing"), Clear == Cars.Num() && bForward && bGround);
 	TestTrue(TEXT("Cars stay separated throughout evacuation"), MinGap >= 269.9);
 	TestTrue(TEXT("Each car has a separate landing"), FinalGap >= 269.9);
+	if (bMixed)
+	{
+		AddInfo(FString::Printf(TEXT("Tide parked clearance %.1f cm"), MinObstacleGap));
+		TestTrue(TEXT("No crossing through parked units"), MinObstacleGap >= 269.9);
+		for (int32 I = 0; I < Parked.Num(); ++I)
+		{
+			TestTrue(TEXT("Parked unit stays put"), Parked[I]->GetActorLocation().Equals(Stops[I], .01));
+		}
+	}
 	World->DestroyWorld(false);
 	return true;
 }

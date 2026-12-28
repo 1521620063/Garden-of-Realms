@@ -252,16 +252,69 @@ void URealmNavigationSubsystem::AdvanceTide()
 		const double Second = Along(B);
 		return First == Second ? A > B : First < Second;
 	});
+	if (Departing.IsEmpty())
+	{
+		return;
+	}
+	// Reserve a clear strip for the entire column, including the path to each stop.
+	constexpr double LaneOffset = 210.;
+	constexpr double ShoreMargin = 350.;
+	constexpr double TurnDistance = 20.;
+	TArray<FVector> Obstacles;
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		for (uint32 Id : Registry->OwnedIds(Seat))
+		{
+			const auto* Entity = Registry->Find(Id);
+			if (Entity && FMath::Abs(Entity->GetActorLocation().Y) >= Bank && UnitSpec(Id) && !IsAir(Id))
+			{
+				Obstacles.Add(Entity->GetActorLocation());
+			}
+		}
+	}
+	auto FindLane = [&](int32 Direction, int32 Count)
+	{
+		const double EntryX = -920. + Direction * LaneOffset;
+		if (Count == 0)
+		{
+			return EntryX;
+		}
+		const FVector Entry(EntryX, Direction * Bank, 0.);
+		const double EndY = Direction * (Bank + ShoreMargin + (Count - 1) * FRealmFormation::Pitch);
+		// Prefer the usual lane, then alternate sides near the entrance.
+		for (int32 Candidate = 0; Candidate <= 8; ++Candidate)
+		{
+			const int32 Offset = (Candidate % 2 ? -1 : 1) * ((Candidate + 1) / 2);
+			const double X = EntryX + Offset * FRealmFormation::Pitch;
+			const FVector Corner(X, Direction * (Bank + TurnDistance), 0.);
+			const FVector End(X, EndY, 0.);
+			if (!Obstacles.ContainsByPredicate([&](FVector Point)
+			{
+				Point.Z = 0.;
+				return FMath::PointDistToSegment(Point, Entry, Corner) < Gap
+					|| FMath::PointDistToSegment(Point, Corner, End) < Gap;
+			}))
+			{
+				return X;
+			}
+		}
+		// A completely sealed shore must not trap units on the temporary crossing.
+		return EntryX;
+	};
+	int32 Counts[2] = {};
+	for (uint32 Id : Departing)
+	{
+		++Counts[OldRoadDirections.FindChecked(Id) > 0];
+	}
+	const double Lanes[2] = {FindLane(-1, Counts[0]), FindLane(1, Counts[1])};
 	int32 Depth[2] = {};
 	for (uint32 Id : Departing)
 	{
 		const FVector From = Registry->Find(Id)->GetActorLocation();
 		const int8 Direction = OldRoadDirections.FindChecked(Id);
 		const int32 Row = Depth[Direction > 0]++;
-		const double Distance = Bank + 350. + Row * FRealmFormation::Pitch;
-		// In the diagonal section two 170 cm offsets leave only 238 cm normal separation.
-		constexpr double LaneOffset = 210.;
-		const FVector Exit(-920. + Direction * LaneOffset, Direction * Distance, 0.);
+		const double Distance = Bank + ShoreMargin + Row * FRealmFormation::Pitch;
+		const FVector Exit(Lanes[Direction > 0], Direction * Distance, 0.);
 		auto& March = Marches.Add(Id);
 		March.Path = Graph.Route(From, Exit, 1, 1, false);
 		for (auto& Point : March.Path.Points)
@@ -270,6 +323,12 @@ void URealmNavigationSubsystem::AdvanceTide()
 			{
 				Point.Location.X += Direction * (LaneOffset - 170.);
 			}
+		}
+		// Keep advancing toward the exit while changing lanes on dry ground.
+		if (!FMath::IsNearlyEqual(Exit.X, -920. + Direction * LaneOffset))
+		{
+			const FVector Corner(Exit.X, Direction * (Bank + TurnDistance), 0.);
+			March.Path.Points.Insert(FRealmPathPoint{Corner, 0}, March.Path.Points.Num() - 1);
 		}
 		// Merge onto the outgoing lane before the first bend, including parked units.
 		const double LeadY = From.Y + Direction * 50.;
