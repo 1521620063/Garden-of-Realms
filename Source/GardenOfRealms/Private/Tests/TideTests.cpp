@@ -234,13 +234,15 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.Con
 
 void FRealmTideConvoyTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutParameters) const
 {
-	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked")};
+	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked"), TEXT("LateArrivals"), TEXT("NineLanes")};
 	OutParameters = OutNames;
 }
 
 bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 {
-	const bool bMixed = Parameters == TEXT("MixedBlocked");
+	const bool bMixed = Parameters != TEXT("Harvesters");
+	const bool bLate = Parameters == TEXT("LateArrivals");
+	const bool bWall = Parameters == TEXT("NineLanes");
 	TArray<FString> Errors;
 	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
 	if (!TestNotNull(TEXT("Catalog"), Catalog))
@@ -295,10 +297,12 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	{
 		for (int32 Side : {-1, 1})
 		{
-			for (int32 Index = 0; Index < 2; ++Index)
+			for (int32 Index = 0; Index < (bWall ? 9 : 2); ++Index)
 			{
-				const FVector Stop(-920. + Side * 210., Side * (3150. + 360. * Index), 0.);
-				auto* Blocker = World->SpawnActor<ARealmUnit>(Stop, FRotator::ZeroRotator);
+				const double Lane = bWall ? (Index - 4) * 360. : 0.;
+				const FVector Stop(-920. + Side * 210. + Lane, Side * (3150. + (bWall ? 0. : 360. * Index)), 0.);
+				const FVector Origin = bLate ? Stop + FVector(900.,0.,0.) : Stop;
+				auto* Blocker = World->SpawnActor<ARealmUnit>(Origin, FRotator::ZeroRotator);
 				Blocker->Initialize(1, TEXT("EMR_U01"));
 				Parked.Add(Blocker);
 				Stops.Add(Stop);
@@ -312,6 +316,18 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	bool bGround = true;
 	for (int32 Step = 0; Step < 600; ++Step)
 	{
+		if (bLate && Step == 1)
+		{
+			for (int32 I = 0; I < Parked.Num(); ++I)
+			{
+				FRealmOrder Move;
+				Move.Kind = ERealmOrderKind::Move;
+				Move.Sequence = I + 1;
+				Move.UnitIds = {Parked[I]->GetEntityId()};
+				Move.Destination = Stops[I];
+				TestTrue(TEXT("Late arrival ordered"), Router->Submit(1, Move) == ERealmOrderResult::Accepted);
+			}
+		}
 		TArray<FVector> Previous;
 		for (auto* Car : Cars)
 		{
@@ -325,9 +341,9 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 			const int32 Direction = I < PerSide ? -1 : 1;
 			bForward &= (Point.Y - Previous[I].Y) * Direction >= -.01;
 			bGround &= FMath::IsNearlyZero(Point.Z);
-			for (const FVector& Stop : Stops)
+			for (const auto* Obstacle : Parked)
 			{
-				MinObstacleGap = FMath::Min(MinObstacleGap, FVector::Dist2D(Stop, Point));
+				MinObstacleGap = FMath::Min(MinObstacleGap, FVector::Dist2D(Obstacle->GetActorLocation(), Point));
 			}
 			for (int32 J = 0; J < I; ++J)
 			{
@@ -352,7 +368,7 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("No crossing through parked units"), MinObstacleGap >= 269.9);
 		for (int32 I = 0; I < Parked.Num(); ++I)
 		{
-			TestTrue(TEXT("Parked unit stays put"), Parked[I]->GetActorLocation().Equals(Stops[I], .01));
+			TestTrue(TEXT("Obstacle at intended stop"), Parked[I]->GetActorLocation().Equals(Stops[I], .01));
 		}
 	}
 	World->DestroyWorld(false);

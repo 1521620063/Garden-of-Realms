@@ -30,6 +30,7 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 		Ring = Count == 2 ? 0. : Count == 3 ? ShortRingRadius : 34000.;
 	}
 	static constexpr double Bank = 2800.;
+	double MapHalfExtent() const { return HalfExtent; }
 	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
 	static double SurfaceZ(double Y);
 	FRealmRoadHit TraceLayer(const FRay& Ray, uint8 PreferredLayer) const;

@@ -79,6 +79,7 @@ def tide_check(host, guest):
     global phase, mark
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
     convoy = "-RealmConvoyPIE" in ue.SystemLibrary.get_command_line()
+    late = convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line()
 
     def sample(player, action):
         ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestConvoy " + action, player)
@@ -94,11 +95,20 @@ def tide_check(host, guest):
         checkpoints = [(151, 0, "Fog"), (182, 1, "Terrain"), (227, 0, "Cleared")]
         if convoy:
             checkpoints = [(182, 1, "Fog"), (216, 1, "Terrain"), (255, 0, "Cleared")]
+        if late:
+            checkpoints.insert(2, (225, 0, None))
         due, expected, stage = checkpoints[phase - 6]
         if elapsed < due:
             return False
         gates = tuple(probe(p, "Gate") for p in (host, guest))
+        if late and phase == 8 and gates != (0, 0) and elapsed < due + 2:
+            return False
         assert elapsed < due + 3 and gates == (expected, expected), (elapsed, gates)
+        if late and phase == 8:
+            assert sample(host, "Park") == 4
+            ue.log(f"GARDEN late park after closure elapsed={elapsed:.2f} gates={gates}")
+            phase += 1
+            return False
         ue.log(f"GARDEN tide elapsed={elapsed:.2f} gates={gates}")
         if convoy:
             if phase == 6:
@@ -109,13 +119,14 @@ def tide_check(host, guest):
                 ue.log(f"GARDEN convoy {action} counts={counts}")
                 assert counts == (6, 6), counts
                 if phase == 7 and "-RealmBlockedExitPIE" in ue.SystemLibrary.get_command_line():
-                    assert sample(host, "Park") == 4
+                    if not late:
+                        assert sample(host, "Park") == 4
                     for player, side in ((host, -1), (guest, 1)):
                         camera = ue.GameplayStatics.get_player_pawn(player.get_world(), 0)
                         camera.focus_ground(ue.Vector(-920, side * 4050, 0))
         for player in (host, guest):
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
-        if phase == 8:
+        if phase == len(checkpoints) + 5:
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             ue.log("GARDEN PIE passed, scheduled tide on both peers")
             return True
