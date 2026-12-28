@@ -9,6 +9,7 @@ class URealmHarvestComponent;
 class URealmProductionComponent;
 class ARealmGameState;
 class ARealmEntity;
+class ARealmUnit;
 class URealmEntityRegistry;
 
 struct FRealmImpact
@@ -62,6 +63,7 @@ public:
 	// Only already confirmed damage from the authoritative simulation can be scheduled.
 	bool ScheduleImpact(uint8 Seat, uint32 Target, int32 Damage, int64 Due);
 	bool GroundBurst(const ARealmEntity& Source, const struct FRealmGroundBurst& Burst, FVector Forward = FVector::ZeroVector);
+	bool StartVolley(ARealmUnit& Source, uint32 Target);
 	bool Surrender(uint8 Seat);
 	void ResolveStep(int64 Step);
 	const TArray<FRealmShot>& RecentShots() const { return Shots; }
@@ -83,6 +85,9 @@ private:
 	TArray<FRealmShot> Shots;
 	TSet<uint8> Surrenders;
 	bool QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due, uint32 Source = 0, bool bStarSlow = false);
+	double WeaponReach(const ARealmEntity& Source, double Base) const;
+	bool VolleyTarget(const ARealmUnit& Source, const ARealmEntity* Target, double Range) const;
+	void AdvanceLock(ARealmUnit& Source, int64 Step);
 	void Arm(ARealmEntity* Entity);
 	void Aim(ARealmEntity* Source, int64 Step, const TArray<ARealmEntity*>& Seen);
 	void RemoveEntity(ARealmEntity* Entity);

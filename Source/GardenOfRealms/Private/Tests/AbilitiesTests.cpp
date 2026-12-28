@@ -83,6 +83,27 @@ void FeatherFixture(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs FeatherProbe(TEXT("Realm.TestFeather"), TEXT("Spawn or inspect a hostile interceptor in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FeatherFixture));
 
+void VolleyFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("FED_U04"))
+		{
+			auto* Target = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(900,0,0), FRotator::ZeroRotator);
+			Target->Initialize(0, TEXT("NGT_U01"));
+			Target->SetMaxHealth(3000);
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs VolleyProbe(TEXT("Realm.TestVolley"), TEXT("Spawn an unarmed target in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&VolleyFixture));
+
 void ShatterFixture(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
@@ -1995,6 +2016,138 @@ bool FRealmDashSkills::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Root rejection preserved readiness"), Source->CombatSkillCooldown(), 0);
 		Advance(Cooldown + 40);
 		TestTrue(TEXT("Refresh after root expires"), CastAt(Base));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTargetedVolleys, "GardenOfRealms.Abilities.TargetedVolleys",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTargetedVolleys::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("FED"), TEXT("EMR")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bLock = M.Code == TEXT("FED");
+		const int32 Range = bLock ? 1600 : 1200;
+		const int32 Cooldown = bLock ? 400 : 360;
+		const FVector Origin(0,-9000,0);
+		auto Spawn = [&](uint8 Seat, FName Def, int32 X, int32 Y)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Origin + FVector(X,Y,0), FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Def);
+			Unit->SetMaxHealth(10000);
+			return Unit;
+		};
+		auto* Source = Spawn(0, M.Type(bLock ? TEXT("_U04") : TEXT("_U03")), 0, 0);
+		const uint32 Id = Source->GetEntityId();
+		auto* Spotter = Spawn(0, M.Type(TEXT("_U01")), Range, 600);
+		auto* Main = Spawn(1, TEXT("FED_U01"), Range, 0);
+		auto* Far = Spawn(1, TEXT("FED_U01"), Range + 1, 0);
+		auto* Air = Spawn(1, TEXT("FED_U10"), Range - 100, 0);
+		auto* Edge = Spawn(1, TEXT("FED_U01"), Range - 300, 0);
+		auto* Near = Spawn(1, TEXT("FED_U01"), Range - 180, 120);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		FRealmOrder Order;
+		Order.UnitIds = {Id};
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = M.Type(bLock ? TEXT("_A04") : TEXT("_A03"));
+		auto CastAt = [&](ARealmUnit* Target)
+		{
+			Order.TargetEntityId = Target ? Target->GetEntityId() : 0;
+			++Order.Sequence;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		auto Advance = [&](int32 Step)
+		{
+			Fog->RefreshCurrent();
+			while (M.State->Step() < Step)
+			{
+				M.Combat->ResolveStep(M.State->Step() + 1);
+			}
+		};
+		TestFalse(TEXT("Requires target"), CastAt(nullptr));
+		TestFalse(TEXT("Friendly"), CastAt(Spotter));
+		TestFalse(TEXT("Air"), CastAt(Air));
+		TestTrue(TEXT("Spotter covers far target"), Fog->CanObserve(0, Far->GetEntityId()));
+		TestFalse(TEXT("Over by one centimetre"), CastAt(Far));
+		Order.RoadLayer = 1;
+		TestFalse(TEXT("Cross-layer shot"), CastAt(Main));
+		Order.RoadLayer = 0;
+		TestEqual(TEXT("Invalid requests do not consume cooldown"), Source->CombatSkillCooldown(), 0);
+		TestTrue(*FString::Printf(TEXT("%s volley at range limit"), Code), CastAt(Main));
+		TestFalse(TEXT("Reject immediate repeat"), CastAt(Main));
+		TestEqual(TEXT("Cooldown begins on acceptance"), Source->CombatSkillCooldown(), Cooldown);
+		const auto OwnerView = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Row = OwnerView.Own(Source->GetDefinitionId());
+		TestTrue(TEXT("Owner sees volley timer"), Row && Row->AbilityCooldown == Cooldown && Row->LockSteps == (bLock ? 40 : 0));
+		Advance(1);
+		// Edge is closest to the shooter and receives the ordinary attack.
+		TestEqual(TEXT("Primary damage at step one"), Main->GetHealth(), bLock ? 10000 : 9980);
+		TestEqual(TEXT("Closest valid neighbour"), Near->GetHealth(), bLock ? 10000 : 9980);
+		TestEqual(TEXT("No third hit"), Edge->GetHealth(), bLock ? 9935 : 9987);
+		TestEqual(TEXT("Skip neighbour outside weapon range"), Far->GetHealth(), 10000);
+		TestEqual(TEXT("Skip airborne neighbour"), Air->GetHealth(), 10000);
+		if (bLock)
+		{
+			Advance(39);
+			TestEqual(TEXT("Still aiming"), Main->GetHealth(), 10000);
+			TestEqual(TEXT("Last step of lock"), int32(Source->LockSteps()), 1);
+			Advance(40);
+			TestEqual(TEXT("One piercing round on step 40"), Main->GetHealth(), 9935);
+			Advance(48);
+			TestEqual(TEXT("No extra round"), Main->GetHealth(), 9935);
+		}
+		Advance(Cooldown - 1);
+		TestFalse(TEXT("One step early"), CastAt(Main));
+		Advance(Cooldown);
+		Near->SetActorLocation(Origin + FVector(Range - 301,400,0));
+		Fog->RefreshCurrent();
+		TestTrue(TEXT("Ready at deadline"), CastAt(Main));
+		if (bLock)
+		{
+			Advance(Cooldown + 20);
+			Source->SetActorLocation(Origin + FVector(10,0,0));
+			Advance(Cooldown + 21);
+			Source->SetActorLocation(Origin);
+			Advance(Cooldown + 40);
+			TestEqual(TEXT("Moving away and back interrupts lock"), Main->GetHealth(), 9935);
+			Advance(Cooldown * 2);
+			TestTrue(TEXT("Lock again"), CastAt(Main));
+			Main->SetActorLocation(Origin + FVector(Range + 1,0,0));
+			Advance(Cooldown * 2 + 1);
+			Main->SetActorLocation(Origin + FVector(Range,0,0));
+			Advance(Cooldown * 2 + 40);
+			TestEqual(TEXT("Leaving range breaks lock permanently"), Main->GetHealth(), 9935);
+			Advance(Cooldown * 3);
+			TestTrue(TEXT("Lock before stop"), CastAt(Main));
+			Order.Kind = ERealmOrderKind::Stop;
+			Order.DefinitionId = NAME_None;
+			TestTrue(TEXT("Stop accepted"), CastAt(nullptr));
+			TestEqual(TEXT("Stop cancels immediately"), int32(Source->LockSteps()), 0);
+			TestEqual(TEXT("No cooldown refund"), Source->CombatSkillCooldown(), Cooldown);
+		}
+		else
+		{
+			const int32 Before = Edge->GetHealth();
+			Advance(Cooldown + 1);
+			TestEqual(TEXT("Three metre boundary plus ordinary attack"), Before - Edge->GetHealth(), 33);
+			Advance(Cooldown * 2);
+			Edge->SetActorLocation(Origin + FVector(Range - 301,0,0));
+			Fog->RefreshCurrent();
+			const int32 Alone = Edge->GetHealth();
+			TestTrue(TEXT("No second target required"), CastAt(Main));
+			Advance(Cooldown * 2 + 1);
+			TestEqual(TEXT("Outside three metres only ordinary damage"), Alone - Edge->GetHealth(), 13);
+			TestEqual(TEXT("Each volley hits primary once"), Main->GetHealth(), 9940);
+		}
 	}
 	return true;
 }

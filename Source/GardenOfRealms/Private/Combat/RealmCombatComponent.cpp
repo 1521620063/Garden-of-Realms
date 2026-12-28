@@ -176,6 +176,114 @@ bool URealmCombatComponent::Surrender(uint8 Seat)
 	return true;
 }
 
+double URealmCombatComponent::WeaponReach(const ARealmEntity& Source, double Base) const
+{
+	const FName Definition = Source.GetDefinitionId();
+	const auto* Research = Production->ResearchFor(Source.GetOwnerSeat());
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const bool bWoodland = Definition == TEXT("EMR_U03") && Production->Civilization.IsValid()
+		&& Production->Civilization->InWoodland(Source.GetActorLocation(), Nav->GetLayer(Source.GetEntityId()));
+	const auto* Unit = Cast<ARealmUnit>(&Source);
+	return (Research ? Research->WeaponRange(Definition, Base, bWoodland) : Base)
+		+ (Unit && Unit->Braced() ? ARealmUnit::SiegeBonusCm : 0.);
+}
+
+bool URealmCombatComponent::VolleyTarget(const ARealmUnit& Source, const ARealmEntity* Target, double Range) const
+{
+	const uint8 Seat = Source.GetOwnerSeat();
+	if (!Target || Target->GetOwnerSeat() == Seat || !State->IsAlive(Target->GetOwnerSeat())
+		|| (!Target->IsA<ARealmUnit>() && !Target->IsA<ARealmBuilding>()))
+	{
+		return false;
+	}
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const uint32 Id = Target->GetEntityId();
+	const auto* Civ = Production->Civilization.Get();
+	return !Nav->IsAir(Id) && Nav->GetLayer(Id) == Nav->GetLayer(Source.GetEntityId())
+		&& GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->CanObserve(Seat, Id)
+		&& !(Civ && Civ->Cultivation.Retreating(Id))
+		&& FVector::DistSquared2D(Source.GetActorLocation(), Target->GetActorLocation()) <= FMath::Square(Range);
+}
+
+bool URealmCombatComponent::StartVolley(ARealmUnit& Source, uint32 Target)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Main = Registry->Find(Target);
+	const uint32 Id = Source.GetEntityId();
+	const uint8 Seat = Source.GetOwnerSeat();
+	const auto Weapon = WeaponFor(Catalog->GetCatalog(), Source.GetDefinitionId());
+	const double Range = WeaponReach(Source, Weapon.Range);
+	if (!VolleyTarget(Source, Main, Range))
+	{
+		return false;
+	}
+	if (Source.GetDefinitionId() == TEXT("FED_U04"))
+	{
+		GetWorld()->GetSubsystem<URealmOrderRouter>()->Retire(Id);
+		Source.BeginLock(Target);
+		return true;
+	}
+	if (Source.GetDefinitionId() != TEXT("EMR_U03"))
+	{
+		return false;
+	}
+	uint32 Second = 0;
+	double Best = FMath::Square(300.);
+	for (uint32 Other : Registry->VisibleIds(Seat))
+	{
+		const auto* Candidate = Registry->Find(Other);
+		if (Other == Target || !VolleyTarget(Source, Candidate, Range))
+		{
+			continue;
+		}
+		const double Distance = FVector::DistSquared2D(Main->GetActorLocation(), Candidate->GetActorLocation());
+		if (Distance < Best || (Distance == Best && (!Second || Other < Second)))
+		{
+			Second = Other;
+			Best = Distance;
+		}
+	}
+	const FRealmHit Arrow{20, NAME_None, NAME_None, 1., 0., true};
+	const int64 Due = State->Step() + 1;
+	if (!QueueHit(Seat, Target, Arrow, Due, Id))
+	{
+		return false;
+	}
+	Shots.Add({Id, Target, Due});
+	if (Second && QueueHit(Seat, Second, Arrow, Due, Id))
+	{
+		Shots.Add({Id, Second, Due});
+	}
+	Source.RecordCombat();
+	return true;
+}
+
+void URealmCombatComponent::AdvanceLock(ARealmUnit& Source, int64 Step)
+{
+	const auto* Target = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Source.LockTarget);
+	const auto Weapon = WeaponFor(Catalog->GetCatalog(), Source.GetDefinitionId());
+	if (Source.StunSteps() || !Source.GetActorLocation().Equals(Source.LockOrigin, .01)
+		|| !VolleyTarget(Source, Target, WeaponReach(Source, Weapon.Range)))
+	{
+		Source.CancelLock();
+		return;
+	}
+	if (--Source.LockRemaining)
+	{
+		return;
+	}
+	const auto* Victim = Catalog->GetCatalog().FindUnit(Target->GetDefinitionId());
+	const auto* Civ = Production->Civilization.Get();
+	const bool bWeakened = Civ && (Civ->Abilities.FieldEffects(Source) & FRealmAbilityResolver::Wither);
+	const FRealmHit Round{Weapon.Damage, Weapon.Kind, Victim ? Victim->Armor : FName(TEXT("建筑")), bWeakened ? .8 : 1.};
+	const uint32 Id = Source.GetEntityId();
+	if (QueueHit(Source.GetOwnerSeat(), Source.LockTarget, Round, Step, Id))
+	{
+		Shots.Add({Id, Source.LockTarget, Step});
+		Source.RecordCombat();
+	}
+}
+
 void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<ARealmEntity*>& Seen)
 {
 	using K = ERealmOrderKind;
@@ -213,10 +321,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	const uint32 Requested = Kind == K::Attack ? Queue[0].TargetEntityId : 0;
 	ARealmEntity* Best = nullptr;
 	const auto* Research = Production->ResearchFor(Seat);
-	const bool bInWoodland = Definition == TEXT("EMR_U03") && Production->Civilization.IsValid()
-		&& Production->Civilization->InWoodland(Source->GetActorLocation(), Nav->GetLayer(Id));
-	const double BaseRange = Research ? Research->WeaponRange(Definition, Weapon.Range, bInWoodland) : Weapon.Range;
-	const double MaxDistance = FMath::Square(BaseRange + (Shooter && Shooter->Braced() ? ARealmUnit::SiegeBonusCm : 0.));
+	const double MaxDistance = FMath::Square(WeaponReach(*Source, Weapon.Range));
 	double Distance = MaxDistance;
 	const bool bDual = Shooter && Definition == TEXT("FED_U05") && !Shooter->CombatSkillCooldown();
 	ARealmEntity* OtherAir = nullptr;
@@ -492,6 +597,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
+				if (Unit->LockSteps())
+				{
+					AdvanceLock(*Unit, Step);
+				}
 				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed() || Unit->ArmorBreakSteps() || Unit->ShatterSteps()
 					|| Unit->BeastCooldown() || Unit->StunSteps() || Unit->MobileCooldown())
 				{

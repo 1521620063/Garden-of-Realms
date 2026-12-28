@@ -33,7 +33,8 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if siege_test or salvo_test or weapons_test else "NGT" if dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
+volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if volley_test or siege_test or salvo_test or weapons_test else "NGT" if dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -53,7 +54,7 @@ def check():
             return False
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
-            host.choose(0, 'NGT' if siege_test or salvo_test or weapons_test else 'FED')
+            host.choose(0, 'NGT' if volley_test or siege_test or salvo_test or weapons_test else 'FED')
             ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if mobile_test else 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
@@ -159,7 +160,7 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test or weapon_skills_test:
+        if volley_test or health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test or weapon_skills_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
@@ -186,6 +187,38 @@ def check():
             if phase == 13:
                 ue.log("GARDEN PIE passed, guest 穿羽 on Federation aircraft")
                 return True
+    elif volley_test:
+        if phase == 9:
+            click("FED_U04")
+        elif phase == 10:
+            shooter = next((u for u in units if u.actor_has_tag("FED_U04_Mesh")), None)
+            if not shooter:
+                return False
+            original = shooter.get_actor_location()
+            select(original)
+            message = guest.get_selection_message()
+            assert "锁定齐射" in message and "16 米" in message and "Ctrl" in message, message
+            ue.log("GARDEN volley " + message.replace("\n", " "))
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestVolley", host)
+        elif phase == 11:
+            target = next((u for u in units if u.actor_has_tag("NGT_U01_Mesh")
+                           and ue.MathLibrary.vector_distance(original, u.get_actor_location()) < 1000), None)
+            if not target:
+                return False
+            assert guest.cast_element_at(screen(target.get_actor_location()))
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 12:
+            message = guest.get_selection_message()
+            assert "锁定齐射" in message and "引导中" in message, message
+            ue.log("GARDEN volley " + message.replace("\n", " "))
+        elif phase == 13:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.4:
+                return False
+            message = guest.get_selection_message()
+            assert "锁定齐射" in message and "引导中" not in message and "冷却 " in message, message
+            ue.log("GARDEN PIE passed, guest " + message.replace("\n", " "))
+            return True
     elif shatter_test:
         if phase == 9:
             click("NGT_U04")

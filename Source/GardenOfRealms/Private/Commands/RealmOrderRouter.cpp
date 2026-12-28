@@ -233,6 +233,10 @@ ERealmOrderResult URealmOrderRouter::Submit(uint8 SeatId, const FRealmOrder& Ord
 	for (int32 Index = 0; Index < Sources.Num(); ++Index)
 	{
 		const uint32 Id = Sources[Index];
+		if (Order.Kind == K::Stop || (!Order.bAppend && (Order.Kind == K::Move || Order.Kind == K::AttackMove)))
+		{
+			CastChecked<ARealmUnit>(Registry->Find(Id))->CancelLock();
+		}
 		if (Order.Kind == K::Stop)
 		{
 			if (Civilization.IsValid())

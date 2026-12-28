@@ -108,9 +108,10 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	};
 	static const FMobileSkill* MobileFor(FName Unit);
 	static FName SelfSkillFor(FName Unit);
+	static bool IsVolley(FName Skill) { return Skill == TEXT("FED_A04") || Skill == TEXT("EMR_A03"); }
 	static bool TargetsEnemyUnit(FName Skill)
 	{
-		return Skill == TEXT("TAI_A05") || Skill == TEXT("NGT_A05") || Skill == TEXT("NGT_A04");
+		return IsVolley(Skill) || Skill == TEXT("TAI_A05") || Skill == TEXT("NGT_A05") || Skill == TEXT("NGT_A04");
 	}
 	static const FRecon* ReconFor(FName Unit);
 	ERealmOrderResult TryActivate(FName AbilityId, const FRealmOrder& Order);

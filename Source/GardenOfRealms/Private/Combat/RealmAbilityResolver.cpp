@@ -460,6 +460,16 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		Unit->StartCombatCooldown(Cooldown);
 		return R::Accepted;
 	}
+	if (IsVolley(AbilityId))
+	{
+		const auto* Civ = Production->Civilization.Get();
+		if (!Civ || !Civ->Combat.IsValid() || !Civ->Combat->StartVolley(*Unit, Order.TargetEntityId))
+		{
+			return R::InvalidTarget;
+		}
+		Unit->StartCombatCooldown(Cooldown);
+		return R::Accepted;
+	}
 	if (bEnemySkill)
 	{
 		const uint32 Other = Order.TargetEntityId;

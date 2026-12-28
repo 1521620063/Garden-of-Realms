@@ -20,6 +20,15 @@ public:
 	void SlowFlight(bool bThunder);
 	void ApplyCloudSlow() { CloudRemaining = 100; }
 	uint8 CloudSteps() const { return CloudRemaining; }
+	static constexpr uint8 LockDuration = 40;
+	void BeginLock(uint32 Target)
+	{
+		LockTarget = Target;
+		LockOrigin = GetActorLocation();
+		LockRemaining = LockDuration;
+	}
+	uint8 LockSteps() const { return LockRemaining; }
+	void CancelLock() { LockRemaining = 0; }
 	bool SiegeLocked() const { return bSiegeLocked; }
 	uint8 DeploySteps() const { return DeployRemaining; }
 	bool Braced() const { return bSiegeLocked && !DeployRemaining; }
@@ -69,6 +78,10 @@ public:
 	void RestoreHealth(int32 Amount);
 
 private:
+	friend class URealmCombatComponent;
+	FVector LockOrigin = FVector::ZeroVector;
+	uint32 LockTarget = 0;
+	uint8 LockRemaining = 0;
 	int32 Shield = 0;
 	int32 ShieldCapacity = 0;
 	bool bRunesArmed = false;

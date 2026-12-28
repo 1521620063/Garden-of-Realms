@@ -314,6 +314,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Shattered = Unit ? Unit->ShatterSteps() : 0;
 			uint8 Fields = Unit && Conditions ? Conditions->Abilities.FieldEffects(*Unit) : 0;
 			int32 Stun = Unit ? Unit->StunSteps() : 0;
+			int32 Lock = Unit ? Unit->LockSteps() : 0;
 			int32 Rush = Unit ? Unit->RushSteps() : 0;
 			int32 MobileSteps = Unit ? Unit->MobileSteps() : 0;
 			bool bRushArmed = Unit && Unit->RushArmed();
@@ -339,6 +340,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Shattered = Item ? Item->ShatterSteps : 0;
 				Fields = Item ? Item->FieldEffects : 0;
 				Stun = Item ? Item->StunSteps : 0;
+				Lock = Item ? Item->LockSteps : 0;
 				Rush = Item ? Item->RushSteps : 0;
 				MobileSteps = Item ? Item->MobileSteps : 0;
 				bRushArmed = Item && Item->bRushArmed;
@@ -349,13 +351,19 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
-				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile)
+				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile && !Lock)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
 				continue;
 			}
 			const float Width = Building ? 132.f : 52.f;
+			if (Lock)
+			{
+				DrawRect(FLinearColor::Black, P.X - Width * .5f - 1.f, P.Y - 10.f, Width + 2.f, 6.f);
+				DrawRect(FLinearColor(1.f,.72f,.16f), P.X - Width * .5f, P.Y - 9.f,
+					Width * (ARealmUnit::LockDuration - Lock) / ARealmUnit::LockDuration, 4.f);
+			}
 			DrawRect(FLinearColor(.01f,.02f,.03f,.94f), P.X - Width * .5f - 2.f, P.Y - 2.f, Width + 4.f, 10.f);
 			DrawRect(Pair.Value.bOwned ? Mint : FLinearColor(1.f,.31f,.19f), P.X - Width * .5f,
 				P.Y, Width * HP / MaxHP, 6.f);

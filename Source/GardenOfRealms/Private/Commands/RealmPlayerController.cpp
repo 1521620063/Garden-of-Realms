@@ -750,7 +750,7 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		}
 		return SelfSkillHint.IsEmpty() ? Status : SelfSkillHint + TEXT("\n") + Status;
 	}
-	if (const auto* Skill = TargetedSkill(Unit))
+	if (const auto* Skill = TargetedSkill(Unit); Skill && !FRealmAbilityResolver::IsVolley(Skill->Id))
 	{
 		const auto* Record = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
 		if (Unit->IsA<ARealmBuilding>())
@@ -977,6 +977,19 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			const double Range = Research ? Research->WeaponRange(Type, Spec->RangeCm, bInWoodland) : Spec->RangeCm;
 			const int32 HP = HasAuthority() ? Actor->GetHealth() : Row ? Row->Health : 0;
 			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+			if (FRealmAbilityResolver::IsVolley(Spec->AbilityId))
+			{
+				const auto* Ability = Asset->GetCatalog().GetAbilities().Find(Spec->AbilityId);
+				const int32 Cooldown = HasAuthority() ? Actor->CombatSkillCooldown() : Row ? Row->AbilityCooldown : 0;
+				const int32 Lock = HasAuthority() ? Actor->LockSteps() : Row ? Row->LockSteps : 0;
+				const FString Action = Lock ? FString::Printf(TEXT("引导中 %.1f 秒"), Lock * .05)
+					: Cooldown ? FString::Printf(TEXT("冷却 %.1f 秒"), Cooldown * .05) : TEXT("Ctrl + 右键敌方地面目标");
+				const TCHAR* Effect = Type == TEXT("FED_U04") ? TEXT("静止 2 秒追加穿甲弹，移动或失去目标中断")
+					: TEXT("立即对主目标和 3 米内最近的另一个目标各造成 20 伤害");
+				return FString::Printf(TEXT("%s %d/%d　·　对地 %.0f 米　·　%s　·　%s\n%s　·　无消耗　·　冷却周期 %.0f 秒"),
+					*Spec->NameZh, HP, MaxHP, Range / 100., Ability ? *Ability->NameZh : TEXT("齐射"), *Action,
+					Effect, Ability ? double(Ability->CooldownS) : 0.);
+			}
 			if (Type == TEXT("FED_U08"))
 			{
 				const bool bLocked = HasAuthority() ? Actor->SiegeLocked() : Row && Row->bSiegeLocked;
