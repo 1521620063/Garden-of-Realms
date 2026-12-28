@@ -86,6 +86,57 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	return TEXT("Ctrl + 右键可见地面");
 }
 
+FString UnitEffect(const FRealmAbilityDefinition& Skill, const URealmProductionComponent& Lines, uint8 Seat)
+{
+	const FName Id = Skill.Id;
+	if (Id == TEXT("ARC_A03"))
+	{
+		return FString::Printf(TEXT("半径 %d 米的湿地持续 10 秒"), Lines.HasTechnology(Seat, TEXT("ARC_T04")) ? 10 : 8);
+	}
+	if (Id == TEXT("ARC_A04"))
+	{
+		return TEXT("湿地减速 35%，干地减速 15%，持续 6 秒");
+	}
+	if (Id == TEXT("ARC_A05"))
+	{
+		return FString::Printf(TEXT("造成 65 伤害，湿地额外弹射至多 %d 个不同目标，弹射伤害减半"),
+			Lines.HasTechnology(Seat, TEXT("ARC_T11")) ? 4 : 3);
+	}
+	if (Id == TEXT("ARC_A06"))
+	{
+		return FString::Printf(TEXT("首次受击后 %d 秒内减伤 20%%"), Lines.HasTechnology(Seat, TEXT("ARC_T05")) ? 7 : 5);
+	}
+	if (Id == TEXT("ARC_A13"))
+	{
+		return FString::Printf(TEXT("半径 %d 米内敌方地面单位定身 2 秒"), Lines.HasTechnology(Seat, TEXT("ARC_T06")) ? 8 : 6);
+	}
+	if (Id == TEXT("TAI_A03"))
+	{
+		return FString::Printf(TEXT("直线 8 米内至多 %d 名敌人受到 20 伤害"), Lines.HasTechnology(Seat, TEXT("TAI_T04")) ? 4 : 3);
+	}
+	if (Id == TEXT("TAI_A04"))
+	{
+		return FString::Printf(TEXT("重甲目标承受伤害提高 15%%，持续 %d 秒"), Lines.HasTechnology(Seat, TEXT("TAI_T05")) ? 7 : 5);
+	}
+	if (Id == TEXT("EMR_A04"))
+	{
+		return FString::Printf(TEXT("静止 6 秒，承受伤害降低 %d%%"), Lines.HasTechnology(Seat, TEXT("EMR_T07")) ? 45 : 35);
+	}
+	if (Id == TEXT("EMR_A14"))
+	{
+		return FString::Printf(TEXT("半径 %d 米内敌军受到 110 伤害并被击晕 1 秒"), Lines.HasTechnology(Seat, TEXT("EMR_T06")) ? 8 : 6);
+	}
+	if (Id == TEXT("NGT_A06"))
+	{
+		return FString::Printf(TEXT("获得 %d 点护盾，持续 7 秒"), Lines.HasTechnology(Seat, TEXT("NGT_T05")) ? 225 : 160);
+	}
+	if (Id == TEXT("FED_A09"))
+	{
+		return TEXT("6 米内每秒为己方机械或建筑恢复 15 生命");
+	}
+	return Skill.EffectZh;
+}
+
 FString HarvestDetail(FName Civilization, const FRealmResearch& Research)
 {
 	auto Seconds = [](int32 Steps) { return FString::SanitizeFloat(Steps / 20., 0); };
@@ -270,6 +321,10 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 			Card.Detail += FString::Printf(TEXT("\n半径 %d 米，敌方%s　·　%d 批，每批 %d 伤害%s\n锁定落点，单次施法对每座核心上限 25%%"),
 				Effect.RadiusCm / 100, Targets, Effect.Pulses, Effect.Damage, Effect.Pulses > 1 ? TEXT("，间隔 1 秒") : TEXT(""));
 		}
+	}
+	else
+	{
+		Card.Detail += TEXT("\n") + UnitEffect(Skill, Lines, Seat);
 	}
 	if (Remaining > 0)
 	{

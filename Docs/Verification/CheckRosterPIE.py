@@ -189,6 +189,7 @@ def check():
             assert "星辉照明" in message and "反隐 12 米" in message and "持续 8 秒" in message, message
             card = ability_bar(guest)
             assert "星辉照明" in card and "无消耗" in card and "冷却 26 秒" in card, card
+            assert "12 米反隐区 8 秒" in card, card
             assert not ability_bar(host)
         elif phase == 6:
             # Let Slate update button visibility after selection.
@@ -209,6 +210,8 @@ def check():
                         if "光学扫描" in ability_bar(host):
                             break
             assert "光学扫描" in ability_bar(host) and "星辉照明" in ability_bar(guest)
+            assert "半径 14 米反隐 6 秒" in ability_bar(host), ability_bar(host)
+            assert "12 米反隐区 8 秒" in ability_bar(guest), ability_bar(guest)
             ue.log("GARDEN scout " + message)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
@@ -1014,6 +1017,7 @@ def check():
             soldier_name = golem.get_name()
             select(golem.get_actor_location())
             assert "受击后减伤 5 秒" in guest.get_selection_message(), guest.get_selection_message()
+            assert "首次受击后 5 秒内减伤 20%" in ability_bar(guest), ability_bar(guest)
             select(home + ue.Vector(-1900, 900, 0))
         elif phase == 14:
             if guest.observed_balance() < 550:
@@ -1025,6 +1029,8 @@ def check():
             golem = next(u for u in units if u.get_name() == soldier_name)
             select(golem.get_actor_location())
             assert "受击后减伤 7 秒" in guest.get_selection_message(), guest.get_selection_message()
+            assert "首次受击后 7 秒内减伤 20%" in ability_bar(guest), ability_bar(guest)
+            ue.log("GARDEN rune card " + ability_bar(guest).replace("\n", " "))
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             guest.command_at(screen(golem.get_actor_location()), False, False)
         elif phase == 16:
@@ -1067,6 +1073,8 @@ def check():
                 return False
             select(mage.get_actor_location())
             assert "禁锢半径 8 米" in guest.get_selection_message(), guest.get_selection_message()
+            assert "半径 8 米内敌方地面单位定身 2 秒" in ability_bar(guest), ability_bar(guest)
+            ue.log("GARDEN bind card " + ability_bar(guest).replace("\n", " "))
             assert guest.cast_element_at(screen(mage.get_actor_location()))
         elif phase == 25:
             assert "冷却" in guest.get_selection_message(), guest.get_selection_message()

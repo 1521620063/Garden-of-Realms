@@ -3043,6 +3043,77 @@ bool FRealmSoulCards::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmUnitCards, "GardenOfRealms.Abilities.UnitCards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmUnitCards::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	struct FCase
+	{
+		const TCHAR* Code;
+		const TCHAR* Skill;
+		const TCHAR* Study;
+		const TCHAR* Base;
+		const TCHAR* Improved;
+	};
+	const FCase Cases[] = {
+		{TEXT("ARC"), TEXT("_A03"), TEXT("_T04"), TEXT("8 米"), TEXT("10 米")},
+		{TEXT("ARC"), TEXT("_A05"), TEXT("_T11"), TEXT("3 个不同目标"), TEXT("4 个不同目标")},
+		{TEXT("ARC"), TEXT("_A06"), TEXT("_T05"), TEXT("5 秒内"), TEXT("7 秒内")},
+		{TEXT("ARC"), TEXT("_A13"), TEXT("_T06"), TEXT("6 米"), TEXT("8 米")},
+		{TEXT("TAI"), TEXT("_A03"), TEXT("_T04"), TEXT("3 名敌人"), TEXT("4 名敌人")},
+		{TEXT("TAI"), TEXT("_A04"), TEXT("_T05"), TEXT("持续 5 秒"), TEXT("持续 7 秒")},
+		{TEXT("EMR"), TEXT("_A04"), TEXT("_T07"), TEXT("35%"), TEXT("45%")},
+		{TEXT("EMR"), TEXT("_A14"), TEXT("_T06"), TEXT("6 米"), TEXT("8 米")},
+		{TEXT("NGT"), TEXT("_A06"), TEXT("_T05"), TEXT("160 点护盾"), TEXT("225 点护盾")}
+	};
+	for (const FCase& Entry : Cases)
+	{
+		FResearchMatch M(Data, Entry.Code);
+		const auto& Skill = Data->GetCatalog().GetAbilities().FindChecked(M.Type(Entry.Skill));
+		auto Detail = [&](uint8 Seat)
+		{
+			return FRealmAbilityCard::Describe(Skill, *M.Lines, Seat, 0, 30).Detail;
+		};
+		const FString Label = Skill.Id.ToString();
+		const FString Before = Detail(0);
+		TestTrue(Label + TEXT(" baseline effect"), Before.Contains(Entry.Base) && !Before.Contains(Entry.Improved));
+		const FName Study = M.Type(Entry.Study);
+		TArray<FName> Jobs;
+		if (Study == TEXT("ARC_T11"))
+		{
+			Jobs = {M.Type(TEXT("_T10")), TEXT("Age2")};
+		}
+		else if (Study == M.Type(TEXT("_T05")) || Study == M.Type(TEXT("_T06")))
+		{
+			Jobs = {M.Type(TEXT("_T04")), TEXT("Age2")};
+			if (Study == M.Type(TEXT("_T06")))
+			{
+				Jobs.Append({M.Type(TEXT("_T05")), TEXT("Age3")});
+			}
+		}
+		Jobs.Add(Study);
+		for (FName Job : Jobs)
+		{
+			if (!TestTrue(Job.ToString(), M.Queue(Job) != 0))
+			{
+				return false;
+			}
+			M.Work(M.Lines->GetJobs(M.Lab)[0].Duration);
+		}
+		const FString After = Detail(0);
+		TestTrue(Label + TEXT(" upgraded effect"), After.Contains(Entry.Improved) && !After.Contains(Entry.Base));
+		TestEqual(Label + TEXT(" other seat still uses base values"), Detail(1), Before);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAbilityOrders, "GardenOfRealms.Abilities.OrderCoverage",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -3094,6 +3165,10 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 			Owners.Add(Owner);
 			const auto Card = FRealmAbilityCard::Describe(Pair.Value, *M.Lines, 0, 0, 0);
 			TestTrue(Label + TEXT(" named ability and effect"), Card.Title.Contains(Pair.Value.NameZh) && !Card.Detail.IsEmpty());
+			if (!bAutomatic && Catalog.FindUnit(Owner) && Skill != TEXT("EMR_A09"))
+			{
+				TestTrue(Label + TEXT(" shows unit effect below cost and cooldown"), Card.Detail.Contains(TEXT("\n")));
+			}
 			TestTrue(Label + TEXT(" actual command type"), bAutomatic
 				? Card.Title.Contains(TEXT("自动")) && Card.Action.IsEmpty() && Card.Direct.IsNone()
 				: Card.Title.Contains(TEXT("主动")) && !Card.Action.IsEmpty() && Card.Detail.Contains(TEXT("秒")));
