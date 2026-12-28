@@ -1526,4 +1526,128 @@ bool FRealmDirectionalSkills::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmGroundSalvos, "GardenOfRealms.Abilities.GroundSalvos",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmGroundSalvos::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("FED"), TEXT("TAI")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bBombs = M.Code == TEXT("FED");
+		const FVector Origin(0,-8000,0);
+		const FVector First = Origin + FVector(0,bBombs ? 200 : 600,0);
+		const FVector Last = Origin + FVector(0,bBombs ? 1000 : 600,0);
+		const FVector Aim = Origin + FVector(0,600,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Location)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Location, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Name);
+			Unit->SetMaxHealth(2000);
+			return Unit;
+		};
+		auto* Source = Spawn(0, M.Type(bBombs ? TEXT("_U11") : TEXT("_U08")), Origin + FVector(0,0,bBombs ? 1200 : 0));
+		const int32 Radius = bBombs ? 200 : 500;
+		auto* Edge = Spawn(1, TEXT("ARC_U01"), First + FVector(Radius,0,0));
+		auto* Outside = Spawn(1, TEXT("ARC_U01"), First + FVector(-Radius-1,0,0));
+		auto* Moving = Spawn(1, TEXT("ARC_U01"), First);
+		auto* Friend = Spawn(0, M.Type(TEXT("_U01")), First);
+		auto* Plane = Spawn(1, TEXT("ARC_U10"), First + FVector(0,0,1200));
+		auto* Site = M.World->SpawnActor<ARealmBuilding>(Aim, FRotator::ZeroRotator);
+		Site->Initialize(1, TEXT("ARC_B03"));
+		Site->SetMaxHealth(2000);
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.Destination = Origin + FVector(4500,0,0);
+		for (auto* Shooter : {Source, Plane})
+		{
+			Order.UnitIds = {Shooter->GetEntityId()};
+			TestTrue(TEXT("Hold shots in combat-only test"), M.Router->Submit(Shooter->GetOwnerSeat(), Order) == ERealmOrderResult::Accepted);
+		}
+		Order.UnitIds = {Source->GetEntityId()};
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = M.Type(bBombs ? TEXT("_A11") : TEXT("_A08"));
+		auto CastAt = [&](FVector Point)
+		{
+			Order.Destination = Point;
+			++Order.Sequence;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		Order.TargetEntityId = Moving->GetEntityId();
+		TestFalse(TEXT("Ground only"), CastAt(Aim));
+		Order.TargetEntityId = 0;
+		Order.RoadLayer = 1;
+		TestFalse(TEXT("Same layer only"), CastAt(Aim));
+		Order.RoadLayer = 0;
+		TestFalse(TEXT("No blind cast"), CastAt(Origin - FVector(10000,0,0)));
+		if (bBombs)
+		{
+			TestFalse(TEXT("No zero-length run"), CastAt(Origin));
+		}
+		else
+		{
+			auto* Scout = Spawn(0, TEXT("TAI_U01"), Origin + FVector(3201,0,0));
+			Fog->Advance();
+			TestTrue(TEXT("Spotter exposes distant point"), Fog->Visible(0, Scout->GetActorLocation(), 0));
+			TestFalse(TEXT("Visible but one cm beyond cannon reach"), CastAt(Scout->GetActorLocation()));
+		}
+		TestTrue(*FString::Printf(TEXT("%s salvo"), Code), CastAt(Aim));
+		TestFalse(TEXT("No overlapping request"), CastAt(Aim));
+		TestEqual(TEXT("Cooldown starts once"), Source->CombatSkillCooldown(), bBombs ? 700 : 600);
+		auto CheckCue = [&](FVector Center, int32 Count)
+		{
+			const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			TestTrue(TEXT("Next impact and remaining count"), View.Areas.Num() == 1
+				&& View.Areas[0].Center.Equals(Center) && View.Areas[0].Radius == Radius && View.Areas[0].Pulses == Count);
+		};
+		CheckCue(First, 3);
+		TestTrue(TEXT("Visible opposing seat sees impact"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.Num() == 1);
+		auto Advance = [&](int32 End)
+		{
+			Fog->Advance();
+			for (int64 Step = M.State->Step() + 1; Step <= End; ++Step)
+			{
+				M.Combat->ResolveStep(Step);
+			}
+		};
+		Advance(1);
+		const int32 Damage = bBombs ? 60 : 55;
+		TestEqual(TEXT("First impact includes boundary"), Edge->GetHealth(), 2000 - Damage);
+		TestEqual(TEXT("First impact misses outside"), Outside->GetHealth(), 2000);
+		TestEqual(TEXT("First hit before withdrawal"), Moving->GetHealth(), 2000 - Damage);
+		TestEqual(TEXT("Middle bomb not early"), Site->GetHealth(), bBombs ? 2000 : 1945);
+		CheckCue(Aim, 2);
+		Moving->SetActorLocation(Origin + FVector(3500,0,0));
+		Source->SetActorLocation(Origin + FVector(-3500,0,0));
+		Advance(10);
+		TestEqual(TEXT("No early second hit"), Site->GetHealth(), bBombs ? 2000 : 1945);
+		Advance(11);
+		TestEqual(TEXT("Second impact stays on original path"), Site->GetHealth(), bBombs ? 1940 : 1890);
+		TestEqual(TEXT("No damage after withdrawal"), Moving->GetHealth(), 2000 - Damage);
+		CheckCue(Last, 1);
+		Outside->SetActorLocation(Last);
+		Advance(21);
+		TestEqual(TEXT("Late entrant receives final hit"), Outside->GetHealth(), 2000 - Damage);
+		TestTrue(TEXT("No stale marker"), FRealmSeatView::Build(0, *M.Harvest, *M.Lines).Areas.IsEmpty());
+		Advance(40);
+		TestEqual(TEXT("No fourth hit"), Site->GetHealth(), bBombs ? 1940 : 1835);
+		Advance((bBombs ? 700 : 600) - 1);
+		TestFalse(TEXT("Cannot cast a step early"), CastAt(Origin + FVector(-3500,600,0)));
+		Advance(bBombs ? 700 : 600);
+		TestTrue(TEXT("Can cast at cooldown deadline"), CastAt(Origin + FVector(-3500,600,0)));
+		TestTrue(TEXT("No cue beyond enemy vision"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.IsEmpty());
+		TestEqual(TEXT("Friendly safe"), Friend->GetHealth(), 2000);
+		TestEqual(TEXT("Aircraft safe"), Plane->GetHealth(), 2000);
+	}
+	return true;
+}
+
 #endif

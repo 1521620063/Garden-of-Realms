@@ -11,6 +11,7 @@ assert levels.load_level("/Game/Maps/L_Boot")
 periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
+salvo_test = "-RealmGroundSalvosPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
 shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
@@ -29,7 +30,7 @@ wind_test = "-RealmWindPIE" in ue.SystemLibrary.get_command_line()
 root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if weapons_test else "NGT" if periodic_test or health_test or night_test or shatter_test else "ARC"
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if salvo_test or weapons_test else "NGT" if periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -49,7 +50,7 @@ def check():
             return False
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
-            host.choose(0, 'NGT' if weapons_test else 'FED')
+            host.choose(0, 'NGT' if salvo_test or weapons_test else 'FED')
             ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if mobile_test else 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
@@ -333,6 +334,47 @@ def check():
             if phase == 16:
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
+    elif salvo_test:
+        if phase == 9:
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 950:
+                return False
+            click("FED_B08")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 720:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("FED_U11")
+        elif phase == 13:
+            plane = next((u for u in units if u.actor_has_tag("FED_U11_Mesh")), None)
+            if not plane:
+                return False
+            point = plane.get_actor_location()
+            select(point)
+            message = guest.get_selection_message()
+            assert "地毯轰炸" in message and "12 米" in message and "Ctrl" in message, message
+            ue.log("GARDEN salvo " + message)
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 0.5)
+            assert guest.cast_element_at(screen(ue.Vector(point.x + 450, point.y, 0)))
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 14:
+            if not guest.observed_areas():
+                assert ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 1.5, "Missing impact cue"
+                return False
+            message = guest.get_selection_message()
+            assert "地毯轰炸" in message and "冷却 " in message, message
+            assert guest.observed_areas() == 1 and host.observed_areas() == 0
+            ue.log("GARDEN salvo guest=1 host=0 " + message)
+        elif phase == 15:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 1.4:
+                return False
+            assert not guest.observed_areas() and not host.observed_areas()
+            ue.log("GARDEN PIE passed, guest 地毯轰炸 cues cleared")
+            return True
     elif burst_test or direction_test:
         unit_tag = guest_civ + "_U11"
         skill_name = "龙息" if direction_test else "雷翼扑击"

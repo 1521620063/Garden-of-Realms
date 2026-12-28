@@ -503,7 +503,7 @@ void ARealmSelectionHUD::DrawHUD()
 			const auto Aim = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
 			const FVector Base(Source->GetActorLocation().X, Source->GetActorLocation().Y, 0.);
 			const FVector Forward = Aim ? (*Aim - Base).GetSafeNormal2D() : FVector::ZeroVector;
-			if (!Forward.IsZero())
+			if (Aim && (!Forward.IsZero() || Burst->Shape == FRealmGroundBurst::EShape::Rain))
 			{
 				auto Edge = [&](FVector From, FVector To)
 				{
@@ -515,7 +515,28 @@ void ARealmSelectionHUD::DrawHUD()
 					}
 				};
 				const FVector Axis = Forward * Burst->Radius;
-				if (Burst->Shape == FRealmGroundBurst::EShape::Cone)
+				if (Burst->IsSalvo())
+				{
+					const bool bRun = Burst->Shape == FRealmGroundBurst::EShape::BombRun;
+					const int32 Rings = bRun ? FRealmGroundBurst::SalvoCount : 1;
+					if (bRun)
+					{
+						Edge(Base, Base + Axis * (2 * Rings));
+					}
+					for (int32 I = 0; I < Rings; ++I)
+					{
+						const FVector Center = Burst->ImpactPoint(Base, *Aim, I);
+						const FVector Arm(Burst->Radius, 0., 0.);
+						FVector Previous = Center + Arm;
+						for (int32 Angle = 15; Angle <= 360; Angle += 15)
+						{
+							const FVector Next = Center + Arm.RotateAngleAxis(Angle, FVector::UpVector);
+							Edge(Previous, Next);
+							Previous = Next;
+						}
+					}
+				}
+				else if (Burst->Shape == FRealmGroundBurst::EShape::Cone)
 				{
 					FVector Previous = Base;
 					for (int32 Angle = -45; Angle <= 45; Angle += 5)

@@ -103,6 +103,16 @@ void FRealmAbilityResolver::Remove(uint32 Id)
 	});
 }
 
+FVector FRealmGroundBurst::ImpactPoint(FVector Base, FVector Aim, int32 Index) const
+{
+	if (Shape == EShape::Rain)
+	{
+		return Aim;
+	}
+	Base.Z = 0.;
+	return Base + (Aim - Base).GetSafeNormal2D() * ((2 * Index + 1) * Radius);
+}
+
 bool FRealmGroundBurst::Contains(FVector Offset, FVector Forward) const
 {
 	const double Along = FVector::DotProduct(Offset, Forward);
@@ -125,6 +135,8 @@ bool FRealmAbilityResolver::IsDirectedSkill(FName Unit, FName Skill)
 const FRealmGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
 {
 	static const TMap<FName, FRealmGroundBurst> Bursts = {
+		{TEXT("FED_U11"), {TEXT("FED_A11"), 200, 60, 0, true, FRealmGroundBurst::EShape::BombRun}},
+		{TEXT("TAI_U08"), {TEXT("TAI_A08"), 500, 55, 0, true, FRealmGroundBurst::EShape::Rain}},
 		{TEXT("ARC_U11"), {TEXT("ARC_A11"), 1000, 120, 0, true, FRealmGroundBurst::EShape::Cone}},
 		{TEXT("TAI_U11"), {TEXT("TAI_A11"), 1000, 140, 0, true, FRealmGroundBurst::EShape::Line, 100}},
 		{TEXT("NGT_U14"), {TEXT("NGT_A14"), 300, 85, 30, false}},
@@ -242,13 +254,39 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 				}
 			}
 			Forward = (Point - Unit->GetActorLocation()).GetSafeNormal2D();
-			if (Forward.IsZero())
+			if (Burst->Shape == FRealmGroundBurst::EShape::Rain)
+			{
+				const auto* Cannon = Data->GetCatalog().FindUnit(Unit->GetDefinitionId());
+				if (!Cannon || FVector::DistSquared2D(Point, Unit->GetActorLocation()) > FMath::Square(Cannon->RangeCm))
+				{
+					return R::InvalidDestination;
+				}
+			}
+			else if (Forward.IsZero())
 			{
 				return R::InvalidDestination;
 			}
 		}
 		const auto* Civ = Production->Civilization.Get();
-		if (!Civ || !Civ->Combat.IsValid() || !Civ->Combat->GroundBurst(*Unit, *Burst, Forward))
+		if (!Civ || !Civ->Combat.IsValid())
+		{
+			return R::InvalidSource;
+		}
+		if (Burst->IsSalvo())
+		{
+			const FVector Base = Unit->GetActorLocation();
+			auto& Run = Salvos.AddDefaulted_GetRef();
+			Run.Area.Ability = AbilityId;
+			Run.Area.Radius = Burst->Radius;
+			Run.Area.Pulses = FRealmGroundBurst::SalvoCount;
+			Run.Area.Center = Burst->ImpactPoint(Base, Order.Destination, 0);
+			Run.Stride = Burst->ImpactPoint(Base, Order.Destination, 1) - Run.Area.Center;
+			Run.Next = Clock + 1;
+			Run.Damage = Burst->Damage;
+			Run.Owner = Unit->GetOwnerSeat();
+			Run.Layer = Order.RoadLayer;
+		}
+		else if (!Civ->Combat->GroundBurst(*Unit, *Burst, Forward))
 		{
 			return R::InvalidSource;
 		}
@@ -342,6 +380,7 @@ void FRealmAbilityResolver::Configure(URealmProductionComponent* Lines)
 	Fields.Reset();
 	Corrosion.Reset();
 	Casts.Reset();
+	Salvos.Reset();
 	Wards.Reset();
 	Clock = 0;
 }
@@ -421,6 +460,18 @@ ERealmOrderResult FRealmAbilityResolver::Launch(const FRealmOrder& Order, const 
 
 void FRealmAbilityResolver::AppendCues(uint8 Seat, TArray<FRealmAreaCue>& Out) const
 {
+	if (!Salvos.IsEmpty() && Production.IsValid())
+	{
+		const auto* Fog = Production->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+		for (const auto& Run : Salvos)
+		{
+			if (Seat == Run.Owner || Fog->Visible(Seat, Run.Area.Center, Run.Layer))
+			{
+				auto& Cue = Out.Add_GetRef(Run.Area);
+				Cue.Steps = int32(Run.Next - Clock) + (Cue.Pulses - 1) * FRealmGroundBurst::SalvoInterval;
+			}
+		}
+	}
 	for (const auto& Cast : Casts)
 	{
 		const bool bHeal = Cast.Area.Ability == TEXT("EMR_A17");
@@ -430,6 +481,48 @@ void FRealmAbilityResolver::AppendCues(uint8 Seat, TArray<FRealmAreaCue>& Out) c
 			Cue.Steps = int32(Cast.Next - Clock) + (bHeal ? (Cue.Pulses - 1) * 20 : 0);
 		}
 	}
+}
+
+void FRealmAbilityResolver::AdvanceSalvos(URealmCombatComponent& Combat, int64 Step)
+{
+	if (Salvos.IsEmpty() || !Production.IsValid())
+	{
+		return;
+	}
+	const auto* World = Production->GetWorld();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Civ = Production->Civilization.Get();
+	for (auto& Run : Salvos)
+	{
+		if (Step < Run.Next)
+		{
+			continue;
+		}
+		// The strike path is locked at launch. Resolve occupants again at each impact.
+		for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+		{
+			if (Seat == Run.Owner)
+			{
+				continue;
+			}
+			for (uint32 Id : Registry->OwnedIds(Seat))
+			{
+				const auto* Target = Registry->Find(Id);
+				if (!Target || (!Target->IsA<ARealmUnit>() && !Target->IsA<ARealmBuilding>())
+					|| Nav->IsAir(Id) || Nav->GetLayer(Id) != Run.Layer || (Civ && Civ->Cultivation.Retreating(Id))
+					|| FVector::DistSquared2D(Target->GetActorLocation(), Run.Area.Center) > FMath::Square(Run.Area.Radius))
+				{
+					continue;
+				}
+				Combat.ScheduleImpact(Run.Owner, Id, Run.Damage, Step);
+			}
+		}
+		--Run.Area.Pulses;
+		Run.Area.Center += Run.Stride;
+		Run.Next += FRealmGroundBurst::SalvoInterval;
+	}
+	Salvos.RemoveAll([](const FSalvo& Run) { return !Run.Area.Pulses; });
 }
 
 void FRealmAbilityResolver::AdvancePeriodic(URealmCombatComponent& Combat, int64 Step)
@@ -517,6 +610,7 @@ void FRealmAbilityResolver::Advance(URealmCombatComponent& Combat, int64 Step)
 {
 	Clock = Step;
 	AdvancePeriodic(Combat, Step);
+	AdvanceSalvos(Combat, Step);
 	Wards.Reset();
 	if (Casts.IsEmpty() || !Production.IsValid())
 	{

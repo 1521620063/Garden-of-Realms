@@ -27,7 +27,7 @@ struct FRealmAreaCue
 
 struct FRealmGroundBurst
 {
-	enum class EShape : uint8 { Circle, Cone, Line };
+	enum class EShape : uint8 { Circle, Cone, Line, BombRun, Rain };
 
 	FName Skill;
 	int32 Radius;
@@ -38,6 +38,10 @@ struct FRealmGroundBurst
 	int32 HalfWidth = 0;
 
 	bool Directed() const { return Shape != EShape::Circle; }
+	bool IsSalvo() const { return Shape == EShape::BombRun || Shape == EShape::Rain; }
+	static constexpr int32 SalvoCount = 3;
+	static constexpr int32 SalvoInterval = 10;
+	FVector ImpactPoint(FVector Base, FVector Aim, int32 Index) const;
 	bool Contains(FVector Offset, FVector Forward) const;
 };
 
@@ -118,6 +122,17 @@ private:
 	};
 	TMap<uint32, FCorrosion> Corrosion;
 	void AdvancePeriodic(URealmCombatComponent& Combat, int64 Step);
+	struct FSalvo
+	{
+		FRealmAreaCue Area;
+		FVector Stride;
+		int64 Next;
+		int32 Damage;
+		uint8 Owner;
+		uint8 Layer;
+	};
+	TArray<FSalvo> Salvos;
+	void AdvanceSalvos(URealmCombatComponent& Combat, int64 Step);
 	struct FCast
 	{
 		FRealmAreaCue Area;

@@ -753,6 +753,13 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		{
 			const int32 Left = HasAuthority() ? CastChecked<ARealmUnit>(Unit)->CombatSkillCooldown() : Record ? Record->AbilityCooldown : 0;
 			const FString Status = Left ? FString::Printf(TEXT("冷却 %.1f 秒"), Left * .05) : TEXT("Ctrl + 右键可见地面定向");
+			if (Burst->IsSalvo())
+			{
+				const bool bBombs = Burst->Shape == FRealmGroundBurst::EShape::BombRun;
+				const FString Pattern = bBombs ? TEXT("沿 12 米直线投 3 枚炸弹") : TEXT("32 米内同一落点 3 轮剑雨");
+				return FString::Printf(TEXT("%s　·　%s　·　%s\n半径 %d 米，每 0.5 秒对地 %d 伤害　·　无消耗　·　冷却周期 %.0f 秒"),
+					*Skill->NameZh, *Pattern, *Status, Burst->Radius / 100, Burst->Damage, double(Skill->CooldownS));
+			}
 			const FString Shape = Burst->Shape == FRealmGroundBurst::EShape::Cone ? TEXT("90° 扇形")
 				: FString::Printf(TEXT("宽 %d 米直线"), Burst->HalfWidth * 2 / 100);
 			return FString::Printf(TEXT("%s　·　%d 米%s　·　对地 %d 伤害　·　%s\n无消耗　·　即时生效　·　冷却周期 %.0f 秒"),
