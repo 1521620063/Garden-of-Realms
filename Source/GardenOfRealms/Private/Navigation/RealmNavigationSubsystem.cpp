@@ -227,29 +227,57 @@ void URealmNavigationSubsystem::AdvanceTide()
 	{
 		Graph.SetOldRoad(Next.bOpen);
 	}
-	if (Graph.IsOldRoadOpen())
+	if (Graph.IsOldRoadOpen() || OldRoadDirections.IsEmpty())
 	{
 		return;
 	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	TArray<uint32> Departing;
 	for (const auto& Entry : OldRoadDirections)
 	{
-		const uint32 Id = Entry.Key;
-		const auto* Entity = Registry->Find(Id);
-		if (!Entity || Corridors.FindRef(Id) != 1)
+		const auto* March = Marches.Find(Entry.Key);
+		if ((!March || !March->bEvacuating) && Corridors.FindRef(Entry.Key) == 1 && Registry->Find(Entry.Key))
 		{
-			continue;
+			Departing.Add(Entry.Key);
 		}
-		auto& March = Marches.FindOrAdd(Id);
-		if (March.bEvacuating)
-		{
-			continue;
-		}
-		const FVector From = Entity->GetActorLocation();
-		const int8 Direction = Entry.Value;
-		const FVector Exit(-920. + Direction * 170., Direction * (Bank + 350.), 0.);
-		March = FRealmMarch();
+	}
+	// The rear vehicle stops nearest the gate. Leaders drive far enough to free its space.
+	auto Along = [&](uint32 Id)
+	{
+		return Registry->Find(Id)->GetActorLocation().Y * OldRoadDirections.FindChecked(Id);
+	};
+	Departing.Sort([&](uint32 A, uint32 B)
+	{
+		const double First = Along(A);
+		const double Second = Along(B);
+		return First == Second ? A > B : First < Second;
+	});
+	int32 Depth[2] = {};
+	for (uint32 Id : Departing)
+	{
+		const FVector From = Registry->Find(Id)->GetActorLocation();
+		const int8 Direction = OldRoadDirections.FindChecked(Id);
+		const int32 Row = Depth[Direction > 0]++;
+		const double Distance = Bank + 350. + Row * FRealmFormation::Pitch;
+		// In the diagonal section two 170 cm offsets leave only 238 cm normal separation.
+		constexpr double LaneOffset = 210.;
+		const FVector Exit(-920. + Direction * LaneOffset, Direction * Distance, 0.);
+		auto& March = Marches.Add(Id);
 		March.Path = Graph.Route(From, Exit, 1, 1, false);
+		for (auto& Point : March.Path.Points)
+		{
+			if (Point.Layer == 1)
+			{
+				Point.Location.X += Direction * (LaneOffset - 170.);
+			}
+		}
+		// Merge onto the outgoing lane before the first bend, including parked units.
+		const double LeadY = From.Y + Direction * 50.;
+		if ((March.Path.Points[0].Location.Y - LeadY) * Direction > 0.)
+		{
+			const double Center = -920. * FMath::Clamp((FMath::Abs(LeadY) - 500.) / 900., 0., 1.);
+			March.Path.Points.Insert(FRealmPathPoint{FVector(Center + Direction * LaneOffset, LeadY, 0.), 1}, 0);
+		}
 		March.Direction = Direction;
 		March.Speed = UnitSpec(Id)->SpeedCmPerSec;
 		March.bEvacuating = true;
@@ -365,11 +393,12 @@ void URealmNavigationSubsystem::Step()
 		const auto* Civ = Router->Civilization.Get();
 		const double Rate = Civ ? Civ->MovementRate(*Entity) : 1.;
 		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * Rate * StepSeconds);
-		if (March.Direction != 0 && March.Next < March.Path.Points.Num() - 1)
+		if (March.Direction != 0 && (March.bEvacuating || March.Next < March.Path.Points.Num() - 1))
 		{
 			// Independent crossings at the same Y do not share a traffic queue.
 			const int32 Crossing = bBay ? FMath::RoundToInt(Target.Location.X / 5000.) : 0;
-			const int32 Lane = Crossing * 4 + Target.Layer * 2 + (March.Direction > 0);
+			// The final waypoint is on dry ground, but the queue still belongs to the old road.
+			const int32 Lane = Crossing * 4 + (March.bEvacuating ? 1 : Target.Layer) * 2 + (March.Direction > 0);
 			double& Last = Tail.FindOrAdd(Lane, BIG_NUMBER);
 			const double Along = Next.Y * March.Direction;
 			if (Along > Last - Gap)

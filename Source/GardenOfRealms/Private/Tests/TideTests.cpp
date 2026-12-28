@@ -1,12 +1,90 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Commands/RealmOrderRouter.h"
+#include "Commands/RealmPlayerController.h"
+#include "Network/RealmSeatView.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmTideSubsystem.h"
 #include "Units/RealmUnit.h"
+
+namespace
+{
+TAutoConsoleVariable<int32> ConvoySample(TEXT("Realm.TestConvoySample"), -1, TEXT("Count verified convoy positions on the local peer"));
+
+void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmConvoyPIE")))
+	{
+		return;
+	}
+	ConvoySample.AsVariable()->Set(-1, ECVF_SetByCode);
+	const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	if (!Player || !Player->IsLocalController())
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Start") && World->GetNetMode() == NM_ListenServer)
+	{
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		for (uint8 Owner : {0, 1})
+		{
+			const int32 Direction = Owner == 0 ? -1 : 1;
+			for (int32 I = 0; I < 6; ++I)
+			{
+				const FVector Start(-920. + Direction * 170., -Direction * (3200. + I * 400.), 0.);
+				auto* Car = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+				Car->Initialize(Owner, Owner ? TEXT("EMR_U01") : TEXT("FED_U01"));
+				Car->SetMaxHealth(340);
+				FRealmOrder Order;
+				Order.Kind = ERealmOrderKind::Move;
+				Order.Sequence = Router->LastConsumed(Owner) + 1;
+				Order.UnitIds = {Car->GetEntityId()};
+				Order.RoadLayer = 1;
+				const double Y = Direction * (1050. - 420. * I);
+				const double X = -920. * FMath::Clamp((FMath::Abs(Y) - 500.) / 900., 0., 1.);
+				Order.Destination = FVector(X + Direction * 170., Y, 0.);
+				if (Router->Submit(Owner, Order) != ERealmOrderResult::Accepted)
+				{
+					return;
+				}
+			}
+		}
+		ConvoySample.AsVariable()->Set(12, ECVF_SetByCode);
+		return;
+	}
+	const uint8 Seat = Player->GetSeatId();
+	const int32 Direction = Seat == 0 ? -1 : 1;
+	const FName Type = Seat ? TEXT("EMR_U01") : TEXT("FED_U01");
+	TArray<FVector> Positions;
+	for (const auto& Item : Player->BattleView().Entities)
+	{
+		const double Along = Item.Location.Y * Direction;
+		const bool bBelow = Item.Layer == 1 && FMath::Abs(Along) < 1400.;
+		const bool bClear = Item.Layer == 0 && Along >= 3150. && Along < 5200.
+			&& FMath::Abs(Item.Location.X + 920.) < 330.;
+		if (Item.Owner == Seat && Item.Definition == Type && !Item.bRemembered
+			&& (Args[0] == TEXT("Below") ? bBelow : bClear))
+		{
+			for (const FVector& Prior : Positions)
+			{
+				if (FVector::Dist2D(Prior, Item.Location) < 269.9)
+				{
+					return;
+				}
+			}
+			Positions.Add(Item.Location);
+		}
+	}
+	ConvoySample.AsVariable()->Set(Positions.Num(), ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs ConvoyProbe(TEXT("Realm.TestConvoy"), TEXT("PIE evacuation at both Bay exits"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TideConvoyPIE));
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideExitTest, "GardenOfRealms.Tide.ExitAfterClose",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -112,6 +190,98 @@ bool FRealmTideExitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Queued reversal uses the deck after leaving"), bReturnedViaDeck && Negative->GetActorLocation().Y >= 4199.);
 	TestTrue(TEXT("Outside switches to deck"), bRerouted && !bNewEntry && Outside->GetActorLocation().Y >= 4199.);
 	TestTrue(TEXT("Stationary units exit in original directions"), bMayExit && bForward);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.ConvoyClearance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	Nav->Configure(Catalog, false);
+	Nav->ConfigureBay(2);
+	Router->Start(2, 26000.);
+	for (int32 Step = 0; Step < 3600; ++Step)
+	{
+		Nav->Step();
+	}
+	// Both directions occupy the same physical road. Leave one car length between stops.
+	TArray<ARealmUnit*> Cars;
+	constexpr int32 PerSide = 6;
+	for (int32 Direction : {-1, 1})
+	{
+		for (int32 Index = 0; Index < PerSide; ++Index)
+		{
+			const FVector Start(-920. + Direction * 170., -Direction * (3200. + Index * 400.), 0.);
+			auto* Car = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+			Car->Initialize(0, TEXT("FED_U01"));
+			Cars.Add(Car);
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Move;
+			Order.Sequence = Cars.Num();
+			Order.UnitIds = {Car->GetEntityId()};
+			Order.RoadLayer = 1;
+			const double Y = Direction * (1050. - 420. * Index);
+			const double X = -920. * FMath::Clamp((FMath::Abs(Y) - 500.) / 900., 0., 1.);
+			Order.Destination = FVector(X + Direction * 170., Y, 0.);
+			TestTrue(TEXT("Convoy move"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		}
+	}
+	for (int32 Step = 3601; Step < 4500; ++Step)
+	{
+		Nav->Step();
+	}
+	for (auto* Car : Cars)
+	{
+		TestTrue(TEXT("Stationed below before closure"), Nav->GetLayer(Car->GetEntityId()) == 1
+			&& Router->GetQueue(Car->GetEntityId()).IsEmpty());
+	}
+	double MinGap = BIG_NUMBER;
+	double FinalGap = BIG_NUMBER;
+	bool bForward = true;
+	bool bGround = true;
+	for (int32 Step = 0; Step < 600; ++Step)
+	{
+		TArray<FVector> Previous;
+		for (auto* Car : Cars)
+		{
+			Previous.Add(Car->GetActorLocation());
+		}
+		Nav->Step();
+		FinalGap = BIG_NUMBER;
+		for (int32 I = 0; I < Cars.Num(); ++I)
+		{
+			const auto Point = Cars[I]->GetActorLocation();
+			const int32 Direction = I < PerSide ? -1 : 1;
+			bForward &= (Point.Y - Previous[I].Y) * Direction >= -.01;
+			bGround &= FMath::IsNearlyZero(Point.Z);
+			for (int32 J = 0; J < I; ++J)
+			{
+				FinalGap = FMath::Min(FinalGap, FVector::Dist2D(Point, Cars[J]->GetActorLocation()));
+			}
+		}
+		MinGap = FMath::Min(MinGap, FinalGap);
+	}
+	int32 Clear = 0;
+	for (int32 I = 0; I < Cars.Num(); ++I)
+	{
+		const double Along = Cars[I]->GetActorLocation().Y * (I < PerSide ? -1 : 1);
+		Clear += Along >= FRealmRoadGraph::Bank + 350. && Nav->GetLayer(Cars[I]->GetEntityId()) == 0;
+	}
+	AddInfo(FString::Printf(TEXT("Tide convoy clear=%d/%d closest=%.1f cm final=%.1f cm"), Clear, Cars.Num(), MinGap, FinalGap));
+	TestTrue(TEXT("All cars clear the gates without turning or climbing"), Clear == Cars.Num() && bForward && bGround);
+	TestTrue(TEXT("Cars stay separated throughout evacuation"), MinGap >= 269.9);
+	TestTrue(TEXT("Each car has a separate landing"), FinalGap >= 269.9);
 	World->DestroyWorld(false);
 	return true;
 }

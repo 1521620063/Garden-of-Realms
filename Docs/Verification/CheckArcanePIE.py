@@ -78,6 +78,12 @@ def siege_check(host, guest):
 def tide_check(host, guest):
     global phase, mark
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
+    convoy = "-RealmConvoyPIE" in ue.SystemLibrary.get_command_line()
+
+    def sample(player, action):
+        ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestConvoy " + action, player)
+        return ue.SystemLibrary.get_console_variable_int_value("Realm.TestConvoySample")
+
     if phase == 5:
         mark = now
         for player in (host, guest):
@@ -85,12 +91,23 @@ def tide_check(host, guest):
         ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
     else:
         elapsed = now - mark
-        due, expected, stage = [(151, 0, "Fog"), (182, 1, "Terrain"), (227, 0, "Cleared")][phase - 6]
+        checkpoints = [(151, 0, "Fog"), (182, 1, "Terrain"), (227, 0, "Cleared")]
+        if convoy:
+            checkpoints = [(182, 1, "Fog"), (216, 1, "Terrain"), (255, 0, "Cleared")]
+        due, expected, stage = checkpoints[phase - 6]
         if elapsed < due:
             return False
         gates = tuple(probe(p, "Gate") for p in (host, guest))
         assert elapsed < due + 3 and gates == (expected, expected), (elapsed, gates)
         ue.log(f"GARDEN tide elapsed={elapsed:.2f} gates={gates}")
+        if convoy:
+            if phase == 6:
+                assert sample(host, "Start") == 12
+            else:
+                action = "Below" if phase == 7 else "Clear"
+                counts = tuple(sample(player, action) for player in (host, guest))
+                ue.log(f"GARDEN convoy {action} counts={counts}")
+                assert counts == (6, 6), counts
         for player in (host, guest):
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
         if phase == 8:
