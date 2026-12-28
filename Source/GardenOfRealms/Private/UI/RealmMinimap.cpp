@@ -4,6 +4,8 @@
 #include "Camera/RealmCameraPawn.h"
 #include "Commands/RealmPlayerController.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmTideSubsystem.h"
 #include "Styling/CoreStyle.h"
 
 namespace
@@ -74,6 +76,28 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	Line({A.X,B.Y}, A, FLinearColor::White, 2.f);
 	if (Player)
 	{
+		if (const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
+		{
+			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->BattleView().Step);
+			const bool bOpen = Bay->IsOldRoadOpen();
+			const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
+				Tide.bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);
+			for (int32 Side : {-1, 1})
+			{
+				const FVector2D Gate = Camera->GroundToMap(FVector(-920., Side * FRealmRoadGraph::Bank, 0.));
+				const FVector2D Along(Side * .024, 0.);
+				const FVector2D Cross(0., .022);
+				if (!bOpen)
+				{
+					Line(Gate - Cross, Gate + Cross, Signal, 2.f);
+				}
+				if (bOpen || Tide.bWarning)
+				{
+					Line(Gate - Along, Gate + Cross, Signal, 2.f);
+					Line(Gate - Along, Gate - Cross, Signal, 2.f);
+				}
+			}
+		}
 		for (const auto& Area : Player->BattleView().Areas)
 		{
 			const FLinearColor Tint = Area.Ability == TEXT("NGT_A11") ? FLinearColor(.72f,.55f,1.f)

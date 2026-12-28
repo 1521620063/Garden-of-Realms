@@ -38,7 +38,7 @@ void MixedTerrainPIE(const TArray<FString>& Args, UWorld* World)
 	const FVector Deck(240,1050,800);
 	const FVector Ramp(0,2450,200);
 	SurfaceSample.AsVariable()->Set(-1, ECVF_SetByCode);
-	if (bUnderpass && Action == TEXT("Gate"))
+	if ((bUnderpass || FParse::Param(FCommandLine::Get(), TEXT("RealmTidePIE"))) && Action == TEXT("Gate"))
 	{
 		SurfaceSample.AsVariable()->Set(Bay && Bay->IsOldRoadOpen() ? 1 : 0, ECVF_SetByCode);
 		return;

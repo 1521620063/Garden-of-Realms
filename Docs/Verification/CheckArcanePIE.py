@@ -75,6 +75,32 @@ def siege_check(host, guest):
     return False
 
 
+def tide_check(host, guest):
+    global phase, mark
+    now = ue.GameplayStatics.get_time_seconds(host.get_world())
+    if phase == 5:
+        mark = now
+        for player in (host, guest):
+            ue.GameplayStatics.get_player_pawn(player.get_world(), 0).focus_ground(ue.Vector(0, 0, 0))
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+    else:
+        elapsed = now - mark
+        due, expected, stage = [(151, 0, "Fog"), (182, 1, "Terrain"), (227, 0, "Cleared")][phase - 6]
+        if elapsed < due:
+            return False
+        gates = tuple(probe(p, "Gate") for p in (host, guest))
+        assert elapsed < due + 3 and gates == (expected, expected), (elapsed, gates)
+        ue.log(f"GARDEN tide elapsed={elapsed:.2f} gates={gates}")
+        for player in (host, guest):
+            ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot " + stage, player)
+        if phase == 8:
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.log("GARDEN PIE passed, scheduled tide on both peers")
+            return True
+    phase += 1
+    return False
+
+
 def underpass_check(host, guest):
     global phase, mark
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
@@ -219,6 +245,8 @@ def check():
         return siege_check(host, guest)
     if mixed:
         last = frames
+        if "-RealmTidePIE" in ue.SystemLibrary.get_command_line():
+            return tide_check(host, guest)
         if "-RealmUnderpassPIE" in ue.SystemLibrary.get_command_line():
             return underpass_check(host, guest)
         return terrain_check(host, guest)

@@ -26,6 +26,7 @@ struct FRealmMarch
 	uint32 Sequence = 0;
 	double Speed = 0.;
 	int8 Direction = 0;
+	bool bEvacuating = false;
 };
 
 UCLASS()
@@ -61,6 +62,8 @@ public:
 
 private:
 	friend struct FRealmSoulLedger;
+	friend class URealmTideSubsystem;
+	void AdvanceTide();
 	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
 	const struct FRealmUnitDefinition* UnitSpec(uint32 Id) const;
 	UPROPERTY(Transient)
@@ -69,6 +72,7 @@ private:
 	bool bBay = false;
 	FRealmRoadGraph Graph;
 	TMap<uint32, uint8> Corridors;
+	TMap<uint32, int8> OldRoadDirections;
 	bool bFrozen = false;
 	int64 CurrentStep = 0;
 	double Elapsed = 0.;

@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmFormation.h"
+#include "Navigation/RealmTideSubsystem.h"
 
 namespace
 {
@@ -32,6 +33,7 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 	bBridge = bUseBridge;
 	bBay = false;
 	Corridors.Reset();
+	OldRoadDirections.Reset();
 	bFrozen = false;
 	CurrentStep = 0;
 	Elapsed = 0.;
@@ -109,7 +111,12 @@ FRealmPath URealmNavigationSubsystem::Plan(uint32 UnitId, FVector Goal, uint8 Ro
 	}
 	if (bBay)
 	{
-		return Graph.Route(Start, Goal, Corridors.FindRef(UnitId), RoadLayer, Unit->Movement == TEXT("大型地面"));
+		const bool bHeavy = Unit->Movement == TEXT("大型地面");
+		const bool bDenied = RoadLayer == 1 && FMath::Abs(Start.Y) >= Bank
+			&& !GetWorld()->GetSubsystem<URealmTideSubsystem>()->CanEnter(UnitId, URealmTideSubsystem::BayOldRoad);
+		Path = Graph.Route(Start, Goal, Corridors.FindRef(UnitId), bDenied ? 0 : RoadLayer, bHeavy);
+		Path.bUsedAlternate |= bDenied;
+		return Path;
 	}
 	Goal.Z = 0.;
 	Goal = FormationCenter(UnitId, Goal, 1);
@@ -211,6 +218,44 @@ bool URealmNavigationSubsystem::Blink(uint32 Id, FVector Goal, uint8 Layer, doub
 	return true;
 }
 
+void URealmNavigationSubsystem::AdvanceTide()
+{
+	const auto* Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>();
+	const auto Next = Tide->Evaluate(CurrentStep + 1);
+	// Change only at scheduled boundaries so the standalone practice switch still works.
+	if (Next.bOpen != Tide->Evaluate(CurrentStep).bOpen)
+	{
+		Graph.SetOldRoad(Next.bOpen);
+	}
+	if (Graph.IsOldRoadOpen())
+	{
+		return;
+	}
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (const auto& Entry : OldRoadDirections)
+	{
+		const uint32 Id = Entry.Key;
+		const auto* Entity = Registry->Find(Id);
+		if (!Entity || Corridors.FindRef(Id) != 1)
+		{
+			continue;
+		}
+		auto& March = Marches.FindOrAdd(Id);
+		if (March.bEvacuating)
+		{
+			continue;
+		}
+		const FVector From = Entity->GetActorLocation();
+		const int8 Direction = Entry.Value;
+		const FVector Exit(-920. + Direction * 170., Direction * (Bank + 350.), 0.);
+		March = FRealmMarch();
+		March.Path = Graph.Route(From, Exit, 1, 1, false);
+		March.Direction = Direction;
+		March.Speed = UnitSpec(Id)->SpeedCmPerSec;
+		March.bEvacuating = true;
+	}
+}
+
 void URealmNavigationSubsystem::Step()
 {
 	if (!Catalog || bFrozen || GetWorld()->GetNetMode() == NM_Client)
@@ -219,8 +264,31 @@ void URealmNavigationSubsystem::Step()
 	}
 	auto* Router = GetWorld()->GetSubsystem<URealmOrderRouter>();
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	if (bBay)
+	{
+		AdvanceTide();
+	}
+	TArray<uint32> Moving;
 	for (auto It = Marches.CreateIterator(); It; ++It)
 	{
+		if (It.Value().bEvacuating)
+		{
+			if (Registry->Find(It.Key()))
+			{
+				Moving.Add(It.Key());
+			}
+			else
+			{
+				It.RemoveCurrent();
+			}
+			continue;
+		}
+		// A path calculated before closing may still be waiting at the entrance.
+		if (bBay && !Graph.IsOldRoadOpen() && It.Value().Path.Points[It.Value().Next].Layer == 1)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
 		const auto& Queue = Router->GetQueue(It.Key());
 		const FVector* Approach = Router->GetApproach(It.Key());
 		if (Queue.IsEmpty() || Queue[0].Sequence != It.Value().Sequence
@@ -234,15 +302,20 @@ void URealmNavigationSubsystem::Step()
 	{
 		if (!Registry->Find(It.Key()))
 		{
+			OldRoadDirections.Remove(It.Key());
 			Corridors.Remove(It.Key());
 			It.RemoveCurrent();
 		}
 	}
 
 	// Advance leaders first. Stable entity IDs break ties at the merge.
-	TArray<uint32> Moving;
 	for (uint32 Id : Router->ActiveIds())
 	{
+		const auto* Existing = Marches.Find(Id);
+		if (Existing && Existing->bEvacuating)
+		{
+			continue;
+		}
 		const auto& Queue = Router->GetQueue(Id);
 		const FVector* Approach = Router->GetApproach(Id);
 		if (Queue.IsEmpty() || Router->IsEngaged(Id) || (!Approach && Queue[0].Kind != ERealmOrderKind::Move && Queue[0].Kind != ERealmOrderKind::AttackMove))
@@ -275,7 +348,12 @@ void URealmNavigationSubsystem::Step()
 	{
 		return Registry->Find(Id)->GetActorLocation().Y * Marches.FindChecked(Id).Direction;
 	};
-	Moving.StableSort([&](uint32 A, uint32 B) { return Progress(A) > Progress(B); });
+	Moving.Sort([&](uint32 A, uint32 B)
+	{
+		const double First = Progress(A);
+		const double Second = Progress(B);
+		return First == Second ? A < B : First > Second;
+	});
 	TMap<int32, double> Tail;
 	for (uint32 Id : Moving)
 	{
@@ -314,11 +392,16 @@ void URealmNavigationSubsystem::Step()
 		{
 			if (!March.Path.bAir && FMath::Abs(Next.Y) < FRealmRoadGraph::Bank)
 			{
+				if (Target.Layer == 1 && !FMath::IsNearlyZero(Delta.Y))
+				{
+					OldRoadDirections.Add(Id, Delta.Y > 0. ? 1 : -1);
+				}
 				Corridors.Add(Id, Target.Layer);
 				Layers.Add(Id, FRealmRoadGraph::LayerAt(Next, Target.Layer));
 			}
 			else
 			{
+				OldRoadDirections.Remove(Id);
 				Corridors.Remove(Id);
 				Layers.Remove(Id);
 			}
@@ -326,8 +409,9 @@ void URealmNavigationSubsystem::Step()
 		Entity->SetActorLocation(Next);
 		if (Next.Equals(Target.Location, .01) && ++March.Next == March.Path.Points.Num())
 		{
+			const bool bEvacuating = March.bEvacuating;
 			Marches.Remove(Id);
-			if (!Router->GetApproach(Id))
+			if (!bEvacuating && !Router->GetApproach(Id))
 			{
 				Router->Complete(Id);
 			}

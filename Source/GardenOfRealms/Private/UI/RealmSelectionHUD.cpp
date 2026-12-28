@@ -15,6 +15,7 @@
 #include "Camera/RealmCameraPawn.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmTideSubsystem.h"
 
 FString ARealmSelectionHUD::ReconCaption(const FRealmObservedEntity& Scout, uint8 Seat)
 {
@@ -330,6 +331,45 @@ void ARealmSelectionHUD::DrawHUD()
 		}
 		const auto* Navigation = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 		const auto* Bay = Navigation ? Navigation->Bay() : nullptr;
+		if (Bay && Canvas)
+		{
+			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->BattleView().Step);
+			const bool bOpen = Bay->IsOldRoadOpen();
+			const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
+				Tide.bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);
+			const int32 Seconds = FMath::DivideAndRoundUp(Tide.StepsLeft, 20);
+			const FString Message = bOpen != Tide.bOpen ? FString(bOpen ? TEXT("旧路已开放") : TEXT("旧路已关闭")) :
+				Tide.bWarning ? FString::Printf(TEXT("界潮　%d 秒后开路"), Seconds) :
+				bOpen ? FString::Printf(TEXT("旧路　%d 秒后关闭"), Seconds) :
+				FString::Printf(TEXT("旧路关闭　%d 秒后开放"), Seconds + 30);
+			const float X = Canvas->SizeX * .5f;
+			DrawRect({.006f,.018f,.035f,.94f}, X - 111.f, 55.f, 222.f, 28.f);
+			DrawRect(Signal, X - 111.f, 55.f, 4.f, 28.f);
+			DrawText(Message, Signal, X - 93.f, 58.f, nullptr, 1.05f);
+			for (int32 Side : {-1, 1})
+			{
+				FVector2D Gate;
+				if (!Player->ProjectWorldLocationToScreen(FVector(-920., Side * FRealmRoadGraph::Bank, 0.), Gate))
+				{
+					continue;
+				}
+				const float GX = Gate.X;
+				const float GY = Gate.Y;
+				DrawRect({.006f,.018f,.035f,.94f}, GX - 14.f, GY - 12.f, 28.f, 24.f);
+				DrawLine(GX - 9.f, GY, GX + 9.f, GY, Signal, 2.f);
+				if (bOpen || Tide.bWarning)
+				{
+					for (float Offset : {-7.f, 7.f})
+					{
+						DrawLine(GX - Side * 9.f, GY, GX, GY + Offset, Signal, 2.f);
+					}
+				}
+				if (!bOpen)
+				{
+					DrawLine(GX - Side * 10.f, GY - 9.f, GX - Side * 10.f, GY + 9.f, Signal, 3.f);
+				}
+			}
+		}
 		for (const auto& Surface : Player->BattleView().Surfaces)
 		{
 			const auto VisibleSurface = [&](FVector Point) -> TOptional<FVector>
