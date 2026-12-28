@@ -441,14 +441,17 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 			auto* Observer = M.World->SpawnActor<ARealmPlayerController>();
 			Observer->AssignSeat(1);
 			const int32 Charge = bOrbit && bStudy ? 3300 : 3600;
-			if (bOrbit && !bStudy)
+			if (!bStudy)
 			{
-				TestTrue(TEXT("Destroy relay"), M.Combat->ScheduleImpact(1, Site, 2500, 1800));
-				Advance(1800);
+				TestTrue(TEXT("Destroy relay"), M.Combat->ScheduleImpact(1, Site, 2500, M.State->Step() + Charge - 1));
+				Advance(Charge - 1);
 				TestNull(TEXT("Original relay gone"), M.Registry->Find(Site));
+				TestFalse(TEXT("Destroyed facility cannot launch"), Launch(Center));
 				Site = Build();
 			}
+			TestEqual(TEXT("Full interval at completion"), M.Civ->Abilities.Remaining(Site), Charge);
 			Advance(Charge - 1);
+			TestEqual(TEXT("Final charging step"), M.Civ->Abilities.Remaining(Site), 1);
 			TestFalse(TEXT("Charging"), Launch(FVector::ZeroVector));
 			Advance(1);
 			TestFalse(TEXT("Invalid layer"), Launch(Center, 1));

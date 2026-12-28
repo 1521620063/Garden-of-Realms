@@ -312,6 +312,66 @@ bool FRealmNightConstruction::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPalaceCharge, "GardenOfRealms.EternalNight.PalaceRebuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmPalaceCharge::RunTest(const FString& Parameters)
+{
+	using R = ERealmOrderResult;
+	FNightBattle B;
+	const uint32 Tower = B.Building(TEXT("NGT_B04"), 0)->GetEntityId();
+	const uint32 Palace = B.Building(TEXT("NGT_B12"), -2000)->GetEntityId();
+	const uint32 Soldier = B.Unit(TEXT("NGT_U03"), 1000)->GetEntityId();
+	if (!TestTrue(TEXT("Start"), B.Start()))
+	{
+		return false;
+	}
+	auto* Wallet = B.Harvest->GetEconomy(0);
+	const int32 Balance = Wallet->GetBalance();
+	TestTrue(TEXT("Casualty"), B.Kill(Soldier));
+	TestTrue(TEXT("Demolish one step before ready"), B.Kill(Palace, 3599));
+	B.Tick(3599);
+	TestNull(TEXT("Palace destroyed"), B.Registry->Find(Palace));
+	TestTrue(TEXT("Stored soul survives"), B.View().Souls.Num() == 1);
+	TestTrue(TEXT("Old palace rejected"), B.CastOrder(Palace, TEXT("NGT_A17")) == R::InvalidSource);
+	auto* Replacement = B.Building(TEXT("NGT_B12"), -2000);
+	Replacement->SetMaxHealth(2500);
+	const uint32 NewId = Replacement->GetEntityId();
+	auto CastReturn = [&]() { return B.CastOrder(NewId, TEXT("NGT_A17")); };
+	TestTrue(TEXT("Unregistered palace cannot spend a soul"), CastReturn() == R::InvalidSource);
+	const uint32 PendingTower = B.Building(TEXT("NGT_B04"), 4000)->GetEntityId();
+	TestTrue(TEXT("Unregistered tower cannot spend a soul"), B.CastOrder(PendingTower, TEXT("NGT_A16"), Soldier) == R::InvalidSource);
+	TestTrue(TEXT("No early batch"), B.Lines->GetJobs(Tower).IsEmpty()
+		&& B.Lines->GetJobs(PendingTower).IsEmpty() && B.View().Souls.Num() == 1);
+	B.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Replacement);
+	B.Tick();
+	TestEqual(TEXT("Fresh 180 seconds"), B.Civ->AbilityCooldown(*Replacement), 3600);
+	B.Tick(3599);
+	TestEqual(TEXT("One step remains"), B.Civ->AbilityCooldown(*Replacement), 1);
+	TestTrue(TEXT("No inherited charge"), CastReturn() == R::Charging);
+	TestEqual(TEXT("No refund on demolition"), Wallet->GetBalance(), Balance);
+	B.Tick();
+	TestTrue(TEXT("Ready at 3600"), CastReturn() == R::Accepted);
+	B.Tick(20);
+	const auto& Jobs = B.Lines->GetJobs(Tower);
+	if (!TestEqual(TEXT("Exactly one accelerated job"), Jobs.Num(), 1))
+	{
+		return false;
+	}
+	const uint32 Job = Jobs[0].Id;
+	TestTrue(TEXT("Original casualty partly paid"), Jobs[0].DeathId == Soldier && Jobs[0].bAccelerated
+		&& Wallet->GetBalance() < Balance);
+	TestTrue(TEXT("Cancel once"), B.Lines->Cancel(Job));
+	TestFalse(TEXT("No duplicate cancellation"), B.Lines->Cancel(Job));
+	const auto After = B.View();
+	TestTrue(TEXT("Return one record and release population"), After.Souls.Num() == 1
+		&& After.Souls[0].DeathId == Soldier && !B.Lines->Reserved(0));
+	TestEqual(TEXT("Refund only what was paid"), Wallet->GetBalance(), Balance);
+	TestEqual(TEXT("Cancellation does not refill the palace"), B.Civ->AbilityCooldown(*Replacement), 3580);
+	TestTrue(TEXT("No second batch"), CastReturn() == R::Charging);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightReturn, "GardenOfRealms.EternalNight.DeadReturn",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

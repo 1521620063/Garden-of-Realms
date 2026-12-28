@@ -364,7 +364,7 @@ ERealmOrderResult FRealmSoulLedger::ApplyOrder(const FRealmOrder& Order, const A
 	const bool bReform = Order.DefinitionId == TEXT("NGT_A16") && Type == TEXT("NGT_B04");
 	const bool bPalace = Order.DefinitionId == TEXT("NGT_A17") && Type == TEXT("NGT_B12");
 	if ((!bPriest && !bReform && !bPalace) || Order.bRepair || Order.RoadLayer || !Order.Destination.IsZero()
-		|| (bPalace && Order.TargetEntityId))
+		|| (bPalace && Order.TargetEntityId) || ((bPalace || bReform) && !ReadyAt.Contains(Id)))
 	{
 		return R::InvalidSource;
 	}
