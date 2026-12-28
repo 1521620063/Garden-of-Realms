@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/RealmResearchMatch.h"
+#include "Civilizations/RealmFactionProfile.h"
 #include "Commands/RealmPlayerController.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -2250,6 +2251,146 @@ bool FRealmNightfallTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("One step early"), CastAt(Center));
 	Advance(600);
 	TestTrue(TEXT("Ready at deadline"), CastAt(Center));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAbilityOrders, "GardenOfRealms.Abilities.OrderCoverage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAbilityOrders::RunTest(const FString& Parameters)
+{
+	using R = ERealmOrderResult;
+	TArray<FString> Errors;
+	const auto* Asset = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Asset))
+	{
+		return false;
+	}
+	const auto& Catalog = Asset->GetCatalog();
+	const TSet<FName> Automatic = {
+		TEXT("FED_A01"), TEXT("ARC_A01"), TEXT("TAI_A01"), TEXT("EMR_A01"), TEXT("NGT_A01"),
+		TEXT("FED_A05"), TEXT("FED_A06"), TEXT("ARC_A10"), TEXT("ARC_A16"), TEXT("EMR_A05"),
+		TEXT("EMR_A08"), TEXT("EMR_A12"), TEXT("EMR_A16"), TEXT("NGT_A03"), TEXT("NGT_A08")
+	};
+	TSet<FName> Checked;
+	int32 Manual = 0;
+	for (const TCHAR* Path : {
+		TEXT("/Game/Civilizations/Federation/DA_FED.DA_FED"),
+		TEXT("/Game/Civilizations/Arcane/DA_ARC.DA_ARC"),
+		TEXT("/Game/Civilizations/Taixu/DA_TAI.DA_TAI"),
+		TEXT("/Game/Civilizations/Emerald/DA_EMR.DA_EMR"),
+		TEXT("/Game/Civilizations/EternalNight/DA_NGT.DA_NGT")})
+	{
+		const auto* Profile = LoadObject<URealmFactionProfile>(nullptr, Path);
+		if (!TestNotNull(Path, Profile))
+		{
+			continue;
+		}
+		const FString Code = Profile->CivilizationId.ToString();
+		FResearchMatch M(Asset, *Code);
+		uint32 Sequence = 0;
+		int32 Registered = 0;
+		for (const auto& Pair : Catalog.GetAbilities())
+		{
+			const FName Skill = Pair.Key;
+			const FString Label = Skill.ToString();
+			if (!Label.StartsWith(Code + TEXT("_")))
+			{
+				continue;
+			}
+			const FName Owner = Pair.Value.OwnerId;
+			const bool bAutomatic = Automatic.Contains(Skill);
+			TestTrue(Label + TEXT(" profile membership"), Profile->Orders.Contains(Skill) == !bAutomatic);
+			if (!bAutomatic)
+			{
+				++Registered;
+			}
+			uint32 Source = 0;
+			for (uint32 Candidate : M.Registry->OwnedIds(0))
+			{
+				if (M.Registry->Find(Candidate)->GetDefinitionId() == Owner)
+				{
+					Source = Candidate;
+					break;
+				}
+			}
+			if (!Source)
+			{
+				const FVector Point(0,-6000 - Checked.Num() * 100,0);
+				if (const auto* Spec = Catalog.FindUnit(Owner))
+				{
+					TestTrue(Label + TEXT(" owner binds skill"), Spec->AbilityId == Skill);
+					auto* Unit = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+					Source = Unit->Initialize(0, Owner);
+					Unit->SetMaxHealth(1000);
+				}
+				else
+				{
+					if (!TestTrue(Label + TEXT(" building owner"), Catalog.GetBuildings().Contains(Owner)))
+					{
+						continue;
+					}
+					auto* Site = M.World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+					Source = Site->Initialize(0, Owner);
+					Site->SetMaxHealth(1000);
+					M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+				}
+			}
+			M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = Skill;
+			Order.UnitIds = {Source};
+			Order.Sequence = ++Sequence;
+			TestTrue(Label + TEXT(" wrong seat"), M.Router->Submit(1, Order) == R::InvalidSource);
+			TestTrue(Label + TEXT(" rejected sequence consumed"), M.Router->Submit(1, Order) == R::Replay);
+			Order.bAppend = true;
+			TestTrue(Label + TEXT(" no append"), M.Router->Submit(0, Order) == R::InvalidKind);
+			Order.bAppend = false;
+			TestTrue(Label + TEXT(" changed replay"), M.Router->Submit(0, Order) == R::Replay);
+			Order.Sequence = ++Sequence;
+			Order.UnitIds = {M.Harvest->GetCore(0)};
+			TestTrue(Label + TEXT(" core cannot cast"), M.Router->Submit(0, Order) != R::Accepted);
+			Order.Sequence = ++Sequence;
+			Order.UnitIds = {Source};
+			if (bAutomatic)
+			{
+				TestTrue(Label + TEXT(" automatic only"), M.Router->Submit(0, Order) != R::Accepted);
+			}
+			else
+			{
+				++Manual;
+				Order.JobId = 1;
+				TestTrue(Label + TEXT(" no production job"), M.Router->Submit(0, Order) == R::InvalidKind);
+			}
+			if (Skill == TEXT("FED_A16") || Skill == TEXT("FED_A18"))
+			{
+				const bool bGrid = Skill == TEXT("FED_A16");
+				Order.JobId = 0;
+				Order.TargetEntityId = bGrid ? M.Harvest->GetStation(0) : 0;
+				Order.Destination = FVector(100,0,0);
+				Order.Sequence = ++Sequence;
+				TestTrue(Label + TEXT(" reject stray coordinates"), M.Router->Submit(0, Order) == R::InvalidDestination);
+				Order.Destination = FVector::ZeroVector;
+				Order.RoadLayer = 1;
+				Order.Sequence = ++Sequence;
+				TestTrue(Label + TEXT(" reject stray layer"), M.Router->Submit(0, Order) == R::InvalidDestination);
+				TestTrue(Label + TEXT(" no work started"), bGrid ? !M.Civ->Power.Cooldown(Source) : !M.Civ->Power.Switching(Source));
+				Order.RoadLayer = 0;
+				Order.Sequence = ++Sequence;
+				TestTrue(Label + TEXT(" valid facility order"), M.Router->Submit(0, Order) == R::Accepted);
+				TestTrue(Label + TEXT(" accepted replay"), M.Router->Submit(0, Order) == R::Replay);
+				TestTrue(Label + TEXT(" applied once"), bGrid ? M.Civ->Power.Links().FindRef(Source) == Order.TargetEntityId
+					: M.Civ->Power.Switching(Source) == 100);
+			}
+			TestFalse(Label + TEXT(" duplicate faction binding"), Checked.Contains(Skill));
+			Checked.Add(Skill);
+		}
+		TestEqual(Code + TEXT(" no extra or duplicate order ids"), Profile->Orders.Num(), Registered);
+	}
+	TestEqual(TEXT("All catalog rows checked"), Checked.Num(), Catalog.GetAbilities().Num());
+	TestEqual(TEXT("Ability count"), Checked.Num(), 86);
+	TestEqual(TEXT("Command count"), Manual, 71);
 	return true;
 }
 

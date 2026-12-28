@@ -361,6 +361,11 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	{
 		return R::InvalidSource;
 	}
+	if ((Order.DefinitionId == TEXT("FED_A16") || Order.DefinitionId == TEXT("FED_A18"))
+		&& (Order.RoadLayer || !Order.Destination.IsZero()))
+	{
+		return R::InvalidDestination;
+	}
 	if (Order.DefinitionId == TEXT("FED_A16"))
 	{
 		return Power.Assign(Id, Order.TargetEntityId, Order.bRepair) ? R::Accepted : R::InvalidTarget;

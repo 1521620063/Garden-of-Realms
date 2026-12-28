@@ -35,7 +35,8 @@ cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
+facility_test = "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -55,7 +56,7 @@ def check():
             return False
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
-            host.choose(0, 'NGT' if volley_test or siege_test or salvo_test or weapons_test else 'FED')
+            host.choose(0, 'NGT' if facility_test or volley_test or siege_test or salvo_test or weapons_test else 'FED')
             ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if mobile_test else 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
@@ -371,7 +372,7 @@ def check():
             if phase == 16:
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
-    elif siege_test or dash_test:
+    elif siege_test or dash_test or facility_test:
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
@@ -384,6 +385,24 @@ def check():
             if len(buildings) < 6 or guest.observed_balance() < (275 if dash_test else 680):
                 return False
             select(home + ue.Vector(0, -2600, 0))
+        elif facility_test:
+            if phase == 12:
+                click("FED_A18")
+                ue.log("GARDEN facility switch requested")
+            elif phase == 13:
+                select(home + ue.Vector(1400, -1400, 0))
+            elif phase == 14:
+                guest.command_at(screen(home + ue.Vector(0, -2600, 0)), False, False)
+                ue.log("GARDEN facility power requested")
+            elif phase == 15:
+                select(home + ue.Vector(0, -2600, 0))
+            elif phase == 16:
+                click("FED_U08")
+            elif phase == 17:
+                if not any(u.actor_has_tag("FED_U08_Mesh") for u in units):
+                    return False
+                ue.log("GARDEN PIE passed, guest FED_U08 produced after facility orders")
+                return True
         elif phase == 12:
             click("ARC_U07" if dash_test else "FED_U08")
         elif dash_test:
