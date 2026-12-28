@@ -217,6 +217,9 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
 			int32 Slow = Unit ? Unit->GetStarSlowSteps() : 0;
 			bool bShieldWall = Unit && Unit->InShieldWall();
+			bool bRunesArmed = Unit && Unit->RunesArmed();
+			int32 Rune = Unit ? Unit->RuneSteps() : 0;
+			int32 Bound = Unit ? Unit->BindSteps() : 0;
 			int32 Root = Conditions ? Conditions->RootSteps(Pair.Key) : 0;
 			int32 HP = Building ? Building->GetHealth() : Unit ? Unit->GetHealth() : 0;
 			int32 MaxHP = Unit ? Unit->GetMaxHealth() : Building ? Building->GetMaxHealth() : 0;
@@ -229,11 +232,15 @@ void ARealmSelectionHUD::DrawHUD()
 				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
 				Slow = Item ? Item->StarSlowSteps : 0;
 				bShieldWall = Item && Item->bShieldWall;
+				bRunesArmed = Item && Item->bRunesArmed;
+				Rune = Item ? Item->RuneSteps : 0;
+				Bound = Item ? Item->BindSteps : 0;
 				Root = Item ? Item->RootSteps : 0;
 			}
 			FVector2D P;
-			const bool bProtected = bShieldWall || (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
-			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root) || !Player->ProjectWorldLocationToScreen(
+			const bool bProtected = Rune || bShieldWall || (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
+			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root && !Bound && !bRunesArmed)
+				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
 				continue;
@@ -245,6 +252,21 @@ void ARealmSelectionHUD::DrawHUD()
 			if (Root)
 			{
 				DrawText(FString::Printf(TEXT("扎根 %.1f 秒"), Root * .05), Mint, P.X - 32.f, P.Y - 25.f);
+			}
+			const FLinearColor Violet(.78f,.61f,1.f);
+			if (bRunesArmed || Rune)
+			{
+				DrawText(Rune ? FString::Printf(TEXT("符文甲 %.1f 秒"), Rune * .05) : FString(TEXT("符文待发")), Violet, P.X - 35.f, P.Y - 25.f);
+			}
+			if (Bound)
+			{
+				DrawText(FString::Printf(TEXT("定身 %.1f 秒"), Bound * .05), Violet, P.X - 32.f, P.Y + 10.f);
+				for (float Side : {-1.f, 1.f})
+				{
+					const float X = P.X + Side * 36.f;
+					DrawLine(X, P.Y + 10.f, X, P.Y + 25.f, Violet, 2.f);
+					DrawLine(X, P.Y + 25.f, X - Side * 6.f, P.Y + 25.f, Violet, 2.f);
+				}
 			}
 			if (bProtected || Root)
 			{

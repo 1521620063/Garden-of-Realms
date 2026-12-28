@@ -69,6 +69,25 @@ void ARealmUnit::AdvanceBlackGuard()
 	}
 }
 
+void ARealmUnit::TriggerRunes(bool bUpgraded)
+{
+	bRunesArmed = false;
+	// The triggering hit is unmodified. Include the rest of this volley and the full duration after it.
+	RuneRemaining = (bUpgraded ? 140 : 100) + 1;
+}
+
+void ARealmUnit::FinishArcaneStep()
+{
+	if (RuneRemaining)
+	{
+		--RuneRemaining;
+	}
+	if (BindRemaining)
+	{
+		--BindRemaining;
+	}
+}
+
 void ARealmUnit::AdvanceDefenses()
 {
 	if (!HasAuthority() || Health <= 0)

@@ -88,11 +88,11 @@ void URealmCivilizationComponent::AddWoodland(FVector Center, FVector Direction)
 
 double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 {
-	if (RootSteps(Unit.GetEntityId()) > 0)
+	const auto* Actor = Cast<ARealmUnit>(&Unit);
+	if (RootSteps(Unit.GetEntityId()) > 0 || (Actor && Actor->BindSteps()))
 	{
 		return 0.;
 	}
-	const auto* Actor = Cast<ARealmUnit>(&Unit);
 	const double Surface = Elements.MovementRate(Unit) * (Actor && Actor->GetStarSlowSteps() ? .85 : 1.);
 	if (Workshops.Find(Unit.GetEntityId()))
 	{

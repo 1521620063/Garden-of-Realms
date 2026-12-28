@@ -21,6 +21,13 @@ public:
 	int32 GuardSteps() const { return BlackGuardSteps; }
 	void StartBlackGuard(bool bUpgraded, int32 Cooldown);
 	void AdvanceBlackGuard();
+	bool RunesArmed() const { return bRunesArmed; }
+	uint8 RuneSteps() const { return RuneRemaining; }
+	uint8 BindSteps() const { return BindRemaining; }
+	void ArmRunes() { bRunesArmed = true; }
+	void TriggerRunes(bool bUpgraded);
+	void BindGround() { BindRemaining = 40; }
+	void FinishArcaneStep();
 	void AdvanceDefenses();
 	void RecordCombat();
 	void SetWorkshopShield(bool bEnabled);
@@ -33,6 +40,9 @@ public:
 private:
 	int32 Shield = 0;
 	int32 ShieldCapacity = 0;
+	bool bRunesArmed = false;
+	uint8 RuneRemaining = 0;
+	uint8 BindRemaining = 0;
 	int32 BarrierRecovery = 0;
 	int32 BlackGuardSteps = 0;
 	int32 BlackGuardCooldown = 0;

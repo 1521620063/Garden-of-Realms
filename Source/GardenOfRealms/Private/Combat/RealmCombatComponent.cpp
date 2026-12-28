@@ -339,6 +339,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	TArray<uint32> Owned[MaxRealmSeats];
 	TArray<ARealmUnit*> Soldiers[MaxRealmSeats];
 	TArray<ARealmUnit*> Guards;
+	TArray<ARealmUnit*> ArcaneTimers;
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	for (uint8 Seat : State->Alive)
 	{
@@ -349,6 +350,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (auto* Unit = Cast<ARealmUnit>(Entity))
 			{
 				Unit->AdvanceDefenses();
+				if (Unit->BindSteps() || Unit->RuneSteps() || Unit->RunesArmed())
+				{
+					ArcaneTimers.Add(Unit);
+				}
 				if (Unit->GetDefinitionId() == TEXT("NGT_U03"))
 				{
 					Soldiers[Seat].Add(Unit);
@@ -435,10 +440,18 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				Hit.Reduction = .1;
 			}
+			if (Unit && Unit->RuneSteps())
+			{
+				Hit.Reduction = .2;
+			}
 			const int32 Applied = FRealmDamage::Resolve(Hit);
 			if (!Applied)
 			{
 				continue;
+			}
+			if (Unit && Unit->RunesArmed())
+			{
+				Unit->TriggerRunes(Production->HasTechnology(Unit->GetOwnerSeat(), TEXT("ARC_T05")));
 			}
 			if (Unit && Impact.bStarSlow)
 			{
@@ -488,6 +501,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				Dead.Add(Pair.Key);
 			}
 		}
+	}
+	for (auto* Unit : ArcaneTimers)
+	{
+		Unit->FinishArcaneStep();
 	}
 	for (auto* Unit : Guards)
 	{

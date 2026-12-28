@@ -7,6 +7,7 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -21,6 +22,33 @@
 
 namespace
 {
+void StrikeGuestGolem(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	const auto* State = World->GetGameState<ARealmGameState>();
+	auto* Mode = World->GetAuthGameMode();
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	if (!State || !Combat)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_U06"))
+		{
+			Combat->ScheduleImpact(0, It->GetEntityId(), 25, State->Step() + 1);
+			Combat->ScheduleImpact(0, It->GetEntityId(), 25, State->Step() + 2);
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld GolemTarget(TEXT("Realm.TestRuneArmor"), TEXT("Schedule two 25 point hits against a guest golem in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StrikeGuestGolem));
+
 void SpawnCanopyTarget(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
@@ -1281,6 +1309,124 @@ bool FRealmNightMilitary::RunTest(const FString& Parameters)
 	auto* Vehicle = Spawn(1, TEXT("FED_U01"), Giant->GetActorLocation() + FVector(800,0,0));
 	Advance(52);
 	TestEqual(TEXT("No bonus against units"), Vehicle->GetHealth(), 213);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcaneMilitary, "GardenOfRealms.Technology.ArcaneMilitary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmArcaneMilitary::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("ARC"));
+	M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Step = [&](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			M.Nav->Step();
+		}
+	};
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Actor = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Actor->Initialize(Seat, Type);
+		Actor->SetMaxHealth(Data->GetCatalog().FindUnit(Type)->Health);
+		return Actor;
+	};
+	uint32 Sequence = 0;
+	auto CastSpell = [&](ARealmUnit* Caster, FName Skill, FVector Point = FVector::ZeroVector, uint8 Layer = 0)
+	{
+		FRealmOrder Order;
+		Order.Sequence = ++Sequence;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = Skill;
+		Order.UnitIds = {Caster->GetEntityId()};
+		Order.Destination = Point;
+		Order.RoadLayer = Layer;
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	const FVector Camp(0,-8500,0);
+	auto* Golem = Spawn(0, TEXT("ARC_U06"), Camp);
+	Fog->Advance();
+	auto Strike = [&](int32 Steps, int32 Damage)
+	{
+		const int32 Before = Golem->GetHealth();
+		TestTrue(TEXT("Schedule strike"), M.Combat->ScheduleImpact(1, Golem->GetEntityId(), 25, M.State->Step() + Steps));
+		Step(Steps);
+		TestEqual(TEXT("Rune mitigation"), Before - Golem->GetHealth(), Damage);
+	};
+	TestFalse(TEXT("Cannot arm a point"), CastSpell(Golem, TEXT("ARC_A06"), Camp));
+	TestTrue(TEXT("Arm runes"), CastSpell(Golem, TEXT("ARC_A06")));
+	TestFalse(TEXT("No second charge"), CastSpell(Golem, TEXT("ARC_A06")));
+	Strike(110, 25);
+	const auto RuneView = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Runes = RuneView.Own(TEXT("ARC_U06"));
+	TestTrue(TEXT("Active runes replace primed state"), Runes && !Runes->bRunesArmed && Runes->RuneSteps == 100 && Runes->AbilityCooldown == 390);
+	Strike(1, 20);
+	Study(TEXT("ARC_T04"), 400);
+	Study(TEXT("Age2"), 1200);
+	Study(TEXT("ARC_T05"), 700);
+	Strike(99, 20);
+	Strike(1, 25);
+	Step(288);
+	TestFalse(TEXT("Not ready on step 499"), CastSpell(Golem, TEXT("ARC_A06")));
+	Step(1);
+	TestTrue(TEXT("Ready at 25 seconds"), CastSpell(Golem, TEXT("ARC_A06")));
+	Strike(1, 25);
+	Strike(140, 20);
+	Strike(1, 25);
+
+	const FVector Center(7000,-9000,0);
+	auto* Mage = Spawn(0, TEXT("ARC_U13"), Center);
+	auto* Edge = Spawn(1, TEXT("FED_U01"), Center + FVector(600,0,0));
+	auto* Outside = Spawn(1, TEXT("FED_U01"), Center + FVector(601,0,0));
+	auto* Air = Spawn(1, TEXT("FED_U10"), Center + FVector(200,0,1200));
+	auto* Friendly = Spawn(0, TEXT("ARC_U01"), Center + FVector(-200,0,0));
+	Fog->Advance();
+	TestFalse(TEXT("Wrong caster"), CastSpell(Golem, TEXT("ARC_A13"), Center));
+	TestFalse(TEXT("Wrong layer"), CastSpell(Mage, TEXT("ARC_A13"), Center, 1));
+	TestFalse(TEXT("Out of range"), CastSpell(Mage, TEXT("ARC_A13"), Center + FVector(1601,0,0)));
+	TestTrue(TEXT("Bind ground"), CastSpell(Mage, TEXT("ARC_A13"), Center));
+	TestFalse(TEXT("Bind on cooldown"), CastSpell(Mage, TEXT("ARC_A13"), Center));
+	TestEqual(TEXT("At six metres"), M.Civ->MovementRate(*Edge), 0.);
+	const auto EnemyView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Bound = EnemyView.Entities.FindByPredicate([Edge](const auto& Row) { return Row.Id == Edge->GetEntityId(); });
+	TestTrue(TEXT("Target receives bind duration"), Bound && Bound->BindSteps == 40);
+	TestEqual(TEXT("Beyond six metres"), M.Civ->MovementRate(*Outside), 1.);
+	TestEqual(TEXT("Air unaffected"), M.Civ->MovementRate(*Air), 1.);
+	TestEqual(TEXT("Friendly unaffected"), M.Civ->MovementRate(*Friendly), 1.);
+	FRealmOrder Walk;
+	Walk.Sequence = 1;
+	Walk.UnitIds = {Edge->GetEntityId()};
+	const FVector Start = Edge->GetActorLocation();
+	Walk.Destination = Start + FVector(1300,0,0);
+	TestTrue(TEXT("Movement queued"), M.Router->Submit(1, Walk) == ERealmOrderResult::Accepted);
+	Step(40);
+	TestTrue(TEXT("Immobile for all 40 steps"), Edge->GetActorLocation().Equals(Start));
+	Step(1);
+	TestTrue(TEXT("Resumes original route"), Edge->GetActorLocation().X > Start.X);
+	Study(TEXT("Age3"), 1800);
+	Study(TEXT("ARC_T06"), 1100);
+	auto* Second = Spawn(0, TEXT("ARC_U13"), Center + FVector(-300,0,0));
+	Outside->SetActorLocation(Center + FVector(800,0,0));
+	auto* Far = Spawn(1, TEXT("FED_U01"), Center + FVector(801,0,0));
+	Fog->Advance();
+	TestTrue(TEXT("Expanded spell"), CastSpell(Second, TEXT("ARC_A13"), Center));
+	TestEqual(TEXT("At eight metres"), M.Civ->MovementRate(*Outside), 0.);
+	TestEqual(TEXT("Beyond eight metres"), M.Civ->MovementRate(*Far), 1.);
+	TestEqual(TEXT("Full bind cooldown"), M.Civ->Elements.Cooldown(Second->GetEntityId()), 760);
 	return true;
 }
 

@@ -557,7 +557,8 @@ const FRealmAbilityDefinition* ElementSkill(const ARealmEntity* Unit)
 {
 	const auto* Catalog = Unit ? Unit->GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData() : nullptr;
 	const auto* Spec = Catalog ? Catalog->GetCatalog().GetUnits().Find(Unit->GetDefinitionId()) : nullptr;
-	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A08"), TEXT("ARC_A12")};
+	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A06"),
+		TEXT("ARC_A08"), TEXT("ARC_A12"), TEXT("ARC_A13")};
 	return Spec && Supported.Contains(Spec->AbilityId) ? Catalog->GetCatalog().GetAbilities().Find(Spec->AbilityId) : nullptr;
 }
 }
@@ -653,6 +654,24 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const int32 Capacity = HasAuthority() ? Actor->GetShieldCapacity() : Record ? Record->ShieldCapacity : 0;
 		const int32 Shield = HasAuthority() ? Actor->GetShield() : Record ? Record->Shield : 0;
 		const FString Barrier = Capacity ? FString::Printf(TEXT("　·　护盾 %d/%d"), Shield, Capacity) : FString();
+		if (Skill->Id == TEXT("ARC_A06") || Skill->Id == TEXT("ARC_A13"))
+		{
+			const auto* Lines = GetProduction();
+			const int32 HP = HasAuthority() ? Actor->GetHealth() : Record ? Record->Health : 0;
+			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Record ? Record->MaxHealth : 0;
+			if (Skill->Id == TEXT("ARC_A13"))
+			{
+				const int32 Radius = Lines && Lines->HasTechnology(Seat, TEXT("ARC_T06")) ? 8 : 6;
+				return FString::Printf(TEXT("大元素使 %d/%d　·　元素禁锢半径 %d 米　·　定身 2 秒　·　%s"), HP, MaxHP, Radius, *Ready);
+			}
+			const bool bArmed = HasAuthority() ? Actor->RunesArmed() : Record && Record->bRunesArmed;
+			const int32 Steps = HasAuthority() ? Actor->RuneSteps() : Record ? Record->RuneSteps : 0;
+			const int32 Duration = Lines && Lines->HasTechnology(Seat, TEXT("ARC_T05")) ? 7 : 5;
+			const FString Status = Steps ? FString::Printf(TEXT("减伤 20%%，剩余 %.1f 秒"), Steps * .05)
+				: bArmed ? FString::Printf(TEXT("等待首次受击，随后减伤 %d 秒"), Duration)
+				: Time ? Ready : FString::Printf(TEXT("右键自身，首次受击后减伤 %d 秒"), Duration);
+			return FString::Printf(TEXT("符文魔像 %d/%d　·　符文甲　·　%s"), HP, MaxHP, *Status);
+		}
 		return FString::Printf(TEXT("%s　%s%s　·　%s　·　元素 %d / %d%s"), *GroupMessage, *Skill->NameZh, *Price, *Ready,
 			Civ ? Civ->Elements.Energy(Seat) : LocalView.Elements, Civ ? Civ->Elements.Capacity(Seat) : LocalView.ElementCapacity, *Barrier);
 	}
@@ -870,6 +889,10 @@ ERealmOrderResult ARealmPlayerController::ElementOrder(FVector2D Pixel)
 	{
 		return ERealmOrderResult::InvalidSource;
 	}
+	if (Skill->Id == TEXT("ARC_A06"))
+	{
+		return UseAbility(Skill->Id);
+	}
 	if (Skill->Id == TEXT("ARC_A05"))
 	{
 		const auto* Target = Pick(Pixel, false);
@@ -929,6 +952,10 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 		if (Target && Target->IsA<ARealmSoulLamp>() && Target->GetOwnerSeat() == Seat && Unit->GetDefinitionId() == TEXT("NGT_U09"))
 		{
 			return UseAbility(TEXT("NGT_A09"), Target->GetEntityId());
+		}
+		if (Target == Unit && Unit->GetDefinitionId() == TEXT("ARC_U06") && !bAppend)
+		{
+			return UseAbility(TEXT("ARC_A06"));
 		}
 		if (Target == Unit && Unit->GetDefinitionId() == TEXT("NGT_U06") && !bAppend)
 		{

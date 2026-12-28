@@ -43,6 +43,12 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 GuardSteps = 0;
 	UPROPERTY()
+	bool bRunesArmed = false;
+	UPROPERTY()
+	uint8 RuneSteps = 0;
+	UPROPERTY()
+	uint8 BindSteps = 0;
+	UPROPERTY()
 	uint8 CampPhase = MAX_uint8;
 	UPROPERTY()
 	uint8 CampSteps = 0;

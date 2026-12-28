@@ -18,6 +18,8 @@ const FName Frost(TEXT("ARC_A04"));
 const FName Bolt(TEXT("ARC_A05"));
 const FName Fire(TEXT("ARC_A08"));
 const FName Blink(TEXT("ARC_A12"));
+const FName RuneArmor(TEXT("ARC_A06"));
+const FName ElementBind(TEXT("ARC_A13"));
 }
 
 bool FRealmElementZone::Contains(FVector Point, uint8 Layer) const
@@ -250,7 +252,19 @@ ERealmOrderResult FRealmElementField::CastOrder(const FRealmOrder& Order, ARealm
 	{
 		return R::InvalidDestination;
 	}
-	const auto* Target = World->GetSubsystem<URealmEntityRegistry>()->Find(Order.TargetEntityId);
+	auto& Actor = *CastChecked<ARealmUnit>(&Source);
+	if (Id == RuneArmor)
+	{
+		if (Order.TargetEntityId || !Order.Destination.IsZero() || Actor.RunesArmed() || Actor.RuneSteps())
+		{
+			return R::InvalidTarget;
+		}
+		Actor.ArmRunes();
+		Ready.Add(Unit, Clock + FMath::RoundToInt(Spec->CooldownS * 20.f));
+		return R::Accepted;
+	}
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Target = Registry->Find(Order.TargetEntityId);
 	FVector Point = Order.Destination;
 	if (Id == Bolt)
 	{
@@ -281,9 +295,23 @@ ERealmOrderResult FRealmElementField::CastOrder(const FRealmOrder& Order, ARealm
 	}
 	if (Id == Blink)
 	{
-		if (!Nav->Blink(Unit, Point, Layer))
+		if (Actor.BindSteps() || !Nav->Blink(Unit, Point, Layer))
 		{
 			return R::InvalidDestination;
+		}
+	}
+	else if (Id == ElementBind)
+	{
+		const double Radius = Production->HasTechnology(Seat, TEXT("ARC_T06")) ? 800. : 600.;
+		for (uint32 Other : Registry->VisibleIds(Seat))
+		{
+			auto* Enemy = Cast<ARealmUnit>(Registry->Find(Other));
+			if (Enemy && Enemy->GetOwnerSeat() != Seat && Fog->CanObserve(Seat, Other)
+				&& !Nav->IsAir(Other) && Nav->GetLayer(Other) == Layer
+				&& FVector::DistSquared2D(Enemy->GetActorLocation(), Point) <= Radius * Radius)
+			{
+				Enemy->BindGround();
+			}
 		}
 	}
 	else

@@ -8,6 +8,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
 health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
@@ -112,6 +113,88 @@ def check():
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif rune_test:
+        if phase == 9:
+            click("ARC_T04")
+            click("Age2")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 800:
+                return False
+            click("ARC_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+        elif phase == 11:
+            if len(buildings) < 6 or guest.observed_balance() < 445:
+                return False
+            select(home + ue.Vector(0, -2600, 0))
+        elif phase == 12:
+            click("ARC_U06")
+        elif phase == 13:
+            golem = next((u for u in units if u.actor_has_tag("ARC_U06_Mesh")), None)
+            if not golem:
+                return False
+            soldier_name = golem.get_name()
+            select(golem.get_actor_location())
+            assert "受击后减伤 5 秒" in guest.get_selection_message(), guest.get_selection_message()
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 14:
+            if guest.observed_balance() < 550:
+                return False
+            click("ARC_T05")
+        elif phase == 15:
+            if guest.observed_studies() != 2:
+                return False
+            golem = next(u for u in units if u.get_name() == soldier_name)
+            select(golem.get_actor_location())
+            assert "受击后减伤 7 秒" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            guest.command_at(screen(golem.get_actor_location()), False, False)
+        elif phase == 16:
+            assert "等待首次受击" in guest.get_selection_message(), guest.get_selection_message()
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestRuneArmor", host)
+        elif phase == 17:
+            message = guest.get_selection_message()
+            assert "513/558" in message and "减伤 20%" in message, message
+            ue.log("GARDEN rune " + message)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 18:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 7.2:
+                return False
+            assert "冷却" in guest.get_selection_message(), guest.get_selection_message()
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+            select(home + ue.Vector(-1900, 900, 0))
+        elif phase == 19:
+            if guest.observed_balance() < 1800:
+                return False
+            click("Age3")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 20:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+                return False
+            click("ARC_T06")
+        elif phase == 21:
+            if guest.observed_studies() != 3 or guest.observed_balance() < 1600:
+                return False
+            click("ARC_B11")
+            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+        elif phase == 22:
+            if len(buildings) < 7 or guest.observed_balance() < 705:
+                return False
+            select(home + ue.Vector(1800, 1400, 0))
+        elif phase == 23:
+            click("ARC_U13")
+        elif phase == 24:
+            mage = next((u for u in units if u.actor_has_tag("ARC_U13_Mesh")), None)
+            if not mage:
+                return False
+            select(mage.get_actor_location())
+            assert "禁锢半径 8 米" in guest.get_selection_message(), guest.get_selection_message()
+            assert guest.cast_element_at(screen(mage.get_actor_location()))
+        elif phase == 25:
+            assert "冷却" in guest.get_selection_message(), guest.get_selection_message()
+            assert host.observed_studies() == 0
+            ue.log("GARDEN PIE passed, guest ARC_U06 558 to 513, seven second runes and eight metre binding")
+            return True
     elif night_test:
         if phase == 9:
             click("NGT_T04")

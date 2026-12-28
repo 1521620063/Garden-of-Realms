@@ -160,6 +160,9 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.ShieldCapacity = Unit->GetShieldCapacity();
 			Item.StarSlowSteps = Unit->GetStarSlowSteps();
 			Item.bShieldWall = Unit->InShieldWall();
+			Item.bRunesArmed = Unit->RunesArmed();
+			Item.RuneSteps = Unit->RuneSteps();
+			Item.BindSteps = Unit->BindSteps();
 			if (Item.Owner == SeatId && Item.Definition == TEXT("NGT_U06"))
 			{
 				Item.GuardSteps = Unit->GuardSteps();
