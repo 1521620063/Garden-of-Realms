@@ -18,6 +18,15 @@ namespace
 {
 TAutoConsoleVariable<int32> ConvoySample(TEXT("Realm.TestConvoySample"), -1, TEXT("Count verified convoy positions on the local peer"));
 
+constexpr int32 NarrowStopCount = 4;
+
+FVector NarrowStop(int32 Side, int32 Index)
+{
+	// Park outside the no-stop apron and leave a 20 cm window for the outgoing centreline.
+	constexpr double Lateral[] = {0., -360., 560., -740.};
+	return FVector(-920. + Side * (210. + Lateral[Index]), Side * (Index < 2 ? 3150. : FRealmRoadGraph::Bank), 0.);
+}
+
 void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
@@ -71,14 +80,17 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 	}
 	const bool bBlocked = FParse::Param(FCommandLine::Get(), TEXT("RealmBlockedExitPIE"));
 	const bool bAfterLanding = FParse::Param(FCommandLine::Get(), TEXT("RealmAfterLandingPIE"));
+	const bool bNarrow = bBlocked && FParse::Param(FCommandLine::Get(), TEXT("RealmNarrowExitPIE"));
+	const int32 StopCount = bNarrow ? NarrowStopCount : 2;
 	const double FirstStop = bAfterLanding ? 4590. : 3150.;
 	if (bBlocked && Args[0] == TEXT("Park") && World->GetNetMode() == NM_ListenServer)
 	{
 		for (int32 Side : {-1, 1})
 		{
-			for (int32 I = 0; I < 2; ++I)
+			for (int32 I = 0; I < StopCount; ++I)
 			{
-				const FVector Location(-920. + Side * 210., Side * (FirstStop + I * 360.), 0.);
+				const FVector Location = bNarrow ? NarrowStop(Side, I)
+					: FVector(-920. + Side * 210., Side * (FirstStop + I * 360.), 0.);
 				const uint8 Owner = Side < 0 ? 0 : 1;
 				if (bAfterLanding)
 				{
@@ -100,7 +112,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 				}
 			}
 		}
-		ConvoySample.AsVariable()->Set(4, ECVF_SetByCode);
+		ConvoySample.AsVariable()->Set(2 * StopCount, ECVF_SetByCode);
 		return;
 	}
 	const uint8 Seat = Player->GetSeatId();
@@ -121,7 +133,15 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 			continue;
 		}
 		const bool bBelow = Item.Layer == 1 && FMath::Abs(Along) < 1400.;
-		const bool bClear = Item.Layer == 0 && Along >= 3150. && Along < 5200.
+		bool bAtStop = false;
+		if (bNarrow && Item.Layer == 0)
+		{
+			for (int32 I = 0; I < StopCount; ++I)
+			{
+				bAtStop |= FVector::Dist2D(Item.Location, NarrowStop(Direction, I)) <= 1.;
+			}
+		}
+		const bool bClear = Item.Layer == 0 && (bAtStop || Along >= 3150.) && Along < 5200.
 			&& FMath::Abs(Item.Location.X + 920.) < (bBlocked ? 1800. : 330.);
 		if (Item.Owner == Seat && Item.Definition == Type && !Item.bRemembered
 			&& (Args[0] == TEXT("Below") ? bBelow : bClear))
@@ -133,15 +153,15 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 					return;
 				}
 			}
-			if (bBlocked && bClear && FMath::IsNearlyEqual(Item.Location.X, -920. + Direction * 210., 1.)
-				&& (FMath::IsNearlyEqual(Along, FirstStop, 1.) || FMath::IsNearlyEqual(Along, FirstStop + 360., 1.)))
+			if (bAtStop || (!bNarrow && bBlocked && bClear && FMath::IsNearlyEqual(Item.Location.X, -920. + Direction * 210., 1.)
+				&& (FMath::IsNearlyEqual(Along, FirstStop, 1.) || FMath::IsNearlyEqual(Along, FirstStop + 360., 1.))))
 			{
 				++ParkedCount;
 			}
 			Positions.Add(Item.Location);
 		}
 	}
-	if (bBlocked && Args[0] == TEXT("Clear") && ParkedCount != 2)
+	if (bBlocked && Args[0] == TEXT("Clear") && ParkedCount != StopCount)
 	{
 		return;
 	}
@@ -314,7 +334,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.Con
 void FRealmTideConvoyTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutParameters) const
 {
 	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked"), TEXT("LateArrivals"), TEXT("NineLanes"),
-		TEXT("AfterLanding"), TEXT("GateStop"), TEXT("LateMerge")};
+		TEXT("AfterLanding"), TEXT("GateStop"), TEXT("LateMerge"), TEXT("NarrowExit")};
 	OutParameters = OutNames;
 }
 
@@ -322,6 +342,7 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 {
 	const bool bMixed = Parameters != TEXT("Harvesters");
 	const bool bLate = Parameters == TEXT("LateArrivals");
+	const bool bNarrow = Parameters == TEXT("NarrowExit");
 	const bool bWall = Parameters == TEXT("NineLanes");
 	const bool bMerge = Parameters == TEXT("LateMerge");
 	const bool bAfterLanding = bMerge || Parameters == TEXT("AfterLanding");
@@ -380,15 +401,21 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	{
 		for (int32 Side : {-1, 1})
 		{
-			const int32 Count = bWall ? 9 : bGate ? 1 : 2;
+			const int32 Count = bWall ? 9 : bNarrow ? NarrowStopCount : bGate ? 1 : 2;
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
 				const double Lane = bWall ? (Index - 4) * 360. : 0.;
 				const double First = bAfterLanding ? 4590. : bGate ? FRealmRoadGraph::Bank : 3150.;
-				const FVector Stop(-920. + Side * 210. + Lane, Side * (First + (bWall ? 0. : 360. * Index)), 0.);
+				const FVector Stop = bNarrow ? NarrowStop(Side, Index)
+					: FVector(-920. + Side * 210. + Lane, Side * (First + (bWall ? 0. : 360. * Index)), 0.);
 				const FVector Origin = (bLate || bAfterLanding || bGate) ? Stop + FVector(900., 0., 0.) : Stop;
 				auto* Blocker = World->SpawnActor<ARealmUnit>(Origin, FRotator::ZeroRotator);
-				Blocker->Initialize(1, TEXT("EMR_U01"));
+				const auto BlockerId = Blocker->Initialize(1, TEXT("EMR_U01"));
+				if (bNarrow)
+				{
+					TestTrue(TEXT("Blocker can legally park at its position"),
+						Nav->FormationSlot(BlockerId, Stop, 0, 0, 1, 26000.).Equals(Stop, .01));
+				}
 				Parked.Add(Blocker);
 				Stops.Add(Stop);
 			}
@@ -453,9 +480,9 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 		const double Along = Cars[I]->GetActorLocation().Y * (I < PerSide ? -1 : 1);
 		const double Landing = FRealmRoadGraph::Bank + 350. + (PerSide - 1 - I % PerSide) * 360.;
 		Clear += Along >= FRealmRoadGraph::Bank + 350. && Nav->GetLayer(Cars[I]->GetEntityId()) == 0;
-		if (bMerge)
+		if (bMerge || bNarrow)
 		{
-			TestTrue(TEXT("Every harvester reaches its assigned row"), FMath::IsNearlyEqual(Along, Landing, .01));
+			TestTrue(TEXT("Every vehicle reaches its assigned row"), FMath::IsNearlyEqual(Along, Landing, .01));
 		}
 	}
 	AddInfo(FString::Printf(TEXT("Tide convoy clear=%d/%d closest=%.1f cm final=%.1f cm"), Clear, Cars.Num(), MinGap, FinalGap));

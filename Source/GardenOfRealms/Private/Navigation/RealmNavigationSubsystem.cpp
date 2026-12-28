@@ -237,36 +237,53 @@ namespace
 TOptional<double> FindShoreLane(const FVector& Entry, double CornerY, double EndY, double HalfExtent,
 	const TArray<FVector>& Obstacles)
 {
-	// Search outward from the exit within the active layout, checking the whole turn.
-	const double EntryX = Entry.X;
-	for (int32 Ring = 0; ; ++Ring)
+	auto IsClear = [&](double X)
 	{
-		bool bInBounds = false;
-		for (int32 Side : {-1, 1})
+		const FVector Corner(X, CornerY, 0.);
+		const FVector End(X, EndY, 0.);
+		return FMath::Abs(X) + Gap <= HalfExtent && !Obstacles.ContainsByPredicate([&](const FVector& Point)
 		{
-			const double X = EntryX + Side * Ring * FRealmFormation::Pitch;
-			if (FMath::Abs(X) + Gap > HalfExtent)
-			{
-				continue;
-			}
-			bInBounds = true;
-			const FVector Corner(X, CornerY, 0.);
-			const FVector End(X, EndY, 0.);
-			if (!Obstacles.ContainsByPredicate([&](const FVector& Point)
-			{
-				return FMath::PointDistToSegment(Point, Entry, Corner) < Gap
-					|| FMath::PointDistToSegment(Point, Corner, End) < Gap;
-			}))
-			{
-				return X;
-			}
+			return FMath::PointDistToSegment(Point, Entry, Corner) < Gap
+				|| FMath::PointDistToSegment(Point, Corner, End) < Gap;
+		});
+	};
+	// Prefer the formation lanes while the turn has space for a full column.
+	for (double Offset = 0.; Offset <= HalfExtent + FMath::Abs(Entry.X); Offset += FRealmFormation::Pitch)
+	{
+		if (IsClear(Entry.X - Offset))
+		{
+			return Entry.X - Offset;
 		}
-		if (!bInBounds)
+		if (Offset > 0. && IsClear(Entry.X + Offset))
 		{
-			break;
+			return Entry.X + Offset;
 		}
 	}
-	return {};
+
+	// A passable gap may lie entirely between two columns. Project each obstacle's
+	// clearance circle onto the straight stretch and check both edges of its shadow.
+	TOptional<double> Best;
+	double Nearest = BIG_NUMBER;
+	for (const FVector& Point : Obstacles)
+	{
+		const double Y = FMath::Clamp(Point.Y, FMath::Min(CornerY, EndY), FMath::Max(CornerY, EndY));
+		const double DY = Point.Y - Y;
+		if (FMath::Abs(DY) >= Gap)
+		{
+			continue;
+		}
+		const double Radius = FMath::Sqrt(Gap * Gap - DY * DY);
+		for (double X : {Point.X - Radius, Point.X + Radius})
+		{
+			const double Distance = FMath::Abs(X - Entry.X);
+			if ((Distance < Nearest || (Distance == Nearest && X < Best.Get(Entry.X))) && IsClear(X))
+			{
+				Best = X;
+				Nearest = Distance;
+			}
+		}
+	}
+	return Best;
 }
 
 bool UpdateShorePath(FRealmMarch& March, const FVector& From, const TArray<FVector>& Obstacles, double HalfExtent)

@@ -144,7 +144,9 @@ def tide_check(host, guest):
                 assert counts == (6, 6), counts
                 if phase == 7 and "-RealmBlockedExitPIE" in ue.SystemLibrary.get_command_line():
                     if not late:
-                        assert sample(host, "Park") == 4
+                        parked = sample(host, "Park")
+                        assert parked == (8 if "-RealmNarrowExitPIE" in ue.SystemLibrary.get_command_line() else 4), parked
+                        ue.log(f"GARDEN convoy parked={parked}")
                     for player, side in ((host, -1), (guest, 1)):
                         camera = ue.GameplayStatics.get_player_pawn(player.get_world(), 0)
                         camera.focus_ground(ue.Vector(-920, side * 4050, 0))
