@@ -129,7 +129,51 @@ def check():
         if abs(point.x - home.x + 800) > 60 or abs(point.y - home.y + 2500) > 60:
             return False
         assert host.battle_seat() == 0 and guest.battle_seat() == 1
-        ue.log("GARDEN PIE passed, guest built ARC_B08, trained and moved ARC_U10 at flight altitude")
+        ue.log("GARDEN guest built ARC_B08, trained and moved ARC_U10 at flight altitude")
+        click("ARC_B07")
+        assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+    elif phase == 15:
+        factory = next((b for b in buildings if b.actor_has_tag("ARC_B07_Mesh")), None)
+        if not factory:
+            return False
+        select(factory.get_actor_location())
+    elif phase == 16:
+        click("ARC_U09")
+    elif phase == 17:
+        healer = next((u for u in units if u.actor_has_tag("ARC_U09_Mesh")), None)
+        if not healer:
+            return False
+        select(healer.get_actor_location())
+        assert "治愈术士" in guest.get_selection_message()
+        guest.command_at(screen(home + ue.Vector(-900, -2100, 0)), False, False)
+    elif phase == 18:
+        healer = next(u for u in units if u.actor_has_tag("ARC_U09_Mesh"))
+        plane = next(u for u in units if u.get_name() == plane_name)
+        point = healer.get_actor_location()
+        if abs(point.x - home.x + 900) > 60 or abs(point.y - home.y + 2100) > 60:
+            return False
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+        ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestPatient Wound", host)
+    elif phase == 19:
+        plane = next(u for u in units if u.get_name() == plane_name)
+        select(plane.get_actor_location())
+        assert "194/284" in guest.get_selection_message(), guest.get_selection_message()
+        healer = next(u for u in units if u.actor_has_tag("ARC_U09_Mesh"))
+        select(healer.get_actor_location())
+        guest.command_at(screen(plane.get_actor_location()), False, False)
+    elif phase == 20:
+        if "持续治疗中" not in guest.get_selection_message():
+            return False
+        start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+    elif phase == 21:
+        if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 5.1:
+            return False
+        assert "右键 9 米" in guest.get_selection_message(), guest.get_selection_message()
+        plane = next(u for u in units if u.get_name() == plane_name)
+        select(plane.get_actor_location())
+        assert "284/284" in guest.get_selection_message(), guest.get_selection_message()
+        ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestPatient Observe", host)
+        ue.log("GARDEN PIE passed, guest trained ARC_U09 and finished healing ARC_U10")
         return True
     ue.log(f"GARDEN roster phase {phase} balance {guest.observed_balance()}")
     phase += 1

@@ -24,6 +24,14 @@ void ARealmUnit::SetCultivationRank(int32 Rank)
 	}
 }
 
+void ARealmUnit::RestoreHealth(int32 Amount)
+{
+	if (HasAuthority() && Health > 0 && Amount > 0)
+	{
+		Health += FMath::Min(MaxHealth - Health, Amount);
+	}
+}
+
 void ARealmUnit::ApplyDamagePoints(int32 Amount)
 {
 	if (HasAuthority() && Amount > 0)

@@ -5,6 +5,7 @@
 #include "Civilizations/RealmElementField.h"
 #include "Civilizations/RealmMobileWorkshop.h"
 #include "Civilizations/RealmSoulLedger.h"
+#include "Civilizations/RealmFieldSupport.h"
 #include "Commands/RealmOrder.h"
 #include "Components/ActorComponent.h"
 #include "RealmCivilizationComponent.generated.h"
@@ -26,6 +27,7 @@ public:
 	void AddWoodland(FVector Center, FVector Direction);
 	double MovementRate(const class ARealmEntity& Unit) const;
 	void OnFire(uint32 Id);
+	FRealmFieldSupport Support;
 	FRealmSoulLedger Souls;
 	FRealmPowerGrid Power;
 	FRealmCultivation Cultivation;

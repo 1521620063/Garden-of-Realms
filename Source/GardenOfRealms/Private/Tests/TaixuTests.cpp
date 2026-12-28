@@ -57,6 +57,7 @@ bool FRealmTaixuRetreatTest::RunTest(const FString& Parameters)
 		Unit->Initialize(0, Definition);
 		return Unit;
 	};
+	auto* Healer = Spawn(TEXT("TAI_U09"), FVector(2050, 100, 0));
 	auto* First = Spawn(TEXT("TAI_U03"), FVector(2200, 100, 0));
 	auto* Second = Spawn(TEXT("TAI_U04"), FVector(2300, 100, 0));
 	auto* Third = Spawn(TEXT("TAI_U05"), FVector(2400, 100, 0));
@@ -120,6 +121,15 @@ bool FRealmTaixuRetreatTest::RunTest(const FString& Parameters)
 	Retreat.UnitIds = {First->GetEntityId()};
 	Retreat.TargetEntityId = AnchorId;
 	TestTrue(TEXT("Retreat starts"), Router->Submit(0, Retreat) == ERealmOrderResult::Accepted);
+	First->ApplyDamagePoints(20);
+	const int32 Wounded = First->GetHealth();
+	FRealmOrder Pill = Retreat;
+	Pill.Sequence = 5;
+	Pill.UnitIds = {Healer->GetEntityId()};
+	Pill.TargetEntityId = First->GetEntityId();
+	Pill.DefinitionId = TEXT("TAI_A09");
+	TestTrue(TEXT("Retreat rejects medicine before fog refresh"), Router->Submit(0, Pill) == ERealmOrderResult::InvalidTarget
+		&& First->GetHealth() == Wounded && Civ->Support.Cooldown(Healer->GetEntityId()) == 0);
 	TestTrue(TEXT("Retreating blocks movement"), Router->GetQueue(First->GetEntityId()).IsEmpty());
 	Fog->Refresh(State->Step(), Nav->RoadLayers());
 	TestFalse(TEXT("Retreating unit grants vision"), Fog->CanObserve(0, First->GetEntityId()));
@@ -132,7 +142,7 @@ bool FRealmTaixuRetreatTest::RunTest(const FString& Parameters)
 		&& During.FreePopulation == Own.FreePopulation);
 	Scout->SetActorLocation(FVector(12100, 500, 0));
 	FRealmOrder Stop = Retreat;
-	Stop.Sequence = 5;
+	Stop.Sequence = 6;
 	Stop.Kind = ERealmOrderKind::Stop;
 	Stop.DefinitionId = NAME_None;
 	Stop.TargetEntityId = 0;
@@ -141,7 +151,7 @@ bool FRealmTaixuRetreatTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Visibility waits for local fog refresh"), First->IsHidden());
 
 	Enemy->SetActorLocation(FVector(12000, 100, 0));
-	Retreat.Sequence = 6;
+	Retreat.Sequence = 7;
 	TestTrue(TEXT("Retreat retries"), Router->Submit(0, Retreat) == ERealmOrderResult::Accepted);
 	for (int32 Step = 0; Step < 379; ++Step)
 	{

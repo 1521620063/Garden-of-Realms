@@ -24,6 +24,7 @@ struct FRealmObservedEntity
 	FVector Location = FVector::ZeroVector;
 	UPROPERTY()
 	int32 Health = 0;
+	UPROPERTY()
 	int32 MaxHealth = 0;
 	UPROPERTY()
 	int32 Stock = 0;
@@ -43,6 +44,8 @@ struct FRealmObservedEntity
 	int32 LampSteps = 0;
 	UPROPERTY()
 	bool bCarryingSoul = false;
+	UPROPERTY()
+	uint8 SupportState = 0;
 	UPROPERTY()
 	uint8 Layer = 0;
 	UPROPERTY()

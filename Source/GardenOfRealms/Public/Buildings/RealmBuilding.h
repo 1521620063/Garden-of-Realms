@@ -16,7 +16,7 @@ public:
 	bool NeedsRepair() const { return Health > 0 && Health < MaxHealth; }
 	bool RepairLocked() const { return LockSteps > 0; }
 	void AdvanceRepairLock() { LockSteps = FMath::Max(LockSteps - 1, 0); }
-	void Repair();
+	void Repair(int32 Amount = 10);
 
 private:
 	int32 MaxHealth = 0;

@@ -15,6 +15,7 @@ public:
 	void SetMaxHealth(int32 Amount);
 	void SetCultivationRank(int32 Rank);
 	void ApplyDamagePoints(int32 Amount);
+	void RestoreHealth(int32 Amount);
 
 private:
 	int32 BaseHealth = 0;

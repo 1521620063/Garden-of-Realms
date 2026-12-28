@@ -240,6 +240,24 @@ bool FRealmRosterAllDefinitions::RunTest(const FString& Parameters)
 			Selection.Replace(0, {Latest});
 			TestTrue(TEXT("Recruit ready"), Recruit->GetHealth() == Spec.Health && Selection.GetLiveIds().Contains(Latest));
 			TestTrue(TEXT("Stable model key"), Spec.MeshKey == FName(*(Type.ToString() + TEXT("_Mesh"))) && Recruit->ActorHasTag(Spec.MeshKey));
+			if (Index == 1)
+			{
+				const int64 Before = Harvest->GetEconomy(0)->GetIncome();
+				FRealmOrder Gather;
+				Gather.Kind = ERealmOrderKind::Interact;
+				Gather.Sequence = NextSequence++;
+				Gather.UnitIds = {Latest};
+				Gather.TargetEntityId = Harvest->AddDeposit(Recruit->GetActorLocation() + FVector(300,550,0), 100, 0);
+				Fog->Advance();
+				TestTrue(TEXT("New worker harvests"), Router->Submit(0, Gather) == ERealmOrderResult::Accepted);
+				for (int32 Step = 0; Step < 400; ++Step)
+				{
+					Nav->Step();
+					Harvest->AdvanceOneStep();
+				}
+				TestEqual(TEXT("Core income plus one full delivery"), Harvest->GetEconomy(0)->GetIncome() - Before, int64(140));
+				TestTrue(TEXT("One load delivered"), !Harvest->Stock(Gather.TargetEntityId) && !Harvest->Cargo(Latest));
+			}
 			const auto Path = Nav->Plan(Latest, FVector(10000,0,0), 0);
 			TestTrue(TEXT("Valid route by movement type"), !Path.Points.IsEmpty() && Path.bAir == (Spec.Movement == TEXT("空")));
 			const FVector Origin = Recruit->GetActorLocation();
@@ -326,6 +344,34 @@ bool FRealmRosterAllDefinitions::RunTest(const FString& Parameters)
 				&& !Router->GetQueue(Units[9]).IsEmpty() && Router->GetQueue(Units[9])[0].TargetEntityId == Aircraft->GetEntityId());
 			TestTrue(TEXT("Infantry retains ground target"), !Router->GetQueue(Units[2]).IsEmpty()
 				&& Router->GetQueue(Units[2])[0].TargetEntityId == Target->GetEntityId());
+		}
+		const uint32 GroundTower = Find(Id('B', 5));
+		const uint32 AirTower = Find(Id('B', 9));
+		const uint32 Outpost = Find(Id('B', 10));
+		if (GroundTower && AirTower && Outpost)
+		{
+			Target->SetActorLocation(Registry->Find(GroundTower)->GetActorLocation() + FVector(700,0,0));
+			Aircraft->SetActorLocation(Registry->Find(AirTower)->GetActorLocation() + FVector(700,0,1200));
+			Fog->Advance();
+			Combat->ResolveStep(State->Step() + 1);
+			for (uint32 Tower : {GroundTower, AirTower})
+			{
+				const uint32 Expected = Tower == GroundTower ? Target->GetEntityId() : Aircraft->GetEntityId();
+				TestTrue(TEXT("Defense tower engages its category"), Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+				{
+					return Shot.Step == State->Step() && Shot.Source == Tower && Shot.Target == Expected;
+				}));
+			}
+			const FVector Center = Registry->Find(Outpost)->GetActorLocation();
+			Fog->SetConcealed(Target->GetEntityId(), true);
+			Target->SetActorLocation(Center + FVector(0,1201,0));
+			Fog->Advance();
+			TestFalse(TEXT("Outside detector"), Fog->CanObserve(0, Target->GetEntityId()));
+			Target->SetActorLocation(Center + FVector(0,1200,0));
+			Fog->Advance();
+			TestTrue(TEXT("Outpost reveals at twelve meters"), Fog->CanObserve(0, Target->GetEntityId()));
+			TestTrue(TEXT("Forward construction outside home radius"),
+				Rules.Check(0, Id('B', 5), FRealmPlacement::Snap(Center + FVector(1400,0,0))) == ERealmPlacementResult::Allowed);
 		}
 		const int64 LossStep = State->Step() + 1;
 		for (uint32 Key : Buildings)

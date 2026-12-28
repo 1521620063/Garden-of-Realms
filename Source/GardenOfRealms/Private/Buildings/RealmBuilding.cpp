@@ -23,10 +23,10 @@ void ARealmBuilding::ApplyDamagePoints(int32 Amount)
 	}
 }
 
-void ARealmBuilding::Repair()
+void ARealmBuilding::Repair(int32 Amount)
 {
-	if (HasAuthority() && NeedsRepair() && !RepairLocked())
+	if (HasAuthority() && Amount > 0 && NeedsRepair() && !RepairLocked())
 	{
-		Health += FMath::Min(MaxHealth - Health, 10);
+		Health += FMath::Min(MaxHealth - Health, Amount);
 	}
 }

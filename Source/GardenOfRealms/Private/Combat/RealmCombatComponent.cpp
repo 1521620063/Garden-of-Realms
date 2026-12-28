@@ -260,6 +260,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 		Civ->Elements.Remove(Id);
 		Civ->Cultivation.OnEntityRemoved(Id);
 		Civ->Workshops.Remove(Id);
+		Civ->Support.Remove(Id);
 		Civ->Souls.Remove(*Entity);
 	}
 	Entity->Destroy();

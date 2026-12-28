@@ -118,6 +118,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			{
 				Item.AbilityCooldown = Civ->Souls.Cooldown(Item.Id);
 			}
+			if (Item.Definition == TEXT("TAI_U09"))
+			{
+				Item.AbilityCooldown = Civ->Support.Cooldown(Item.Id);
+			}
 			Item.Cultivation = Training.Points(Item.Id);
 			Item.Rank = Training.Rank(Item.Id);
 			Item.Formation = static_cast<uint8>(Training.Formation(Item.Id));
@@ -151,6 +155,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			if (!Item.bIdle && (!Queue[0].TargetEntityId || Fog->CanObserve(SeatId, Queue[0].TargetEntityId)))
 			{
 				Item.OrderKind = Queue[0].Kind;
+				if (Civ && Item.OrderKind == ERealmOrderKind::Ability)
+				{
+					Item.SupportState = static_cast<uint8>(Civ->Support.State(Item.Id));
+				}
 				Item.Target = Queue[0].TargetEntityId;
 				Item.bEngaged = Router->IsEngaged(Item.Id)
 					|| (Item.OrderKind == ERealmOrderKind::Attack && !Router->GetApproach(Item.Id));
@@ -162,7 +170,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 					{
 						break;
 					}
-					if (Order.Kind != ERealmOrderKind::Guard)
+					if (Order.Kind != ERealmOrderKind::Guard && Order.Kind != ERealmOrderKind::Ability)
 					{
 						const auto* Approach = &Order == &Queue[0] ? Router->GetApproach(Item.Id) : nullptr;
 						Item.Waypoints.Add(Approach ? *Approach : Order.Destination);

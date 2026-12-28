@@ -30,6 +30,7 @@ public:
 
 private:
 	friend struct FRealmSoulLedger;
+	friend struct FRealmFieldSupport;
 	void ReturnToTower(const FRealmOrder& Ability, const class ARealmEntity& Tower);
 	TMap<uint32, TArray<FRealmOrder>> Queues;
 	TMap<uint32, FVector> Approaches;

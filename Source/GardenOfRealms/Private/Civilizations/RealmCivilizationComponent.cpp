@@ -33,12 +33,14 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 	}
 	bConfigured = true;
 	Production = Lines;
+	Support.Configure(Economy);
 	Elements.Configure(Lines);
 	Souls.Configure(Lines);
 	Cultivation.Configure(Lines, nullptr);
 	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.AddWeakLambda(this,
 		[this](ARealmBuilding* Site)
 		{
+			Support.RegisterSpring(Site);
 			Elements.RegisterTower(Site);
 			Souls.RegisterSite(Site, true);
 		});
@@ -49,6 +51,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 		{
 			WatchHunter(Cast<ARealmUnit>(Registry->Find(Id)));
 			auto* Site = Cast<ARealmBuilding>(Registry->Find(Id));
+			Support.RegisterSpring(Site);
 			Elements.RegisterTower(Site);
 			Souls.RegisterSite(Site, false);
 		}
@@ -64,6 +67,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 
 void URealmCivilizationComponent::AdvanceOneStep()
 {
+	Support.AdvanceOneStep();
 	Power.AdvanceOneStep();
 	Souls.AdvanceOneStep();
 	Cultivation.AdvanceOneStep();
@@ -155,6 +159,12 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	}
 	const uint32 Id = Order.UnitIds[0];
 	auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	if (Source && FRealmFieldSupport::AbilityFor(Source->GetDefinitionId()) == Order.DefinitionId && !Order.DefinitionId.IsNone())
+	{
+		const auto* Profile = Order.DefinitionId == TEXT("FED_A09") ? Federation.Get() :
+			Order.DefinitionId == TEXT("ARC_A09") ? Arcane.Get() : Taixu.Get();
+		return Profile && Profile->Orders.Contains(Order.DefinitionId) ? Support.ApplyOrder(Order, *Source) : R::InvalidSource;
+	}
 	if (Source && EternalNight && EternalNight->Orders.Contains(Order.DefinitionId))
 	{
 		return Souls.ApplyOrder(Order, *Source);

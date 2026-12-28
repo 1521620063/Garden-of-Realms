@@ -572,6 +572,33 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	const int32 Count = Ids.Num();
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	if (Unit && !FRealmFieldSupport::AbilityFor(Unit->GetDefinitionId()).IsNone())
+	{
+		const uint32 Id = Unit->GetEntityId();
+		const auto* Row = LocalView.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+		if (Unit->GetDefinitionId() == TEXT("TAI_U09"))
+		{
+			const int32 Left = Civ ? Civ->Support.Cooldown(Id) : Row ? Row->AbilityCooldown : 0;
+			return Left ? FString::Printf(TEXT("灵药修士 · 丹药冷却 %.1f 秒"), Left * .05)
+				: TEXT("灵药修士 · 右键 9 米内己方单位，恢复 160 生命");
+		}
+		const auto Status = Civ ? Civ->Support.State(Id) : Row ? static_cast<ERealmSupportState>(Row->SupportState) : ERealmSupportState::Idle;
+		const bool bWorking = Status == ERealmSupportState::Working;
+		if (Unit->GetDefinitionId() == TEXT("FED_U09"))
+		{
+			if (Status == ERealmSupportState::RepairLocked)
+			{
+				return TEXT("工程无人机 · 建筑刚受到攻击，等待维修");
+			}
+			if (Status == ERealmSupportState::NeedsFunds)
+			{
+				return TEXT("工程无人机 · 庭晶不足，维修暂停");
+			}
+			return bWorking ? TEXT("工程无人机 · 维修中，每秒消耗 2 庭晶")
+				: TEXT("工程无人机 · 右键 6 米内己方机械或建筑，每秒 2 庭晶修复 15 生命");
+		}
+		return bWorking ? TEXT("治愈术士 · 持续治疗中，每秒恢复 18 生命") : TEXT("治愈术士 · 右键 9 米内己方单位，每秒恢复 18 生命");
+	}
 	if (Unit && Unit->GetDefinitionId() == TEXT("NGT_U09"))
 	{
 		const uint32 Id = Unit->GetEntityId();
@@ -643,7 +670,11 @@ FString ARealmPlayerController::GetSelectionMessage() const
 		const auto* Spec = Asset ? Asset->GetCatalog().FindUnit(Type) : nullptr;
 		if (Spec)
 		{
-			return FString::Printf(TEXT("%s　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, *Spec->Role, *Spec->Armor.ToString(),
+			const auto* Actor = CastChecked<ARealmUnit>(Unit);
+			const auto* Row = LocalView.Entities.FindByPredicate([Actor](const auto& Item) { return Item.Id == Actor->GetEntityId(); });
+			const int32 HP = HasAuthority() ? Actor->GetHealth() : Row ? Row->Health : 0;
+			const int32 MaxHP = HasAuthority() ? Actor->GetMaxHealth() : Row ? Row->MaxHealth : 0;
+			return FString::Printf(TEXT("%s %d/%d　·　%s　·　%s　·　%s　%s"), *Spec->NameZh, HP, MaxHP, *Spec->Role, *Spec->Armor.ToString(),
 				Spec->HasWeapon() ? *FString::Printf(TEXT("对%s %.0f 米"), *Spec->Targets.ToString(), Spec->RangeCm / 100.f) : TEXT("无普通攻击"),
 				*GroupMessage);
 		}
@@ -670,6 +701,12 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
+	if (Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09"))
+	{
+		Rejection = Result == ERealmOrderResult::Accepted || Result == ERealmOrderResult::Pending ? FString() : RealmOrderMessage(Result, Order.Kind);
+		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+		return Result;
+	}
 	if (Ability.ToString().StartsWith(TEXT("NGT_")) && Result == ERealmOrderResult::Accepted)
 	{
 		Rejection.Reset();
@@ -766,6 +803,17 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 	if (!bAttackMove && Unit)
 	{
 		const bool bCtrl = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+		const FName Support = FRealmFieldSupport::AbilityFor(Unit->GetDefinitionId());
+		if (!Support.IsNone() && Target && Target->GetOwnerSeat() == Seat)
+		{
+			if (bAppend)
+			{
+				Rejection = TEXT("支援不能追加到路线，请直接右键目标");
+				RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+				return ERealmOrderResult::InvalidKind;
+			}
+			return UseAbility(Support, Target->GetEntityId());
+		}
 		if (Target && Target->IsA<ARealmSoulLamp>() && Target->GetOwnerSeat() == Seat && Unit->GetDefinitionId() == TEXT("NGT_U09"))
 		{
 			return UseAbility(TEXT("NGT_A09"), Target->GetEntityId());
@@ -919,7 +967,7 @@ TArray<FVector> ARealmPlayerController::GetWaypoints() const
 		GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AppendRoute(Id, Queue[0].Sequence, Points);
 		for (const auto& Order : Queue)
 		{
-			if (Order.Kind != ERealmOrderKind::Guard)
+			if (Order.Kind != ERealmOrderKind::Guard && Order.Kind != ERealmOrderKind::Ability)
 			{
 				const auto* Dock = &Order == &Queue[0] ? Router->GetApproach(Id) : nullptr;
 				Points.Add(Dock ? *Dock : Order.Destination);
