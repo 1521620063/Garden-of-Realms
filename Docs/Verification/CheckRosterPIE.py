@@ -193,6 +193,17 @@ def check():
         def check_pair(stage, expected):
             pair = (probe(host, "Read"), probe(guest, "Read"))
             assert pair == expected, (stage, pair, expected)
+            for player in (host, guest):
+                agents = [u for u in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                          if u.actor_has_tag("FED_U12_Mesh")]
+                seat = player.battle_seat()
+                if player == guest and stage == "hidden":
+                    assert not agents, (stage, seat, "unexpected mech")
+                    continue
+                assert len(agents) == 1, (stage, seat, "missing or duplicate mech", len(agents))
+                meshes = agents[0].get_components_by_class(ue.StaticMeshComponent)
+                assert any(m.is_visible() and m.get_editor_property("static_mesh") for m in meshes), (stage, seat)
+                assert not agents[0].get_editor_property("hidden"), (stage, seat, "hidden actor")
             ue.log(f"GARDEN optical {stage} host={pair[0]} guest={pair[1]}")
 
         if phase == 5:
@@ -216,7 +227,8 @@ def check():
         elif phase == 8:
             check_pair("fired", (2, 102))
             assert "生效中" in guest.get_selection_message()
-            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Fired", guest)
+            for player in (host, guest):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Fired", player)
             assert probe(host, "Retry") == 1
             ue.log("GARDEN PIE passed, moving cloak detected, attack revealed shooter, immediate recloak rejected")
             return True

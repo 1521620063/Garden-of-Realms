@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/RealmResearchMatch.h"
+#include "Core/RealmBlockout.h"
 #include "UI/RealmAbilityBar.h"
 #include "UI/RealmSelectionHUD.h"
 #include "Civilizations/RealmFactionProfile.h"
@@ -417,7 +418,10 @@ void ProbeOpticalCloak(const TArray<FString>& Args, UWorld* World)
 			const FVector Start = It->GetActorLocation() + FVector(-650,-990,0);
 			auto* Unit = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
 			Id = Unit->Initialize(0, TEXT("FED_U12"));
-			Unit->SetMaxHealth(215);
+			const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("FED_U12")).Health);
+			// Direct PIE spawns bypass the production callback that attaches the host mesh.
+			FRealmBlockout::Dress(Unit, Data);
 			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 			if (Submit(ERealmOrderKind::Move, FVector(Start.X + 2400, Start.Y, 0), 0) == ERealmOrderResult::Accepted
 				&& Submit(ERealmOrderKind::Ability, FVector::ZeroVector, 0) == ERealmOrderResult::Accepted)
