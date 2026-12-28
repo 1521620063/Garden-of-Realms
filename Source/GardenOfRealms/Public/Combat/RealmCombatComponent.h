@@ -61,7 +61,7 @@ public:
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, URealmProductionComponent* Lines, ARealmGameState* PublicState);
 	// Only already confirmed damage from the authoritative simulation can be scheduled.
 	bool ScheduleImpact(uint8 Seat, uint32 Target, int32 Damage, int64 Due);
-	bool GroundBurst(const ARealmEntity& Source, double Radius, int32 Damage, uint8 StunSteps, bool bHitBuildings);
+	bool GroundBurst(const ARealmEntity& Source, const struct FRealmGroundBurst& Burst, FVector Forward = FVector::ZeroVector);
 	bool Surrender(uint8 Seat);
 	void ResolveStep(int64 Step);
 	const TArray<FRealmShot>& RecentShots() const { return Shots; }

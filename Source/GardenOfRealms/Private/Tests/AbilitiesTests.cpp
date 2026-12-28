@@ -1428,4 +1428,102 @@ bool FRealmGroundBursts::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDirectionalSkills, "GardenOfRealms.Abilities.DirectionalSkills",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmDirectionalSkills::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("ARC"), TEXT("TAI")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bCone = M.Code == TEXT("ARC");
+		const FVector Origin(0,-8000,0);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Offset)
+		{
+			auto* Actor = M.World->SpawnActor<ARealmUnit>(Origin + Offset, FRotator::ZeroRotator);
+			Actor->Initialize(Seat, Name);
+			Actor->SetMaxHealth(2000);
+			return Actor;
+		};
+		auto* Source = Spawn(0, M.Type(TEXT("_U11")), FVector(0,0,1200));
+		auto* Tip = Spawn(1, TEXT("FED_U01"), FVector(0,1000,0));
+		auto* Far = Spawn(1, TEXT("FED_U01"), FVector(0,1001,0));
+		auto* Behind = Spawn(1, TEXT("FED_U01"), FVector(0,-50,0));
+		auto* Friendly = Spawn(0, M.Type(TEXT("_U01")), FVector(0,500,0));
+		auto* Air = Spawn(1, TEXT("FED_U10"), FVector(0,400,1200));
+		const int32 Width = bCone ? 600 : 100;
+		auto* Edge = Spawn(1, TEXT("FED_U01"), FVector(Width,600,0));
+		auto* Outside = Spawn(1, TEXT("FED_U01"), FVector(-Width-1,600,0));
+		auto* Side = Spawn(1, TEXT("FED_U01"), FVector(400,0,0));
+		auto* Building = M.World->SpawnActor<ARealmBuilding>(Origin + FVector(0,800,0), FRotator::ZeroRotator);
+		Building->Initialize(1, TEXT("FED_B03"));
+		Building->SetMaxHealth(2000);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		// Pause navigation to isolate spell damage from ordinary shots.
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.Destination = Origin + FVector(4500,0,0);
+		for (auto* Plane : {Source, Air})
+		{
+			Order.UnitIds = {Plane->GetEntityId()};
+			TestTrue(TEXT("Hold fire"), M.Router->Submit(Plane->GetOwnerSeat(), Order) == ERealmOrderResult::Accepted);
+		}
+		Order.UnitIds = {Source->GetEntityId()};
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = M.Type(TEXT("_A11"));
+		auto CastAt = [&](FVector Point)
+		{
+			Order.Destination = Point;
+			++Order.Sequence;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		const FVector Aim = Origin + FVector(0,300,0);
+		TestFalse(TEXT("Reject zero heading"), CastAt(Origin));
+		TestFalse(TEXT("Reject altitude"), CastAt(Aim + FVector(0,0,500)));
+		const FVector Unseen = Origin - FVector(0,10000,0);
+		const auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		TestFalse(TEXT("Unseen point outside all allied vision"), Fog->Visible(0, Unseen, 0));
+		TestTrue(TEXT("Aim visible to caster"), Fog->Visible(0, Aim, 0));
+		TestFalse(TEXT("Reject unseen ground"), CastAt(Unseen));
+		Order.RoadLayer = 1;
+		TestFalse(TEXT("Reject different layer"), CastAt(Aim));
+		Order.RoadLayer = 0;
+		Order.TargetEntityId = Tip->GetEntityId();
+		TestFalse(TEXT("Reject unit target"), CastAt(Aim));
+		Order.TargetEntityId = 0;
+		TestTrue(*FString::Printf(TEXT("%s directional cast"), Code), CastAt(Aim));
+		TestFalse(TEXT("Reject duplicate"), CastAt(Aim));
+		const int32 Cooldown = bCone ? 600 : 580;
+		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Row = View.Own(M.Type(TEXT("_U11")));
+		TestTrue(TEXT("Caster sees cooldown"), Row && Row->AbilityCooldown == Cooldown);
+		M.Combat->ResolveStep(1);
+		const int32 Health = bCone ? 1880 : 1860;
+		TestEqual(TEXT("Fixed reach independent of click distance"), Tip->GetHealth(), Health);
+		TestEqual(TEXT("Included angular or lateral edge"), Edge->GetHealth(), Health);
+		TestEqual(TEXT("Building takes one hit"), Building->GetHealth(), Health);
+		for (auto* Safe : {Far, Behind, Friendly, Air, Outside, Side})
+		{
+			TestEqual(TEXT("No collateral damage"), Safe->GetHealth(), 2000);
+		}
+		for (int32 Step = 2; Step < Cooldown; ++Step)
+		{
+			M.Combat->ResolveStep(Step);
+		}
+		TestFalse(TEXT("Reject one step early"), CastAt(Side->GetActorLocation()));
+		M.Combat->ResolveStep(Cooldown);
+		TestTrue(TEXT("Re-aim along X"), CastAt(Side->GetActorLocation()));
+		M.Combat->ResolveStep(Cooldown + 1);
+		TestEqual(TEXT("Second cast follows new direction"), Side->GetHealth(), Health);
+		TestEqual(TEXT("No repeated hit on old axis"), Tip->GetHealth(), Health);
+	}
+	return true;
+}
+
 #endif

@@ -10,6 +10,7 @@ assert levels.load_level("/Game/Maps/L_Boot")
 
 periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
+direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
 shatter_test = "-RealmShatterArmorPIE" in ue.SystemLibrary.get_command_line()
@@ -332,42 +333,54 @@ def check():
             if phase == 16:
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
-    elif burst_test:
+    elif burst_test or direction_test:
+        unit_tag = guest_civ + "_U11"
+        skill_name = "龙息" if direction_test else "雷翼扑击"
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 10:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 950:
                 return False
-            click("EMR_B08")
+            click(guest_civ + "_B08")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
-            if len(buildings) < 6 or guest.observed_balance() < 720:
+            if len(buildings) < 6 or guest.observed_balance() < (685 if direction_test else 720):
                 return False
             select(home + ue.Vector(0, -2600, 0))
         elif phase == 12:
-            click("EMR_U11")
+            click(unit_tag)
         elif phase == 13:
-            eagle = next((u for u in units if u.actor_has_tag("EMR_U11_Mesh")), None)
-            if not eagle:
+            flyer = next((u for u in units if u.actor_has_tag(unit_tag + "_Mesh")), None)
+            if not flyer:
                 return False
-            select(eagle.get_actor_location())
+            select(flyer.get_actor_location())
             message = guest.get_selection_message()
-            assert "雷翼扑击" in message and "5 米" in message and "130 伤害" in message and "右键自身" in message, message
+            assert skill_name in message, message
             ue.log("GARDEN burst " + message)
-            guest.command_at(screen(eagle.get_actor_location()), False, False)
+            point = flyer.get_actor_location()
+            if direction_test:
+                assert "10 米90° 扇形" in message and "120 伤害" in message and "Ctrl" in message, message
+                assert guest.cast_element_at(screen(ue.Vector(point.x + 450, point.y, 0)))
+            else:
+                assert "5 米" in message and "130 伤害" in message and "右键自身" in message, message
+                guest.command_at(screen(point), False, False)
         elif phase in (14, 16):
             message = guest.get_selection_message()
-            assert "雷翼扑击" in message and "冷却" in message, message
+            assert skill_name in message and "冷却 " in message, message
             ue.log("GARDEN burst " + message)
             if phase == 16:
-                ue.log("GARDEN PIE passed, guest 雷翼扑击 twice")
+                ue.log("GARDEN PIE passed, guest " + skill_name + " twice")
                 return True
         elif phase == 15:
-            if "右键自身" not in guest.get_selection_message():
+            if ("Ctrl" if direction_test else "右键自身") not in guest.get_selection_message():
                 return False
-            eagle = next(u for u in units if u.actor_has_tag("EMR_U11_Mesh"))
-            guest.command_at(screen(eagle.get_actor_location()), False, False)
+            flyer = next(u for u in units if u.actor_has_tag(unit_tag + "_Mesh"))
+            point = flyer.get_actor_location()
+            if direction_test:
+                assert guest.cast_element_at(screen(ue.Vector(point.x, point.y + 450, 0)))
+            else:
+                guest.command_at(screen(point), False, False)
     elif field_test:
         if phase == 9:
             click("Age2")

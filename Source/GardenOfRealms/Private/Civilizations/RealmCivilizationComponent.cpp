@@ -245,6 +245,7 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 		return R::InvalidSource;
 	}
 	if (Caster && !Order.DefinitionId.IsNone() && (FRealmAbilityResolver::TargetsEnemyUnit(Order.DefinitionId)
+		|| FRealmAbilityResolver::IsDirectedSkill(Caster->GetDefinitionId(), Order.DefinitionId)
 		|| FRealmAbilityResolver::SelfSkillFor(Caster->GetDefinitionId()) == Order.DefinitionId))
 	{
 		for (const auto* Profile : {Federation.Get(), Arcane.Get(), Taixu.Get(), Emerald.Get(), EternalNight.Get()})
@@ -315,8 +316,8 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 		}
 		const uint8 Seat = Caster->GetOwnerSeat();
 		const bool bRush = Order.DefinitionId == TEXT("EMR_A07");
-		if (!bRush && !Combat->GroundBurst(*Caster, Production->HasTechnology(Seat, TEXT("EMR_T06")) ? 800. : 600.,
-			110, 20, false))
+		if (!bRush && !Combat->GroundBurst(*Caster, {Order.DefinitionId,
+			Production->HasTechnology(Seat, TEXT("EMR_T06")) ? 800 : 600, 110, 20, false}))
 		{
 			return R::InvalidSource;
 		}

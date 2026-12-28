@@ -563,7 +563,8 @@ const FRealmAbilityDefinition* TargetedSkill(const ARealmEntity* Unit)
 	const auto* Spec = Catalog ? Catalog->GetCatalog().GetUnits().Find(Unit->GetDefinitionId()) : nullptr;
 	static const TSet<FName> Supported = {TEXT("ARC_A03"), TEXT("ARC_A04"), TEXT("ARC_A05"), TEXT("ARC_A06"),
 		TEXT("ARC_A08"), TEXT("ARC_A12"), TEXT("ARC_A13"), TEXT("TAI_A03"), TEXT("TAI_A04")};
-	return Spec && (Supported.Contains(Spec->AbilityId) || FRealmAbilityResolver::TargetsEnemyUnit(Spec->AbilityId))
+	return Spec && (Supported.Contains(Spec->AbilityId) || FRealmAbilityResolver::TargetsEnemyUnit(Spec->AbilityId)
+		|| FRealmAbilityResolver::IsDirectedSkill(Unit->GetDefinitionId(), Spec->AbilityId))
 		? Catalog->GetCatalog().GetAbilities().Find(Spec->AbilityId) : nullptr;
 }
 }
@@ -747,6 +748,15 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			const FString Status = Left ? FString::Printf(TEXT("充能剩余 %.1f 秒"), Left * .05) : TEXT("已就绪　·　Ctrl + 右键可见地面");
 			return FString::Printf(TEXT("%s　·　%s　·　%s"), *Skill->NameZh, *Status,
 				Skill->TelegraphS ? TEXT("预警 8 秒") : TEXT("治疗与减伤"));
+		}
+		if (const auto* Burst = FRealmAbilityResolver::BurstFor(Unit->GetDefinitionId()); Burst && Burst->Directed())
+		{
+			const int32 Left = HasAuthority() ? CastChecked<ARealmUnit>(Unit)->CombatSkillCooldown() : Record ? Record->AbilityCooldown : 0;
+			const FString Status = Left ? FString::Printf(TEXT("冷却 %.1f 秒"), Left * .05) : TEXT("Ctrl + 右键可见地面定向");
+			const FString Shape = Burst->Shape == FRealmGroundBurst::EShape::Cone ? TEXT("90° 扇形")
+				: FString::Printf(TEXT("宽 %d 米直线"), Burst->HalfWidth * 2 / 100);
+			return FString::Printf(TEXT("%s　·　%d 米%s　·　对地 %d 伤害　·　%s\n无消耗　·　即时生效　·　冷却周期 %.0f 秒"),
+				*Skill->NameZh, Burst->Radius / 100, *Shape, Burst->Damage, *Status, double(Skill->CooldownS));
 		}
 		const int32 Time = Civ ? Civ->Elements.Cooldown(Ids[0]) : Record ? Record->AbilityCooldown : 0;
 		const FString Ready = Time ? FString::Printf(TEXT("冷却 %.1f 秒"), Time * .05) :
@@ -977,7 +987,8 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	const auto* Source = Order.UnitIds.Num() == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Order.UnitIds[0]) : nullptr;
 	const bool bSelfSkill = Source && !Ability.IsNone() && FRealmAbilityResolver::SelfSkillFor(Source->GetDefinitionId()) == Ability;
 	const bool bEnemySkill = FRealmAbilityResolver::TargetsEnemyUnit(Ability);
-	if (Order.UnitIds.Num() == 1 && (bSelfSkill || bEnemySkill || Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
+	const bool bDirected = Source && FRealmAbilityResolver::IsDirectedSkill(Source->GetDefinitionId(), Ability);
+	if (Order.UnitIds.Num() == 1 && (bSelfSkill || bEnemySkill || bDirected || Ability == TEXT("EMR_A04") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
 		|| Ability.ToString().StartsWith(TEXT("ARC_"))
 		|| Ability.ToString().StartsWith(TEXT("TAI_"))))
 	{
@@ -985,7 +996,7 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (bSelfSkill || bEnemySkill || Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
+	if (bSelfSkill || bEnemySkill || bDirected || Ability == TEXT("FED_A09") || Ability == TEXT("ARC_A09") || Ability == TEXT("TAI_A09") || Ability == TEXT("EMR_A04")
 		|| Ability == TEXT("NGT_A06") || Ability == TEXT("EMR_A07") || Ability == TEXT("EMR_A14")
 		|| (Ability.ToString().EndsWith(TEXT("_A17")) && Ability != TEXT("NGT_A17")))
 	{
@@ -1065,25 +1076,34 @@ ERealmOrderResult ARealmPlayerController::TargetedSkillOrder(FVector2D Pixel)
 		}
 		return UseAbility(Ability, Target->GetEntityId());
 	}
+	const auto Point = SkillGroundPoint(Pixel, Ids[0]);
+	if (!Point)
+	{
+		GroupMessage = TEXT("请选择同层地面");
+		return ERealmOrderResult::InvalidDestination;
+	}
+	return UseAbility(Ability, 0, false, *Point);
+}
+
+TOptional<FVector> ARealmPlayerController::SkillGroundPoint(FVector2D Pixel, uint32 SourceId) const
+{
 	FVector Origin, Ray;
 	if (!DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Ray) || FMath::IsNearlyZero(Ray.Z))
 	{
-		return ERealmOrderResult::InvalidDestination;
+		return {};
 	}
-	FVector Point = Origin - Ray * (Origin.Z / Ray.Z);
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	if (const auto* Bay = Nav->Bay())
 	{
-		const uint8 Layer = Nav->GetLayer(Ids[0]);
+		const uint8 Layer = Nav->GetLayer(SourceId);
 		const auto Hit = Bay->TraceLayer(FRay(Origin, Ray), Layer);
 		if (!Hit.bHit || FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer) != Layer)
 		{
-			GroupMessage = TEXT("请选择同层地面");
-			return ERealmOrderResult::InvalidDestination;
+			return {};
 		}
-		Point = FVector(Hit.Position.X, Hit.Position.Y, 0.);
+		return FVector(Hit.Position.X, Hit.Position.Y, 0.);
 	}
-	return UseAbility(Ability, 0, false, Point);
+	return Origin - Ray * (Origin.Z / Ray.Z);
 }
 
 ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppend, bool bAttackMove)

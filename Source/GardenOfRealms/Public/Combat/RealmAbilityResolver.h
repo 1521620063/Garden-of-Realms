@@ -25,17 +25,26 @@ struct FRealmAreaCue
 	int32 Pulses = 0;
 };
 
+struct FRealmGroundBurst
+{
+	enum class EShape : uint8 { Circle, Cone, Line };
+
+	FName Skill;
+	int32 Radius;
+	int32 Damage;
+	uint8 StunSteps;
+	bool bHitBuildings;
+	EShape Shape = EShape::Circle;
+	int32 HalfWidth = 0;
+
+	bool Directed() const { return Shape != EShape::Circle; }
+	bool Contains(FVector Offset, FVector Forward) const;
+};
+
 struct GARDENOFREALMS_API FRealmAbilityResolver
 {
-	struct FGroundBurst
-	{
-		FName Skill;
-		int32 Radius;
-		int32 Damage;
-		uint8 StunSteps;
-		bool bHitBuildings;
-	};
-	static const FGroundBurst* BurstFor(FName Unit);
+	static const FRealmGroundBurst* BurstFor(FName Unit);
+	static bool IsDirectedSkill(FName Unit, FName Skill);
 	enum EField : uint8
 	{
 		Jam = 1, Law = 2, Rebuild = 4, Roar = 8, Vines = 16, Wither = 32, Escort = 64, Shelter = 128

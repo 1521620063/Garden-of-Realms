@@ -103,9 +103,30 @@ void FRealmAbilityResolver::Remove(uint32 Id)
 	});
 }
 
-const FRealmAbilityResolver::FGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
+bool FRealmGroundBurst::Contains(FVector Offset, FVector Forward) const
 {
-	static const TMap<FName, FGroundBurst> Bursts = {
+	const double Along = FVector::DotProduct(Offset, Forward);
+	const double Across = FMath::Abs(Offset.X * Forward.Y - Offset.Y * Forward.X);
+	if (Shape == EShape::Line)
+	{
+		return Along >= 0. && Along <= Radius + UE_KINDA_SMALL_NUMBER && Across <= HalfWidth + UE_KINDA_SMALL_NUMBER;
+	}
+	// In a 90-degree cone the lateral reach equals the distance along the aim axis.
+	return Offset.SizeSquared2D() <= FMath::Square(double(Radius))
+		&& (Shape == EShape::Circle || Along + UE_KINDA_SMALL_NUMBER >= Across);
+}
+
+bool FRealmAbilityResolver::IsDirectedSkill(FName Unit, FName Skill)
+{
+	const auto* Burst = BurstFor(Unit);
+	return Burst && Burst->Directed() && Burst->Skill == Skill;
+}
+
+const FRealmGroundBurst* FRealmAbilityResolver::BurstFor(FName Unit)
+{
+	static const TMap<FName, FRealmGroundBurst> Bursts = {
+		{TEXT("ARC_U11"), {TEXT("ARC_A11"), 1000, 120, 0, true, FRealmGroundBurst::EShape::Cone}},
+		{TEXT("TAI_U11"), {TEXT("TAI_A11"), 1000, 140, 0, true, FRealmGroundBurst::EShape::Line, 100}},
 		{TEXT("NGT_U14"), {TEXT("NGT_A14"), 300, 85, 30, false}},
 		{TEXT("EMR_U11"), {TEXT("EMR_A11"), 500, 130, 0, true}}
 	};
@@ -114,7 +135,7 @@ const FRealmAbilityResolver::FGroundBurst* FRealmAbilityResolver::BurstFor(FName
 
 FName FRealmAbilityResolver::SelfSkillFor(FName Unit)
 {
-	if (const auto* Burst = BurstFor(Unit))
+	if (const auto* Burst = BurstFor(Unit); Burst && !Burst->Directed())
 	{
 		return Burst->Skill;
 	}
@@ -188,23 +209,46 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(AbilityId) : nullptr;
 	const bool bEnemySkill = TargetsEnemyUnit(AbilityId);
+	const bool bDirected = Unit && IsDirectedSkill(Unit->GetDefinitionId(), AbilityId);
 	if (!Unit || !Skill || Skill->OwnerId != Unit->GetDefinitionId() || Unit->CombatSkillCooldown()
-		|| (!bEnemySkill && SelfSkillFor(Unit->GetDefinitionId()) != AbilityId)
+		|| (!bEnemySkill && !bDirected && SelfSkillFor(Unit->GetDefinitionId()) != AbilityId)
 		|| Unit->StunSteps() || Unit->MobileCooldown() || ReconCooldown(Id) || !Unit->IsVisibleTo(Unit->GetOwnerSeat()))
 	{
 		return R::InvalidSource;
 	}
 	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
-	if ((!bEnemySkill && Order.TargetEntityId) || !Order.Destination.IsZero() || Order.RoadLayer != Nav->GetLayer(Id))
+	if ((!bEnemySkill && Order.TargetEntityId) || (!bDirected && !Order.Destination.IsZero()) || Order.RoadLayer != Nav->GetLayer(Id))
 	{
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
 	if (const auto* Burst = BurstFor(Unit->GetDefinitionId()))
 	{
+		FVector Forward = FVector::ZeroVector;
+		if (bDirected)
+		{
+			const FVector Point = Order.Destination;
+			if (Point.ContainsNaN() || !FMath::IsNearlyZero(Point.Z, .01)
+				|| !World->GetSubsystem<URealmFogOfWarSubsystem>()->Visible(Unit->GetOwnerSeat(), Point, Order.RoadLayer))
+			{
+				return R::InvalidDestination;
+			}
+			if (const auto* Bay = Nav->Bay())
+			{
+				const auto Hit = Bay->TraceLayer(FRay(Point + FVector(0,0,2000), FVector::DownVector), Order.RoadLayer);
+				if (!Hit.bHit || FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer) != Order.RoadLayer)
+				{
+					return R::InvalidDestination;
+				}
+			}
+			Forward = (Point - Unit->GetActorLocation()).GetSafeNormal2D();
+			if (Forward.IsZero())
+			{
+				return R::InvalidDestination;
+			}
+		}
 		const auto* Civ = Production->Civilization.Get();
-		if (!Civ || !Civ->Combat.IsValid() || !Civ->Combat->GroundBurst(*Unit, Burst->Radius, Burst->Damage,
-			Burst->StunSteps, Burst->bHitBuildings))
+		if (!Civ || !Civ->Combat.IsValid() || !Civ->Combat->GroundBurst(*Unit, *Burst, Forward))
 		{
 			return R::InvalidSource;
 		}

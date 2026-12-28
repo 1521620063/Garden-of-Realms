@@ -492,6 +492,51 @@ void ARealmSelectionHUD::DrawHUD()
 	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	const auto* Job = Rules.Current(Player->GetSeatId());
 	const auto Selected = Player->GetSelectedIds();
+	if (Selected.Num() == 1 && Player->BlueprintId.IsNone() && FSlateApplication::IsInitialized()
+		&& FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		const auto* Source = Registry->Find(Selected[0]);
+		const auto* Burst = Source ? FRealmAbilityResolver::BurstFor(Source->GetDefinitionId()) : nullptr;
+		float MouseX, MouseY;
+		if (Burst && Burst->Directed() && Player->GetMousePosition(MouseX, MouseY))
+		{
+			const auto Aim = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]);
+			const FVector Base(Source->GetActorLocation().X, Source->GetActorLocation().Y, 0.);
+			const FVector Forward = Aim ? (*Aim - Base).GetSafeNormal2D() : FVector::ZeroVector;
+			if (!Forward.IsZero())
+			{
+				auto Edge = [&](FVector From, FVector To)
+				{
+					FVector2D Start, End;
+					if (Player->ProjectWorldLocationToScreen(From, Start) && Player->ProjectWorldLocationToScreen(To, End))
+					{
+						DrawLine(Start.X, Start.Y, End.X, End.Y, FLinearColor::Black, 4.f);
+						DrawLine(Start.X, Start.Y, End.X, End.Y, Mint, 2.f);
+					}
+				};
+				const FVector Axis = Forward * Burst->Radius;
+				if (Burst->Shape == FRealmGroundBurst::EShape::Cone)
+				{
+					FVector Previous = Base;
+					for (int32 Angle = -45; Angle <= 45; Angle += 5)
+					{
+						const FVector Next = Base + Axis.RotateAngleAxis(Angle, FVector::UpVector);
+						Edge(Previous, Next);
+						Previous = Next;
+					}
+					Edge(Previous, Base);
+				}
+				else
+				{
+					const FVector Wing = FVector(-Forward.Y, Forward.X, 0.) * Burst->HalfWidth;
+					Edge(Base + Wing, Base + Wing + Axis);
+					Edge(Base - Wing, Base - Wing + Axis);
+					Edge(Base - Wing + Axis, Base + Wing + Axis);
+					Edge(Base - Wing, Base + Wing);
+				}
+			}
+		}
+	}
 	const auto* Civ = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr;
 	const auto* Camp = Civ && Selected.Num() == 1 ? Civ->Workshops.Find(Selected[0]) : nullptr;
 	const bool bCampPreview = Camp && Player->BlueprintId.IsNone() && (Camp->Phase == ERealmCampPhase::Deploying
