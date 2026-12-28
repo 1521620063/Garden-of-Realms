@@ -9,7 +9,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify(log, third_party=False):
+def verify(log, third_party=False, siege=False):
+    third_party = third_party or siege
     def records(pattern):
         return re.findall(r"GARDEN " + pattern, log)
 
@@ -21,10 +22,22 @@ def verify(log, third_party=False):
     start = int(orders[0][3])
     strikes = records(r"intercept seat=4 target=(\d+) due=(\d+) queued=1")
     losses = records(r"eliminated step=(\d+) seat=2 lost=(\d+) remaining=0 alive=4")
-    if third_party:
+    lost_at = 169 if siege else 160
+    if siege:
+        require(not strikes, "Direct impact injection in live siege")
+        orders = records(r"siege order step=(\d+) seat=4 target=(\d+) units=7 result=0 health=6500")
+        require(len(orders) == 1 and int(orders[0][0]) == start, "Missing accepted siege order against a full core")
+        volleys = records(r"siege volley step=(\d+) target=(\d+) hits=(\d+) health=(\d+)")
+        require(len(volleys) == 3 and all(t == orders[0][1] for _, t, _, _ in volleys),
+                "Expected three volleys against the selected core")
+        require([(int(step) - start, int(hits)) for step, _, hits, _ in volleys] == [(1, 7), (85, 7), (169, 7)],
+                "Missing shot or incorrect reload interval")
+        require([int(hp) for _, _, _, hp in volleys] == [4365, 2142, 0], "Siege damage or corrosion mismatch")
+    elif third_party:
         require(len(strikes) == 1 and int(strikes[0][0]) > 0 and int(strikes[0][1]) == start + 160,
                 "Missing third-party core strike at the first impact")
-        require(losses and all(int(lost) == start + 160 for _, lost in losses), "Incorrect elimination step")
+    if third_party:
+        require(losses and all(int(lost) == start + lost_at for _, lost in losses), "Incorrect elimination step")
     else:
         require(not strikes and not losses, "Unexpected third-party elimination")
     jobs = records(r"reform death=(\d+) cost=(\d+) duration=(\d+) accelerated=(\d+)")
@@ -43,7 +56,7 @@ def verify(log, third_party=False):
         sample = samples.setdefault(age, {})
         require(seat not in sample, "Duplicate seat snapshot")
         sample[seat] = (core, funds, scout)
-        expected = sum(age < end for end in (160, 220, 160 if third_party else 240))
+        expected = sum(age < end for end in (160, 220, lost_at if third_party else 240))
         require(attacks == expected, f"Incorrect public warnings for seat {seat} at {age}")
         require(heal == int(seat == 0 and age < 240), "Private healing zone mismatch")
         require(bool(wards) == (seat == 0 and 0 < age <= 240), "Private ward mismatch")
@@ -54,14 +67,19 @@ def verify(log, third_party=False):
             damage = (1625 if age >= 160 else 0) + 320 * min(meteors, max(0, (age - 140) // 20))
             damage += 380 * min(4, max(0, (age - 140) // 20))
             require(core == 6500 - damage, f"Core damage mismatch at {age}")
+        elif siege and seat == 2:
+            # Each siege hit rounds 174 x 1.75 up to 305. Corrosion refreshes once per target.
+            hits = int(age >= 1) + int(age >= 85)
+            ticks = min(6, max(0, (age - 1) // 20))
+            require(core == 6500 - hits * 7 * 305 - ticks * 22, f"Incorrect siege damage at {age}")
         else:
             require(core == 6500, "Unexpected damage to another core")
     require(0 in samples and max(samples) >= 250, "Incomplete observation window")
     for age, sample in samples.items():
-        alive = {0, 1, 3, 4} if third_party and age >= 160 else set(range(5))
+        alive = {0, 1, 3, 4} if third_party and age >= lost_at else set(range(5))
         require(set(sample) == alive, f"Wrong surviving seats at {age}")
     if third_party:
-        require(sorted(int(step) - start for step, _ in losses) == sorted(age for age in samples if age >= 160),
+        require(sorted(int(step) - start for step, _ in losses) == sorted(age for age in samples if age >= lost_at),
                 "Missing cleanup confirmation")
     for low, high in [(20, 60), (160, 220), (220, 240), (241, 250)]:
         require(any(low <= age < high for age in samples), f"Missing observation between {low} and {high}")
@@ -78,9 +96,11 @@ def verify(log, third_party=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
-    parser.add_argument("--third-party", action="store_true", help="Expect -RealmThirdPartyPIE elimination")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--third-party", action="store_true", help="Expect -RealmThirdPartyPIE elimination")
+    mode.add_argument("--siege", action="store_true", help="Expect -RealmSiegeInterceptPIE weapon fire")
     args = parser.parse_args()
     try:
-        print(verify(args.log.read_text(encoding="utf-8-sig"), args.third_party))
+        print(verify(args.log.read_text(encoding="utf-8-sig"), args.third_party, args.siege))
     except ValueError as error:
         parser.error(str(error))

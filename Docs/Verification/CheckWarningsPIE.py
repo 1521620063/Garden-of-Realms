@@ -7,7 +7,8 @@ import unreal as ue
 levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 five = "-RealmFiveUltimatesPIE" in ue.SystemLibrary.get_command_line()
-third_party = five and "-RealmThirdPartyPIE" in ue.SystemLibrary.get_command_line()
+siege = five and "-RealmSiegeInterceptPIE" in ue.SystemLibrary.get_command_line()
+third_party = siege or (five and "-RealmThirdPartyPIE" in ue.SystemLibrary.get_command_line())
 phase = 0
 started = time.monotonic()
 mark = 0.0
@@ -60,7 +61,7 @@ def check():
         run("shot showui")
     elif phase == 6 and elapsed > 5.0:
         camera.focus_ground(origin)
-    elif phase == 7 and elapsed > 8.4:
+    elif phase == 7 and elapsed > (8.8 if siege else 8.4):
         assert pc.observed_areas() == (3 if five and not third_party else 2), pc.observed_areas()
         run("shot showui")
     elif phase == 8 and elapsed > 11.4:

@@ -317,7 +317,8 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bFive = FParse::Param(FCommandLine::Get(), TEXT("RealmFiveUltimatesPIE"));
-	const bool bThirdParty = bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmThirdPartyPIE"));
+	const bool bSiege = bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmSiegeInterceptPIE"));
+	const bool bThirdParty = bSiege || (bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmThirdPartyPIE")));
 	const uint8 Count = bFive ? 5 : 4;
 	FName Factions[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
 	if (bFive)
@@ -457,7 +458,49 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			const auto Result = Router->Submit(Seat, Order);
 			UE_LOG(LogTemp, Display, TEXT("GARDEN warning %s result=%d skill=%s step=%lld source=%u sequence=%u point=%s"),
 				*Type.ToString(), int32(Result), *Order.DefinitionId.ToString(), State->Step(), Tower, Order.Sequence, *Point.ToString());
-			if (bThirdParty && bNight)
+			if (bSiege && bNight)
+			{
+				const auto* Core = CastChecked<ARealmBuilding>(Bases[2]);
+				const uint32 Target = Core->GetEntityId();
+				FRealmOrder Attack;
+				Attack.Kind = ERealmOrderKind::Attack;
+				Attack.Sequence = Router->LastConsumed(Seat) + 1;
+				Attack.TargetEntityId = Target;
+				for (int32 Index = -3; Index <= 3; ++Index)
+				{
+					const FVector PointOfFire = Core->GetActorLocation() + FVector(220. * Index, -1300, 0);
+					auto* Unit = World->SpawnActor<ARealmUnit>(PointOfFire, FRotator::ZeroRotator);
+					Attack.UnitIds.Add(Unit->Initialize(Seat, TEXT("NGT_U08")));
+					Unit->SetMaxHealth(268);
+				}
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				const auto Accepted = Router->Submit(Seat, Attack);
+				UE_LOG(LogTemp, Display, TEXT("GARDEN siege order step=%lld seat=%d target=%u units=%d result=%d health=%d"),
+					State->Step(), Seat, Target, Attack.UnitIds.Num(), int32(Accepted), Core->GetHealth());
+				World->GetSubsystem<URealmNavigationSubsystem>()->AfterVision.AddWeakLambda(State,
+					[Registry, Combat = Civ->Combat, Target, Engines = Attack.UnitIds](int64 Step)
+				{
+					if (!Combat.IsValid())
+					{
+						return;
+					}
+					TSet<uint32> Fired;
+					for (const auto& Shot : Combat->RecentShots())
+					{
+						if (Shot.Step == Step && Shot.Target == Target && Engines.Contains(Shot.Source))
+						{
+							Fired.Add(Shot.Source);
+						}
+					}
+					if (!Fired.IsEmpty())
+					{
+						const auto* Remaining = Cast<ARealmBuilding>(Registry->Find(Target));
+						UE_LOG(LogTemp, Display, TEXT("GARDEN siege volley step=%lld target=%u hits=%d health=%d"),
+							Step, Target, Fired.Num(), Remaining ? Remaining->GetHealth() : 0);
+					}
+				});
+			}
+			else if (bThirdParty && bNight)
 			{
 				const int64 Due = State->Step() + 160;
 				const uint32 Target = Bases[2]->GetEntityId();
