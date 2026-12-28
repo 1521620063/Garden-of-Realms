@@ -13,7 +13,9 @@ burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 salvo_test = "-RealmGroundSalvosPIE" in ue.SystemLibrary.get_command_line()
 siege_test = "-RealmSiegeDeployPIE" in ue.SystemLibrary.get_command_line()
-dash_test = "-RealmDashSkillsPIE" in ue.SystemLibrary.get_command_line()
+sword_dash = "-RealmSwordDashPIE" in ue.SystemLibrary.get_command_line()
+night_dash = "-RealmNightDashPIE" in ue.SystemLibrary.get_command_line()
+dash_test = sword_dash or night_dash or "-RealmDashSkillsPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmDragonBreathPIE" in ue.SystemLibrary.get_command_line()
 field_test = "-RealmFieldSkillsPIE" in ue.SystemLibrary.get_command_line()
 weapon_skills_test = "-RealmWeaponSkillsPIE" in ue.SystemLibrary.get_command_line()
@@ -40,8 +42,10 @@ grid_test = "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
 harvest_test = "-RealmHarvestCardsPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or harvest_test or shatter_test else "ARC"
-if mobile_test:
+if mobile_test or sword_dash:
     guest_civ = "TAI"
+elif night_dash:
+    guest_civ = "NGT"
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 if restoration_test:
     guest_civ = "EMR"
@@ -63,12 +67,12 @@ def check():
         host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
         if phase == 0:
             host.choose(0, 'NGT' if facility_test or volley_test or siege_test or salvo_test or weapons_test else 'FED')
-            ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if mobile_test else 'TAI']
+            ai = ['NGT' if guest_civ == 'EMR' else 'EMR', 'NGT' if guest_civ == 'ARC' else 'ARC', 'NGT' if guest_civ == 'TAI' else 'TAI']
             for i, civ in enumerate(ai, 2):
                 host.configure_ai(i, True)
                 host.choose(i, civ)
         elif phase == 1:
-            assert str(guest.choice(4)) == ('NGT' if mobile_test else 'TAI')
+            assert str(guest.choice(4)) == ('NGT' if guest_civ == 'TAI' else 'TAI')
             guest.choose(1, guest_civ)
         elif phase == 2:
             assert str(host.choice(1)) == guest_civ
@@ -559,7 +563,8 @@ def check():
             click(guest_civ + "_B07")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
-            if len(buildings) < 6 or guest.observed_balance() < (275 if dash_test else 680):
+            cost = {"ARC": 275, "TAI": 320, "NGT": 260}[guest_civ] if dash_test else 680
+            if len(buildings) < 6 or guest.observed_balance() < cost:
                 return False
             if grid_test and guest.observed_studies() != 2:
                 return False
@@ -616,11 +621,17 @@ def check():
                 ue.log(f"GARDEN PIE passed, guest FED_U08 produced after facility orders in {elapsed:.2f}s")
                 return True
         elif phase == 12:
-            click("ARC_U07" if dash_test else "FED_U08")
+            click(guest_civ + "_U07" if dash_test else "FED_U08")
         elif dash_test:
-            walker = next((u for u in units if u.actor_has_tag("ARC_U07_Mesh")), None)
+            walker = next((u for u in units if u.actor_has_tag(guest_civ + "_U07_Mesh")), None)
             if not walker:
                 return False
+            skill, reach, cooldown = {
+                "ARC": ("闪电步", 6, 15),
+                "TAI": ("御剑冲锋", 8, 20),
+                "NGT": ("梦魇冲锋", 7, 19),
+            }[guest_civ]
+
             def preview(point):
                 pixel = screen(point)
                 command = f"Realm.TestDashAim {pixel.x:.3f} {pixel.y:.3f}"
@@ -633,28 +644,30 @@ def check():
                 original = walker.get_actor_location()
                 select(original)
                 message = guest.get_selection_message()
-                assert "闪电步" in message and "6 米" in message and "Ctrl" in message, message
+                assert skill in message and f"{reach} 米" in message and "Ctrl" in message, message
+                card = ability_bar(guest)
+                assert skill in card and f"冷却 {cooldown} 秒" in card and "同层" in card, card
                 ue.log("GARDEN dash " + message)
                 ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
                 preview(original + ue.Vector(450, 0, 0))
             elif phase == 14:
                 capture("Ready")
-                preview(original + ue.Vector(800, 0, 0))
+                preview(original + ue.Vector((reach + 2) * 100, 0, 0))
             elif phase == 15:
                 capture("Far")
                 ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestDashAim", guest)
-                # Outside the bay, then on the shore beyond the six-metre dash limit.
+                # Outside the bay, then on the shore beyond the selected rider's dash limit.
                 assert not guest.cast_element_at(ue.Vector2D(-100000, -100000))
                 feedback = guest.get_selection_message()
                 ue.log("GARDEN dash outside " + feedback)
                 assert "同层地面" in feedback, feedback
-                far = screen(original + ue.Vector(800, 0, 0))
+                far = screen(original + ue.Vector((reach + 2) * 100, 0, 0))
                 assert not guest.cast_element_at(far), guest.get_selection_message()
                 feedback = guest.get_selection_message()
                 ue.log("GARDEN dash range " + feedback)
-                assert "闪电步" in feedback and "6 米内" in feedback, feedback
+                assert skill in feedback and f"{reach} 米内" in feedback, feedback
                 assert "冷却剩余" not in ability_bar(guest)
-                assert "6 米内" not in host.get_selection_message()
+                assert f"{reach} 米内" not in host.get_selection_message()
                 # The engine deprojects whole pixels. Measure against the clicked ray on the flat shore.
                 pixel = screen(original + ue.Vector(450, 0, 0))
                 origin, ray = ue.GameplayStatics.deproject_screen_to_world(guest, pixel)
@@ -667,7 +680,11 @@ def check():
                 message = guest.get_selection_message()
                 if "冷却" not in message:
                     return False
-                assert "闪电步" not in host.get_selection_message()
+                assert skill not in host.get_selection_message()
+                if guest_civ == "TAI":
+                    assert "双倍首击就绪" in message, message
+                elif guest_civ == "NGT":
+                    assert "首个敌军受到 45 伤害" in message, message
                 preview(original)
             elif phase == 17:
                 capture("Cooling")
@@ -677,7 +694,7 @@ def check():
                 delta = walker.get_actor_location() - original
                 error = ue.MathLibrary.vector_distance(walker.get_actor_location(), dash_goal)
                 assert error < 5, (delta, error)
-                ue.log(f"GARDEN PIE passed, guest ARC_U07 dx={delta.x:.1f} dy={delta.y:.1f} error={error:.2f} " + message)
+                ue.log(f"GARDEN PIE passed, guest {guest_civ}_U07 dx={delta.x:.1f} dy={delta.y:.1f} error={error:.2f} " + message)
                 return True
         elif phase == 13:
             gun = next((u for u in units if u.actor_has_tag("FED_U08_Mesh")), None)
