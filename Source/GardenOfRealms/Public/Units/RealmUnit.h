@@ -15,6 +15,11 @@ public:
 	int32 GetShield() const { return Shield; }
 	int32 GetShieldCapacity() const { return ShieldCapacity; }
 	int32 GetStarSlowSteps() const { return StarSlowSteps; }
+	uint8 AirSlowPercent() const { return ThunderSteps ? 40 : WingLockSteps ? 25 : StarSlowSteps ? 15 : 0; }
+	uint8 AirSlowSteps() const { return ThunderSteps ? ThunderSteps : WingLockSteps ? WingLockSteps : StarSlowSteps; }
+	void SlowFlight(bool bThunder);
+	int32 AirSkillCooldown() const { return AirSkillReadyIn; }
+	void StartAirCooldown(int32 Steps) { AirSkillReadyIn = Steps; }
 	bool InShieldWall() const { return bInShieldWall; }
 	void UpdateShieldWall(const TArray<ARealmUnit*>& Soldiers, const class URealmNavigationSubsystem& Nav);
 	int32 GuardCooldown() const { return BlackGuardCooldown; }
@@ -67,6 +72,9 @@ private:
 	int32 BlackGuardCooldown = 0;
 	bool bInShieldWall = false;
 	int32 StarSlowSteps = 0;
+	uint8 ThunderSteps = 0;
+	uint8 WingLockSteps = 0;
+	int32 AirSkillReadyIn = 0;
 	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;

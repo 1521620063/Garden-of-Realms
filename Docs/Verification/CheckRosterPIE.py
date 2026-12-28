@@ -8,7 +8,8 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
-mobile_test = "-RealmMobilePIE" in ue.SystemLibrary.get_command_line()
+air_control_test = "-RealmAirControlPIE" in ue.SystemLibrary.get_command_line()
+mobile_test = air_control_test or "-RealmMobilePIE" in ue.SystemLibrary.get_command_line()
 scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
 ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
@@ -148,10 +149,51 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
-        if health_test or barrier_test or wind_test or root_test or tempo_test:
+        if health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
             select(home + ue.Vector(-1900, 900, 0))
+    elif air_control_test:
+        if phase == 9:
+            click("TAI_U05")
+        elif phase == 10:
+            archer = next((u for u in units if u.actor_has_tag("TAI_U05_Mesh")), None)
+            if not archer:
+                return False
+            select(archer.get_actor_location())
+            message = guest.get_selection_message()
+            assert "雷缚" in message and "修为" in message and "19 米" in message, message
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestAirControl Spawn", host)
+        elif phase == 11:
+            plane = next((u for u in units if u.actor_has_tag("FED_U10_Mesh")), None)
+            if not plane:
+                return False
+            original = plane.get_actor_location()
+            assert guest.cast_element_at(screen(plane.get_actor_location()))
+        elif phase == 12:
+            message = guest.get_selection_message()
+            assert "雷缚" in message and "冷却" in message, message
+            ue.log("GARDEN air " + message.replace("\n", " / "))
+            ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAirControl Observe", guest)
+            planes = ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+            aircraft = min(planes, key=lambda u: ue.MathLibrary.vector_distance(u.get_actor_location(), original))
+            assert ue.MathLibrary.vector_distance(aircraft.get_actor_location(), original) < 100
+            plane_name = aircraft.get_name()
+            original = aircraft.get_actor_location()
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestAirControl Move", host)
+        elif phase == 13:
+            elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if elapsed < 1.5:
+                return False
+            planes = ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+            current = next(u for u in planes if u.get_name() == plane_name).get_actor_location()
+            speed = ue.MathLibrary.vector_distance(current, original) / elapsed
+            ue.log("GARDEN air speed %.1f cm/s" % speed)
+            assert abs(speed - 720) < 65, speed
+            ue.log("GARDEN PIE passed, guest 雷缚 and host flight")
+            return True
     elif tempo_test:
         if phase == 9:
             click("FED_U03")

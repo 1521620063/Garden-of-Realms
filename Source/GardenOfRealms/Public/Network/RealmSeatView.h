@@ -34,6 +34,10 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	int32 StarSlowSteps = 0;
 	UPROPERTY()
+	uint8 AirSlowSteps = 0;
+	UPROPERTY()
+	uint8 AirSlowPercent = 0;
+	UPROPERTY()
 	bool bInWoodland = false;
 	UPROPERTY()
 	int32 RootSteps = 0;

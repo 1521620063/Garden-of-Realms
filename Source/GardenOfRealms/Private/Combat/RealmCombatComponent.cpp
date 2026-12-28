@@ -520,6 +520,19 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				Unit->TriggerRunes(Production->HasTechnology(Unit->GetOwnerSeat(), TEXT("ARC_T05")));
 			}
+			if (Unit && Impact.Source && Nav->IsAir(Impact.Target))
+			{
+				auto* Archer = Cast<ARealmUnit>(Registry->Find(Impact.Source));
+				if (Archer && Archer->GetDefinitionId() == TEXT("ARC_U10") && !Archer->AirSkillCooldown())
+				{
+					const auto* Gust = Catalog->GetCatalog().GetAbilities().Find(TEXT("ARC_A10"));
+					if (Gust && Gust->OwnerId == Archer->GetDefinitionId())
+					{
+						Unit->ApplyStarSlow();
+						Archer->StartAirCooldown(FMath::RoundToInt(Gust->CooldownS * 20.f));
+					}
+				}
+			}
 			if (Unit && Impact.bStarSlow)
 			{
 				Unit->ApplyStarSlow();

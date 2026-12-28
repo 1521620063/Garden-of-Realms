@@ -304,7 +304,8 @@ void ARealmSelectionHUD::DrawHUD()
 				Data.GetUnits().Find(Entity->GetDefinitionId());
 			int32 Shield = Unit ? Unit->GetShield() : 0;
 			int32 ShieldCapacity = Unit ? Unit->GetShieldCapacity() : 0;
-			int32 Slow = Unit ? Unit->GetStarSlowSteps() : 0;
+			int32 Slow = Unit ? Unit->AirSlowSteps() : 0;
+			int32 SlowPercent = Unit ? Unit->AirSlowPercent() : 0;
 			bool bShieldWall = Unit && Unit->InShieldWall();
 			bool bRunesArmed = Unit && Unit->RunesArmed();
 			int32 Rune = Unit ? Unit->RuneSteps() : 0;
@@ -324,7 +325,8 @@ void ARealmSelectionHUD::DrawHUD()
 				MaxHP = Item ? Item->MaxHealth : 0;
 				Shield = Item ? Item->Shield : 0;
 				ShieldCapacity = Item ? Item->ShieldCapacity : 0;
-				Slow = Item ? Item->StarSlowSteps : 0;
+				Slow = Item ? Item->AirSlowSteps : 0;
+				SlowPercent = Item ? Item->AirSlowPercent : 0;
 				bShieldWall = Item && Item->bShieldWall;
 				bRunesArmed = Item && Item->bRunesArmed;
 				Rune = Item ? Item->RuneSteps : 0;
@@ -424,7 +426,7 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			if (Slow > 0)
 			{
-				DrawText(FString::Printf(TEXT("减速 %.1f 秒"), Slow * .05), FLinearColor::White, P.X - 32.f, P.Y - 32.f);
+				DrawText(FString::Printf(TEXT("空速 -%d%% %.1f 秒"), SlowPercent, Slow * .05), FLinearColor::White, P.X - 52.f, P.Y - 32.f);
 			}
 		}
 	}

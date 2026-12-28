@@ -1,6 +1,64 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/RealmResearchMatch.h"
+#include "Commands/RealmPlayerController.h"
+#include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+void AirControlFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	if (World->GetNetMode() == NM_Client && Args[0] == TEXT("Observe"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.Definition == TEXT("FED_U10"))
+				{
+					UE_LOG(LogTemp, Display, TEXT("Air control guest percent=%d steps=%d"), Row.AirSlowPercent, Row.AirSlowSteps);
+				}
+			}
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (Args[0] == TEXT("Spawn") && It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("TAI_U05"))
+		{
+			auto* Plane = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(700,0,1200), FRotator::ZeroRotator);
+			Plane->Initialize(0, TEXT("FED_U10"));
+			Plane->SetMaxHealth(3000);
+			return;
+		}
+		if (Args[0] == TEXT("Move") && It->GetOwnerSeat() == 0 && It->GetDefinitionId() == TEXT("FED_U10"))
+		{
+			FRealmOrder Move;
+			Move.Sequence = 1;
+			Move.UnitIds = {It->GetEntityId()};
+			Move.Destination = It->GetActorLocation() + FVector(0,-3000,0);
+			Move.Destination.Z = 0;
+			const auto Result = World->GetSubsystem<URealmOrderRouter>()->Submit(0, Move);
+			UE_LOG(LogTemp, Display, TEXT("Air control host move=%d percent=%d"), int32(Result), It->AirSlowPercent());
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs AirControlProbe(TEXT("Realm.TestAirControl"), TEXT("Spawn, move or inspect the interceptor in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&AirControlFixture));
+}
+
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCoreDamageCap, "GardenOfRealms.Abilities.CoreDamageCap",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -526,6 +584,129 @@ bool FRealmAttackTempo::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(TEXT("Ready on cooldown boundary"), CastSkill());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAirControl, "GardenOfRealms.Abilities.AirControl",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAirControl::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("TAI"), TEXT("NGT"), TEXT("ARC")})
+	{
+		FResearchMatch M(Data, Code);
+		const bool bPassive = M.Code == TEXT("ARC");
+		const bool bThunder = M.Code == TEXT("TAI");
+		const auto Type = M.Type(bPassive ? TEXT("_U10") : TEXT("_U05"));
+		const auto Skill = M.Type(bPassive ? TEXT("_A10") : TEXT("_A05"));
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Point)
+		{
+			auto* Actor = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Actor->Initialize(Seat, Name);
+			Actor->SetMaxHealth(10000);
+			return Actor;
+		};
+		auto* Source = Spawn(0, Type, FVector(0,-8000,bPassive ? 1200 : 0));
+		const FVector Start(800,-8000,1200);
+		auto* Plane = Spawn(1, TEXT("FED_U10"), Start);
+		const uint32 Target = Plane->GetEntityId();
+		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Advance();
+		M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+		uint32 Seq = 0;
+		auto Activate = [&](uint32 Victim, uint8 Layer = 0)
+		{
+			FRealmOrder Order;
+			Order.UnitIds = {Source->GetEntityId()};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = ++Seq;
+			Order.TargetEntityId = Victim;
+			Order.DefinitionId = Skill;
+			Order.RoadLayer = Layer;
+			return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+		};
+		auto Advance = [&](int32 Count)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Nav->Step();
+			}
+		};
+		const int32 Duration = bPassive ? 40 : bThunder ? 80 : 100;
+		const int32 Cooldown = bPassive ? 120 : bThunder ? 360 : 320;
+		const double Rate = bPassive ? .85 : bThunder ? .6 : .75;
+		if (bPassive)
+		{
+			TestFalse(TEXT("Cannot cast a passive"), Activate(Target));
+			TestEqual(TEXT("No slow before impact"), M.Civ->MovementRate(*Plane), 1.);
+			Advance(1);
+			TestTrue(TEXT("Confirmed hit"), Plane->GetHealth() < 10000);
+		}
+		else
+		{
+			auto* Friend = Spawn(0, M.Type(TEXT("_U10")), FVector(-800,-8000,1200));
+			auto* Ground = Spawn(1, TEXT("FED_U03"), FVector(500,-8500,0));
+			auto* Distant = Spawn(1, TEXT("FED_U10"), FVector(2000,-8000,1200));
+			Spawn(0, M.Type(TEXT("_U02")), FVector(2500,-8200,0));
+			Fog->Advance();
+			TestFalse(TEXT("Missing target"), Activate(0));
+			TestFalse(TEXT("Own aircraft"), Activate(Friend->GetEntityId()));
+			TestFalse(TEXT("Ground target"), Activate(Ground->GetEntityId()));
+			TestTrue(TEXT("Spotted by scout"), Fog->CanObserve(0, Distant->GetEntityId()));
+			TestFalse(TEXT("Beyond weapon range"), Activate(Distant->GetEntityId()));
+			TestFalse(TEXT("Wrong layer"), Activate(Target, 1));
+			TestTrue(*Skill.ToString(), Activate(Target));
+			TestFalse(TEXT("Cannot repeat"), Activate(Target));
+		}
+		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Row = View.Own(Type);
+		TestTrue(TEXT("Owner sees cooldown"), Row && Row->AbilityCooldown == Cooldown);
+		TestEqual(TEXT("Initial slow"), M.Civ->MovementRate(*Plane), Rate);
+		const auto TargetView = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+		const auto* Flight = TargetView.Own(TEXT("FED_U10"));
+		TestTrue(TEXT("Plane owner sees slow and duration"), Flight && Flight->AirSlowSteps == Duration
+			&& Flight->AirSlowPercent == (bPassive ? 15 : bThunder ? 40 : 25));
+		const auto* Enemy = TargetView.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Source->GetEntityId(); });
+		TestTrue(TEXT("Enemy cannot read caster cooldown"), Enemy && !Enemy->AbilityCooldown);
+		FRealmOrder Move;
+		Move.Sequence = 1;
+		Move.UnitIds = {Target};
+		Move.Destination = FVector(13000,-8000,0);
+		TestTrue(TEXT("Aircraft moves"), M.Router->Submit(1, Move) == ERealmOrderResult::Accepted);
+		Advance(1);
+		TestTrue(TEXT("Actual first step"), FMath::IsNearlyEqual(FVector::Dist2D(Plane->GetActorLocation(), Start), 60. * Rate, .05));
+		Advance(Duration - 2);
+		TestEqual(TEXT("Last slowed step"), M.Civ->MovementRate(*Plane), Rate);
+		Advance(1);
+		TestEqual(TEXT("Slow expires"), M.Civ->MovementRate(*Plane), 1.);
+		Advance(Cooldown - Duration - 1);
+		Plane->SetActorLocation(Start);
+		Fog->Advance();
+		if (!bPassive)
+		{
+			TestFalse(TEXT("One step early"), Activate(Target));
+			Advance(1);
+			TestTrue(TEXT("Recast at boundary"), Activate(Target));
+			Advance(Duration - 10);
+			Plane->ApplyStarSlow();
+			TestEqual(TEXT("Strongest wins"), M.Civ->MovementRate(*Plane), Rate);
+			Advance(10);
+			TestEqual(TEXT("Weaker slow resumes"), M.Civ->MovementRate(*Plane), .85);
+			Advance(30);
+			TestEqual(TEXT("All effects expired"), M.Civ->MovementRate(*Plane), 1.);
+		}
+		else
+		{
+			Advance(1);
+			TestEqual(TEXT("Passive triggers again"), M.Civ->MovementRate(*Plane), .85);
+		}
 	}
 	return true;
 }

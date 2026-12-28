@@ -44,6 +44,7 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	};
 	static const FMobileSkill* MobileFor(FName Unit);
 	static FName SelfSkillFor(FName Unit);
+	static bool TargetsAircraft(FName Skill) { return Skill == TEXT("TAI_A05") || Skill == TEXT("NGT_A05"); }
 	static const FRecon* ReconFor(FName Unit);
 	ERealmOrderResult TryActivate(FName AbilityId, const FRealmOrder& Order);
 	int32 ReconSteps(uint32 Id) const;

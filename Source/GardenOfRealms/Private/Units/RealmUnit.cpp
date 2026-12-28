@@ -136,11 +136,35 @@ void ARealmUnit::FinishEffectStep()
 	}
 }
 
+void ARealmUnit::SlowFlight(bool bThunder)
+{
+	if (bThunder)
+	{
+		ThunderSteps = 80;
+	}
+	else
+	{
+		WingLockSteps = 100;
+	}
+}
+
 void ARealmUnit::AdvanceDefenses()
 {
 	if (!HasAuthority() || Health <= 0)
 	{
 		return;
+	}
+	if (AirSkillReadyIn)
+	{
+		--AirSkillReadyIn;
+	}
+	if (ThunderSteps)
+	{
+		--ThunderSteps;
+	}
+	if (WingLockSteps)
+	{
+		--WingLockSteps;
 	}
 	if (StarSlowSteps > 0)
 	{

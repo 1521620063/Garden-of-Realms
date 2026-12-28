@@ -97,7 +97,7 @@ double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 	{
 		return 0.;
 	}
-	const double Surface = Elements.MovementRate(Unit) * (Actor && Actor->GetStarSlowSteps() ? .85 : 1.);
+	const double Surface = Elements.MovementRate(Unit) * (Actor ? 1. - Actor->AirSlowPercent() * .01 : 1.);
 	if (Actor && Actor->MobileSteps())
 	{
 		if (const auto* Mobile = FRealmAbilityResolver::MobileFor(Unit.GetDefinitionId()))
@@ -242,7 +242,8 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	{
 		return R::InvalidSource;
 	}
-	if (Caster && !Order.DefinitionId.IsNone() && FRealmAbilityResolver::SelfSkillFor(Caster->GetDefinitionId()) == Order.DefinitionId)
+	if (Caster && !Order.DefinitionId.IsNone() && (FRealmAbilityResolver::TargetsAircraft(Order.DefinitionId)
+		|| FRealmAbilityResolver::SelfSkillFor(Caster->GetDefinitionId()) == Order.DefinitionId))
 	{
 		for (const auto* Profile : {Federation.Get(), Arcane.Get(), Taixu.Get(), Emerald.Get(), EternalNight.Get()})
 		{
