@@ -39,6 +39,9 @@ facility_test = "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
+restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
+if restoration_test:
+    guest_civ = "EMR"
 phase = 0
 last = 0
 home = original = plane_name = soldier_name = dash_goal = None
@@ -107,7 +110,72 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if scout_test:
+    if restoration_test:
+        def probe(player, action):
+            ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestRestoration " + action, player)
+
+        now = ue.GameplayStatics.get_time_seconds(host.get_world())
+        if phase == 5:
+            if len(buildings) != 2 or len(units) != 3:
+                return False
+            home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)
+            probe(host, "Setup")
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        elif phase == 6:
+            if len(buildings) < 3:
+                return False
+            select(home + ue.Vector(-2800, -200, 0))
+            card = ability_bar(guest)
+            assert "万物复苏" in card and "持续 12 秒" in card and "充能剩余" in card, card
+            ue.log("GARDEN altar " + card.replace("\n", " "))
+        elif phase == 7:
+            if "已就绪" not in guest.get_selection_message():
+                return False
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+            probe(host, "Flight")
+            original = home + ue.Vector(0, -2100, 0)
+            for player in (host, guest):
+                ue.GameplayStatics.get_player_pawn(player.get_world(), 0).focus_ground(original)
+        elif phase == 8:
+            rider = next((u for u in units if u.actor_has_tag("EMR_U10_Mesh")), None)
+            if not rider:
+                return False
+            assert host.observed_areas() == guest.observed_areas() == 0
+            select(rider.get_actor_location())
+            assert "盘旋" in ability_bar(guest), ability_bar(guest)
+            probe(host, "Observe")
+            probe(guest, "Observe")
+        elif phase == 9:
+            click("CastSelf")
+        elif phase == 10:
+            if "护盾 100/100" not in guest.get_selection_message():
+                return False
+            select(home + ue.Vector(-2800, -200, 0))
+            assert guest.cast_element_at(screen(original))
+            start_age = now
+        elif phase == 11:
+            if guest.observed_areas() != 1:
+                return False
+            assert "充能剩余" in ability_bar(guest) and not host.observed_areas()
+            select(next(u for u in units if u.actor_has_tag("EMR_U10_Mesh")).get_actor_location())
+        elif phase in (12, 13, 14, 15):
+            if now - start_age < {12: 1.3, 13: 2.0, 14: 5.0, 15: 12.7}[phase]:
+                return False
+            card = ability_bar(guest)
+            message = guest.get_selection_message()
+            assert "盘旋" in card and "万物复苏" not in ability_bar(host)
+            assert host.observed_areas() == 0 and guest.observed_areas() == int(phase < 15)
+            assert ("万物复苏生效中" in card) == (phase < 15), card
+            assert ("护盾 100/100" in message) == (phase < 14), message
+            ue.log(f"GARDEN eagle phase {phase} " + message + " " + card.replace("\n", " "))
+            for player in (host, guest):
+                probe(player, "Observe")
+                if phase != 13:
+                    probe(player, {12: "Shield", 14: "Ward", 15: "Expired"}[phase])
+        elif phase == 16:
+            ue.log("GARDEN PIE passed, eagle shield expired before restoration")
+            return True
+    elif scout_test:
         if phase == 5:
             scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
             if not scout:

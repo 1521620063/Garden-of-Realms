@@ -5,6 +5,10 @@
 #include "Civilizations/RealmFactionProfile.h"
 #include "Commands/RealmPlayerController.h"
 #include "EngineUtils.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "ImageUtils.h"
+#include "Widgets/SViewport.h"
 #include "HAL/IConsoleManager.h"
 
 namespace
@@ -191,6 +195,92 @@ void AirControlFixture(const TArray<FString>& Args, UWorld* World)
 		}
 	}
 }
+
+void RestorationFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Shield") || Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired"))
+	{
+		// The global screenshot command captures the first viewport in single-process PIE.
+		auto* Client = World->GetGameViewport();
+		const auto Viewport = Client ? Client->GetGameViewportWidget() : nullptr;
+		TArray<FColor> Pixels;
+		FIntVector Size = FIntVector::ZeroValue;
+		if (Viewport && FSlateApplication::Get().TakeScreenshot(Viewport.ToSharedRef(), Pixels, Size)
+			&& Size.X > 0 && Size.Y > 0 && Pixels.Num() == Size.X * Size.Y)
+		{
+			for (auto& Color : Pixels)
+			{
+				Color.A = 255;
+			}
+			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
+			const FString File = FPaths::ScreenShotDir() / (TEXT("Eagle") + Role + Args[0] + TEXT(".png"));
+			if (FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y)))
+			{
+				UE_LOG(LogTemp, Display, TEXT("GARDEN eagle image %s"), *File);
+			}
+		}
+		return;
+	}
+	if (Args[0] == TEXT("Observe"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		if (!Player)
+		{
+			return;
+		}
+		const auto& View = Player->BattleView();
+		for (const auto& Row : View.Entities)
+		{
+			if (Row.Definition == TEXT("EMR_U10") && Row.Owner == 1 && !Row.bRemembered)
+			{
+				UE_LOG(LogTemp, Display, TEXT("GARDEN eagle seat=%d id=%u hp=%d shield=%d capacity=%d ward=%d areas=%d"),
+					Player->GetSeatId(), Row.Id, Row.Health, Row.Shield, Row.ShieldCapacity, Row.bRestorationWard, View.Areas.Num());
+			}
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("EMR_B01"))
+		{
+			continue;
+		}
+		const FVector Home = It->GetActorLocation();
+		if (Args[0] == TEXT("Setup"))
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Home + FVector(-2800,-200,0), FRotator::ZeroRotator);
+			Site->Initialize(1, TEXT("EMR_B12"));
+			Site->SetMaxHealth(2500);
+			World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		}
+		else if (Args[0] == TEXT("Flight"))
+		{
+			const FVector Ground = Home + FVector(0,-2100,0);
+			auto* Rider = World->SpawnActor<ARealmUnit>(Ground + FVector(0,0,1200), FRotator::ZeroRotator);
+			Rider->Initialize(1, TEXT("EMR_U10"));
+			Rider->SetMaxHealth(331);
+			auto* Production = World->GetSubsystem<URealmOrderRouter>()->Production.Get();
+			Production->OnProduced.Broadcast(Rider);
+			Rider->ApplyDamagePoints(240);
+			auto* Observer = World->SpawnActor<ARealmUnit>(Ground + FVector(0,-750,0), FRotator::ZeroRotator);
+			Observer->Initialize(0, TEXT("FED_U01"));
+			Observer->SetMaxHealth(340);
+			Production->OnProduced.Broadcast(Observer);
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs RestorationProbe(TEXT("Realm.TestRestoration"), TEXT("Check eagle shield and restoration in two-player PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RestorationFixture));
 
 // BAY preview. The five-seat case uses the workshop layout with the player as EMR.
 // Orders still require normal vision, charging and server-side validation.
@@ -488,6 +578,11 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 			if (bHeal)
 			{
 				const int32 Duration = bStudy ? 300 : 240;
+				const auto& Ability = Data->GetCatalog().GetAbilities().FindChecked(TEXT("EMR_A17"));
+				const auto Card = FRealmAbilityCard::Describe(Ability, *M.Lines, 0, Charge, 0);
+				TestTrue(TEXT("Restoration card reflects actual duration and reduction"),
+					Card.Detail.Contains(bStudy ? TEXT("持续 15 秒") : TEXT("持续 12 秒"))
+					&& Card.Detail.Contains(TEXT("减伤 20%")) && Card.Detail.Contains(TEXT("每秒恢复 60")));
 				TestTrue(TEXT("Strike during restoration"), M.Combat->ScheduleImpact(1, Edge->GetEntityId(), 100, M.State->Step() + Duration));
 				Advance(19);
 				TestEqual(TEXT("No premature healing"), Edge->GetHealth(), 1800);

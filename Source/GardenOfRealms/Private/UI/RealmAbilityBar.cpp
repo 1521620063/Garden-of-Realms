@@ -160,6 +160,11 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 	Card.Action = AbilityTarget(Skill, Card.Direct);
 	Card.Title = Skill.NameZh + TEXT("　·　主动　·　") + Card.Action;
 	Card.Detail = FString::Printf(TEXT("%s　·　%s %d 秒　·　%s"), *Price, Timer, Seconds, *Window);
+	if (Id == TEXT("EMR_A17"))
+	{
+		const int32 Duration = Lines.HasTechnology(Seat, TEXT("EMR_T12")) ? 15 : 12;
+		Card.Detail += FString::Printf(TEXT("\n15 米内己方部队每秒恢复 60 生命，减伤 20%%，持续 %d 秒"), Duration);
+	}
 	if (Remaining > 0)
 	{
 		Card.Title += FString::Printf(TEXT("　|　%s剩余 %.1f 秒"), Timer, Remaining * .05);
@@ -206,18 +211,27 @@ FRealmAbilityCard URealmAbilityBar::SelectionCard() const
 		return {};
 	}
 	const uint8 Seat = Player->GetSeatId();
+	auto Describe = [&](int32 Remaining, int32 Elements, bool bRestoring)
+	{
+		auto Card = FRealmAbilityCard::Describe(*Skill, *Production, Seat, Remaining, Elements);
+		if (bRestoring)
+		{
+			Card.Detail += TEXT("\n万物复苏生效中　·　每秒恢复 60 生命　·　减伤 20%");
+		}
+		return Card;
+	};
 	if (Player->HasAuthority())
 	{
 		const auto* Civ = Production->Civilization.Get();
-		return Civ ? FRealmAbilityCard::Describe(*Skill, *Production, Seat, Civ->AbilityCooldown(*Source),
-			Civ->Elements.Energy(Seat)) : FRealmAbilityCard{};
+		return Civ ? Describe(Civ->AbilityCooldown(*Source), Civ->Elements.Energy(Seat),
+			Civ->Abilities.Protected(Source->GetEntityId())) : FRealmAbilityCard{};
 	}
 	const auto& View = Player->BattleView();
 	const auto* Row = View.Entities.FindByPredicate([Source, Seat](const auto& Item)
 	{
 		return Item.Id == Source->GetEntityId() && Item.Owner == Seat && !Item.bRemembered;
 	});
-	return Row ? FRealmAbilityCard::Describe(*Skill, *Production, Seat, Row->AbilityCooldown, View.Elements) : FRealmAbilityCard{};
+	return Row ? Describe(Row->AbilityCooldown, View.Elements, Row->bRestorationWard) : FRealmAbilityCard{};
 }
 
 FString URealmAbilityBar::AbilitySummary() const
