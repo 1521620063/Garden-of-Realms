@@ -113,9 +113,25 @@ void ARealmSelectionHUD::DrawHUD()
 				}
 			}
 		}
-		// Draw only confirmed, visible surfaces. Break the ring at the edge of current vision.
 		// Public warnings carry no caster or hit list. Allied restoration stays private.
-		TArray<FVector2D> Labels;
+		auto Stroke = [this](FVector2D A, FVector2D B, FLinearColor Color, float Width)
+		{
+			DrawLine(A.X, A.Y, B.X, B.Y, Color, Width);
+		};
+		struct FAreaLabel
+		{
+			FVector2D Point;
+			FVector2D Center;
+			FVector2D Direction;
+			FLinearColor Tint;
+			FString Message;
+			int32 Batches;
+			bool bOutside;
+			bool bPublic;
+			bool bHeal;
+		};
+		constexpr double HalfWidth = 146.;
+		TArray<FAreaLabel, TInlineAllocator<5>> Labels;
 		for (const auto& Area : Player->BattleView().Areas)
 		{
 			const auto* Skill = Catalog->GetCatalog().GetAbilities().Find(Area.Ability);
@@ -141,31 +157,129 @@ void ARealmSelectionHUD::DrawHUD()
 						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, FLinearColor::Black, 5.f);
 						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, Tint, 2.f);
 					}
-					if (I % 16 == 0)
+					if (I < 64 && I % (Skill->TelegraphS > 0 ? 4 : 16) == 0)
 					{
-						const FVector2D Tick = Pixel + (Center - Pixel).GetSafeNormal() * 12.;
-						DrawLine(Pixel.X, Pixel.Y, Tick.X, Tick.Y, Tint, 3.f);
+						const FVector2D Inward = (Center - Pixel).GetSafeNormal();
+						const FVector2D Along(-Inward.Y, Inward.X);
+						const FVector2D Tick = Pixel + Inward * (bHeal ? -10. : 10.);
+						if (bStars || bHeal)
+						{
+							Stroke(Pixel - Along * 5., Tick, Tint, 2.f);
+							Stroke(Pixel + Along * 5., Tick, Tint, 2.f);
+						}
+						else if (bStorm)
+						{
+							Stroke(Pixel + Along * 5., Tick - Along * 2., Tint, 2.f);
+							Stroke(Tick - Along * 2., Tick + Along * 4., Tint, 2.f);
+							Stroke(Tick + Along * 4., Tick + Inward * 7. - Along * 2., Tint, 2.f);
+						}
+						else
+						{
+							Stroke(Pixel, Tick, Tint, 2.f);
+						}
 					}
 					Prior = Pixel;
 				}
 			}
-			const double LimitX = FMath::Max(136., Canvas->SizeX - 136.);
-			const double LimitY = FMath::Max(80., Canvas->SizeY - 140.);
-			FVector2D Label(FMath::Clamp(Center.X, 136., LimitX), FMath::Clamp(Center.Y - 36., 80., LimitY));
-			const double Shift = Label.Y > Canvas->SizeY * .5 ? -30. : 30.;
-			while (Labels.ContainsByPredicate([&](FVector2D Used)
-				{ return FMath::Abs(Used.X - Label.X) < 260. && FMath::Abs(Used.Y - Label.Y) < 28.; }))
+			const bool bPublic = Skill->TelegraphS > 0;
+			const bool bOutside = Center.X < 0 || Center.X >= Canvas->SizeX || Center.Y < 0 || Center.Y >= Canvas->SizeY;
+			if (bOutside && !bPublic)
 			{
-				Label.Y += Shift;
+				continue;
 			}
-			Labels.Add(Label);
-			const FVector2D Tip = Label + (Center - Label).GetSafeNormal() * 32.;
-			DrawLine(Label.X, Label.Y, Tip.X, Tip.Y, Tint, 2.f);
+			if (!bOutside && Area.Ability == TEXT("FED_A17"))
+			{
+				for (double X : {-1., 1.})
+				{
+					for (double Y : {-1., 1.})
+					{
+						const FVector2D Corner = Center + FVector2D(X,Y) * 18.;
+						Stroke(Corner, Corner - FVector2D(10. * X, 0), Tint, 3.f);
+						Stroke(Corner, Corner - FVector2D(0, 10. * Y), Tint, 3.f);
+					}
+				}
+			}
 			const FString Kind = bHeal ? TEXT("己方") : bStorm ? TEXT("空地") : TEXT("地面");
-			const FString Message = bNightfall ? FString::Printf(TEXT("夜幕 · 视野降低 30%% · %.1f 秒"), Area.Steps * .05)
-				: FString::Printf(TEXT("%s · %s · %.1f 秒 · %d 批"), *Skill->NameZh, *Kind, Area.Steps * .05, Area.Pulses);
-			DrawRect({.01f,.02f,.03f,.94f}, Label.X - 128., Label.Y - 13., 256., 26.);
-			DrawText(Message, Tint, Label.X - 118., Label.Y - 10.);
+			const double Seconds = FMath::DivideAndRoundUp(Area.Steps, 2) * .1;
+			const FString Message = bNightfall ? FString::Printf(TEXT("夜幕 · 视野降低 30%% · %.1f 秒"), Seconds)
+				: FString::Printf(TEXT("%s · %s · %.1f 秒 · %d 批"), *Skill->NameZh, *Kind, Seconds, Area.Pulses);
+			const FVector2D Mid(Canvas->SizeX * .5, Canvas->SizeY * .5);
+			const FVector2D Direction = (Center - Mid).GetSafeNormal();
+			const double Left = HalfWidth + 12.;
+			const double Right = FMath::Max(Left, Canvas->SizeX - HalfWidth - (Canvas->SizeX >= 900 ? 202. : 12.));
+			const double Bottom = FMath::Max(90., Canvas->SizeY - 164.);
+			FVector2D Aim = Mid + Direction * FMath::Min(
+				(Mid.X - HalfWidth) / FMath::Max(.001, FMath::Abs(Direction.X)),
+				(Mid.Y - 70.) / FMath::Max(.001, FMath::Abs(Direction.Y)));
+			if (!bOutside)
+			{
+				// Keep the sight line and impact point clear when attacks overlap.
+				FVector2D Rim;
+				const double Extent = Player->ProjectWorldLocationToScreen(Area.Center + FVector(0, Area.Radius, 0), Rim)
+					? FMath::Abs(Rim.X - Center.X) : 0.;
+				const double Offset = Extent + HalfWidth + 16.;
+				const bool bLeft = Center.X < Mid.X;
+				Aim = Center - FVector2D(0, 60.);
+				if (bPublic && ((bLeft && Center.X - Offset >= Left) || (!bLeft && Center.X + Offset <= Right)))
+				{
+					Aim = Center + FVector2D(bLeft ? -Offset : Offset, 0.);
+				}
+			}
+			FVector2D Label(FMath::Clamp(Aim.X, Left, Right), FMath::Clamp(Aim.Y, 82., Bottom));
+			const double Shift = Label.Y > Mid.Y ? -36. : 36.;
+			for (int32 Attempt = 0; Attempt < 2 * Labels.Num() + 1; ++Attempt)
+			{
+				const double Y = Label.Y + ((Attempt + 1) / 2) * (Attempt % 2 ? Shift : -Shift);
+				if (Y >= 82. && Y <= Bottom && !Labels.ContainsByPredicate([&](const FAreaLabel& Used)
+					{ return FMath::Abs(Used.Point.X - Label.X) < 300. && FMath::Abs(Used.Point.Y - Y) < 35.; }))
+				{
+					Label.Y = Y;
+					break;
+				}
+			}
+			Labels.Add(FAreaLabel{Label, Center, Direction, Tint, Message, Area.Pulses, bOutside, bPublic, bHeal});
+		}
+		// Paint labels last so later outlines and leader lines cannot cover earlier text.
+		for (const auto& Item : Labels)
+		{
+			if (!Item.bOutside)
+			{
+				Stroke(Item.Point, Item.Center, FLinearColor::Black, 3.f);
+				Stroke(Item.Point, Item.Center, Item.Tint, 1.5f);
+			}
+		}
+		for (const auto& Item : Labels)
+		{
+			const auto Label = Item.Point;
+			const auto Tint = Item.Tint;
+			const auto Direction = Item.Direction;
+			DrawRect({.008f,.016f,.028f,.96f}, Label.X - HalfWidth, Label.Y - 16., HalfWidth * 2., 32.);
+			DrawRect(Tint, Label.X - HalfWidth, Label.Y - 16., 4., 32.);
+			const FVector2D Mark = Label - FVector2D(HalfWidth - 21., 0.);
+			if (Item.bOutside)
+			{
+				const FVector2D Side(-Direction.Y, Direction.X);
+				const FVector2D Tip = Mark + Direction * 9.;
+				Stroke(Mark - Direction * 9., Tip, Tint, 2.f);
+				Stroke(Tip, Mark + Side * 6., Tint, 2.f);
+				Stroke(Tip, Mark - Side * 6., Tint, 2.f);
+			}
+			else if (Item.bPublic)
+			{
+				for (int32 Index = 0; Index < Item.Batches; ++Index)
+				{
+					DrawRect(Tint, Mark.X - 9. + Index * 3., Mark.Y - 6., 2., 12.);
+				}
+			}
+			else
+			{
+				DrawRect(Tint, Mark.X - 6., Mark.Y - 1., 12., 2.);
+				if (Item.bHeal)
+				{
+					DrawRect(Tint, Mark.X - 1., Mark.Y - 6., 2., 12.);
+				}
+			}
+			DrawText(Item.Message, Tint, Label.X - HalfWidth + 38., Label.Y - 10., nullptr, 1.1f);
 		}
 		for (const auto& Surface : Player->BattleView().Surfaces)
 		{

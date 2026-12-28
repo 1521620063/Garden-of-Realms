@@ -1,0 +1,99 @@
+"""Capture simultaneous warnings in the four-seat BAY preview with standalone PIE."""
+import time
+import traceback
+
+import unreal as ue
+
+levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
+assert levels.load_level("/Game/Maps/L_Boot")
+phase = 0
+started = time.monotonic()
+mark = 0.0
+done = False
+origin = None
+
+
+def check():
+    global phase, mark, origin
+    if phase == 0:
+        for gate in ue.ObjectIterator(ue.RealmMatchTravel):
+            world = gate.get_world()
+            if world and world.get_name().endswith("L_Boot") and "UEDPIE" in world.get_path_name():
+                assert gate.launch_bay_preview(4, False)
+                phase = 1
+                return False
+        return False
+    pc = next((p for p in ue.ObjectIterator(ue.RealmPlayerController)
+               if p.is_local_controller() and p.get_world() and p.get_world().get_name().endswith("L_BAY")), None)
+    if not pc:
+        return False
+    world = pc.get_world()
+    camera = ue.GameplayStatics.get_player_pawn(world, 0)
+    if not camera:
+        return False
+    now = ue.GameplayStatics.get_time_seconds(world)
+    elapsed = now - mark
+
+    def run(cmd):
+        ue.SystemLibrary.execute_console_command(world, cmd, pc)
+
+    if phase == 1 and now > 1.0:
+        origin = camera.get_actor_location()
+        run("Realm.TestWarnings Setup")
+        ue.GameplayStatics.set_global_time_dilation(world, 5.0)
+        mark = now
+    elif phase == 2 and elapsed > 182.0:
+        ue.GameplayStatics.set_global_time_dilation(world, 1.0)
+        assert pc.observed_areas() == 0
+        camera.focus_ground(origin)
+        run("Realm.TestWarnings Cast")
+        mark = now
+    elif phase == 3 and elapsed > 1.0:
+        assert pc.observed_areas() == 3, pc.observed_areas()
+        run("shot showui")
+    elif phase == 4 and elapsed > 2.0:
+        camera.focus_ground(ue.Vector(0, 0, 0))
+    elif phase == 5 and elapsed > 3.0:
+        assert pc.observed_areas() == 3
+        run("shot showui")
+    elif phase == 6 and elapsed > 5.0:
+        camera.focus_ground(origin)
+    elif phase == 7 and elapsed > 8.4:
+        assert pc.observed_areas() == 2, pc.observed_areas()
+        run("shot showui")
+    elif phase == 8 and elapsed > 11.4:
+        assert pc.observed_areas() == 1, pc.observed_areas()
+    elif phase == 9 and elapsed > 12.4:
+        assert not pc.observed_areas()
+        ue.log("GARDEN PIE passed, standalone overlapping warnings 3/2/1/0")
+        return True
+    else:
+        return False
+    ue.log(f"GARDEN warning phase {phase} time {now:.1f} areas {pc.observed_areas()}")
+    phase += 1
+    return False
+
+
+def tick(_dt):
+    global done
+    try:
+        if done:
+            if not levels.is_in_play_in_editor():
+                ue.unregister_slate_post_tick_callback(handle)
+                ue.EditorPythonScripting.set_keep_python_script_alive(False)
+            return
+        if time.monotonic() - started > (20 if phase == 0 else 120):
+            raise RuntimeError(f"Warning PIE timeout at {phase}")
+        if levels.is_in_play_in_editor() and check():
+            done = True
+            levels.editor_request_end_play()
+    except Exception:
+        ue.log_error(traceback.format_exc())
+        done = True
+        if levels.is_in_play_in_editor():
+            levels.editor_request_end_play()
+
+
+ue.EditorPythonScripting.set_keep_python_script_alive(True)
+handle = ue.register_slate_post_tick_callback(tick)
+levels.editor_request_begin_play()

@@ -12,6 +12,29 @@
 #include "Units/RealmUnit.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
+void FRealmSeatView::RefreshEffects(const URealmCivilizationComponent* Civ, const URealmFogOfWarSubsystem& Fog)
+{
+	Areas.Reset();
+	Surfaces.Reset();
+	if (!Civ || Seat >= MaxRealmSeats)
+	{
+		return;
+	}
+	Civ->Abilities.AppendCues(Seat, Areas);
+	for (const auto& Zone : Civ->Elements.Zones())
+	{
+		if (Fog.Visible(Seat, Zone.Cell.Center, Zone.Cell.Layer))
+		{
+			auto& Surface = Surfaces.AddDefaulted_GetRef();
+			Surface.Center = Zone.Cell.Center;
+			Surface.Layer = Zone.Cell.Layer;
+			Surface.Radius = FMath::RoundToInt(Zone.Radius);
+			Surface.Effect = Zone.Effect;
+			Surface.bFrozen = Zone.bFrozen;
+		}
+	}
+}
+
 FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent& Economy, const URealmProductionComponent& Lines)
 {
 	FRealmSeatView View;
@@ -59,24 +82,12 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
 	const auto* Civ = Lines.Civilization.Get();
+	View.RefreshEffects(Civ, *Fog);
 	if (Civ)
 	{
-		Civ->Abilities.AppendCues(SeatId, View.Areas);
 		View.Elements = Civ->Elements.Energy(SeatId);
 		View.Souls = Civ->Souls.Stored(SeatId);
 		View.ElementCapacity = Civ->Elements.Capacity(SeatId);
-		for (const auto& Zone : Civ->Elements.Zones())
-		{
-			if (Fog->Visible(SeatId, Zone.Cell.Center, Zone.Cell.Layer))
-			{
-				auto& Surface = View.Surfaces.AddDefaulted_GetRef();
-				Surface.Center = Zone.Cell.Center;
-				Surface.Layer = Zone.Cell.Layer;
-				Surface.Radius = FMath::RoundToInt(Zone.Radius);
-				Surface.Effect = Zone.Effect;
-				Surface.bFrozen = Zone.bFrozen;
-			}
-		}
 	}
 	for (const auto& Pair : Fog->Contacts(SeatId))
 	{

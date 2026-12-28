@@ -211,6 +211,7 @@ struct GARDENOFREALMS_API FRealmSeatView
 	UPROPERTY()
 	int64 Step = 0;
 
+	void RefreshEffects(const class URealmCivilizationComponent* Civ, const class URealmFogOfWarSubsystem& Fog);
 	static FRealmSeatView Build(uint8 SeatId, const URealmHarvestComponent& Economy, const URealmProductionComponent& Lines);
 	const FRealmObservedEntity* Own(FName Definition) const;
 	int32 Count(FName Definition) const;

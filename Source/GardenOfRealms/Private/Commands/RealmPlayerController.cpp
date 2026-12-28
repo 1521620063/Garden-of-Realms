@@ -6,6 +6,7 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameState.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Core/RealmGameMode.h"
 #include "Network/RealmLanSessionService.h"
 #include "Commands/RealmOrderRouter.h"
@@ -310,6 +311,23 @@ void ARealmPlayerController::AssignSeat(uint8 InSeat)
 	if (HasAuthority() && InSeat < MaxRealmSeats)
 	{
 		Seat = InSeat;
+		if (GetNetMode() == NM_Standalone)
+		{
+			// Offline matches have no network snapshots. Apply the same filter after each fog update.
+			LocalView = FRealmSeatView();
+			LocalView.Seat = Seat;
+			auto& AfterVision = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->AfterVision;
+			if (!AfterVision.IsBoundToObject(this))
+			{
+				AfterVision.AddWeakLambda(this, [this](int64 Step)
+				{
+					const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+					LocalView.Seat = Seat;
+					LocalView.Step = Step;
+					LocalView.RefreshEffects(bEliminated ? nullptr : Civ, *GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>());
+				});
+			}
+		}
 		if (auto* State = GetPlayerState<ARealmPlayerState>())
 		{
 			State->BindSeat(Seat);

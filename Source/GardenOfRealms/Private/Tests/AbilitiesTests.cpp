@@ -192,6 +192,84 @@ void AirControlFixture(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
+// Four-seat BAY preview. Only set up missing production buildings and spotters.
+// Orders still require normal vision, charging and server-side validation.
+void WarningFixture(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_Standalone || Args.Num() != 1)
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	const auto* Civ = Router->Civilization.Get();
+	const auto* Lines = Router->Production.Get();
+	if (!Civ || !Lines)
+	{
+		return;
+	}
+	const FName Factions[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI")};
+	const ARealmEntity* Bases[4] = {};
+	for (uint8 Seat = 0; Seat < 4; ++Seat)
+	{
+		for (uint32 Id : Registry->OwnedIds(Seat))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == FName(*(Factions[Seat].ToString() + TEXT("_B01"))))
+			{
+				Bases[Seat] = Site;
+			}
+		}
+		if (!Bases[Seat])
+		{
+			return;
+		}
+	}
+	for (uint8 Seat : {0, 2, 3})
+	{
+		const FName Type(*(Factions[Seat].ToString() + TEXT("_B12")));
+		uint32 Tower = 0;
+		for (uint32 Id : Registry->OwnedIds(Seat))
+		{
+			if (Registry->Find(Id)->GetDefinitionId() == Type)
+			{
+				Tower = Id;
+				break;
+			}
+		}
+		const FVector Point = Bases[0]->GetActorLocation() + FVector(Seat == 3 ? -500 : 450, Seat == 0 ? -450 : 400, 0);
+		if (Args[0] == TEXT("Setup") && !Tower)
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Bases[Seat]->GetActorLocation() + FVector(-2100,0,0), FRotator::ZeroRotator);
+			Site->Initialize(Seat, Type);
+			Site->SetMaxHealth(2500);
+			World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+			UE_LOG(LogTemp, Display, TEXT("GARDEN relay %s charging"), *Type.ToString());
+		}
+		else if (Args[0] == TEXT("Cast") && Tower && !Civ->Abilities.Remaining(Tower))
+		{
+			if (Seat)
+			{
+				auto* Scout = World->SpawnActor<ARealmUnit>(Point + FVector(0,-1700,0), FRotator::ZeroRotator);
+				Scout->Initialize(Seat, FName(*(Factions[Seat].ToString() + TEXT("_U02"))));
+				Scout->SetMaxHealth(200);
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			}
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(Seat) + 1;
+			Order.UnitIds = {Tower};
+			Order.DefinitionId = FRealmAbilityResolver::UltimateFor(Type);
+			Order.Destination = Point;
+			const auto Result = Router->Submit(Seat, Order);
+			UE_LOG(LogTemp, Display, TEXT("GARDEN warning %s result=%d"), *Type.ToString(), int32(Result));
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs WarningProbe(TEXT("Realm.TestWarnings"), TEXT("Set up or launch overlapping ultimate warnings in standalone PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WarningFixture));
+
 FAutoConsoleCommandWithWorldAndArgs AirControlProbe(TEXT("Realm.TestAirControl"), TEXT("Spawn, move or inspect the interceptor in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&AirControlFixture));
 }
@@ -269,6 +347,10 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				Order.RoadLayer = Layer;
 				return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
 			};
+			auto* Local = M.World->SpawnActor<ARealmPlayerController>();
+			Local->AssignSeat(0);
+			auto* Observer = M.World->SpawnActor<ARealmPlayerController>();
+			Observer->AssignSeat(1);
 			const int32 Charge = bOrbit && bStudy ? 3300 : 3600;
 			if (bOrbit && !bStudy)
 			{
@@ -308,6 +390,9 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				: Other.Areas.Num() == 1 && Other.Areas[0].Steps == 160 && Other.Areas[0].Center.Equals(Center));
 			TestFalse(TEXT("No caster disclosure"), Other.Entities.ContainsByPredicate([Site](const auto& E) { return E.Id == Site; }));
 			TestTrue(TEXT("Full recharge"), Relay && Relay->AbilityCooldown == Charge);
+			M.Nav->AfterVision.Broadcast(M.State->Step());
+			TestEqual(TEXT("Standalone caster HUD receives area"), Local->ObservedAreas(), 1);
+			TestEqual(TEXT("Standalone defender sees attacks only"), Observer->ObservedAreas(), bHeal ? 0 : 1);
 			if (bHeal)
 			{
 				const int32 Duration = bStudy ? 300 : 240;
@@ -321,6 +406,8 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				TestTrue(TEXT("After restoration"), M.Combat->ScheduleImpact(1, Edge->GetEntityId(), 100, M.State->Step() + 1));
 				Advance(20);
 				TestEqual(TEXT("Protection expires"), Edge->GetHealth(), 1800 + Duration * 3 - 180);
+				M.Nav->AfterVision.Broadcast(M.State->Step());
+				TestEqual(TEXT("Restoration removed from local map"), Local->ObservedAreas(), 0);
 				continue;
 			}
 			Escaping->SetActorLocation(Center - FVector(2500,0,0));
@@ -328,12 +415,20 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 			Fog->Advance();
 			Advance(159);
 			TestEqual(TEXT("Eight second warning"), Core->GetHealth(), 6500);
+			M.Nav->AfterVision.Broadcast(M.State->Step());
+			const auto& Warnings = Observer->BattleView().Areas;
+			TestTrue(TEXT("Final warning step before impact"), Warnings.Num() == 1 && Warnings[0].Steps == 1);
 			Advance(1);
 			const int32 PerBatch = bOrbit ? 1800 : bStars ? 320 : 380;
 			const int32 Batches = bOrbit ? 1 : bStars ? (bStudy ? 6 : 5) : 4;
 			TestEqual(TEXT("First impact"), Edge->GetHealth(), 3000 - PerBatch);
+			M.Nav->AfterVision.Broadcast(M.State->Step());
+			TestTrue(TEXT("Local map tracks remaining batches"), bOrbit ? Warnings.IsEmpty()
+				: Warnings.Num() == 1 && Warnings[0].Pulses == Batches - 1 && Warnings[0].Steps == 20);
 			Advance(Batches * 20);
 			TestTrue(TEXT("Warning removed"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.IsEmpty());
+			M.Nav->AfterVision.Broadcast(M.State->Step());
+			TestTrue(TEXT("Local map clears after final impact"), Warnings.IsEmpty() && !Local->ObservedAreas());
 			const int32 Total = PerBatch * Batches;
 			TestEqual(TEXT("Cap per cast"), Core->GetHealth(), 6500 - FMath::Min(1625, Total));
 			TestEqual(TEXT("All batches hit ordinary targets"), Edge->GetHealth(), 3000 - Total);

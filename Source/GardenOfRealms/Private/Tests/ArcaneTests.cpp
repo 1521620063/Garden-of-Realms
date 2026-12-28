@@ -6,6 +6,7 @@
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Commands/RealmOrderRouter.h"
+#include "Commands/RealmPlayerController.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmGameState.h"
 #include "Economy/RealmEconomyComponent.h"
@@ -155,6 +156,10 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Hidden target"), CastSpell(Bolt, TEXT("ARC_A05"), Hidden));
 	TestFalse(TEXT("Under the deck"), CastSpell(Bolt, TEXT("ARC_A05"), Below));
 	TestTrue(TEXT("Rain"), CastSpell(Rain, TEXT("ARC_A03")));
+	auto* Player = World->SpawnActor<ARealmPlayerController>();
+	Player->AssignSeat(0);
+	Nav->AfterVision.Broadcast(State->Step());
+	TestEqual(TEXT("Standalone rain surface"), Player->BattleView().Surfaces.Num(), 1);
 	const auto RainView = FRealmSeatView::Build(0, *Harvest, *Lines);
 	const auto EnemyView = FRealmSeatView::Build(1, *Harvest, *Lines);
 	const auto* Caster = RainView.Own(TEXT("ARC_U03"));
