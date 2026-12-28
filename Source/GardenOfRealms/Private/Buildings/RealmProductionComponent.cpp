@@ -457,6 +457,10 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 			}
 		}
 	}
+	if (Civilization.IsValid())
+	{
+		Civilization->Cultivation.OnProductionCompleted(Job.Definition);
+	}
 	if (Job.DeathId && Civilization.IsValid())
 	{
 		Civilization->Souls.Finish(Job.DeathId, false);

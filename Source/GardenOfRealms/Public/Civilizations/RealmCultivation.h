@@ -17,6 +17,7 @@ struct GARDENOFREALMS_API FRealmCultivation
 	void Configure(URealmProductionComponent* Lines, URealmCombatComponent* InCombat);
 	void BindCombat(URealmCombatComponent* InCombat);
 	void AdvanceOneStep();
+	void OnProductionCompleted(FName Definition);
 	void OnEntityRemoved(uint32 Id);
 	void RecordEngagement(uint32 Id);
 	bool InterruptRetreat(uint32 Id);

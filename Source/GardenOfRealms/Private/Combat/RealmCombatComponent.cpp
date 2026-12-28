@@ -250,6 +250,16 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	if (auto* Civ = Production->Civilization.Get())
 	{
 		Bonus = Civ->Cultivation.DamageFactor(Id);
+		if (Definition == TEXT("TAI_B05") && Research && Research->HasCompleted(TEXT("TAI_T08"))
+			&& Civ->Cultivation.Formation(Id) != ERealmFormationKind::None)
+		{
+			Bonus *= 1.2;
+		}
+		if (Definition == TEXT("TAI_B09") && Research && Research->HasCompleted(TEXT("TAI_T09"))
+			&& Civ->MovementRate(*Best) < 1.)
+		{
+			Bonus *= 1.25;
+		}
 	}
 	if (bPulse && PulseTargets.Contains(Id))
 	{
@@ -308,6 +318,19 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	Shots.RemoveAll([Step](const auto& Shot) { return Step - Shot.Step >= 4; });
+	// Expire effects for every seat before any weapon checks the target's status.
+	TArray<uint32> Owned[MaxRealmSeats];
+	for (uint8 Seat : State->Alive)
+	{
+		Owned[Seat] = Registry->OwnedIds(Seat);
+		for (uint32 Id : Owned[Seat])
+		{
+			if (auto* Unit = Cast<ARealmUnit>(Registry->Find(Id)))
+			{
+				Unit->AdvanceDefenses();
+			}
+		}
+	}
 	for (uint8 Seat : State->Alive)
 	{
 		TArray<ARealmEntity*> Seen;
@@ -318,13 +341,9 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		}
 		// Concealed friendly units stay in the authoritative combat simulation while
 		// remaining absent from the player's visible entity list.
-		for (uint32 Id : Registry->OwnedIds(Seat))
+		for (uint32 Id : Owned[Seat])
 		{
 			SeenIds.Add(Id);
-			if (auto* Unit = Cast<ARealmUnit>(Registry->Find(Id)))
-			{
-				Unit->AdvanceDefenses();
-			}
 		}
 		for (uint32 Id : SeenIds)
 		{

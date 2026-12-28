@@ -706,6 +706,19 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			return FString::Printf(TEXT("藤桥卫士 %d/%d　·　对地 %.0f 米　·　%s　·　扎根减伤 %d%%"),
 				HP, MaxHP, Spec ? Spec->RangeCm / 100. : 0., *Status, Percent);
 		}
+		if (Type == TEXT("TAI_B05"))
+		{
+			const auto* Row = LocalView.Entities.FindByPredicate([Unit](const auto& Item) { return Item.Id == Unit->GetEntityId(); });
+			const bool bInFormation = Civ ? Civ->Cultivation.Formation(Ids[0]) != ERealmFormationKind::None : Row && Row->Formation != 0;
+			const bool bStudy = Lines && Lines->HasTechnology(Seat, TEXT("TAI_T08"));
+			const TCHAR* Status = !bStudy ? TEXT("未研究护山符") : bInFormation ? TEXT("护山符生效") : TEXT("需在运行阵法内");
+			return FString::Printf(TEXT("守山剑阵　·　对地 17 米　·　伤害 %d　·　%s"), bStudy && bInFormation ? 42 : 35, Status);
+		}
+		if (Type == TEXT("TAI_B09"))
+		{
+			return Lines && Lines->HasTechnology(Seat, TEXT("TAI_T09"))
+				? TEXT("九霄雷阵　·　对空 23 米　·　对已减速空军增伤 25%") : TEXT("九霄雷阵　·　对空 23 米　·　基础伤害 55");
+		}
 		if (Type == TEXT("EMR_B09"))
 		{
 			return Lines && Lines->HasTechnology(Seat, TEXT("EMR_T09"))

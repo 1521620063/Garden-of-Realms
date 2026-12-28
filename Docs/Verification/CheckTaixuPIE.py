@@ -8,6 +8,8 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
+defense_test = "-RealmTaixuDefensePIE" in ue.SystemLibrary.get_command_line()
+start_age = 0
 phase = 0
 last = 0
 home = original = None
@@ -15,7 +17,7 @@ moved = set()
 
 
 def check():
-    global phase, last, home, original
+    global phase, last, home, original, start_age
     if frames - last < 20:
         return False
     if phase < 5:
@@ -61,6 +63,9 @@ def check():
     def screen(point):
         return ue.GameplayStatics.project_world_to_screen(guest, point, False)
 
+    def click(tag):
+        ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestRosterChoice " + tag, guest)
+
     def select(point):
         pixel = screen(point)
         guest.select_screen(pixel, pixel, False, False)
@@ -71,6 +76,14 @@ def check():
             return False
         home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)
         original = {u.get_name() for u in units}
+        if defense_test:
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+            mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
+            mine = min(mines, key=lambda m: ue.MathLibrary.vector_distance(m.get_actor_location(), home))
+            for worker in units:
+                if worker.get_actor_location().y > home.y + 2000:
+                    select(worker.get_actor_location())
+                    guest.command_at(screen(mine.get_actor_location()), False, False)
         guest.choose_building('TAI_B04')
         assert guest.confirm_building(screen(home + ue.Vector(1400, -1400, 0)))
     elif phase == 6:
@@ -117,7 +130,57 @@ def check():
         if '聚灵阵' not in message or '修为 0' in message:
             return False
         assert host.battle_seat() == 0 and '修为' not in host.get_selection_message()
-        ue.log("GARDEN PIE passed, guest " + message + ", host " + host.get_selection_message())
+        if not defense_test:
+            ue.log("GARDEN PIE passed, guest " + message + ", host " + host.get_selection_message())
+            return True
+        click("TAI_B06")
+        assert guest.confirm_building(screen(home + ue.Vector(-1800, 1000, 0)))
+    elif phase == 14:
+        if len(buildings) < 5:
+            return False
+        select(home + ue.Vector(-1900, 900, 0))
+    elif phase == 15:
+        click("TAI_T07")
+        click("Age2")
+        click("TAI_B05")
+        assert guest.confirm_building(screen(home + ue.Vector(2300, -1400, 0)))
+        start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+    elif phase == 16:
+        if len(buildings) < 6 or ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 84 or guest.observed_balance() < 1400:
+            return False
+        select(home + ue.Vector(2300, -1400, 0))
+        assert "伤害 35" in guest.get_selection_message(), guest.get_selection_message()
+        select(home + ue.Vector(-1900, 900, 0))
+    elif phase == 17:
+        click("TAI_T08")
+        click("TAI_B07")
+        assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+    elif phase == 18:
+        if len(buildings) < 7 or guest.observed_studies() != 2 or guest.observed_balance() < 490:
+            return False
+        select(home + ue.Vector(2300, -1400, 0))
+        assert "伤害 42" in guest.get_selection_message(), guest.get_selection_message()
+        ue.log("GARDEN TAI " + guest.get_selection_message())
+        click("TAI_B09")
+        assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+    elif phase == 19:
+        if len(buildings) < 8 or guest.observed_balance() < 1800:
+            return False
+        select(home + ue.Vector(-1900, 900, 0))
+    elif phase == 20:
+        click("Age3")
+        start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+    elif phase == 21:
+        if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+            return False
+        click("TAI_T09")
+    elif phase == 22:
+        if guest.observed_studies() != 3:
+            return False
+        select(home + ue.Vector(1800, 1400, 0))
+        assert "已减速空军增伤 25%" in guest.get_selection_message(), guest.get_selection_message()
+        assert host.observed_studies() == 0
+        ue.log("GARDEN PIE passed, guest Taixu tower 35 to 42 under formation, 25 percent against slowed air")
         return True
     ue.log(f"GARDEN TAI completed phase {phase}")
     phase += 1
@@ -133,7 +196,7 @@ def tick(_dt):
                 ue.unregister_slate_post_tick_callback(handle)
                 ue.EditorPythonScripting.set_keep_python_script_alive(False)
             return
-        if time.monotonic() - started > 155:
+        if time.monotonic() - started > (250 if defense_test else 155):
             raise RuntimeError("PIE timeout in phase %s" % phase)
         if levels.is_in_play_in_editor():
             frames += 1

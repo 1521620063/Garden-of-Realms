@@ -127,6 +127,15 @@ bool FRealmCultivation::InRange(const ARealmEntity& Unit, const ARealmEntity& Si
 		&& FVector::DistSquared2D(Unit.GetActorLocation(), Site.GetActorLocation()) <= Radius * Radius;
 }
 
+void FRealmCultivation::OnProductionCompleted(FName Definition)
+{
+	// Production finishes after cultivation but before weapons fire. Do not advance the clock twice.
+	if (!Modes.IsEmpty() && (Definition == TEXT("TAI_T11") || Definition == MasterId || IsDisciple(Definition)))
+	{
+		UpdateFormations();
+	}
+}
+
 void FRealmCultivation::UpdateFormations(uint32 Removed)
 {
 	const auto* Registry = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>();
@@ -134,6 +143,7 @@ void FRealmCultivation::UpdateFormations(uint32 Removed)
 	Guarding.Reset();
 	TArray<uint32> Sites;
 	TArray<uint32> Candidates;
+	TArray<uint32> Towers;
 	for (const auto& Pair : Registry->Entities)
 	{
 		const auto* Entity = Registry->Find(Pair.Key);
@@ -145,6 +155,10 @@ void FRealmCultivation::UpdateFormations(uint32 Removed)
 		if (IsAnchor(Id))
 		{
 			Sites.Add(Pair.Key);
+		}
+		else if (Id == TEXT("TAI_B05"))
+		{
+			Towers.Add(Pair.Key);
 		}
 		else if (IsDisciple(Id) || Id == MasterId)
 		{
@@ -181,6 +195,14 @@ void FRealmCultivation::UpdateFormations(uint32 Removed)
 		{
 			const auto Mode = Modes.FindChecked(SiteId);
 			Active.Add(SiteId, Mode);
+			// A tower can benefit from one running site, but never fills a disciple slot.
+			for (uint32 Id : Towers)
+			{
+				if (!Active.Contains(Id) && InRange(*Registry->Find(Id), *Site))
+				{
+					Active.Add(Id, Mode);
+				}
+			}
 			for (uint32 Id : Members)
 			{
 				Active.Add(Id, Mode);

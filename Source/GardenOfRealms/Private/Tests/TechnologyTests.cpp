@@ -894,4 +894,123 @@ bool FRealmCourtDefenses::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTaixuDefenses, "GardenOfRealms.Technology.TaixuDefenses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTaixuDefenses::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("TAI"));
+	auto Study = [&](FName Id, int32 Steps)
+	{
+		TestTrue(*Id.ToString(), M.Queue(Id) != 0);
+		M.Work(Steps);
+	};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Unit = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().FindUnit(Type)->Health);
+		return Unit;
+	};
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Advance = [&](int32 Steps)
+	{
+		Fog->Advance();
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			M.Civ->AdvanceOneStep();
+			M.Combat->ResolveStep(M.State->Step() + 1);
+		}
+	};
+	const FVector Center(0,-8000,0);
+	const uint32 Anchor = M.Building(TEXT("_B04"), Center);
+	const uint32 TowerId = M.Building(TEXT("_B05"), Center + FVector(1000,0,0));
+	auto* Tower = M.Registry->Find(TowerId);
+	Spawn(0, TEXT("TAI_U03"), Center + FVector(-200,0,0));
+	Spawn(0, TEXT("TAI_U03"), Center + FVector(-400,0,0));
+	auto* Third = Spawn(0, TEXT("TAI_U03"), Center + FVector(-600,0,0));
+	auto* Tank = Spawn(1, TEXT("FED_U01"), Center + FVector(2000,0,0));
+	Fog->Advance();
+	FRealmOrder Order;
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.DefinitionId = TEXT("TAI_A16");
+	Order.UnitIds = {Anchor};
+	auto Toggle = [&]()
+	{
+		++Order.Sequence;
+		TestTrue(TEXT("Toggle formation"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+	};
+	Toggle();
+	auto Shot = [&](int32 Steps)
+	{
+		const int32 Before = Tank->GetHealth();
+		Advance(Steps);
+		return Before - Tank->GetHealth();
+	};
+	TestEqual(TEXT("Unresearched sword formation"), Shot(1), 35);
+	Study(TEXT("TAI_T07"), 400);
+	Study(TEXT("Age2"), 1200);
+	Study(TEXT("TAI_T08"), 700);
+	TestEqual(TEXT("Sword formation includes tower at ten metres"), Shot(20), 42);
+	Toggle();
+	TestEqual(TEXT("Defense formation also empowers tower"), Shot(20), 42);
+	Toggle();
+	TestEqual(TEXT("Gathering formation empowers tower"), Shot(20), 42);
+	Tower->SetActorLocation(Center + FVector(1001,0,0));
+	TestEqual(TEXT("One centimetre outside"), Shot(20), 35);
+	Study(TEXT("TAI_T10"), 400);
+	auto FinishAndShoot = [&]()
+	{
+		Advance(19);
+		M.Civ->AdvanceOneStep();
+		M.Work(1);
+		const int32 Before = Tank->GetHealth();
+		M.Combat->ResolveStep(M.State->Step() + 1);
+		return Before - Tank->GetHealth();
+	};
+	Tower->SetActorLocation(Center + FVector(1200,0,0));
+	Study(TEXT("TAI_T11"), 699);
+	TestEqual(TEXT("Expanded radius applies on research completion"), FinishAndShoot(), 42);
+	const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto* Row = View.Own(TEXT("TAI_B05"));
+	TestTrue(TEXT("Radius and formation update together"), View.Technologies.Contains(TEXT("TAI_T11"))
+		&& Row && Row->Formation == uint8(ERealmFormationKind::Gathering));
+	const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Observed = Enemy.Entities.FindByPredicate([TowerId](const auto& E) { return E.Id == TowerId; });
+	TestTrue(TEXT("Enemy sees tower without formation"), Observed && !Observed->Formation && !Enemy.Technologies.Contains(TEXT("TAI_T11")));
+	Third->SetActorLocation(Center + FVector(-1800,0,0));
+	TestEqual(TEXT("Tower cannot replace a missing disciple"), Shot(20), 35);
+	const uint32 School = M.Building(TEXT("_B03"), Center + FVector(0,-1400,0));
+	TestTrue(TEXT("Recruit replacement disciple"), M.Lines->Queue(0, School, TEXT("TAI_U03")) != 0);
+	M.Work(119);
+	TestEqual(TEXT("Formation resumes on recruit deployment"), FinishAndShoot(), 42);
+	Tank->Destroy();
+	Study(TEXT("Age3"), 1800);
+	const FVector Sky(8500,8500,0);
+	M.Building(TEXT("_B09"), Sky);
+	auto* Air = Spawn(1, TEXT("FED_U10"), Sky + FVector(600,0,1200));
+	auto Flak = [&](int32 Steps)
+	{
+		const int32 Before = Air->GetHealth();
+		Advance(Steps);
+		return Before - Air->GetHealth();
+	};
+	Air->ApplyStarSlow();
+	TestEqual(TEXT("No air bonus before research"), Flak(1), 69);
+	Study(TEXT("TAI_T09"), 1100);
+	TestEqual(TEXT("Already slowed aircraft"), Flak(20), 86);
+	TestEqual(TEXT("Expired slow"), Flak(20), 69);
+	Air->RestoreHealth(315);
+	Air->ApplyStarSlow();
+	TestEqual(TEXT("Refreshed slow"), Flak(20), 86);
+	TestEqual(TEXT("Slow expiring on this shot cannot amplify it"), Flak(20), 69);
+	return true;
+}
+
 #endif
