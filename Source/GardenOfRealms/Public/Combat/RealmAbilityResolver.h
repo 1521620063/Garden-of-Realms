@@ -66,6 +66,9 @@ struct FRealmGroundBurst
 struct GARDENOFREALMS_API FRealmAbilityResolver
 {
 	static const FRealmGroundBurst* BurstFor(FName Unit);
+	static constexpr int32 NightfallRadius = 600;
+	static constexpr int32 NightfallDuration = 120;
+	bool InNightfall(uint8 Seat, FVector Position, uint8 Layer) const;
 	struct FDash
 	{
 		FName Skill;
@@ -158,6 +161,14 @@ private:
 		int32 Interval = FRealmGroundBurst::SalvoInterval;
 	};
 	TArray<FSalvo> Salvos;
+	struct FNightfall
+	{
+		FVector Center;
+		uint8 Owner;
+		uint8 Layer;
+		int64 Until;
+	};
+	TArray<FNightfall> Nightfalls;
 	void AdvanceSalvos(URealmCombatComponent& Combat, int64 Step);
 	struct FCast
 	{

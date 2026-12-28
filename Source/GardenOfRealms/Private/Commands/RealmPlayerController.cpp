@@ -760,6 +760,13 @@ FString ARealmPlayerController::GetSelectionMessage() const
 			return FString::Printf(TEXT("%s　·　%s　·　%s"), *Skill->NameZh, *Status,
 				Skill->TelegraphS ? TEXT("预警 8 秒") : TEXT("治疗与减伤"));
 		}
+		if (Skill->Id == TEXT("NGT_A11"))
+		{
+			const int32 Left = HasAuthority() ? CastChecked<ARealmUnit>(Unit)->CombatSkillCooldown() : Record ? Record->AbilityCooldown : 0;
+			const FString Status = Left ? FString::Printf(TEXT("冷却 %.1f 秒"), Left * .05) : TEXT("Ctrl + 右键 13 米内可见地面");
+			return FString::Printf(TEXT("夜幕　·　%s　·　无消耗\n半径 6 米，敌方视野降低 30%%，离开区域或 6 秒后恢复　·　冷却周期 %.0f 秒"),
+				*Status, double(Skill->CooldownS));
+		}
 		if (const auto* Burst = FRealmAbilityResolver::BurstFor(Unit->GetDefinitionId()); Burst && Burst->Directed())
 		{
 			const int32 Left = HasAuthority() ? CastChecked<ARealmUnit>(Unit)->CombatSkillCooldown() : Record ? Record->AbilityCooldown : 0;

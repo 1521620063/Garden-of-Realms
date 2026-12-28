@@ -141,7 +141,8 @@ bool FRealmAbilityResolver::IsDirectedSkill(FName Unit, FName Skill)
 {
 	const auto* Burst = BurstFor(Unit);
 	const auto* Dash = DashFor(Unit);
-	return (Burst && Burst->Directed() && Burst->Skill == Skill) || (Dash && Dash->Skill == Skill);
+	return (Burst && Burst->Directed() && Burst->Skill == Skill) || (Dash && Dash->Skill == Skill)
+		|| (Unit == TEXT("NGT_U11") && Skill == TEXT("NGT_A11"));
 }
 
 namespace
@@ -301,6 +302,31 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		return R::InvalidTarget;
 	}
 	const int32 Cooldown = FMath::RoundToInt(Skill->CooldownS * 20.f);
+	if (AbilityId == TEXT("NGT_A11"))
+	{
+		const FVector Point = Order.Destination;
+		const uint8 Seat = Unit->GetOwnerSeat();
+		const auto* Beast = Data->GetCatalog().FindUnit(Unit->GetDefinitionId());
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		if (!Beast || Point.ContainsNaN() || !FMath::IsNearlyZero(Point.Z, .01)
+			|| FVector::DistSquared2D(Point, Unit->GetActorLocation()) > FMath::Square(Beast->RangeCm)
+			|| !Fog->Visible(Seat, Point, Order.RoadLayer))
+		{
+			return R::InvalidDestination;
+		}
+		if (const auto* Bay = Nav->Bay())
+		{
+			const auto Hit = Bay->TraceLayer(FRay(Point + FVector(0,0,2000), FVector::DownVector), Order.RoadLayer);
+			if (!Hit.bHit || FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer) != Order.RoadLayer)
+			{
+				return R::InvalidDestination;
+			}
+		}
+		Nightfalls.Add({Point, Seat, Order.RoadLayer, Clock + NightfallDuration});
+		Unit->StartCombatCooldown(Cooldown);
+		Fog->RefreshCurrent();
+		return R::Accepted;
+	}
 	if (const auto* Dash = DashFor(Unit->GetDefinitionId()))
 	{
 		const auto* Civ = Production->Civilization.Get();
@@ -529,6 +555,7 @@ void FRealmAbilityResolver::Configure(URealmProductionComponent* Lines)
 	Corrosion.Reset();
 	Casts.Reset();
 	Salvos.Reset();
+	Nightfalls.Reset();
 	Wards.Reset();
 	Clock = 0;
 }
@@ -606,11 +633,31 @@ ERealmOrderResult FRealmAbilityResolver::Launch(const FRealmOrder& Order, const 
 	return R::Accepted;
 }
 
+bool FRealmAbilityResolver::InNightfall(uint8 Seat, FVector Position, uint8 Layer) const
+{
+	return Nightfalls.ContainsByPredicate([&](const FNightfall& Zone)
+	{
+		return Zone.Owner != Seat && Zone.Layer == Layer && Zone.Until > Clock
+			&& FVector::DistSquared2D(Position, Zone.Center) <= FMath::Square(NightfallRadius);
+	});
+}
+
 void FRealmAbilityResolver::AppendCues(uint8 Seat, TArray<FRealmAreaCue>& Out) const
 {
-	if (!Salvos.IsEmpty() && Production.IsValid())
+	if ((!Nightfalls.IsEmpty() || !Salvos.IsEmpty()) && Production.IsValid())
 	{
 		const auto* Fog = Production->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+		for (const auto& Zone : Nightfalls)
+		{
+			if (Fog->Visible(Seat, Zone.Center, Zone.Layer))
+			{
+				auto& Cue = Out.AddDefaulted_GetRef();
+				Cue.Ability = TEXT("NGT_A11");
+				Cue.Center = Zone.Center;
+				Cue.Radius = NightfallRadius;
+				Cue.Steps = int32(Zone.Until - Clock);
+			}
+		}
 		for (const auto& Run : Salvos)
 		{
 			if (Seat == Run.Owner || Fog->Visible(Seat, Run.Area.Center, Run.Layer))
@@ -759,6 +806,10 @@ int32 FRealmAbilityResolver::CorrosionSteps(uint32 Target) const
 void FRealmAbilityResolver::Advance(URealmCombatComponent& Combat, int64 Step)
 {
 	Clock = Step;
+	if (Nightfalls.RemoveAll([Step](const FNightfall& Zone) { return Zone.Until <= Step; }))
+	{
+		Combat.GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
 	AdvancePeriodic(Combat, Step);
 	AdvanceSalvos(Combat, Step);
 	Wards.Reset();

@@ -48,6 +48,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	bool bInWoodland = false;
 	UPROPERTY()
+	bool bInNightfall = false;
+	UPROPERTY()
 	int32 RootSteps = 0;
 	UPROPERTY()
 	uint8 CanopySteps = 0;

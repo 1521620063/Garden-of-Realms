@@ -34,7 +34,8 @@ root_test = "-RealmRootPIE" in ue.SystemLibrary.get_command_line()
 cargo_test = "-RealmCargoPIE" in ue.SystemLibrary.get_command_line()
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
-guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if volley_test or siege_test or salvo_test or weapons_test else "NGT" if dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
+nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
+guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or shatter_test else "ARC"
 if mobile_test:
     guest_civ = "TAI"
 phase = 0
@@ -453,31 +454,32 @@ def check():
                 return False
             ue.log("GARDEN PIE passed, guest FED_U08 moved after release")
             return True
-    elif salvo_test:
+    elif salvo_test or nightfall_test:
+        skill = "夜幕" if nightfall_test else "地毯轰炸"
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 10:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 950:
                 return False
-            click("FED_B08")
+            click(guest_civ + "_B08")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
             if len(buildings) < 6 or guest.observed_balance() < 720:
                 return False
             select(home + ue.Vector(0, -2600, 0))
         elif phase == 12:
-            click("FED_U11")
+            click(guest_civ + "_U11")
         elif phase == 13:
-            plane = next((u for u in units if u.actor_has_tag("FED_U11_Mesh")), None)
+            plane = next((u for u in units if u.actor_has_tag(guest_civ + "_U11_Mesh")), None)
             if not plane:
                 return False
             point = plane.get_actor_location()
             select(point)
             message = guest.get_selection_message()
-            assert "地毯轰炸" in message and "12 米" in message and "Ctrl" in message, message
-            ue.log("GARDEN salvo " + message)
-            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 0.5)
+            assert skill in message and ("13 米" if nightfall_test else "12 米") in message and "Ctrl" in message, message
+            ue.log("GARDEN salvo " + message.replace("\n", " "))
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0 if nightfall_test else 0.5)
             assert guest.cast_element_at(screen(ue.Vector(point.x + 450, point.y, 0)))
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 14:
@@ -485,14 +487,21 @@ def check():
                 assert ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 1.5, "Missing impact cue"
                 return False
             message = guest.get_selection_message()
-            assert "地毯轰炸" in message and "冷却 " in message, message
+            assert skill in message and "冷却 " in message, message
+            if nightfall_test:
+                assert "30%" in message and "6 秒" in message, message
             assert guest.observed_areas() == 1 and host.observed_areas() == 0
-            ue.log("GARDEN salvo guest=1 host=0 " + message)
-        elif phase == 15:
-            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 1.4:
+            ue.log("GARDEN salvo guest=1 host=0 " + message.replace("\n", " "))
+        elif phase == 15 and nightfall_test:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 5.1:
+                return False
+            assert guest.observed_areas() == 1 and host.observed_areas() == 0
+            ue.log("GARDEN nightfall active after five seconds")
+        elif phase == (16 if nightfall_test else 15):
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (6.5 if nightfall_test else 1.4):
                 return False
             assert not guest.observed_areas() and not host.observed_areas()
-            ue.log("GARDEN PIE passed, guest 地毯轰炸 cues cleared")
+            ue.log(f"GARDEN PIE passed, guest {skill} cues cleared")
             return True
     elif burst_test or direction_test:
         unit_tag = guest_civ + "_U11"

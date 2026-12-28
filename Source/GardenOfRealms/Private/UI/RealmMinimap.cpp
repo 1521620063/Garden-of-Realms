@@ -76,7 +76,8 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	{
 		for (const auto& Area : Player->BattleView().Areas)
 		{
-			const FLinearColor Tint = Area.Ability == TEXT("EMR_A17") ? FLinearColor(.3f,1.f,.55f) : FLinearColor(1.f,.72f,.1f);
+			const FLinearColor Tint = Area.Ability == TEXT("NGT_A11") ? FLinearColor(.72f,.55f,1.f)
+				: Area.Ability == TEXT("EMR_A17") ? FLinearColor(.3f,1.f,.55f) : FLinearColor(1.f,.72f,.1f);
 			FVector2D Prior = Camera->GroundToMap(Area.Outline(0, 24));
 			for (int32 I = 1; I <= 24; ++I)
 			{

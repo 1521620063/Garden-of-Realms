@@ -2152,4 +2152,105 @@ bool FRealmTargetedVolleys::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightfallTest, "GardenOfRealms.Abilities.Nightfall",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmNightfallTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("NGT"));
+	auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const FVector Center(0,-10000,0);
+	auto Spawn = [&](uint8 Seat, FName Name, FVector Offset)
+	{
+		auto* Unit = M.World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Name);
+		Unit->SetMaxHealth(2000);
+		return Unit;
+	};
+	auto* Plane = Spawn(0, TEXT("NGT_U11"), FVector(-1300,0,1200));
+	auto* Observer = Spawn(1, TEXT("FED_U01"), FVector(600,0,0));
+	auto* Marker = Spawn(0, TEXT("NGT_U01"), FVector(1371,0,0));
+	Fog->Advance();
+	const uint32 Id = Plane->GetEntityId();
+	const uint32 Contact = Marker->GetEntityId();
+	TestTrue(TEXT("Enemy worker sees 7.71 m away before cast"), Fog->CanObserve(1, Contact));
+	FRealmOrder Order;
+	Order.UnitIds = {Id};
+	Order.Sequence = 1;
+	Order.Destination = Center + FVector(-3000,0,0);
+	TestTrue(TEXT("Keep automatic fire off"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+	Order.DefinitionId = TEXT("NGT_A11");
+	Order.Kind = ERealmOrderKind::Ability;
+	auto CastAt = [&](FVector Point)
+	{
+		Order.Destination = Point;
+		++Order.Sequence;
+		return M.Router->Submit(0, Order) == ERealmOrderResult::Accepted;
+	};
+	TestFalse(TEXT("Beyond 13 m"), CastAt(Center + FVector(1,0,0)));
+	TestFalse(TEXT("Forged height"), CastAt(Center + FVector(0,0,10)));
+	Order.RoadLayer = 1;
+	TestFalse(TEXT("Different layer"), CastAt(Center));
+	Order.RoadLayer = 0;
+	Order.TargetEntityId = Observer->GetEntityId();
+	TestFalse(TEXT("Not an entity cast"), CastAt(Center));
+	Order.TargetEntityId = 0;
+	TestEqual(TEXT("Invalid casts leave cooldown ready"), Plane->CombatSkillCooldown(), 0);
+	TestTrue(TEXT("Nightfall at 13 m"), CastAt(Center));
+	TestEqual(TEXT("Thirty seconds"), Plane->CombatSkillCooldown(), 600);
+	TestFalse(TEXT("No repeat"), CastAt(Center));
+	TestFalse(TEXT("Immediate fog update at 6 m boundary"), Fog->CanObserve(1, Contact));
+	TestTrue(TEXT("Retain explored terrain"), Fog->Explored(1, Marker->GetActorLocation(), 0));
+	TestTrue(TEXT("Exactly 70 percent sight"), Fog->Visible(1, Center + FVector(1370,0,0), 0));
+	TestFalse(TEXT("One centimetre farther is hidden"), Fog->Visible(1, Center + FVector(1371,0,0), 0));
+	const auto Initial = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Affected = Initial.Entities.FindByPredicate([Observer](const auto& Item) { return Item.Id == Observer->GetEntityId(); });
+	TestTrue(TEXT("Client receives reduced sight"), Affected && Affected->bInNightfall);
+	TestTrue(TEXT("Visible area, no leaked contact"), Initial.Areas.Num() == 1 && Initial.Areas[0].Steps == 120
+		&& Initial.Areas[0].Radius == 600 && Initial.Areas[0].Ability == TEXT("NGT_A11")
+		&& !Initial.Entities.ContainsByPredicate([Contact](const auto& Item) { return Item.Id == Contact; }));
+	Observer->SetActorLocation(Center + FVector(601,0,0));
+	Fog->RefreshCurrent();
+	TestTrue(TEXT("Exiting restores normal sight"), Fog->CanObserve(1, Contact));
+	Observer->SetActorLocation(Center + FVector(4000,0,0));
+	Fog->RefreshCurrent();
+	TestTrue(TEXT("No area cue out of sight"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.IsEmpty());
+	Observer->SetActorLocation(Center + FVector(600,0,0));
+	Fog->RefreshCurrent();
+	TestFalse(TEXT("Reentry reapplies"), Fog->CanObserve(1, Contact));
+	auto* Second = Spawn(0, TEXT("NGT_U11"), FVector(-1200,0,1200));
+	Order.UnitIds = {Second->GetEntityId()};
+	TestTrue(TEXT("Second caster overlaps"), CastAt(Center));
+	TestTrue(TEXT("Sight does not stack"), Fog->Visible(1, Center + FVector(1370,0,0), 0));
+	auto* Ally = Spawn(0, TEXT("NGT_U01"), FVector(0,600,0));
+	Fog->RefreshCurrent();
+	TestTrue(TEXT("Friendly worker keeps its sight"), Fog->Visible(0, Ally->GetActorLocation() + FVector(0,1100,0), 0));
+	auto Advance = [&](int32 Until)
+	{
+		for (int64 Step = M.State->Step() + 1; Step <= Until; ++Step)
+		{
+			M.Combat->ResolveStep(Step);
+		}
+	};
+	Advance(119);
+	TestFalse(TEXT("Active through step 119"), Fog->CanObserve(1, Contact));
+	Advance(120);
+	TestTrue(TEXT("Contacts restored on expiry"), Fog->CanObserve(1, Contact));
+	TestTrue(TEXT("Area removed"), FRealmSeatView::Build(0, *M.Harvest, *M.Lines).Areas.IsEmpty());
+	const auto Restored = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	TestFalse(TEXT("No stale client status"), Restored.Entities.ContainsByPredicate([](const auto& Item) { return Item.bInNightfall; }));
+	Order.UnitIds = {Id};
+	Advance(599);
+	TestFalse(TEXT("One step early"), CastAt(Center));
+	Advance(600);
+	TestTrue(TEXT("Ready at deadline"), CastAt(Center));
+	return true;
+}
+
 #endif

@@ -127,7 +127,8 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bHeal = Area.Ability == TEXT("EMR_A17");
 			const bool bStorm = Area.Ability == TEXT("TAI_A17");
 			const bool bStars = Area.Ability == TEXT("ARC_A17");
-			const FLinearColor Tint = bHeal ? Mint : bStorm ? FLinearColor(.44f,.85f,1.f)
+			const bool bNightfall = Area.Ability == TEXT("NGT_A11");
+			const FLinearColor Tint = bNightfall ? FLinearColor(.72f,.55f,1.f) : bHeal ? Mint : bStorm ? FLinearColor(.44f,.85f,1.f)
 				: bStars ? FLinearColor(1.f,.61f,.92f) : FLinearColor(1.f,.48f,.2f);
 			FVector2D Prior = Center;
 			for (int32 I = 0; I <= 64; ++I)
@@ -161,7 +162,8 @@ void ARealmSelectionHUD::DrawHUD()
 			const FVector2D Tip = Label + (Center - Label).GetSafeNormal() * 32.;
 			DrawLine(Label.X, Label.Y, Tip.X, Tip.Y, Tint, 2.f);
 			const FString Kind = bHeal ? TEXT("己方") : bStorm ? TEXT("空地") : TEXT("地面");
-			const FString Message = FString::Printf(TEXT("%s · %s · %.1f 秒 · %d 批"), *Skill->NameZh, *Kind, Area.Steps * .05, Area.Pulses);
+			const FString Message = bNightfall ? FString::Printf(TEXT("夜幕 · 视野降低 30%% · %.1f 秒"), Area.Steps * .05)
+				: FString::Printf(TEXT("%s · %s · %.1f 秒 · %d 批"), *Skill->NameZh, *Kind, Area.Steps * .05, Area.Pulses);
 			DrawRect({.01f,.02f,.03f,.94f}, Label.X - 128., Label.Y - 13., 256., 26.);
 			DrawText(Message, Tint, Label.X - 118., Label.Y - 10.);
 		}
@@ -314,6 +316,7 @@ void ARealmSelectionHUD::DrawHUD()
 			int32 Shattered = Unit ? Unit->ShatterSteps() : 0;
 			uint8 Fields = Unit && Conditions ? Conditions->Abilities.FieldEffects(*Unit) : 0;
 			int32 Stun = Unit ? Unit->StunSteps() : 0;
+			bool bDimmed = Conditions && Conditions->Abilities.InNightfall(Entity->GetOwnerSeat(), Pair.Value.Position, Pair.Value.Layer);
 			int32 Lock = Unit ? Unit->LockSteps() : 0;
 			int32 Rush = Unit ? Unit->RushSteps() : 0;
 			int32 MobileSteps = Unit ? Unit->MobileSteps() : 0;
@@ -340,6 +343,7 @@ void ARealmSelectionHUD::DrawHUD()
 				Shattered = Item ? Item->ShatterSteps : 0;
 				Fields = Item ? Item->FieldEffects : 0;
 				Stun = Item ? Item->StunSteps : 0;
+				bDimmed = Item && Item->bInNightfall;
 				Lock = Item ? Item->LockSteps : 0;
 				Rush = Item ? Item->RushSteps : 0;
 				MobileSteps = Item ? Item->MobileSteps : 0;
@@ -351,13 +355,22 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bProtected = Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
-				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile && !Lock)
+				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile && !Lock && !bDimmed)
 				|| !Player->ProjectWorldLocationToScreen(
 				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
 			{
 				continue;
 			}
 			const float Width = Building ? 132.f : 52.f;
+			if (bDimmed)
+			{
+				const float X = P.X + Width * .5f + 12.f;
+				const FLinearColor Iris(.76f,.6f,1.f);
+				DrawRect(FLinearColor::Black, X - 9.f, P.Y - 6.f, 18.f, 18.f);
+				DrawLine(X - 6.f, P.Y, X, P.Y + 4.f, Iris, 2.f);
+				DrawLine(X, P.Y + 4.f, X + 6.f, P.Y, Iris, 2.f);
+				DrawLine(X, P.Y + 4.f, X, P.Y + 8.f, Iris, 2.f);
+			}
 			if (Lock)
 			{
 				DrawRect(FLinearColor::Black, P.X - Width * .5f - 1.f, P.Y - 10.f, Width + 2.f, 6.f);
@@ -560,6 +573,30 @@ void ARealmSelectionHUD::DrawHUD()
 				DrawLine(Start.X, Start.Y, MouseX, MouseY, Color, 2.f);
 				DrawRect(FLinearColor::Black, MouseX - 5, MouseY - 5, 10, 10);
 				DrawRect(Color, MouseX - 3, MouseY - 3, 6, 6);
+			}
+		}
+		else if (Source && Source->GetDefinitionId() == TEXT("NGT_U11") && Player->GetMousePosition(MouseX, MouseY))
+		{
+			if (const auto Aim = Player->SkillGroundPoint({MouseX, MouseY}, Selected[0]))
+			{
+				FRealmAreaCue Preview;
+				Preview.Center = *Aim;
+				Preview.Radius = FRealmAbilityResolver::NightfallRadius;
+				const auto Color = FVector::Dist2D(*Aim, Source->GetActorLocation()) <= 1300. ? Mint : FLinearColor::Red;
+				FVector2D Previous;
+				for (int32 Index = 0; Index <= 32; ++Index)
+				{
+					FVector2D Pixel;
+					if (!Player->ProjectWorldLocationToScreen(Preview.Outline(Index, 32), Pixel))
+					{
+						break;
+					}
+					if (Index)
+					{
+						DrawLine(Previous.X, Previous.Y, Pixel.X, Pixel.Y, Color, 2.f);
+					}
+					Previous = Pixel;
+				}
 			}
 		}
 		else if (Burst && Burst->Directed() && Player->GetMousePosition(MouseX, MouseY))

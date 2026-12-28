@@ -14,6 +14,7 @@
 namespace
 {
 constexpr double CellSize = 200.;
+constexpr double NightfallSight = .7;
 
 FIntVector Cell(FVector P, uint8 Layer)
 {
@@ -186,6 +187,10 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 		{
 			Observer.Detection = FMath::Max(Observer.Detection, double(Civ->Abilities.DetectionRadius(Pair.Key)));
 		}
+		if (Civ && Civ->Abilities.InNightfall(Owner, Observer.Position, Observer.Layer))
+		{
+			Observer.Sight *= NightfallSight;
+		}
 		View.Observers.Add(Observer);
 		Explore(View, Observer);
 	}
@@ -253,6 +258,10 @@ void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealm
 			const auto* Unit = Data->GetCatalog().GetUnits().Find(Item.Definition);
 			auto Observer = ObserverFor(Item.Definition, Unit, Item.Location, Item.Layer, bWindWatch);
 			Observer.Detection = FMath::Max(Observer.Detection, double(Item.ScanRadius));
+			if (Item.bInNightfall)
+			{
+				Observer.Sight *= NightfallSight;
+			}
 			Local.Observers.Add(Observer);
 			Explore(Local, Observer);
 		}

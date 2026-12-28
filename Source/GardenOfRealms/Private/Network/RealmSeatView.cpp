@@ -99,6 +99,8 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		}
 		Item.Definition = Entity->GetDefinitionId();
 		Item.Owner = Entity->GetOwnerSeat();
+		Item.bInNightfall = Civ && (Entity->IsA<ARealmUnit>() || Item.bBuilding)
+			&& Civ->Abilities.InNightfall(Item.Owner, Item.Location, Item.Layer);
 		if (Civ && Item.Definition == TEXT("ARC_B04"))
 		{
 			Item.TowerElement = Civ->Elements.LastElement(Item.Owner);
