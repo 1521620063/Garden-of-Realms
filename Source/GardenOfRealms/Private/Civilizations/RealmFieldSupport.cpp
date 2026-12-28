@@ -2,6 +2,7 @@
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
@@ -141,6 +142,33 @@ void FRealmFieldSupport::RegisterSpring(const ARealmEntity* Site)
 	}
 }
 
+namespace
+{
+double SpringRadius(const UWorld* World, uint8 Seat)
+{
+	const auto* Lines = World->GetSubsystem<URealmOrderRouter>()->Production.Get();
+	return Lines && Lines->HasTechnology(Seat, TEXT("EMR_T10")) ? 1200. : 1000.;
+}
+}
+
+bool FRealmFieldSupport::CoversDeposit(uint8 Seat, const ARealmEntity& Deposit) const
+{
+	const auto* World = Deposit.GetWorld();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const double RadiusSquared = FMath::Square(SpringRadius(World, Seat));
+	for (uint32 Id : Springs)
+	{
+		const auto* Site = Cast<ARealmBuilding>(Registry->Find(Id));
+		if (Site && Site->GetHealth() && Site->GetOwnerSeat() == Seat && Nav->GetLayer(Id) == Nav->GetLayer(Deposit.GetEntityId())
+			&& FVector::DistSquared2D(Site->GetActorLocation(), Deposit.GetActorLocation()) <= RadiusSquared)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FRealmFieldSupport::UpdateSprings()
 {
 	if (Springs.IsEmpty())
@@ -160,12 +188,13 @@ void FRealmFieldSupport::UpdateSprings()
 			It.RemoveCurrent();
 			continue;
 		}
+		const double RadiusSquared = FMath::Square(SpringRadius(World, Spring->GetOwnerSeat()));
 		for (uint32 Id : Registry->OwnedIds(Spring->GetOwnerSeat()))
 		{
 			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
 			if (Unit && Unit->GetHealth() > 0 && Unit->GetHealth() < Unit->GetMaxHealth() && !Covered.Contains(Id)
 				&& Nav->GetLayer(Id) == Nav->GetLayer(*It)
-				&& FVector::DistSquared2D(Unit->GetActorLocation(), Spring->GetActorLocation()) <= FMath::Square(1000.))
+				&& FVector::DistSquared2D(Unit->GetActorLocation(), Spring->GetActorLocation()) <= RadiusSquared)
 			{
 				Covered.Add(Id);
 				int32& Steps = Exposure.FindOrAdd(Id);

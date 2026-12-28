@@ -67,6 +67,7 @@ public:
 	bool HasTechnology(uint8 Seat, FName Id) const;
 	int32 Age(uint8 Seat) const;
 	int32 Studies(uint8 Seat) const;
+	const FRealmResearch* ResearchFor(uint8 Seat) const { return Research.Find(Seat); }
 	const TArray<FRealmProductionJob>& GetJobs(uint32 Facility) const;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FProduced, ARealmUnit*);
 	FProduced OnProduced;

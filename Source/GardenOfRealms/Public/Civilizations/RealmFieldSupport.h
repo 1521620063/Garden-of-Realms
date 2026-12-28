@@ -18,6 +18,7 @@ struct GARDENOFREALMS_API FRealmFieldSupport
 	void AdvanceOneStep();
 	void Remove(uint32 Id);
 	void RegisterSpring(const ARealmEntity* Site);
+	bool CoversDeposit(uint8 Seat, const ARealmEntity& Deposit) const;
 	ERealmSupportState State(uint32 Id) const;
 	int32 Cooldown(uint32 Id) const { return Cooldowns.FindRef(Id); }
 

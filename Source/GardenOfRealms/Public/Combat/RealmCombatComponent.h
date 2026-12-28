@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Combat/RealmDamage.h"
 #include "Components/ActorComponent.h"
 #include "RealmCombatComponent.generated.h"
 
@@ -14,7 +15,7 @@ struct FRealmImpact
 {
 	uint8 Seat;
 	uint32 Target;
-	int32 Damage;
+	FRealmHit Hit;
 	int64 Due;
 };
 
@@ -77,6 +78,7 @@ private:
 	TArray<FRealmImpact> Impacts;
 	TArray<FRealmShot> Shots;
 	TSet<uint8> Surrenders;
+	bool QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due);
 	void Arm(ARealmEntity* Entity);
 	void Aim(ARealmEntity* Source, int64 Step, const TArray<ARealmEntity*>& Seen);
 	void RemoveEntity(ARealmEntity* Entity);

@@ -144,11 +144,13 @@
 
 **接口**　`bool FRealmResearch::Start(FName ResearchId)`、`bool HasCompleted(FName ResearchId) const`。
 
-- [ ] 1. 设置测试场景。五方逐项执行 4 条三段研究，测试未研究 T01 直接请求 T02 与多次请求同一研究。关键断言为 `TestTrue(TEXT("Research"), DistinctApplied == 60 && FinalCapacity == 80)`。
+- [x] 1. 设置测试场景。五方逐项执行 4 条三段研究，测试未研究 T01 直接请求 T02 与多次请求同一研究。关键断言为 `TestTrue(TEXT("Research"), DistinctApplied == 60 && FinalCapacity == 80)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Technology.ThreeTiers`，确认用例已注册，在实现前复现风险。升级在读档或重建研究所时重复应用，研究进度取消后仍解锁。
 - [ ] 3. 独立时代升级使用 900/60 秒及 1800/90 秒，B06 串行队列。按科技表应用效果一次。已研究标记与基础值重算分离。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Technology.ThreeTiers`，确认用例通过并核对以下结果。50、65、80 阶段正确，B06 损毁不撤销已完成研究，读档后效果保持一致。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Apply unique research effects and tiers`。
+
+**阶段记录**　[研究队列和经济线](../../Verification/P4.md)已覆盖 60 个专属研究 ID 的排队与完成。红测复现时代污染研究集合、运量升级与减伤问题。半程取消、重建和研究快照复测通过，整局读档尚未测试。沿用生产组件的 Queue 入口和现有生产栏，避免另设入口绕过资源与设施校验。其余效果与完整读档仍待验收。
 
 ### C08　终极能力与全量技能
 

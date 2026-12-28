@@ -19,6 +19,12 @@ URealmProductionComponent* ARealmPlayerController::GetProduction() const
 	return Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : RemoteProduction.Get();
 }
 
+int32 ARealmPlayerController::ObservedStudies() const
+{
+	const auto* Lines = GetProduction();
+	return Lines && !bEliminated ? Lines->Studies(Seat) : 0;
+}
+
 ERealmOrderResult ARealmPlayerController::SubmitBound(const FRealmOrder& Order)
 {
 	if (GetNetMode() != NM_Standalone)

@@ -2,14 +2,23 @@
 
 #include "CoreMinimal.h"
 
+struct FRealmCatalog;
 struct FRealmTechnologyDefinition;
 
 struct GARDENOFREALMS_API FRealmResearch
 {
+	int32 Capacity() const;
+	int32 CurrentAge() const { return Age; }
+	int32 Studies() const { return Completed.Num(); }
+	bool HasCompleted(FName Id) const { return Completed.Contains(Id); }
+	int32 CargoLimit() const;
+	int32 LoadSteps(bool bBySpring) const;
+	int32 UnloadSteps(FName Civilization) const;
+	bool Eligible(const FRealmTechnologyDefinition& Tech) const;
+	bool Complete(FName Id, const FRealmCatalog& Catalog);
+	bool Restore(const FRealmCatalog& Catalog, FName Civilization, int32 SavedAge, const TArray<FName>& Technologies);
+
+private:
 	int32 Age = 1;
 	TSet<FName> Completed;
-
-	int32 Capacity() const;
-	bool Eligible(const FRealmTechnologyDefinition& Tech) const;
-	void Complete(FName Id);
 };

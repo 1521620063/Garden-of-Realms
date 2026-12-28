@@ -34,6 +34,7 @@ struct FRealmHaul
 	uint32 LastMine = 0;
 	FVector LastMinePosition = FVector::ZeroVector;
 	int32 Amount = 0;
+	bool bFullAtLoading = false;
 	int32 Elapsed = 0;
 };
 
@@ -54,6 +55,7 @@ public:
 	void RegisterWorker(uint32 Id);
 	void RegisterStation(uint32 Id);
 	int32 Cargo(uint32 Worker) const;
+	bool FullLoad(uint32 Worker) const;
 	int32 Stock(uint32 Mine) const;
 	bool NeedsStation(uint8 Seat) const;
 	void AdvanceOneStep();

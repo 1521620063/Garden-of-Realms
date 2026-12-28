@@ -1,6 +1,8 @@
 #include "Economy/RealmHarvestComponent.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Engine/World.h"
@@ -160,6 +162,12 @@ int32 URealmHarvestComponent::Cargo(uint32 Worker) const
 	return Job ? Job->Amount : 0;
 }
 
+bool URealmHarvestComponent::FullLoad(uint32 Worker) const
+{
+	const auto* Job = Jobs.Find(Worker);
+	return Job && Job->Amount > 0 && Job->bFullAtLoading;
+}
+
 int32 URealmHarvestComponent::Stock(uint32 Mine) const
 {
 	const auto* Deposit = Cast<ARealmDeposit>(GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Mine));
@@ -287,25 +295,35 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 	{
 		return;
 	}
-	if (++Job.Elapsed < (bLoading ? 120 : 40))
+	const uint8 Seat = Unit->GetOwnerSeat();
+	const auto* LinesComponent = Router->Production.Get();
+	const auto* Research = LinesComponent ? LinesComponent->ResearchFor(Seat) : nullptr;
+	static const FRealmResearch Baseline;
+	const auto& Rules = Research ? *Research : Baseline;
+	const bool bBySpring = bLoading && Rules.HasCompleted(TEXT("EMR_T03")) && Router->Civilization.IsValid()
+		&& Router->Civilization->Support.CoversDeposit(Seat, *Target);
+	if (++Job.Elapsed < (bLoading ? Rules.LoadSteps(bBySpring) : Rules.UnloadSteps(Fleet.Civilization)))
 	{
 		return;
 	}
 	if (bLoading)
 	{
 		auto* Deposit = CastChecked<ARealmDeposit>(Registry->Find(Job.Target));
-		Job.Amount = FMath::Min(100, Deposit->Remaining);
+		const int32 Capacity = Rules.CargoLimit();
+		Job.Amount = FMath::Min(Capacity, Deposit->Remaining);
+		Job.bFullAtLoading = Job.Amount == Capacity;
 		Deposit->Remaining -= Job.Amount;
 		Job.Trip = Fleet.NextTrip++;
 	}
 	else
 	{
-		if (!GetEconomy(Unit->GetOwnerSeat())->Deliver(Job.Trip, Job.Amount))
+		if (!GetEconomy(Seat)->DeliverCargo(Job.Trip, Job.Amount, Rules))
 		{
 			return;
 		}
 		Job.Trip = 0;
 		Job.Amount = 0;
+		Job.bFullAtLoading = false;
 		if (!bGather || Queue.Num() > 1)
 		{
 			Router->Complete(Worker);
@@ -329,7 +347,8 @@ void URealmHarvestComponent::AdvanceOneStep()
 			continue;
 		}
 		const bool bAlive = Registry->Find(Fleet->Core) != nullptr;
-		GetEconomy(Seat)->AdvanceOneStep(bAlive);
+		const auto* Production = GetWorld()->GetSubsystem<URealmOrderRouter>()->Production.Get();
+		GetEconomy(Seat)->AdvanceOneStep(bAlive, Production ? Production->ResearchFor(Seat) : nullptr);
 		for (uint32 Worker : Fleet->Workers)
 		{
 			if (bAlive)

@@ -107,7 +107,12 @@ void URealmCombatComponent::Arm(ARealmEntity* Entity)
 
 bool URealmCombatComponent::ScheduleImpact(uint8 Seat, uint32 Target, int32 Damage, int64 Due)
 {
-	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Damage <= 0 || Due <= State->Step())
+	return QueueHit(Seat, Target, {Damage, NAME_None, NAME_None, 1., 0., true}, Due);
+}
+
+bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit& Hit, int64 Due)
+{
+	if (!State || State->IsFinished() || !State->IsAlive(Seat) || Hit.Base <= 0 || Due <= State->Step())
 	{
 		return false;
 	}
@@ -116,7 +121,7 @@ bool URealmCombatComponent::ScheduleImpact(uint8 Seat, uint32 Target, int32 Dama
 	{
 		return false;
 	}
-	Impacts.Add({Seat, Target, Damage, Due});
+	Impacts.Add({Seat, Target, Hit, Due});
 	return true;
 }
 
@@ -234,8 +239,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	{
 		Bonus = Civ->Cultivation.DamageFactor(Id);
 	}
-	const int32 Damage = FRealmDamage::Resolve({Weapon.Damage, Weapon.Kind, Armor, Bonus, 0.});
-	if (ScheduleImpact(Seat, Best->GetEntityId(), Damage, Step))
+	if (QueueHit(Seat, Best->GetEntityId(), {Weapon.Damage, Weapon.Kind, Armor, Bonus}, Step))
 	{
 		auto* Civ = Production->Civilization.Get();
 		if (Civ)
@@ -316,9 +320,14 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	{
 		if (Impact.Due == Step)
 		{
-			int32 Applied = Impact.Damage;
+			FRealmHit Hit = Impact.Hit;
 			if (const auto* Victim = Registry->Find(Impact.Target))
 			{
+				const auto* Research = Production->ResearchFor(Victim->GetOwnerSeat());
+				if (Victim->GetDefinitionId() == TEXT("NGT_U01") && Research && Harvest->FullLoad(Impact.Target))
+				{
+					Hit.Reduction = Research->HasCompleted(TEXT("NGT_T01")) ? .2 : .1;
+				}
 				if (auto* Civ = Production->Civilization.Get())
 				{
 					if (Civ->Cultivation.Retreating(Impact.Target))
@@ -326,8 +335,13 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 						continue;
 					}
 					Civ->Cultivation.RecordEngagement(Impact.Target);
-					Applied = FMath::RoundToInt(Applied * (1. - Civ->Cultivation.Reduction(Impact.Target)));
+					Hit.Bonus *= 1. - Civ->Cultivation.Reduction(Impact.Target);
 				}
+			}
+			const int32 Applied = FRealmDamage::Resolve(Hit);
+			if (!Applied)
+			{
+				continue;
 			}
 			auto& Total = Damage.FindOrAdd(Impact.Target);
 			Total = FMath::Min(Total, MAX_int32 - Applied) + Applied;

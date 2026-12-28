@@ -1,14 +1,27 @@
 #include "Economy/RealmEconomyComponent.h"
 
+#include "Technology/RealmResearch.h"
+
 bool URealmEconomyComponent::Deliver(uint32 TripId, int32 Amount)
 {
-	if (TripId == 0 || Delivered.Contains(TripId) || Amount <= 0 || Amount > 100 || Balance > MAX_int32 - Amount)
+	return DeliverCargo(TripId, Amount, FRealmResearch{});
+}
+
+bool URealmEconomyComponent::DeliverCargo(uint32 TripId, int32 Amount, const FRealmResearch& Research)
+{
+	const int32 Limit = Research.CargoLimit();
+	if (TripId == 0 || Delivered.Contains(TripId) || Amount <= 0 || Amount > Limit)
+	{
+		return false;
+	}
+	const int32 Credit = Amount + (Amount == Limit && Research.HasCompleted(TEXT("ARC_T03")) ? 10 : 0);
+	if (Balance > MAX_int32 - Credit)
 	{
 		return false;
 	}
 	Delivered.Add(TripId);
-	Income += Amount;
-	Balance += Amount;
+	Income += Credit;
+	Balance += Credit;
 	return true;
 }
 
@@ -22,13 +35,15 @@ bool URealmEconomyComponent::Spend(int32 Amount)
 	return true;
 }
 
-void URealmEconomyComponent::AdvanceOneStep(bool bCoreAlive)
+void URealmEconomyComponent::AdvanceOneStep(bool bCoreAlive, const FRealmResearch* Research)
 {
 	if (bCoreAlive && ++IncomeSteps == 20)
 	{
 		IncomeSteps = 0;
-		Income += FMath::Min(2, MAX_int32 - Balance);
-		Balance = FMath::Min(Balance, MAX_int32 - 2) + 2;
+		const int32 Rate = Research && Research->HasCompleted(TEXT("TAI_T03")) ? 3 : 2;
+		const int32 Credit = FMath::Min(Rate, MAX_int32 - Balance);
+		Income += Credit;
+		Balance += Credit;
 	}
 }
 

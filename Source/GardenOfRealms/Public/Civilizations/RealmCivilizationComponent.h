@@ -58,6 +58,7 @@ private:
 	};
 	TArray<FWoodland> Woods;
 	TMap<uint32, FAmbush> Hunters;
+	TWeakObjectPtr<URealmHarvestComponent> Harvest;
 	TWeakObjectPtr<URealmProductionComponent> Production;
 	void WatchHunter(class ARealmUnit* Unit);
 	void UpdateAmbushes();

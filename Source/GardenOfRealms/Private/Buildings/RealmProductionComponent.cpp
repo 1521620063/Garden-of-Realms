@@ -18,11 +18,19 @@ void URealmProductionComponent::ApplyView(const FRealmSeatView& View)
 	{
 		return;
 	}
+	const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	FRealmResearch Local;
+	if (View.Core && (!Data || !Local.Restore(Data->GetCatalog(), View.Civilization, View.Age, View.Technologies)))
+	{
+		return;
+	}
 	Research.Reset();
 	Lines.Reset();
-	auto& Local = Research.Add(View.Seat);
-	Local.Age = View.Age;
-	Local.Completed.Append(View.Technologies);
+	if (!View.Core)
+	{
+		return;
+	}
+	Research.Add(View.Seat, MoveTemp(Local));
 	for (const auto& Item : View.Entities)
 	{
 		if (Item.Owner == View.Seat && !Item.Jobs.IsEmpty())
@@ -60,19 +68,19 @@ int32 URealmProductionComponent::Capacity(uint8 Seat) const
 int32 URealmProductionComponent::Age(uint8 Seat) const
 {
 	const auto* State = Research.Find(Seat);
-	return State ? State->Age : 0;
+	return State ? State->CurrentAge() : 0;
 }
 
 int32 URealmProductionComponent::Studies(uint8 Seat) const
 {
 	const auto* State = Research.Find(Seat);
-	return State ? State->Completed.Num() - (State->Age - 1) : 0;
+	return State ? State->Studies() : 0;
 }
 
 bool URealmProductionComponent::HasTechnology(uint8 Seat, FName Id) const
 {
 	const auto* State = Research.Find(Seat);
-	return State && State->Completed.Contains(Id);
+	return State && State->HasCompleted(Id);
 }
 
 int32 URealmProductionComponent::Population(uint8 Seat) const
@@ -145,7 +153,7 @@ uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Defin
 	int32 Limit = 1;
 	if (const auto* Unit = Data.GetUnits().Find(Definition))
 	{
-		if (Unit->ProducerId != Source->Id || Unit->Tier > State->Age
+		if (Unit->ProducerId != Source->Id || Unit->Tier > State->CurrentAge()
 			|| (!Unit->ExtraBuildingId.IsNone() && !HasFacility(Seat, Unit->ExtraBuildingId)))
 		{
 			return 0;
@@ -166,8 +174,8 @@ uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Defin
 	}
 	else if (Source->Id.ToString().EndsWith(TEXT("_B06")))
 	{
-		const bool bSecond = Definition == TEXT("Age2") && State->Age == 1;
-		const bool bThird = Definition == TEXT("Age3") && State->Age == 2
+		const bool bSecond = Definition == TEXT("Age2") && State->CurrentAge() == 1;
+		const bool bThird = Definition == TEXT("Age3") && State->CurrentAge() == 2
 			&& HasFacility(Seat, FName(*(Source->CivilizationId.ToString() + TEXT("_B07"))));
 		if (!bSecond && !bThird)
 		{
@@ -418,8 +426,10 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 	else
 	{
 		auto& State = Research.FindChecked(Job.Seat);
-		State.Complete(Job.Definition);
-		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.SetTier(Job.Seat, State.Age);
+		if (ensure(State.Complete(Job.Definition, Catalog->GetCatalog())))
+		{
+			GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.SetTier(Job.Seat, State.CurrentAge());
+		}
 	}
 	if (Job.DeathId && Civilization.IsValid())
 	{

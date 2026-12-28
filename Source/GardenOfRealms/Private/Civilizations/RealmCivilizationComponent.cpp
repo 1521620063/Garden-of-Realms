@@ -32,6 +32,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 		return;
 	}
 	bConfigured = true;
+	Harvest = Economy;
 	Production = Lines;
 	Support.Configure(Economy);
 	Elements.Configure(Lines);
@@ -90,6 +91,29 @@ double URealmCivilizationComponent::MovementRate(const ARealmEntity& Unit) const
 	if (Workshops.Find(Unit.GetEntityId()))
 	{
 		return .8 * Surface;
+	}
+	if (!URealmHarvestComponent::CanHarvest(Unit.GetDefinitionId()) || !Harvest.IsValid() || !Production.IsValid())
+	{
+		return Surface;
+	}
+	const uint8 Seat = Unit.GetOwnerSeat();
+	const int32 Cargo = Harvest->Cargo(Unit.GetEntityId());
+	const auto* Research = Production->ResearchFor(Seat);
+	if (!Cargo && Production->HasTechnology(Seat, TEXT("FED_T01")))
+	{
+		return Surface * 1.15;
+	}
+	if (Cargo && Unit.GetDefinitionId() == TEXT("TAI_U01"))
+	{
+		const auto& Queue = GetWorld()->GetSubsystem<URealmOrderRouter>()->GetQueue(Unit.GetEntityId());
+		if (!Queue.IsEmpty() && Queue[0].Kind == ERealmOrderKind::Interact)
+		{
+			return Surface * (Production->HasTechnology(Seat, TEXT("TAI_T01")) ? 1.2 : 1.1);
+		}
+	}
+	if (Research && Research->HasCompleted(TEXT("ARC_T02")) && Harvest->FullLoad(Unit.GetEntityId()))
+	{
+		return Surface * 1.2;
 	}
 	if (Unit.GetDefinitionId() == TEXT("EMR_U01"))
 	{

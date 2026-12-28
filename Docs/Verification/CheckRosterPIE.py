@@ -100,11 +100,15 @@ def check():
             return False
         select(home + ue.Vector(-1900, 900, 0))
     elif phase == 9:
+        assert guest.observed_studies() == 0
+        click("ARC_T01")
         click("Age2")
         start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
     elif phase == 10:
-        if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 950:
+        if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 1500:
             return False
+        assert guest.observed_studies() == 1 and host.observed_studies() == 0
+        click("ARC_T02")
         click("ARC_B08")
         assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
     elif phase == 11:
@@ -173,7 +177,24 @@ def check():
         select(plane.get_actor_location())
         assert "284/284" in guest.get_selection_message(), guest.get_selection_message()
         ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestPatient Observe", host)
-        ue.log("GARDEN PIE passed, guest trained ARC_U09 and finished healing ARC_U10")
+        assert guest.observed_studies() == 2 and host.observed_studies() == 0
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+        select(home + ue.Vector(-1900, 900, 0))
+    elif phase == 22:
+        if guest.observed_balance() < 1800:
+            return False
+        click("Age3")
+        start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+    elif phase == 23:
+        if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 93 or guest.observed_balance() < 950:
+            return False
+        assert guest.observed_studies() == 2
+        click("ARC_T03")
+    elif phase == 24:
+        if guest.observed_studies() < 3:
+            return False
+        assert guest.observed_studies() == 3 and host.observed_studies() == 0
+        ue.log("GARDEN PIE passed, guest healed ARC_U10 and completed three studies across three ages")
         return True
     ue.log(f"GARDEN roster phase {phase} balance {guest.observed_balance()}")
     phase += 1
@@ -189,7 +210,7 @@ def tick(_dt):
                 ue.unregister_slate_post_tick_callback(handle)
                 ue.EditorPythonScripting.set_keep_python_script_alive(False)
             return
-        if time.monotonic() - started > 155:
+        if time.monotonic() - started > 210:
             raise RuntimeError("PIE timeout in phase %s" % phase)
         if levels.is_in_play_in_editor():
             frames += 1

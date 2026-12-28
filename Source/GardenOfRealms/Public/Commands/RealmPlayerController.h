@@ -43,6 +43,8 @@ public:
 	int32 ObservedBalance() const { return LocalView.Balance; }
 	UFUNCTION(BlueprintPure, Category = Match)
 	int32 ObservedElements() const { return LocalView.Elements; }
+	UFUNCTION(BlueprintPure, Category = Match)
+	int32 ObservedStudies() const;
 	UFUNCTION(BlueprintCallable, Category = Commands)
 	bool CastElementAt(FVector2D Pixel);
 	UFUNCTION(BlueprintCallable, Category = Match)

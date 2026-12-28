@@ -60,6 +60,10 @@ bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
 	{
 		return Unit->Tier <= Age;
 	}
+	if (Production->GetJobs(Building->GetEntityId()).ContainsByPredicate([Id](const auto& Job) { return Job.Definition == Id; }))
+	{
+		return false;
+	}
 	if (const auto* Tech = Catalog->GetCatalog().GetTechnologies().Find(Id))
 	{
 		return Tech->Tier <= Age && !Production->HasTechnology(Seat, Id)
@@ -84,6 +88,10 @@ FString URealmProductionBar::Status() const
 		: Production->Population(Seat);
 	FString Info = FString::Printf(TEXT("%s　时代 %d\n人口 %d + %d / %d"), Spec ? *Spec->NameZh : TEXT(""),
 		Production->Age(Seat), Population, Reserved, Production->Capacity(Seat));
+	if (Building->GetDefinitionId().ToString().EndsWith(TEXT("_B06")))
+	{
+		Info += FString::Printf(TEXT("\n专属研究 %d / 12"), Production->Studies(Seat));
+	}
 	if (Building->GetDefinitionId() == TEXT("NGT_B04") || Building->GetDefinitionId() == TEXT("NGT_B12"))
 	{
 		const auto Entries = Records();
@@ -227,7 +235,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				return FReply::Handled();
 			})
 			[
-				SNew(STextBlock).Font(Font).Text(FText::FromString(Label))
+				SNew(STextBlock).Font(Font).Text(FText::FromString(Label)).WrapTextAt(300.f)
 				.ColorAndOpacity(Id.IsNone() ? FLinearColor(.99f,.62f,.43f) : FLinearColor(.94f,.87f,.72f))
 			]
 		];
@@ -260,19 +268,13 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			if (const auto* Tech = Data.GetTechnologies().Find(Definition(TEXT("T"), I)))
 			{
-				// Only expose research with a playable effect or a required unlock in the duel.
-				if (Tech->Id == TEXT("FED_T10") || Tech->Id == TEXT("FED_T11")
+				if (I <= 3 || Tech->Id == TEXT("FED_T10") || Tech->Id == TEXT("FED_T11")
 					|| Tech->Id == TEXT("ARC_T04") || Tech->Id == TEXT("ARC_T10") || Tech->Id == TEXT("ARC_T11")
 					|| Tech->Id == TEXT("TAI_T10") || Tech->Id == TEXT("TAI_T11") || Tech->Id == TEXT("TAI_T12")
-					|| (Code == TEXT("NGT") && (I <= 3 || I >= 10))
-					|| Tech->Id == TEXT("EMR_T01") || Tech->Id == TEXT("EMR_T11"))
+					|| (Code == TEXT("NGT") && I >= 10)
+					|| Tech->Id == TEXT("EMR_T10") || Tech->Id == TEXT("EMR_T11"))
 				{
-					const bool bPrerequisite = Code == TEXT("NGT") && I < 3;
-					Add(Tech->LabId, Tech->Id, Title(*Tech) + (bPrerequisite ? TEXT("\n当前仅解锁后续研究") : TEXT("")));
-				}
-				else if (Tech->Id == TEXT("EMR_T10"))
-				{
-					Add(Tech->LabId, Tech->Id, Title(*Tech) + TEXT("\n当前仅解锁快速扎营"));
+					Add(Tech->LabId, Tech->Id, Title(*Tech) + TEXT("\n") + Tech->EffectZh);
 				}
 			}
 		}
