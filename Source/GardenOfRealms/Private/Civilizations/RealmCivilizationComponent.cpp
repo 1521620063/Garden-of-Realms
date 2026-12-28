@@ -21,6 +21,8 @@ URealmCivilizationComponent::URealmCivilizationComponent()
 	Arcane = Council.Object;
 	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Alliance(TEXT("/Game/Civilizations/Taixu/DA_TAI.DA_TAI"));
 	Taixu = Alliance.Object;
+	static ConstructorHelpers::FObjectFinder<URealmFactionProfile> Empire(TEXT("/Game/Civilizations/EternalNight/DA_NGT.DA_NGT"));
+	EternalNight = Empire.Object;
 }
 
 void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URealmProductionComponent* Lines)
@@ -32,16 +34,23 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 	bConfigured = true;
 	Production = Lines;
 	Elements.Configure(Lines);
+	Souls.Configure(Lines);
 	Cultivation.Configure(Lines, nullptr);
 	GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.AddWeakLambda(this,
-		[this](ARealmBuilding* Site) { Elements.RegisterTower(Site); });
+		[this](ARealmBuilding* Site)
+		{
+			Elements.RegisterTower(Site);
+			Souls.RegisterSite(Site, true);
+		});
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 	{
 		for (uint32 Id : Registry->VisibleIds(Seat))
 		{
 			WatchHunter(Cast<ARealmUnit>(Registry->Find(Id)));
-			Elements.RegisterTower(Cast<ARealmBuilding>(Registry->Find(Id)));
+			auto* Site = Cast<ARealmBuilding>(Registry->Find(Id));
+			Elements.RegisterTower(Site);
+			Souls.RegisterSite(Site, false);
 		}
 	}
 	Lines->OnProduced.AddUObject(this, &URealmCivilizationComponent::WatchHunter);
@@ -56,6 +65,7 @@ void URealmCivilizationComponent::Configure(URealmHarvestComponent* Economy, URe
 void URealmCivilizationComponent::AdvanceOneStep()
 {
 	Power.AdvanceOneStep();
+	Souls.AdvanceOneStep();
 	Cultivation.AdvanceOneStep();
 	Elements.AdvanceOneStep();
 	Workshops.AdvanceOneStep();
@@ -145,6 +155,10 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 	}
 	const uint32 Id = Order.UnitIds[0];
 	auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	if (Source && EternalNight && EternalNight->Orders.Contains(Order.DefinitionId))
+	{
+		return Souls.ApplyOrder(Order, *Source);
+	}
 	if (Source && Arcane && Arcane->Orders.Contains(Order.DefinitionId))
 	{
 		return Elements.CastOrder(Order, *Source);

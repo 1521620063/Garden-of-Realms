@@ -205,6 +205,72 @@ uint32 URealmProductionComponent::Queue(uint8 Seat, uint32 Facility, FName Defin
 	return Job.Id;
 }
 
+int32 URealmProductionComponent::ReformSlots(uint8 Seat) const
+{
+	int32 Free = Capacity(Seat) - Population(Seat) - Reserved(Seat);
+	// Limit the batch to existing headroom. Only a working job actually reserves a slot.
+	for (const auto& Pair : Lines)
+	{
+		for (const auto& Job : Pair.Value)
+		{
+			if (Job.DeathId && Job.Seat == Seat && !Job.bReserved)
+			{
+				Free -= Job.Population;
+			}
+		}
+	}
+	return Free;
+}
+
+bool URealmProductionComponent::QueueSoul(uint32 Tower, uint32 DeathId, uint8 Seat, FName Definition, bool bAccelerated)
+{
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto* Site = Cast<ARealmBuilding>(Registry->Find(Tower));
+	const auto* Unit = Catalog->GetCatalog().GetUnits().Find(Definition);
+	if (bClosed || !NextId || !Site || Site->GetOwnerSeat() != Seat || Site->GetDefinitionId() != TEXT("NGT_B04")
+		|| !Registry->Find(Harvest->GetCore(Seat)) || !Unit || Unit->Population > ReformSlots(Seat))
+	{
+		return false;
+	}
+	auto& Job = Lines.FindOrAdd(Tower).AddDefaulted_GetRef();
+	Job.Id = NextId++;
+	Job.Seat = Seat;
+	Job.Definition = Definition;
+	Job.DeathId = DeathId;
+	Job.bAccelerated = bAccelerated;
+	Job.Population = Unit->Population;
+	const int32 Percent = HasTechnology(Seat, TEXT("NGT_T12")) ? 55 : 60;
+	Job.Cost = FMath::DivideAndRoundUp(Unit->Cost * Percent, 100);
+	Job.Duration = FMath::DivideAndRoundUp(Unit->Seconds * 3, 4) * (bAccelerated ? 10 : 20);
+	return true;
+}
+
+void URealmProductionComponent::LoseFacility(uint32 Id)
+{
+	if (auto* Civ = Civilization.Get())
+	{
+		for (const auto& Job : GetJobs(Id))
+		{
+			if (Job.DeathId)
+			{
+				Civ->Souls.Finish(Job.DeathId, false);
+			}
+		}
+	}
+	Lines.Remove(Id);
+}
+
+void URealmProductionComponent::EndMatch()
+{
+	TArray<uint32> Facilities;
+	Lines.GenerateKeyArray(Facilities);
+	for (uint32 Id : Facilities)
+	{
+		LoseFacility(Id);
+	}
+	bClosed = true;
+}
+
 bool URealmProductionComponent::SetPaused(uint8 Seat, uint32 Facility, bool bPause)
 {
 	auto* Line = Lines.Find(Facility);
@@ -234,8 +300,12 @@ bool URealmProductionComponent::Cancel(uint32 JobId)
 		const auto Job = Line[Index];
 		if (!Registry->Find(It.Key()) || !Registry->Find(Harvest->GetCore(Job.Seat)))
 		{
-			It.RemoveCurrent();
+			LoseFacility(It.Key());
 			return false;
+		}
+		if (Job.DeathId && Civilization.IsValid())
+		{
+			Civilization->Souls.Finish(Job.DeathId, true);
 		}
 		Line.RemoveAt(Index);
 		if (Line.IsEmpty())
@@ -259,7 +329,7 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 	for (const auto& Pair : Registry->Entities)
 	{
 		const auto* Actor = Registry->Find(Pair.Key);
-		if (!Actor || Actor == Facility || (Civilization.IsValid() && Civilization->Cultivation.Retreating(Pair.Key)))
+		if (!Actor || Actor == Facility || Actor->IsA<ARealmSoulLamp>() || (Civilization.IsValid() && Civilization->Cultivation.Retreating(Pair.Key)))
 		{
 			continue;
 		}
@@ -302,7 +372,7 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 	auto* Facility = Cast<ARealmBuilding>(Registry->Find(FacilityId));
 	if (!Facility || !Registry->Find(Harvest->GetCore(Job.Seat)))
 	{
-		Lines.Remove(FacilityId);
+		LoseFacility(FacilityId);
 		return;
 	}
 	const int32 Rate = Civilization.IsValid() ? Civilization->Power.ProductionRate(FacilityId, Job.Definition) : 1000;
@@ -350,6 +420,14 @@ void URealmProductionComponent::AdvanceLine(uint32 FacilityId)
 		auto& State = Research.FindChecked(Job.Seat);
 		State.Complete(Job.Definition);
 		GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.SetTier(Job.Seat, State.Age);
+	}
+	if (Job.DeathId && Civilization.IsValid())
+	{
+		Civilization->Souls.Finish(Job.DeathId, false);
+		if (HasTechnology(Job.Seat, TEXT("NGT_T03")))
+		{
+			Harvest->GetEconomy(Job.Seat)->Refund(20);
+		}
 	}
 	Line.RemoveAt(0);
 	if (Line.IsEmpty())

@@ -18,6 +18,10 @@ struct FRealmProductionJob
 	UPROPERTY()
 	uint32 Id = 0;
 	UPROPERTY()
+	uint32 DeathId = 0;
+	UPROPERTY()
+	bool bAccelerated = false;
+	UPROPERTY()
 	uint8 Seat = 0;
 	UPROPERTY()
 	FName Definition;
@@ -53,8 +57,9 @@ public:
 	uint32 Queue(uint8 Seat, uint32 Facility, FName Definition);
 	bool Cancel(uint32 JobId);
 	bool SetPaused(uint8 Seat, uint32 Facility, bool bPause);
-	void LoseFacility(uint32 Id) { Lines.Remove(Id); }
-	void EndMatch() { Lines.Reset(); bClosed = true; }
+	void LoseFacility(uint32 Id);
+	void EndMatch();
+	int32 ReformSlots(uint8 Seat) const;
 	void AdvanceOneStep();
 	int32 Capacity(uint8 Seat) const;
 	int32 Population(uint8 Seat) const;
@@ -67,6 +72,8 @@ public:
 	FProduced OnProduced;
 
 private:
+	friend struct FRealmSoulLedger;
+	bool QueueSoul(uint32 Tower, uint32 DeathId, uint8 Seat, FName Definition, bool bAccelerated);
 	UPROPERTY()
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	UPROPERTY()

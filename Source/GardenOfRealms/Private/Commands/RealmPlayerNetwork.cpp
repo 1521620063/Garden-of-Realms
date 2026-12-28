@@ -81,6 +81,10 @@ void ARealmPlayerController::ClientOrderReceipt_Implementation(uint32 Sequence, 
 			Rejection.Reset();
 		}
 	}
+	if (Result == ERealmOrderResult::Accepted && Kind == ERealmOrderKind::Ability)
+	{
+		Rejection.Reset();
+	}
 	if (Result != ERealmOrderResult::Accepted)
 	{
 		Rejection = RealmOrderMessage(Result, Kind);

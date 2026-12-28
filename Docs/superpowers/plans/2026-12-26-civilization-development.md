@@ -108,11 +108,13 @@
 
 **接口**　`bool FRealmSoulLedger::Collect(uint32 DeathId, uint32 CollectorId)`、`bool QueueReform(uint32 DeathId, uint32 TowerId)`。
 
-- [ ] 1. 设置测试场景。U03 与终极单位死亡，灯出现 30 秒界点，双塔同抢，重复重塑，人口 79/80。关键断言为 `TestTrue(TEXT("OneRecord"), Stored + Queued + Consumed <= 1 && Reserved <= 1)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.EternalNight.ConsumeOnce`，确认用例已注册，在实现前复现风险。一盏灯同时回收和摧毁，或者亡者归来绕过人口上限。
-- [ ] 3. 仅 U03–U14 的唯一死亡事件可生成魂灯。按规则收集、销毁、超时、排队、取消和转移状态，重塑价格 60%、工时 75% 向上取整。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.EternalNight.ConsumeOnce`，确认用例通过并核对以下结果。终极单位无灯，亡者归来至多五条有效记录且不超人口，空库可常规生产。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track soul recovery and paid reconstruction`。
+- [x] 1. 设置测试场景。U03 与终极单位死亡，灯出现 30 秒界点，双塔同抢，重复重塑，人口 79/80。关键断言为 `TestTrue(TEXT("OneRecord"), Stored + Queued + Consumed <= 1 && Reserved <= 1)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.EternalNight.ConsumeOnce`，确认用例已注册，在实现前复现风险。一盏灯同时回收和摧毁，或者亡者归来绕过人口上限。
+- [x] 3. 仅 U03–U14 的唯一死亡事件可生成魂灯。按规则收集、销毁、超时、排队、取消和转移状态，重塑价格 60%、工时 75% 向上取整。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.EternalNight.ConsumeOnce`，确认用例通过并核对以下结果。终极单位无灯，亡者归来至多五条有效记录且不超人口，空库可常规生产。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Track soul recovery and paid reconstruction`。
+
+[验收记录与双人 PIE 操作](../../Verification/P4.md#c05-永夜帝国回收和重塑)
 
 ### C06　完成全量单位与建筑
 

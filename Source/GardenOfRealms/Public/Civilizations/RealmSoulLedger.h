@@ -1,0 +1,69 @@
+#pragma once
+
+#include "Commands/RealmOrder.h"
+#include "Core/RealmEntity.h"
+#include "RealmSoulLedger.generated.h"
+
+class ARealmBuilding;
+class ARealmUnit;
+class URealmProductionComponent;
+
+UCLASS()
+class GARDENOFREALMS_API ARealmSoulLamp : public ARealmEntity
+{
+	GENERATED_BODY()
+
+public:
+	ARealmSoulLamp();
+	uint32 DeathId = 0;
+	int32 Remaining = 0;
+};
+
+USTRUCT()
+struct FRealmSoulEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint32 DeathId = 0;
+	UPROPERTY()
+	FName Definition;
+};
+
+struct GARDENOFREALMS_API FRealmSoulLedger
+{
+	void Configure(URealmProductionComponent* Lines);
+	void RegisterSite(const ARealmBuilding* Site, bool bBuiltThisStep);
+	void Drop(const ARealmUnit& Unit);
+	void Remove(const ARealmEntity& Entity);
+	void LoseSeat(uint8 Seat);
+	void AdvanceOneStep();
+	ERealmOrderResult ApplyOrder(const FRealmOrder& Order, const ARealmEntity& Source);
+	bool Collect(uint32 DeathId, uint32 CollectorId);
+	bool QueueReform(uint32 DeathId, uint32 TowerId);
+	void Finish(uint32 DeathId, bool bCancelled);
+	TArray<FRealmSoulEntry> Stored(uint8 Seat) const;
+	bool Carrying(uint32 Id) const;
+	int32 Cooldown(uint32 Id) const;
+
+private:
+	enum class EPhase : uint8 { Ground, Carried, Stored, Queued };
+	struct FRecord
+	{
+		uint8 Seat;
+		FName Definition;
+		EPhase Phase;
+		uint32 Holder;
+		uint32 Recovery = 0;
+	};
+	TWeakObjectPtr<URealmProductionComponent> Production;
+	TWeakObjectPtr<URealmEntityRegistry> Registry;
+	TMap<uint32, FRecord> Records;
+	TMap<uint32, int64> ReadyAt;
+	TArray<uint32> Towers;
+	int64 Clock = 0;
+	uint32 NextRecovery = 1;
+	void Store(FRecord& Record);
+	uint32 NearestTower(const ARealmEntity& Unit) const;
+	bool Enqueue(uint32 DeathId, uint32 TowerId, bool bAccelerated);
+};

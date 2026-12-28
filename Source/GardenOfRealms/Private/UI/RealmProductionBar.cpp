@@ -26,6 +26,18 @@ const ARealmBuilding* URealmProductionBar::Selected() const
 	return Player && Player->BlueprintId.IsNone() && Production ? Player->SelectedFacility() : nullptr;
 }
 
+TArray<FRealmSoulEntry> URealmProductionBar::Records() const
+{
+	const auto* Building = Selected();
+	if (!Building)
+	{
+		return {};
+	}
+	const auto* Civ = Production->Civilization.Get();
+	return Civ ? Civ->Souls.Stored(Building->GetOwnerSeat()) :
+		CastChecked<ARealmPlayerController>(GetOwningPlayer())->BattleView().Souls;
+}
+
 bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
 {
 	const auto* Building = Selected();
@@ -35,6 +47,10 @@ bool URealmProductionBar::ShowChoice(FName Source, FName Id) const
 	}
 	const uint8 Seat = Building->GetOwnerSeat();
 	const int32 Age = Production->Age(Seat);
+	if (Id == TEXT("NGT_A16") || Id == TEXT("NGT_A17") || Id == TEXT("NextSoul"))
+	{
+		return Id != TEXT("NextSoul") || Records().Num() > 1;
+	}
 	if (Id == TEXT("FED_A18"))
 	{
 		return GetWorld()->GetNetMode() == NM_Client
@@ -68,6 +84,28 @@ FString URealmProductionBar::Status() const
 		: Production->Population(Seat);
 	FString Info = FString::Printf(TEXT("%s　时代 %d\n人口 %d + %d / %d"), Spec ? *Spec->NameZh : TEXT(""),
 		Production->Age(Seat), Population, Reserved, Production->Capacity(Seat));
+	if (Building->GetDefinitionId() == TEXT("NGT_B04") || Building->GetDefinitionId() == TEXT("NGT_B12"))
+	{
+		const auto Entries = Records();
+		Info += FString::Printf(TEXT("\n已入库 %d 盏"), Entries.Num());
+		if (Building->GetDefinitionId() == TEXT("NGT_B12"))
+		{
+			const auto* Civ = Production->Civilization.Get();
+			const auto& View = CastChecked<ARealmPlayerController>(GetOwningPlayer())->BattleView();
+			const auto* Site = View.Own(TEXT("NGT_B12"));
+			const int32 Left = Civ ? Civ->Souls.Cooldown(Building->GetEntityId()) : Site ? Site->AbilityCooldown : 0;
+			Info += Left ? FString::Printf(TEXT("\n充能剩余 %.1f 秒"), Left * .05) : TEXT("\n亡者归来已就绪");
+			return Info + TEXT("\n按入库顺序在最近守名塔\n加速重塑至多 5 名部队");
+		}
+		if (!Entries.IsEmpty())
+		{
+			const int32 Index = FMath::Max(0, Entries.IndexOfByPredicate([this](const auto& Item) { return Item.DeathId == SelectedDeath; }));
+			const auto& Specimen = Data.GetUnits().FindChecked(Entries[Index].Definition);
+			const int32 Percent = Production->HasTechnology(Seat, TEXT("NGT_T12")) ? 55 : 60;
+			Info += FString::Printf(TEXT("\n%d/%d　%s\n重塑 %d 庭晶　%d 秒"), Index + 1, Entries.Num(), *Specimen.NameZh,
+				FMath::DivideAndRoundUp(Specimen.Cost * Percent, 100), FMath::DivideAndRoundUp(Specimen.Seconds * 3, 4));
+		}
+	}
 	if (Building->GetDefinitionId() == TEXT("ARC_B04"))
 	{
 		const auto* Player = CastChecked<ARealmPlayerController>(GetOwningPlayer());
@@ -118,6 +156,11 @@ FString URealmProductionBar::Status() const
 	const FString Name = Unit ? Unit->NameZh : Tech ? Tech->NameZh : TEXT("时代升级");
 	Info += FString::Printf(TEXT("\n%s　%d%%\n已付 %d / %d　队列 %d"), *Name,
 		Job.Steps * 100 / Job.Duration, Job.Paid, Job.Cost, Jobs.Num());
+	if (Job.DeathId)
+	{
+		const int32 Fast = Jobs.FilterByPredicate([](const auto& Item) { return Item.bAccelerated; }).Num();
+		Info += FString::Printf(TEXT("\n%s　加速队列 %d"), Job.bAccelerated ? TEXT("工时减半") : TEXT("常规重塑"), Fast);
+	}
 	if (Job.Steps == Job.Duration)
 	{
 		Info += TEXT("\n出口受阻，请移开单位");
@@ -159,7 +202,20 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			{
 				if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 				{
-					if (Id == TEXT("FED_A18"))
+					if (Id == TEXT("NGT_A16") || Id == TEXT("NextSoul"))
+					{
+						const auto Entries = Records();
+						const int32 Index = FMath::Max(0, Entries.IndexOfByPredicate([this](const auto& Item) { return Item.DeathId == SelectedDeath; }));
+						if (Id == TEXT("NGT_A16"))
+						{
+							Player->UseAbility(Id, Entries.IsEmpty() ? 0 : Entries[Index].DeathId);
+						}
+						else if (!Entries.IsEmpty())
+						{
+							SelectedDeath = Entries[(Index + 1) % Entries.Num()].DeathId;
+						}
+					}
+					else if (Id == TEXT("FED_A18") || Id == TEXT("NGT_A17"))
 					{
 						Player->UseAbility(Id);
 					}
@@ -189,7 +245,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 		{
 			return FName(*FString::Printf(TEXT("%s_%s%02d"), *Code, Type, Index));
 		};
-		for (int32 I = 1; I <= 9; ++I)
+		for (int32 I = 1; I <= (Code == TEXT("NGT") ? 15 : 9); ++I)
 		{
 			if (const auto* Unit = Data.GetUnits().Find(Definition(TEXT("U"), I)))
 			{
@@ -219,9 +275,11 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				if (Tech->Id == TEXT("FED_T10") || Tech->Id == TEXT("FED_T11")
 					|| Tech->Id == TEXT("ARC_T04") || Tech->Id == TEXT("ARC_T10") || Tech->Id == TEXT("ARC_T11")
 					|| Tech->Id == TEXT("TAI_T10") || Tech->Id == TEXT("TAI_T11") || Tech->Id == TEXT("TAI_T12")
+					|| (Code == TEXT("NGT") && (I <= 3 || I >= 10))
 					|| Tech->Id == TEXT("EMR_T01") || Tech->Id == TEXT("EMR_T11"))
 				{
-					Add(Tech->LabId, Tech->Id, Title(*Tech));
+					const bool bPrerequisite = Code == TEXT("NGT") && I < 3;
+					Add(Tech->LabId, Tech->Id, Title(*Tech) + (bPrerequisite ? TEXT("\n当前仅解锁后续研究") : TEXT("")));
 				}
 				else if (Tech->Id == TEXT("EMR_T10"))
 				{
@@ -229,6 +287,9 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				}
 			}
 		}
+		Add(TEXT("NGT_B04"), TEXT("NextSoul"), TEXT("下一条记录"));
+		Add(TEXT("NGT_B04"), TEXT("NGT_A16"), TEXT("重塑所选部队"));
+		Add(TEXT("NGT_B12"), TEXT("NGT_A17"), TEXT("发动亡者归来"));
 		Add(TEXT("FED_B07"), TEXT("FED_A18"), TEXT("切换生产线"));
 		Add(NAME_None, NAME_None, TEXT("取消首项并退款"));
 	}
@@ -244,6 +305,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 					const FString Id = Building->GetDefinitionId().ToString();
 					if (Id.EndsWith(TEXT("_B01")) || Id.EndsWith(TEXT("_B02")) || Id.EndsWith(TEXT("_B03"))
 						|| Id == TEXT("FED_B04") || Id == TEXT("ARC_B04") || Id == TEXT("ARC_B11")
+						|| Id == TEXT("NGT_B04") || Id == TEXT("NGT_B08") || Id == TEXT("NGT_B11") || Id == TEXT("NGT_B12")
 						|| Id == TEXT("TAI_B08") || Id == TEXT("TAI_B11")
 						|| Id.EndsWith(TEXT("_B06")) || Id.EndsWith(TEXT("_B07")))
 					{

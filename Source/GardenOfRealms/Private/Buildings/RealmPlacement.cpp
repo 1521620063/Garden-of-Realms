@@ -42,6 +42,7 @@ void FRealmPlacement::Configure(UWorld* InWorld, const URealmCatalogAsset* Data,
 	HalfMap = Boundary;
 	bClosed = false;
 	GroundProducers.Reset();
+	GroundProducers.Add(TEXT("NGT_B04"));
 	for (const auto& Pair : Data->GetCatalog().GetUnits())
 	{
 		if (Pair.Value.Movement != TEXT("空"))
@@ -256,7 +257,7 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 		const auto* Entity = Registry->Find(EntityId);
 		const auto* Building = Data.GetBuildings().Find(Entity->GetDefinitionId());
 		const auto* Unit = Data.GetUnits().Find(Entity->GetDefinitionId());
-		if (Unit && Unit->Movement == TEXT("空"))
+		if (Entity->IsA<ARealmSoulLamp>() || (Unit && Unit->Movement == TEXT("空")))
 		{
 			continue;
 		}
@@ -484,7 +485,7 @@ bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer) const
 		for (uint32 OtherId : Registry->VisibleIds(Seat))
 		{
 			const auto* Other = Registry->Find(OtherId);
-			if (!Other || Id == OtherId || Nav->GetLayer(OtherId) != Layer || Nav->IsAir(OtherId))
+			if (!Other || Other->IsA<ARealmSoulLamp>() || Id == OtherId || Nav->GetLayer(OtherId) != Layer || Nav->IsAir(OtherId))
 			{
 				continue;
 			}

@@ -453,7 +453,7 @@ const ARealmEntity* ARealmPlayerController::Pick(FVector2D Cursor, bool bOwnedOn
 	{
 		const ARealmEntity* Entity = Registry->Find(Id);
 		FVector2D Pixel;
-		if (!Entity || (bOwnedOnly && Entity->GetOwnerSeat() != Seat)
+		if (!Entity || (bOwnedOnly && (Entity->GetOwnerSeat() != Seat || Entity->IsA<ARealmSoulLamp>()))
 			|| !ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel))
 		{
 			continue;
@@ -495,7 +495,7 @@ void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool b
 		{
 			const ARealmEntity* Entity = Registry->Find(Id);
 			FVector2D Pixel;
-			if (Entity && Entity->GetOwnerSeat() == Seat
+			if (Entity && Entity->GetOwnerSeat() == Seat && !Entity->IsA<ARealmSoulLamp>()
 				&& (!Closest || Entity->GetDefinitionId() == Closest->GetDefinitionId())
 				&& ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel) && Bounds.IsInsideOrOn(Pixel))
 			{
@@ -572,6 +572,20 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	const int32 Count = Ids.Num();
 	const auto* Unit = Count == 1 ? GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Ids[0]) : nullptr;
 	const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+	if (Unit && Unit->GetDefinitionId() == TEXT("NGT_U09"))
+	{
+		const uint32 Id = Unit->GetEntityId();
+		const auto* Row = LocalView.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+		const bool bCarrying = Civ ? Civ->Souls.Carrying(Id) : Row && Row->bCarryingSoul;
+		const int32 Left = Civ ? Civ->Souls.Cooldown(Id) : Row ? Row->AbilityCooldown : 0;
+		return bCarrying ? TEXT("携行魂灯 · 靠近守名塔交接") : Left ? FString::Printf(TEXT("引魂冷却 %.1f 秒"), Left * .05)
+			: TEXT("引魂 · 右键 6 米内己方魂灯，自动返塔");
+	}
+	if (Unit && Unit->GetDefinitionId() == TEXT("NGT_B04"))
+	{
+		const int32 Stored = Civ ? Civ->Souls.Stored(Seat).Num() : LocalView.Souls.Num();
+		return FString::Printf(TEXT("守名塔 · 已入库 %d 盏 · 右键本塔重塑最早记录"), Stored);
+	}
 	if (Unit && (FRealmCultivation::IsDisciple(Unit->GetDefinitionId()) || FRealmCultivation::IsAnchor(Unit->GetDefinitionId())
 		|| Unit->GetDefinitionId() == TEXT("TAI_U13")))
 	{
@@ -644,7 +658,18 @@ ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Targe
 	}
 	Order.Destination = Point;
 	const auto Result = SubmitLocal(Order);
-	if (Result == ERealmOrderResult::Pending || Ability.ToString().StartsWith(TEXT("ARC_")) || Ability.ToString().StartsWith(TEXT("TAI_")))
+	if (Ability.ToString().StartsWith(TEXT("NGT_")) && Result == ERealmOrderResult::Accepted)
+	{
+		Rejection.Reset();
+		GroupMessage = Ability == TEXT("NGT_A17") ? TEXT("亡者归来已入列") :
+			Ability == TEXT("NGT_A16") ? TEXT("重塑已入列") : TEXT("引魂返塔");
+	}
+	else if (Ability.ToString().StartsWith(TEXT("NGT_")) && Result != ERealmOrderResult::Pending)
+	{
+		Rejection = RealmOrderMessage(Result, Order.Kind);
+		RejectionUntil = GetWorld()->GetRealTimeSeconds() + 2.;
+	}
+	else if (Result == ERealmOrderResult::Pending || Ability.ToString().StartsWith(TEXT("ARC_")) || Ability.ToString().StartsWith(TEXT("TAI_")))
 	{
 		GroupMessage = RealmOrderMessage(Result, Order.Kind);
 	}
@@ -729,6 +754,16 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 	if (!bAttackMove && Unit)
 	{
 		const bool bCtrl = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
+		if (Target && Target->IsA<ARealmSoulLamp>() && Target->GetOwnerSeat() == Seat && Unit->GetDefinitionId() == TEXT("NGT_U09"))
+		{
+			return UseAbility(TEXT("NGT_A09"), Target->GetEntityId());
+		}
+		if (Target == Unit && Unit->GetDefinitionId() == TEXT("NGT_B04"))
+		{
+			const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+			const auto Entries = Civ ? Civ->Souls.Stored(Seat) : LocalView.Souls;
+			return UseAbility(TEXT("NGT_A16"), Entries.IsEmpty() ? 0 : Entries[0].DeathId);
+		}
 		if (bCtrl && Unit->GetDefinitionId() == TEXT("TAI_U13"))
 		{
 			return UseAbility(TEXT("TAI_A13"));

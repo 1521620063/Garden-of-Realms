@@ -34,7 +34,11 @@ enum class ERealmOrderResult : uint8
 	InvalidDestination,
 	InvalidKind,
 	Pending,
-	InsufficientElements
+	InsufficientElements,
+	NoSoulTower,
+	NoStoredSoul,
+	NoPopulation,
+	Charging
 };
 
 USTRUCT()

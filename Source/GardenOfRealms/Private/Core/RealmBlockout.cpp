@@ -150,6 +150,17 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	}
 	auto* Color = Colors[Seat];
 	const auto Id = Entity->GetDefinitionId();
+	if (Id == TEXT("SoulLamp"))
+	{
+		Part(Round, Color, {0,0,14}, {1.45,1.45,.28});
+		Part(Round, Aqua, {0,0,88}, {.86,.86,1.2});
+		for (double Side : {-1., 1.})
+		{
+			Part(Box, Iron, {0,Side * 52.,88}, {.14,.14,1.3});
+		}
+		Part(Cone, Ivory, {0,0,168}, {1.37,1.37,.56});
+		return;
+	}
 	const bool bCourt = Id.ToString().StartsWith(TEXT("EMR_"));
 	if (const auto* Building = Data->GetCatalog().GetBuildings().Find(Id))
 	{

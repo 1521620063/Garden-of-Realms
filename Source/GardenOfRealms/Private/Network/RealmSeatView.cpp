@@ -62,6 +62,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 	if (Civ)
 	{
 		View.Elements = Civ->Elements.Energy(SeatId);
+		View.Souls = Civ->Souls.Stored(SeatId);
 		View.ElementCapacity = Civ->Elements.Capacity(SeatId);
 		for (const auto& Zone : Civ->Elements.Zones())
 		{
@@ -101,10 +102,22 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.TowerElement = Civ->Elements.LastElement(Item.Owner);
 		}
+		if (const auto* Lamp = Cast<ARealmSoulLamp>(Entity))
+		{
+			Item.LampSteps = Lamp->Remaining;
+		}
+		if (Civ && Item.Definition == TEXT("NGT_U09"))
+		{
+			Item.bCarryingSoul = Civ->Souls.Carrying(Item.Id);
+		}
 		if (Civ && Item.Owner == SeatId)
 		{
 			const auto& Training = Civ->Cultivation;
 			Item.AbilityCooldown = Item.Definition == TEXT("TAI_U13") ? Training.Cooldown(Item.Id) : Civ->Elements.Cooldown(Item.Id);
+			if (Item.Definition == TEXT("NGT_B12") || Item.Definition == TEXT("NGT_U09") || Item.Definition == TEXT("NGT_B04"))
+			{
+				Item.AbilityCooldown = Civ->Souls.Cooldown(Item.Id);
+			}
 			Item.Cultivation = Training.Points(Item.Id);
 			Item.Rank = Training.Rank(Item.Id);
 			Item.Formation = static_cast<uint8>(Training.Formation(Item.Id));

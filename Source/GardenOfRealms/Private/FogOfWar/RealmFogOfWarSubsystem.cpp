@@ -228,7 +228,7 @@ void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealm
 		const bool bOwn = Item.Owner == View.Seat;
 		Local.Markers.Add(Item.Id, FRealmContact{Item.Location, Item.ObservedAt, Item.Layer, Item.bRemembered, Item.bBuilding, bOwn});
 		Local.History.Add(Cell(Item.Location, Item.Layer));
-		if (bOwn && !Item.bRemembered)
+		if (bOwn && !Item.bRemembered && Item.Definition != TEXT("SoulLamp"))
 		{
 			const auto* Unit = Data->GetCatalog().GetUnits().Find(Item.Definition);
 			const FString Id = Item.Definition.ToString();

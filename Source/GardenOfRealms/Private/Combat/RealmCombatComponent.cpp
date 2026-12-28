@@ -164,7 +164,7 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 	for (auto* Entity : Seen)
 	{
 		if ((Requested && Requested != Entity->GetEntityId()) || Entity->GetOwnerSeat() == Seat
-			|| !State->IsAlive(Entity->GetOwnerSeat()))
+			|| !State->IsAlive(Entity->GetOwnerSeat()) || (!Requested && Entity->IsA<ARealmSoulLamp>()))
 		{
 			continue;
 		}
@@ -260,6 +260,7 @@ void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 		Civ->Elements.Remove(Id);
 		Civ->Cultivation.OnEntityRemoved(Id);
 		Civ->Workshops.Remove(Id);
+		Civ->Souls.Remove(*Entity);
 	}
 	Entity->Destroy();
 }
@@ -350,6 +351,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				Dead.Add(Pair.Key);
 			}
 		}
+		else if (Entity && Entity->IsA<ARealmSoulLamp>() && Pair.Value > 0)
+		{
+			Dead.Add(Pair.Key);
+		}
 		else if (auto* Building = Cast<ARealmBuilding>(Entity))
 		{
 			Building->ApplyDamagePoints(Pair.Value);
@@ -363,6 +368,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	for (uint32 Id : Dead)
 	{
 		const auto* Victim = Registry->Find(Id);
+		if (Victim->IsA<ARealmSoulLamp>())
+		{
+			continue;
+		}
 		auto& Attacker = Reports.FindChecked(Lethal.FindChecked(Id));
 		auto& Defender = Reports.FindChecked(Victim->GetOwnerSeat());
 		if (Victim->IsA<ARealmUnit>())
@@ -389,11 +398,28 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	for (uint8 Seat : Lost)
 	{
 		Construction.LoseSeat(Seat);
+		if (auto* Civ = Production->Civilization.Get())
+		{
+			Civ->Souls.LoseSeat(Seat);
+		}
 		for (uint32 Id : Registry->OwnedIds(Seat))
 		{
 			if (Registry->Find(Id)->GetOwnerSeat() == Seat)
 			{
 				Dead.Add(Id);
+			}
+		}
+	}
+	if (auto* Civ = Production->Civilization.Get())
+	{
+		auto Casualties = Dead.Array();
+		Casualties.Sort();
+		for (uint32 Id : Casualties)
+		{
+			const auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Unit && !Lost.Contains(Unit->GetOwnerSeat()))
+			{
+				Civ->Souls.Drop(*Unit);
 			}
 		}
 	}

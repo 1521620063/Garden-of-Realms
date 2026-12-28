@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Commands/RealmOrder.h"
+#include "Civilizations/RealmSoulLedger.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "RealmSeatView.generated.h"
 
@@ -38,6 +39,10 @@ struct FRealmObservedEntity
 	uint8 Formation = 0;
 	UPROPERTY()
 	int32 RetreatSteps = 0;
+	UPROPERTY()
+	int32 LampSteps = 0;
+	UPROPERTY()
+	bool bCarryingSoul = false;
 	UPROPERTY()
 	uint8 Layer = 0;
 	UPROPERTY()
@@ -96,6 +101,8 @@ struct GARDENOFREALMS_API FRealmSeatView
 	int32 Balance = 0;
 	UPROPERTY()
 	int32 Elements = 0;
+	UPROPERTY()
+	TArray<FRealmSoulEntry> Souls;
 	UPROPERTY()
 	int32 ElementCapacity = 0;
 	UPROPERTY()

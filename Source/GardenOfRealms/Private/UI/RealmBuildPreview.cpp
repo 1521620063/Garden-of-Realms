@@ -99,6 +99,10 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 		{
 			Choices.Append({8, 10, 11});
 		}
+		if (Code == TEXT("NGT"))
+		{
+			Choices.Append({8, 11, 12});
+		}
 		if (Code == TEXT("ARC"))
 		{
 			Choices.Add(11);

@@ -23,7 +23,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	};
 	for (const auto& Item : View.Entities)
 	{
-		if (Item.Owner == View.Seat)
+		if (Item.Owner == View.Seat || Item.Definition == TEXT("SoulLamp"))
 		{
 			continue;
 		}
@@ -57,7 +57,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	TMap<uint32, FAdvance> Active;
 	for (const auto& Unit : View.Entities)
 	{
-		if (Unit.Owner != View.Seat || Unit.bBuilding || Unit.Definition == Worker || Unit.bRemembered)
+		if (Unit.Owner != View.Seat || Unit.bBuilding || Unit.Definition == TEXT("SoulLamp") || Unit.Definition == Worker || Unit.bRemembered)
 		{
 			continue;
 		}

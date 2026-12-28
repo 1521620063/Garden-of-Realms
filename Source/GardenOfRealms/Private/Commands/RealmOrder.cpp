@@ -11,6 +11,10 @@ FString RealmOrderMessage(ERealmOrderResult Result, ERealmOrderKind Kind)
 	case ERealmOrderResult::InvalidDestination: return TEXT("目的地不可用");
 	case ERealmOrderResult::InvalidKind: return TEXT("暂不支持此指令");
 	case ERealmOrderResult::InsufficientElements: return TEXT("元素不足");
+	case ERealmOrderResult::NoSoulTower: return TEXT("需要守名塔");
+	case ERealmOrderResult::NoStoredSoul: return TEXT("没有可重塑的魂灯记录");
+	case ERealmOrderResult::NoPopulation: return TEXT("人口不足");
+	case ERealmOrderResult::Charging: return TEXT("技能尚未充能");
 	case ERealmOrderResult::Pending: return TEXT("等待房主确认");
 	case ERealmOrderResult::Accepted: break;
 	default: return TEXT("指令未执行");

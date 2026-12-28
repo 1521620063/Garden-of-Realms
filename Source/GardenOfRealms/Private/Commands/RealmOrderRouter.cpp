@@ -321,3 +321,20 @@ void URealmOrderRouter::FollowRally(uint32 Building, uint32 Unit)
 		Queues.Add(Unit, MoveTemp(Route));
 	}
 }
+
+void URealmOrderRouter::ReturnToTower(const FRealmOrder& Ability, const ARealmEntity& Tower)
+{
+	const uint32 Priest = Ability.UnitIds[0];
+	const auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Priest);
+	const FVector Offset = Source->GetActorLocation() - Tower.GetActorLocation();
+	Retire(Priest);
+	// The +Y exit must remain free after handoff, even for a priest already in range.
+	if (Offset.SizeSquared2D() > FMath::Square(450.) || Offset.Y > 300.)
+	{
+		FRealmOrder Move;
+		Move.UnitIds = {Priest};
+		Move.Sequence = Ability.Sequence;
+		Move.Destination = Tower.GetActorLocation() + FVector(-450., 0., 0.);
+		Queues.FindOrAdd(Priest).Add(Move);
+	}
+}

@@ -119,14 +119,14 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bIce = Surface.Effect == TEXT("ARC_A04");
 			const auto Tint = bFire ? FLinearColor(1.f,.38f,.08f) :
 				bIce ? FLinearColor(.81f,.97f,1.f) : FLinearColor(.14f,.62f,1.f);
-			FVector2D Previous;
+			FVector2D Previous = FVector2D::ZeroVector;
 			bool bConnected = false;
 			for (int32 I = 0; I <= 64; ++I)
 			{
 				const double Angle = I * UE_DOUBLE_PI / 32.;
 				const double Radius = Surface.Radius * (I % 2 && Surface.bFrozen ? .88 : 1.);
 				const FVector Point = Surface.Center + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius;
-				FVector2D Pixel;
+				FVector2D Pixel = FVector2D::ZeroVector;
 				const bool bVisible = Fog->Visible(Seat, Point, Surface.Layer) && Player->ProjectWorldLocationToScreen(Point, Pixel);
 				if (bVisible && bConnected && (!bIce || Surface.bFrozen || I % 4 < 2))
 				{
@@ -186,6 +186,22 @@ void ARealmSelectionHUD::DrawHUD()
 			if (!Entity || Pair.Value.bRemembered)
 			{
 				continue;
+			}
+			const auto* Lamp = Cast<ARealmSoulLamp>(Entity);
+			bool bCarrying = false;
+			if (Entity->GetDefinitionId() == TEXT("NGT_U09"))
+			{
+				const auto* Civ = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr;
+				const auto* Row = Player->BattleView().Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Pair.Key; });
+				bCarrying = Civ ? Civ->Souls.Carrying(Pair.Key) : Row && Row->bCarryingSoul;
+			}
+			FVector2D Label;
+			if ((Lamp || bCarrying) && Player->ProjectWorldLocationToScreen(Entity->GetActorLocation() + FVector(0,0,bCarrying ? 420. : 230.), Label))
+			{
+				const FString Caption = Lamp ? FString::Printf(TEXT("%d 席 · 魂灯 %d 秒"), Entity->GetOwnerSeat() + 1,
+					FMath::DivideAndRoundUp(Lamp->Remaining, 20)) : TEXT("携行魂灯");
+				DrawRect({.01f,.03f,.09f,.9f}, Label.X - 53, Label.Y - 12, 106, 22);
+				DrawText(Caption, Pair.Value.bOwned ? Mint : FLinearColor(1.f,.65f,.45f), Label.X - 48, Label.Y - 10);
 			}
 			const auto* Building = Cast<ARealmBuilding>(Entity);
 			const auto* Unit = Cast<ARealmUnit>(Entity);

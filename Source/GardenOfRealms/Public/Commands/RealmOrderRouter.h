@@ -29,6 +29,8 @@ public:
 	const TArray<FRealmOrder>& GetQueue(uint32 Id) const;
 
 private:
+	friend struct FRealmSoulLedger;
+	void ReturnToTower(const FRealmOrder& Ability, const class ARealmEntity& Tower);
 	TMap<uint32, TArray<FRealmOrder>> Queues;
 	TMap<uint32, FVector> Approaches;
 	TArray<uint32> LastSequence;

@@ -115,6 +115,7 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 		if (!Actor)
 		{
 			UClass* Class = Item.bBuilding ? ARealmBuilding::StaticClass() :
+				Item.Definition == TEXT("SoulLamp") ? ARealmSoulLamp::StaticClass() :
 				Item.Definition == TEXT("CrystalDeposit") ? ARealmDeposit::StaticClass() : ARealmUnit::StaticClass();
 			Actor = GetWorld()->SpawnActor<ARealmEntity>(Class, Item.Location, FRotator::ZeroRotator);
 			if (!Actor)
@@ -129,6 +130,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			FRealmBlockout::Dress(Actor, Data);
 		}
 		Actor->SetActorLocation(Item.Location);
+		if (auto* Lamp = Cast<ARealmSoulLamp>(Actor))
+		{
+			Lamp->Remaining = Item.LampSteps;
+		}
 		if (auto* Mine = Cast<ARealmDeposit>(Actor))
 		{
 			Mine->Remaining = Item.Stock;

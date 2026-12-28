@@ -22,6 +22,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<URealmProductionComponent> Production;
 	const ARealmBuilding* Selected() const;
+	uint32 SelectedDeath = 0;
+	TArray<struct FRealmSoulEntry> Records() const;
 	FString Status() const;
 	bool ShowChoice(FName Source, FName Id) const;
 };

@@ -4,6 +4,7 @@
 #include "Civilizations/RealmCultivation.h"
 #include "Civilizations/RealmElementField.h"
 #include "Civilizations/RealmMobileWorkshop.h"
+#include "Civilizations/RealmSoulLedger.h"
 #include "Commands/RealmOrder.h"
 #include "Components/ActorComponent.h"
 #include "RealmCivilizationComponent.generated.h"
@@ -25,6 +26,7 @@ public:
 	void AddWoodland(FVector Center, FVector Direction);
 	double MovementRate(const class ARealmEntity& Unit) const;
 	void OnFire(uint32 Id);
+	FRealmSoulLedger Souls;
 	FRealmPowerGrid Power;
 	FRealmCultivation Cultivation;
 	FRealmElementField Elements;
@@ -39,6 +41,8 @@ private:
 	TObjectPtr<URealmFactionProfile> Arcane;
 	UPROPERTY()
 	TObjectPtr<URealmFactionProfile> Taixu;
+	UPROPERTY()
+	TObjectPtr<URealmFactionProfile> EternalNight;
 	struct FWoodland
 	{
 		FVector Center;

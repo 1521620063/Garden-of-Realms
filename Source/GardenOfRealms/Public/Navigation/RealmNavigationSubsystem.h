@@ -60,6 +60,7 @@ public:
 	virtual bool IsTickable() const override { return Catalog != nullptr; }
 
 private:
+	friend struct FRealmSoulLedger;
 	FVector FormationCenter(uint32 Id, FVector Goal, int32 Count) const;
 	const struct FRealmUnitDefinition* UnitSpec(uint32 Id) const;
 	UPROPERTY(Transient)
