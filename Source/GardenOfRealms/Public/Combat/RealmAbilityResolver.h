@@ -134,6 +134,7 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	void Configure(URealmProductionComponent* Lines);
 	void Register(ARealmBuilding* Site, bool bNew);
 	void Remove(uint32 Id);
+	void LoseSeat(uint8 Seat);
 	int32 Remaining(uint32 Id) const;
 	ERealmOrderResult Launch(const FRealmOrder& Order, const ARealmBuilding& Source);
 	void Advance(URealmCombatComponent& Combat, int64 Step);

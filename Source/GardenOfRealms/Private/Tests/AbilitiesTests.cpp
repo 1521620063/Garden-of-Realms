@@ -317,6 +317,7 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bFive = FParse::Param(FCommandLine::Get(), TEXT("RealmFiveUltimatesPIE"));
+	const bool bThirdParty = bFive && FParse::Param(FCommandLine::Get(), TEXT("RealmThirdPartyPIE"));
 	const uint8 Count = bFive ? 5 : 4;
 	FName Factions[] = {TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
 	if (bFive)
@@ -333,6 +334,12 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			{
 				Bases[Seat] = Site;
 			}
+		}
+		if (bThirdParty && Args[0] == TEXT("Observe") && Seat == 2 && State->Eliminated(Seat))
+		{
+			UE_LOG(LogTemp, Display, TEXT("GARDEN eliminated step=%lld seat=2 lost=%lld remaining=%d alive=%d"),
+				State->Step(), State->TimePlayed(Seat), Registry->OwnedIds(Seat).Num(), State->AliveCount());
+			continue;
 		}
 		if (!Bases[Seat])
 		{
@@ -374,6 +381,10 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 	{
 		for (uint8 Seat = 0; Seat < Count; ++Seat)
 		{
+			if (!Bases[Seat])
+			{
+				continue;
+			}
 			const auto View = Mode->BuildSeatView(Seat);
 			const auto* Tower = View.Own(TEXT("NGT_B04"));
 			const auto* Scout = View.Own(TEXT("EMR_U02"));
@@ -446,6 +457,13 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 			const auto Result = Router->Submit(Seat, Order);
 			UE_LOG(LogTemp, Display, TEXT("GARDEN warning %s result=%d skill=%s step=%lld source=%u sequence=%u point=%s"),
 				*Type.ToString(), int32(Result), *Order.DefinitionId.ToString(), State->Step(), Tower, Order.Sequence, *Point.ToString());
+			if (bThirdParty && bNight)
+			{
+				const int64 Due = State->Step() + 160;
+				const uint32 Target = Bases[2]->GetEntityId();
+				const bool bQueued = Civ->Combat->ScheduleImpact(Seat, Target, 6500, Due);
+				UE_LOG(LogTemp, Display, TEXT("GARDEN intercept seat=%d target=%u due=%lld queued=%d"), Seat, Target, Due, bQueued);
+			}
 			if (bNight)
 			{
 				const auto View = Mode->BuildSeatView(Seat);
@@ -469,6 +487,89 @@ FAutoConsoleCommandWithWorldAndArgs AirControlProbe(TEXT("Realm.TestAirControl")
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&AirControlFixture));
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmInterruptionTest, "GardenOfRealms.Abilities.ThirdPartyElimination",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmInterruptionTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	// A third army can destroy the relay, or eliminate the caster just before or during the first impact.
+	for (const int32 LossAfter : {0, 159, 160})
+	{
+		FResearchMatch M(Data, TEXT("ARC"), TEXT("NGT"));
+		const uint32 CasterCore = M.Harvest->GetCore(0);
+		const uint32 TargetCore = M.Harvest->GetCore(1);
+		const uint32 ThirdCore = M.Harvest->GetCore(2);
+		auto* Core = CastChecked<ARealmBuilding>(M.Registry->Find(TargetCore));
+		const uint32 Relay = M.Building(TEXT("_B12"), FVector(-3400,0,0));
+		auto* Site = CastChecked<ARealmBuilding>(M.Registry->Find(Relay));
+		Site->SetMaxHealth(2500);
+		M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		auto Advance = [&](int32 Count)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				M.Civ->AdvanceOneStep();
+				M.Combat->ResolveStep(M.State->Step() + 1);
+			}
+		};
+		Advance(3601);
+		auto* Scout = M.World->SpawnActor<ARealmUnit>(Core->GetActorLocation() + FVector(0,700,0), FRotator::ZeroRotator);
+		Scout->Initialize(0, TEXT("ARC_U01"));
+		Scout->SetMaxHealth(250);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.Sequence = 1;
+		Order.DefinitionId = TEXT("ARC_A17");
+		Order.Destination = Core->GetActorLocation();
+		Order.UnitIds = {Relay};
+		if (!TestTrue(TEXT("Meteor launch"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted))
+		{
+			return false;
+		}
+		auto Areas = [&](uint8 Seat) { return FRealmSeatView::Build(Seat, *M.Harvest, *M.Lines).Areas.Num(); };
+		const int64 Start = M.State->Step();
+		const int32 At = LossAfter ? LossAfter : 159;
+		TestTrue(TEXT("Third party strike"), M.Combat->ScheduleImpact(2, LossAfter ? CasterCore : Relay, 6500, Start + At));
+		Advance(At - 1);
+		TestTrue(TEXT("Both opponents see incoming meteors"), Areas(1) == 1 && Areas(2) == 1 && Core->GetHealth() == 6500);
+		Advance(1);
+		TestTrue(TEXT("Same step hits survive elimination"), Core->GetHealth() == (At == 160 ? 6180 : 6500));
+		if (!LossAfter)
+		{
+			TestTrue(TEXT("Relay loss preserves locked cast"), !M.Registry->Find(Relay) && Areas(1) == 1);
+			Advance(81);
+			TestTrue(TEXT("All five batches after relay loss"), Core->GetHealth() == 4900 && Areas(1) == 0);
+			continue;
+		}
+		TestTrue(TEXT("Third party leaves two opponents"), M.State->AliveCount() == 2 && M.State->Eliminated(0)
+			&& M.Registry->OwnedIds(0).IsEmpty() && !M.Combat->Report(2));
+		TestTrue(TEXT("No stale meteor warnings on elimination step"), Areas(1) == 0 && Areas(2) == 0);
+		Advance(20);
+		TestTrue(TEXT("No phantom second pulse"), Core->GetHealth() == (At == 160 ? 6180 : 6500) && Areas(1) == 0);
+		const int64 End = M.State->Step() + 1;
+		TestTrue(TEXT("Finish defender"), M.Combat->ScheduleImpact(2, TargetCore, 6500, End));
+		if (At == 160)
+		{
+			TestTrue(TEXT("Counterstrike"), M.Combat->ScheduleImpact(1, ThirdCore, 6500, End));
+		}
+		Advance(1);
+		const auto* Third = M.Combat->Report(2);
+		const auto* Caster = M.Combat->Report(0);
+		TestTrue(TEXT("Two core kills, no credit for cleanup"), Third && Third->BuildingsDestroyed == 2
+			&& !Third->UnitsDestroyed && Caster && Caster->BuildingsLost == 1 && !Caster->UnitsLost);
+		TestTrue(TEXT("First casualty excluded from final draw"), M.State->TimePlayed(0) == Start + At && !M.State->Drew(0)
+			&& (At == 160 ? M.State->Drew(1) && M.State->Drew(2) : M.State->Winner() == 2));
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCoreDamageCap, "GardenOfRealms.Abilities.CoreDamageCap",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

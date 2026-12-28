@@ -7,6 +7,7 @@ import unreal as ue
 levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 five = "-RealmFiveUltimatesPIE" in ue.SystemLibrary.get_command_line()
+third_party = five and "-RealmThirdPartyPIE" in ue.SystemLibrary.get_command_line()
 phase = 0
 started = time.monotonic()
 mark = 0.0
@@ -60,10 +61,10 @@ def check():
     elif phase == 6 and elapsed > 5.0:
         camera.focus_ground(origin)
     elif phase == 7 and elapsed > 8.4:
-        assert pc.observed_areas() == (3 if five else 2), pc.observed_areas()
+        assert pc.observed_areas() == (3 if five and not third_party else 2), pc.observed_areas()
         run("shot showui")
     elif phase == 8 and elapsed > 11.4:
-        assert pc.observed_areas() == (2 if five else 1), pc.observed_areas()
+        assert pc.observed_areas() == (2 if five and not third_party else 1), pc.observed_areas()
     elif phase == 9 and elapsed > 12.4:
         assert not pc.observed_areas()
         if not five:
@@ -72,7 +73,8 @@ def check():
     elif phase == 10 and elapsed > 14.0:
         assert not pc.observed_areas()
         run("Realm.TestWarnings Observe")
-        ue.log("GARDEN PIE passed, five seats local areas 4/3/2/0")
+        counts = "4/2/1/0" if third_party else "4/3/2/0"
+        ue.log(f"GARDEN PIE passed, five seats local areas {counts}")
         return True
     else:
         return False

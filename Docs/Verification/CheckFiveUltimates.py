@@ -9,7 +9,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify(log):
+def verify(log, third_party=False):
     def records(pattern):
         return re.findall(r"GARDEN " + pattern, log)
 
@@ -19,6 +19,14 @@ def verify(log):
     require(all(code == skill and result == "0" for code, result, skill, _, _ in orders), "Order rejected or mismatched")
     require(len({r[3] for r in orders}) == 1 and len({r[4] for r in orders}) == 5, "Cast step or source mismatch")
     start = int(orders[0][3])
+    strikes = records(r"intercept seat=4 target=(\d+) due=(\d+) queued=1")
+    losses = records(r"eliminated step=(\d+) seat=2 lost=(\d+) remaining=0 alive=4")
+    if third_party:
+        require(len(strikes) == 1 and int(strikes[0][0]) > 0 and int(strikes[0][1]) == start + 160,
+                "Missing third-party core strike at the first impact")
+        require(losses and all(int(lost) == start + 160 for _, lost in losses), "Incorrect elimination step")
+    else:
+        require(not strikes and not losses, "Unexpected third-party elimination")
     jobs = records(r"reform death=(\d+) cost=(\d+) duration=(\d+) accelerated=(\d+)")
     require(len(jobs) == 5 and len({r[0] for r in jobs}) == 5, "Expected five distinct soul records")
     require(all(r[1:] == ("54", "50", "1") for r in jobs), "Incorrect accelerated price or duration")
@@ -35,26 +43,34 @@ def verify(log):
         sample = samples.setdefault(age, {})
         require(seat not in sample, "Duplicate seat snapshot")
         sample[seat] = (core, funds, scout)
-        expected = sum(age < end for end in (160, 220, 240))
+        expected = sum(age < end for end in (160, 220, 160 if third_party else 240))
         require(attacks == expected, f"Incorrect public warnings for seat {seat} at {age}")
         require(heal == int(seat == 0 and age < 240), "Private healing zone mismatch")
         require(bool(wards) == (seat == 0 and 0 < age <= 240), "Private ward mismatch")
         require(stored == int(seat == 4), "Wrong number of unqueued records")
         require(queued == (max(0, 5 - age // 50) if seat == 4 else 0), "Reformation queue mismatch")
         if seat == 0:
-            damage = (1625 if age >= 160 else 0) + 320 * min(5, max(0, (age - 140) // 20))
+            meteors = 1 if third_party else 5
+            damage = (1625 if age >= 160 else 0) + 320 * min(meteors, max(0, (age - 140) // 20))
             damage += 380 * min(4, max(0, (age - 140) // 20))
             require(core == 6500 - damage, f"Core damage mismatch at {age}")
         else:
             require(core == 6500, "Unexpected damage to another core")
-    require(0 in samples and max(samples) >= 250 and all(len(s) == 5 for s in samples.values()), "Incomplete seat samples")
+    require(0 in samples and max(samples) >= 250, "Incomplete observation window")
+    for age, sample in samples.items():
+        alive = {0, 1, 3, 4} if third_party and age >= 160 else set(range(5))
+        require(set(sample) == alive, f"Wrong surviving seats at {age}")
+    if third_party:
+        require(sorted(int(step) - start for step, _ in losses) == sorted(age for age in samples if age >= 160),
+                "Missing cleanup confirmation")
     for low, high in [(20, 60), (160, 220), (220, 240), (241, 250)]:
         require(any(low <= age < high for age in samples), f"Missing observation between {low} and {high}")
     require(samples[0][0][2] == 55 and any(s[0][2] == 125 for s in samples.values()), "Scout did not recover")
     last = samples[max(samples)]
     # The idle preview seats receive the same base income.
     require(last[1][1] - last[4][1] - (samples[0][1][1] - samples[0][4][1]) == 270, "Incorrect total debit")
-    require(len(records("PIE passed, five seats local areas 4/3/2/0")) == 1 and "LogPython: Error" not in log,
+    counts = "4/2/1/0" if third_party else "4/3/2/0"
+    require(len(records("PIE passed, five seats local areas " + counts)) == 1 and "LogPython: Error" not in log,
             "PIE did not finish cleanly")
     return f"Step {start}, {len(views)} snapshots, 5 deployments, 270 crystals, core {last[0][0]}"
 
@@ -62,8 +78,9 @@ def verify(log):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--third-party", action="store_true", help="Expect -RealmThirdPartyPIE elimination")
     args = parser.parse_args()
     try:
-        print(verify(args.log.read_text(encoding="utf-8-sig")))
+        print(verify(args.log.read_text(encoding="utf-8-sig"), args.third_party))
     except ValueError as error:
         parser.error(str(error))

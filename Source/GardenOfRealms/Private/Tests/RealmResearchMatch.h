@@ -41,7 +41,7 @@ struct FResearchMatch
 		return Site->Initialize(0, Type(Suffix));
 	}
 
-	FResearchMatch(const URealmCatalogAsset* Data, const TCHAR* Faction) : Code(Faction)
+	FResearchMatch(const URealmCatalogAsset* Data, const TCHAR* Faction, FName Third = NAME_None) : Code(Faction)
 	{
 		World = UWorld::CreateWorld(EWorldType::Game, false);
 		State = World->SpawnActor<ARealmGameState>();
@@ -53,7 +53,8 @@ struct FResearchMatch
 		Router = World->GetSubsystem<URealmOrderRouter>();
 		Registry = World->GetSubsystem<URealmEntityRegistry>();
 		Nav->Configure(Data, false);
-		Router->Start(2, 26000.);
+		const int32 Seats = Third.IsNone() ? 2 : 3;
+		Router->Start(Seats, 26000.);
 		FRealmSeat Seat;
 		Seat.ControllerKind = ERealmControllerKind::Human;
 		Seat.CivilizationId = FName(Faction);
@@ -61,6 +62,12 @@ struct FResearchMatch
 		Seat.SeatId = 1;
 		Seat.CivilizationId = Code == TEXT("FED") ? TEXT("ARC") : TEXT("FED");
 		Harvest->OpenSeat(Seat, FVector(14000,0,0));
+		if (!Third.IsNone())
+		{
+			Seat.SeatId = 2;
+			Seat.CivilizationId = Third;
+			Harvest->OpenSeat(Seat, FVector(-14000,0,0));
+		}
 		Wallet = Harvest->GetEconomy(0);
 		Wallet->Refund(50000);
 		Lab = Building(TEXT("_B06"), FVector(2400,0,0));
@@ -71,7 +78,7 @@ struct FResearchMatch
 		Civ->Configure(Harvest, Lines);
 		Combat->Configure(Data, Harvest, Lines, State);
 		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
-		Fog->Configure(Data, 2);
+		Fog->Configure(Data, Seats);
 		Fog->Advance();
 	}
 

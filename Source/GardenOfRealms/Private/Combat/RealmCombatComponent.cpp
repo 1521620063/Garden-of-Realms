@@ -865,6 +865,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		if (auto* Civ = Production->Civilization.Get())
 		{
 			Civ->Souls.LoseSeat(Seat);
+			Civ->Abilities.LoseSeat(Seat);
 		}
 		for (uint32 Id : Registry->OwnedIds(Seat))
 		{

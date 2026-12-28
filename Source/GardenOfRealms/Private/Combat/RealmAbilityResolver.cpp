@@ -104,6 +104,20 @@ void FRealmAbilityResolver::Remove(uint32 Id)
 	});
 }
 
+void FRealmAbilityResolver::LoseSeat(uint8 Seat)
+{
+	// Hits due this step have resolved. Drop future damage and its warnings together.
+	Casts.RemoveAll([Seat](const FCast& Event) { return Event.Owner == Seat; });
+	Salvos.RemoveAll([Seat](const FSalvo& Run) { return Run.Owner == Seat; });
+	for (auto It = Corrosion.CreateIterator(); It; ++It)
+	{
+		if (It.Value().Owner == Seat)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 FVector FRealmGroundBurst::ImpactPoint(FVector Base, FVector Aim, int32 Index) const
 {
 	if (Shape == EShape::Rain)
