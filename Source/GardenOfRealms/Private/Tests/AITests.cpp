@@ -16,6 +16,98 @@
 #include "Misc/AutomationTest.h"
 #include "Units/RealmUnit.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "RealmResearchMatch.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFactionOrdersTest, "GardenOfRealms.AI.FactionOrders",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFactionOrdersTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : {TEXT("FED"), TEXT("ARC")})
+	{
+		FResearchMatch M(Data, Code);
+		auto* Strategy = NewObject<URealmAIStrategyComponent>(M.State);
+		FRealmSeat Seat;
+		Seat.ControllerKind = ERealmControllerKind::AI;
+		Seat.CivilizationId = FName(Code);
+		Strategy->Configure(Seat, FVector(0,3800,0), M.Harvest, M.Lines);
+		auto Snapshot = [&]()
+		{
+			M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			return FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		};
+		if (M.Code == TEXT("FED"))
+		{
+			const uint32 Barracks = M.Building(TEXT("_B03"), FVector(1600,1600,0));
+			auto* Site = CastChecked<ARealmBuilding>(M.Registry->Find(Barracks));
+			Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Site->GetDefinitionId()).Health);
+			M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+			TestTrue(TEXT("Queue infantry"), M.Lines->Queue(0, Barracks, TEXT("FED_U03")) != 0);
+			const auto View = Snapshot();
+			const auto* Factory = View.Own(TEXT("FED_B03"));
+			TestTrue(TEXT("Completed barracks visible and working"), Factory && Factory->Health > 0
+				&& Factory->Producing == TEXT("FED_U03") && !Factory->bPaused);
+			const auto* Power = View.Own(TEXT("FED_B04"));
+			if (!TestNotNull(TEXT("Power station"), Power))
+			{
+				return false;
+			}
+			Strategy->Think(View, 10);
+			TestEqual(TEXT("Route power to the working barracks"), M.Civ->Power.Links().FindRef(Power->Id), Barracks);
+			TestEqual(TEXT("Power assignment has a real cooldown"), M.Civ->Power.Cooldown(Power->Id), 100);
+			const auto Next = Snapshot();
+			Strategy->Think(Next, 20);
+			TestEqual(TEXT("Reassessment preserves the circuit"), M.Civ->Power.Links().FindRef(Power->Id), Barracks);
+		}
+		else
+		{
+			auto* Mage = M.World->SpawnActor<ARealmUnit>(FVector(0,-1600,0), FRotator::ZeroRotator);
+			Mage->Initialize(0, TEXT("ARC_U03"));
+			Mage->SetMaxHealth(300);
+			auto* Target = M.World->SpawnActor<ARealmUnit>(FVector(0,-2100,0), FRotator::ZeroRotator);
+			Target->Initialize(1, TEXT("FED_U03"));
+			Target->SetMaxHealth(300);
+			for (int32 I = 0; I < 540; ++I)
+			{
+				M.Civ->AdvanceOneStep();
+			}
+			auto* Frost = M.World->SpawnActor<ARealmUnit>(FVector(300,-1600,0), FRotator::ZeroRotator);
+			Frost->Initialize(0, TEXT("ARC_U04"));
+			Frost->SetMaxHealth(300);
+			auto View = Snapshot();
+			if (!TestEqual(TEXT("Tower generates casting energy"), View.Elements, 9))
+			{
+				return false;
+			}
+			for (auto& Item : View.Entities)
+			{
+				if (Item.Owner == 1)
+				{
+					Item.bRemembered = true;
+				}
+			}
+			Strategy->Think(View, 550);
+			TestEqual(TEXT("Memory alone cannot trigger rain"), M.Civ->Elements.Energy(0), View.Elements);
+			Strategy->Think(Snapshot(), 560);
+			TestEqual(TEXT("Rain spends four elements"), M.Civ->Elements.Energy(0), View.Elements - 4);
+			TestTrue(TEXT("Actual wet area covers the contact"), Snapshot().Surfaces.ContainsByPredicate([Target](const auto& Zone)
+			{
+				return Zone.Effect == TEXT("ARC_A03") && Zone.Layer == 0
+					&& FVector::Dist2D(Zone.Center, Target->GetActorLocation()) <= Zone.Radius;
+			}));
+			Strategy->Think(Snapshot(), 570);
+			TestEqual(TEXT("Frost uses remaining energy"), M.Civ->Elements.Energy(0), 0);
+			TestTrue(TEXT("Wet frost slows the enemy"), FMath::IsNearlyEqual(M.Civ->MovementRate(*Target), .65));
+		}
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRecoveryTest, "GardenOfRealms.AI.RecoverHarvesters",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

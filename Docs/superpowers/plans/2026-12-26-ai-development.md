@@ -88,6 +88,8 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例通过并核对以下结果。15 组都有成功的文明行为，困难 AI 可根据敌方反制调整生产，所有难度收入记录守恒。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Teach AI faction and tide decisions`。
 
+**阶段记录**　[联邦调电与议会雨霜](../../Verification/P6.md)已通过专项测试。五文明乘三档难度的 15 组验收尚未完成。
+
 ### A04　主菜单、百科与战斗界面
 
 **依赖**　R10、L04、C07，P2 仅需临时界面

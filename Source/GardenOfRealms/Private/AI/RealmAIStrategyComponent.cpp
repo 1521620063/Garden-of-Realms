@@ -1,9 +1,11 @@
 #include "AI/RealmAIStrategyComponent.h"
 
 #include "AI/RealmEconomyPlanner.h"
+#include "AI/RealmFactionPlanner.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Commands/RealmOrderRouter.h"
+#include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
@@ -43,6 +45,14 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 	{
 		return;
 	}
+	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	if (const auto* Data = Rules.GetData())
+	{
+		if (const auto Ability = FRealmFactionPlanner::ChooseAbility(View, Data->GetCatalog()))
+		{
+			Submit(*Ability);
+		}
+	}
 	if (const auto Scout = Scouting.Choose(View, Step))
 	{
 		Submit(*Scout);
@@ -60,7 +70,6 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		if (Order.Kind == ERealmOrderKind::Build)
 		{
 			const auto* Hub = View.Own(View.Type(TEXT("_B01")));
-			const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 			for (FIntPoint Cell : FRealmEconomyPlanner::Sites(Hub->Location, Order.DefinitionId))
 			{
 				if (Rules.Check(SeatId, Order.DefinitionId, Cell) == ERealmPlacementResult::Allowed)
