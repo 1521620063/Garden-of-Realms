@@ -83,6 +83,7 @@ def tide_check(host, guest):
     landed = convoy and "-RealmAfterLandingPIE" in ue.SystemLibrary.get_command_line()
     merge = landed and "-RealmLateMergePIE" in ue.SystemLibrary.get_command_line()
     late = landed or (convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line())
+    reopen = convoy and "-RealmReopenExitPIE" in ue.SystemLibrary.get_command_line()
 
     def sample(player, action):
         ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestConvoy " + action, player)
@@ -100,6 +101,8 @@ def tide_check(host, guest):
             checkpoints = [(182, 1, "Fog"), (216, 1, "Terrain"), (255, 0, "Cleared")]
         if late:
             checkpoints.insert(2, (229 if landed else 225, 0, None))
+        if reopen:
+            checkpoints[2:] = [(236, 0, None), (241, 0, None), (271, 0, "Cleared")]
         due, expected, stage = checkpoints[phase - 6]
         if elapsed < due:
             return False
@@ -107,6 +110,15 @@ def tide_check(host, guest):
         if late and phase == 8 and gates != (0, 0) and elapsed < due + 2:
             return False
         assert elapsed < due + 3 and gates == (expected, expected), (elapsed, gates)
+        if reopen and stage is None:
+            counts = tuple(sample(p, "Waiting") for p in (host, guest))
+            ue.log(f"GARDEN convoy waiting elapsed={elapsed:.2f} gates={gates} counts={counts}")
+            assert counts == (6, 6), counts
+            if phase == 9:
+                assert sample(host, "Release") == 2
+                ue.log(f"GARDEN convoy both exits released elapsed={elapsed:.2f}")
+            phase += 1
+            return False
         if late and phase == 8:
             if landed:
                 leaders = tuple(sample(p, "Landed") for p in (host, guest))
@@ -145,7 +157,8 @@ def tide_check(host, guest):
                 if phase == 7 and "-RealmBlockedExitPIE" in ue.SystemLibrary.get_command_line():
                     if not late:
                         parked = sample(host, "Park")
-                        assert parked == (8 if "-RealmNarrowExitPIE" in ue.SystemLibrary.get_command_line() else 4), parked
+                        narrow = reopen or "-RealmNarrowExitPIE" in ue.SystemLibrary.get_command_line()
+                        assert parked == (8 if narrow else 4), parked
                         ue.log(f"GARDEN convoy parked={parked}")
                     for player, side in ((host, -1), (guest, 1)):
                         camera = ue.GameplayStatics.get_player_pawn(player.get_world(), 0)

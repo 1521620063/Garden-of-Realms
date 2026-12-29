@@ -20,11 +20,14 @@ TAutoConsoleVariable<int32> ConvoySample(TEXT("Realm.TestConvoySample"), -1, TEX
 
 constexpr int32 NarrowStopCount = 4;
 
-FVector NarrowStop(int32 Side, int32 Index)
+constexpr int32 ReleaseIndex = 2;
+
+FVector NarrowStop(int32 Side, int32 Index, bool bSealed = false)
 {
-	// Park outside the no-stop apron and leave a 20 cm window for the outgoing centreline.
+	// Shifting the outer car inward by 50 cm closes the last 20 cm of clearance.
 	constexpr double Lateral[] = {0., -360., 560., -740.};
-	return FVector(-920. + Side * (210. + Lateral[Index]), Side * (Index < 2 ? 3150. : FRealmRoadGraph::Bank), 0.);
+	const double Offset = bSealed && Index == ReleaseIndex ? 510. : Lateral[Index];
+	return FVector(-920. + Side * (210. + Offset), Side * (Index < 2 ? 3150. : FRealmRoadGraph::Bank), 0.);
 }
 
 void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
@@ -80,7 +83,8 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 	}
 	const bool bBlocked = FParse::Param(FCommandLine::Get(), TEXT("RealmBlockedExitPIE"));
 	const bool bAfterLanding = FParse::Param(FCommandLine::Get(), TEXT("RealmAfterLandingPIE"));
-	const bool bNarrow = bBlocked && FParse::Param(FCommandLine::Get(), TEXT("RealmNarrowExitPIE"));
+	const bool bReopen = bBlocked && FParse::Param(FCommandLine::Get(), TEXT("RealmReopenExitPIE"));
+	const bool bNarrow = bReopen || (bBlocked && FParse::Param(FCommandLine::Get(), TEXT("RealmNarrowExitPIE")));
 	const int32 StopCount = bNarrow ? NarrowStopCount : 2;
 	const double FirstStop = bAfterLanding ? 4590. : 3150.;
 	if (bBlocked && Args[0] == TEXT("Park") && World->GetNetMode() == NM_ListenServer)
@@ -89,7 +93,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 		{
 			for (int32 I = 0; I < StopCount; ++I)
 			{
-				const FVector Location = bNarrow ? NarrowStop(Side, I)
+				const FVector Location = bNarrow ? NarrowStop(Side, I, bReopen)
 					: FVector(-920. + Side * 210., Side * (FirstStop + I * 360.), 0.);
 				const uint8 Owner = Side < 0 ? 0 : 1;
 				if (bAfterLanding)
@@ -115,6 +119,34 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 		ConvoySample.AsVariable()->Set(2 * StopCount, ECVF_SetByCode);
 		return;
 	}
+	if (bReopen && Args[0] == TEXT("Release") && World->GetNetMode() == NM_ListenServer)
+	{
+		const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		int32 Released = 0;
+		for (uint8 Owner : {0, 1})
+		{
+			const int32 Side = Owner == 0 ? -1 : 1;
+			for (uint32 Id : Registry->OwnedIds(Owner))
+			{
+				const auto* Car = Registry->Find(Id);
+				if (Car && Car->GetActorLocation().Equals(NarrowStop(Side, ReleaseIndex, true), 1.))
+				{
+					FRealmOrder Order;
+					Order.Kind = ERealmOrderKind::Move;
+					Order.Sequence = Router->LastConsumed(Owner) + 1;
+					Order.UnitIds = {Id};
+					Order.Destination = NarrowStop(Side, ReleaseIndex);
+					Released += Router->Submit(Owner, Order) == ERealmOrderResult::Accepted;
+					break;
+				}
+			}
+		}
+		ConvoySample.AsVariable()->Set(Released, ECVF_SetByCode);
+		return;
+	}
+	const bool bWaiting = bReopen && Args[0] == TEXT("Waiting");
+	bool bAtGate = false;
 	const uint8 Seat = Player->GetSeatId();
 	const int32 Direction = Seat == 0 ? -1 : 1;
 	int32 ParkedCount = 0;
@@ -138,14 +170,17 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 		{
 			for (int32 I = 0; I < StopCount; ++I)
 			{
-				bAtStop |= FVector::Dist2D(Item.Location, NarrowStop(Direction, I)) <= 1.;
+				bAtStop |= FVector::Dist2D(Item.Location, NarrowStop(Direction, I, bWaiting)) <= 1.;
 			}
 		}
 		const bool bClear = Item.Layer == 0 && (bAtStop || Along >= 3150.) && Along < 5200.
 			&& FMath::Abs(Item.Location.X + 920.) < (bBlocked ? 1800. : 330.);
+		const bool bQueued = Along > 0. && Along <= FRealmRoadGraph::Bank
+			&& Item.Layer == FRealmRoadGraph::LayerAt(Item.Location, 1) && FMath::Abs(Item.Location.X + 920.) < 1250.;
 		if (Item.Owner == Seat && Item.Definition == Type && !Item.bRemembered
-			&& (Args[0] == TEXT("Below") ? bBelow : bClear))
+			&& (Args[0] == TEXT("Below") ? bBelow : bWaiting ? bAtStop || bQueued : bClear))
 		{
+			bAtGate |= !bAtStop && FMath::IsNearlyEqual(Along, FRealmRoadGraph::Bank, 1.);
 			for (const FVector& Prior : Positions)
 			{
 				if (FVector::Dist2D(Prior, Item.Location) < 269.9)
@@ -161,7 +196,7 @@ void TideConvoyPIE(const TArray<FString>& Args, UWorld* World)
 			Positions.Add(Item.Location);
 		}
 	}
-	if (bBlocked && Args[0] == TEXT("Clear") && ParkedCount != StopCount)
+	if ((bWaiting && !bAtGate) || (bBlocked && (bWaiting || Args[0] == TEXT("Clear")) && ParkedCount != StopCount))
 	{
 		return;
 	}
@@ -334,7 +369,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FRealmTideConvoyTest, "GardenOfRealms.Tide.Con
 void FRealmTideConvoyTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutParameters) const
 {
 	OutNames = {TEXT("Harvesters"), TEXT("MixedBlocked"), TEXT("LateArrivals"), TEXT("NineLanes"),
-		TEXT("AfterLanding"), TEXT("GateStop"), TEXT("LateMerge"), TEXT("NarrowExit")};
+		TEXT("AfterLanding"), TEXT("GateStop"), TEXT("LateMerge"), TEXT("NarrowExit"), TEXT("ReopenExit")};
 	OutParameters = OutNames;
 }
 
@@ -342,7 +377,8 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 {
 	const bool bMixed = Parameters != TEXT("Harvesters");
 	const bool bLate = Parameters == TEXT("LateArrivals");
-	const bool bNarrow = Parameters == TEXT("NarrowExit");
+	const bool bSealed = Parameters == TEXT("ReopenExit");
+	const bool bNarrow = bSealed || Parameters == TEXT("NarrowExit");
 	const bool bWall = Parameters == TEXT("NineLanes");
 	const bool bMerge = Parameters == TEXT("LateMerge");
 	const bool bAfterLanding = bMerge || Parameters == TEXT("AfterLanding");
@@ -406,7 +442,7 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 			{
 				const double Lane = bWall ? (Index - 4) * 360. : 0.;
 				const double First = bAfterLanding ? 4590. : bGate ? FRealmRoadGraph::Bank : 3150.;
-				const FVector Stop = bNarrow ? NarrowStop(Side, Index)
+				const FVector Stop = bNarrow ? NarrowStop(Side, Index, bSealed)
 					: FVector(-920. + Side * 210. + Lane, Side * (First + (bWall ? 0. : 360. * Index)), 0.);
 				const FVector Origin = (bLate || bAfterLanding || bGate) ? Stop + FVector(900., 0., 0.) : Stop;
 				auto* Blocker = World->SpawnActor<ARealmUnit>(Origin, FRotator::ZeroRotator);
@@ -427,8 +463,26 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 	bool bForward = true;
 	bool bGround = true;
 	bool bOrdered = false;
-	for (int32 Step = 0; Step < 600; ++Step)
+	constexpr int32 ReleaseStep = 300;
+	int32 Departures[2] = {};
+	bool bQueueStable = true;
+	bool bInOrder = true;
+	for (int32 Step = 0; Step < 600 + (bSealed ? ReleaseStep : 0); ++Step)
 	{
+		if (bSealed && Step == ReleaseStep)
+		{
+			for (int32 Side : {-1, 1})
+			{
+				const int32 Slot = (Side > 0 ? NarrowStopCount : 0) + ReleaseIndex;
+				Stops[Slot] = NarrowStop(Side, ReleaseIndex);
+				FRealmOrder Move;
+				Move.Kind = ERealmOrderKind::Move;
+				Move.Sequence = Router->LastConsumed(1) + 1;
+				Move.UnitIds = {Parked[Slot]->GetEntityId()};
+				Move.Destination = Stops[Slot];
+				TestTrue(TEXT("Release one blocker per bank"), Router->Submit(1, Move) == ERealmOrderResult::Accepted);
+			}
+		}
 		const int32 Leader = bMerge ? 2 : 0;
 		const bool bLanded = -Cars[Leader]->GetActorLocation().Y > FRealmRoadGraph::Bank
 			&& Cars[PerSide + Leader]->GetActorLocation().Y > FRealmRoadGraph::Bank;
@@ -459,6 +513,25 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 			const int32 Direction = I < PerSide ? -1 : 1;
 			bForward &= (Point.Y - Previous[I].Y) * Direction >= -.01;
 			bGround &= FMath::IsNearlyZero(Point.Z);
+			if (bSealed)
+			{
+				const double Along = Direction * Point.Y;
+				if (Step < ReleaseStep)
+				{
+					bQueueStable &= Along <= FRealmRoadGraph::Bank + .01;
+					if (Step >= ReleaseStep - 100)
+					{
+						bQueueStable &= Point.Equals(Previous[I], .01)
+							&& (I % PerSide != 0 || FMath::IsNearlyEqual(Along, FRealmRoadGraph::Bank, .01));
+					}
+				}
+				if (Along > FRealmRoadGraph::Bank && Direction * Previous[I].Y <= FRealmRoadGraph::Bank)
+				{
+					int32& Count = Departures[Direction > 0];
+					bInOrder &= Step >= ReleaseStep && I % PerSide == Count;
+					++Count;
+				}
+			}
 			for (const auto* Obstacle : Parked)
 			{
 				MinObstacleGap = FMath::Min(MinObstacleGap, FVector::Dist2D(Obstacle->GetActorLocation(), Point));
@@ -469,6 +542,12 @@ bool FRealmTideConvoyTest::RunTest(const FString& Parameters)
 			}
 		}
 		MinGap = FMath::Min(MinGap, FinalGap);
+	}
+	if (bSealed)
+	{
+		TestTrue(TEXT("Both queues stop at the gates for the last five seconds"), bQueueStable);
+		TestTrue(TEXT("Only the released queues cross, front to back"),
+			bInOrder && Departures[0] == PerSide && Departures[1] == PerSide);
 	}
 	if (bAfterLanding || bGate || bLate)
 	{
