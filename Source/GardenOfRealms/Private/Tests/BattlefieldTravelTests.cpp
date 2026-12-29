@@ -777,7 +777,8 @@ bool FRealmPauseTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveMenuTest, "GardenOfRealms.Save.Menu",
-	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FCheckRealmSavedBattle, FAutomationTestBase*, Test, int32, Phase,
 	TSharedPtr<FRealmPauseSample>, Frozen);
@@ -907,6 +908,8 @@ bool FCheckRealmSavedBattle::Update()
 		Player->FocusSelectionType(TEXT("EMR_U02"));
 		Test->TestTrue(TEXT("First order after loading uses the next sequence"), Player->GetSelectionCount() == 1
 			&& Player->CommandAt({Width * .55,Height * .55}, false, false) == ERealmOrderResult::Accepted);
+		Test->TestTrue(TEXT("Editor resumes in standalone PIE"), !GIsEditor
+			|| (World->WorldType == EWorldType::PIE && World->GetNetMode() == NM_Standalone));
 		Test->AddInfo(FString::Printf(TEXT("Save menu step %lld -> %lld scan %d -> %d orders %u -> %u"),
 			Frozen->Step, Now, Frozen->Cooldown, Scout ? Scout->AbilityCooldown : -1, Frozen->Orders, Issued));
 	}
