@@ -77,6 +77,10 @@ def check():
             panels = [p for p in ue.ObjectIterator(ue.RealmPause)
                       if p.get_world() == owner.get_world() and p.is_in_viewport()]
             assert len(panels) == 1 and panels[0].get_class().get_name() == "WBP_Pause_C"
+            if "-RealmSavePIE" in ue.SystemLibrary.get_command_line():
+                assert not any(p.get_world() == owner.get_world() and p.is_in_viewport()
+                               for p in ue.ObjectIterator(ue.RealmSaveSlots))
+                ue.SystemLibrary.execute_console_command(owner.get_world(), "Realm.TestNetworkSaveMenu", owner)
             assert not ue.GameplayStatics.is_game_paused(host.get_world())
             assert not ue.GameplayStatics.is_game_paused(guest.get_world())
             assert not any(p.get_world() == peer.get_world() and p.is_in_viewport()
