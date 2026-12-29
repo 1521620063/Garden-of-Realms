@@ -27,7 +27,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Cargo;
 	FVector Previous = FVector::ZeroVector;
-	double Spin = 0.;
+	double Spin[6] = {};
 	double Heading = 0.;
 	double PreviousDistance = 0.;
 	double Brake = 0.;

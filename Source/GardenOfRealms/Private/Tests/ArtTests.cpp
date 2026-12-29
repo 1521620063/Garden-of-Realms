@@ -11,7 +11,9 @@
 #include "Core/RealmBlockout.h"
 #include "Core/RealmMatchTravel.h"
 #include "Tests/RealmOfflineWorld.h"
+#include "Tests/HaulerContact.h"
 #include "Network/RealmSeatView.h"
+#include "Art/RealmHaulerVisual.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerArtTest, "GardenOfRealms.Art.Hauler",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -111,6 +113,110 @@ bool FRealmHaulerArtTest::RunTest(const FString& Parameters)
 	}
 	AddError(TEXT("Truck never completed its trip"));
 	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerRampTest, "GardenOfRealms.Art.HaulerRamp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmHaulerRampTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Data);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto* Truck = Battle.World->GetSubsystem<URealmEntityRegistry>()->Find(Battle.Match.Harvest.GetWorkers(0)[0]);
+	Truck->SetActorLocation(FVector(170,-3200,0));
+	FRealmBlockout::Dress(Truck, Data);
+	auto* Rig = Truck->FindComponentByClass<URealmHaulerVisual>();
+	TInlineComponentArray<UStaticMeshComponent*> Parts(Truck);
+	TArray<UStaticMeshComponent*> Wheels;
+	UStaticMeshComponent* Body = nullptr;
+	UStaticMeshComponent* Cargo = nullptr;
+	for (auto* Part : Parts)
+	{
+		if (Part->ComponentHasTag(TEXT("HaulerWheel")))
+		{
+			Wheels.Add(Part);
+		}
+		if (Part->ComponentHasTag(TEXT("HaulerChassis")))
+		{
+			Body = Part;
+		}
+		if (Part->ComponentHasTag(TEXT("HaulerCargo")))
+		{
+			Cargo = Part;
+		}
+	}
+	if (!TestTrue(TEXT("Rig and all six wheels"), Rig && Body && Cargo && Wheels.Num() == 6))
+	{
+		return false;
+	}
+	// Measure the closest deck point independently of the suspension solver.
+	double MaxGap = 0.;
+	double MaxSlip = 0.;
+	int32 Samples = 0;
+	for (int32 Direction : {1, -1})
+	{
+		for (int32 I = 1; I <= 320; ++I)
+		{
+			const double Y = Direction * (-3200. + I * 20.);
+			const double Z = FRealmRoadGraph::SurfaceZ(Y);
+			const FVector Start = Wheels[0]->GetComponentLocation();
+			const auto StartAngle = Wheels[0]->GetRelativeRotation().Quaternion();
+			Truck->SetActorLocation(FVector(170,Y,Z));
+			Rig->UpdateHaul(0, false, 0, 0);
+			for (const auto* Wheel : Wheels)
+			{
+				MaxGap = FMath::Max(MaxGap, HaulerContactError(Wheel->GetComponentLocation()));
+				++Samples;
+			}
+			if (I > 2)
+			{
+				const double Arc = 54. * StartAngle.AngularDistance(Wheels[0]->GetRelativeRotation().Quaternion());
+				MaxSlip = FMath::Max(MaxSlip, FMath::Abs(Arc - FVector::Distance(Start, Wheels[0]->GetComponentLocation())));
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Ramp samples %d gap %.4f cm slip %.4f cm"), Samples, MaxGap, MaxSlip));
+	TestTrue(TEXT("Contact across ramp seams"), MaxGap < .1);
+	TestTrue(TEXT("Rolling on ramp seams"), MaxSlip < .1);
+	for (double Y : {-2900., -2050., -1430., 0., 1560., 2450., 2850.})
+	{
+		Truck->SetActorLocation(FVector(-19500., Y, .5 * FRealmRoadGraph::SurfaceZ(Y)));
+		Rig->UpdateHaul(0, false, 0, 0);
+		for (const auto* Wheel : Wheels)
+		{
+			TestTrue(TEXT("Lower ridge profile"), HaulerContactError(Wheel->GetComponentLocation(), .5) < .1);
+		}
+	}
+	// The ground-level route under the bridge must never inherit deck height.
+	Truck->SetActorLocation(FVector(170,0,0));
+	Rig->UpdateHaul(100, true, 0, 0);
+	Truck->SetActorLocation(FVector(170,25,0));
+	Rig->UpdateHaul(100, true, 0, 0);
+	const auto Before = Body->GetRelativeRotation().Pitch;
+	const auto WheelRotation = Wheels.Last()->GetRelativeRotation();
+	Rig->UpdateHaul(100, true, 0, 0);
+	const auto Dip = Body->GetRelativeRotation().Pitch;
+	for (int32 I = 0; I < 20; ++I)
+	{
+		Rig->UpdateHaul(100, true, 0, 0);
+	}
+	TestTrue(TEXT("Loaded stop keeps cargo and lets suspension settle"), Cargo->IsVisible() && Before > Dip
+		&& FMath::IsNearlyEqual(Body->GetRelativeRotation().Pitch, 1.3, .02)
+		&& WheelRotation.Equals(Wheels.Last()->GetRelativeRotation(), .01));
+	for (auto* Wheel : Wheels)
+	{
+		TestTrue(TEXT("Old road stays at grade"), FMath::IsNearlyEqual(Wheel->GetComponentLocation().Z, 54., .1));
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSampleTest, "GardenOfRealms.Art.FiveSamples",

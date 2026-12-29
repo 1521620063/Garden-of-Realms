@@ -18,7 +18,10 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
+#include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmRoadGraph.h"
 #include "Tests/AutomationCommon.h"
+#include "Tests/HaulerContact.h"
 #include "Units/RealmUnit.h"
 #include "UnrealClient.h"
 
@@ -50,6 +53,14 @@ struct FHaulerRun
 {
 	uint32 Worker = 0;
 	int32 Phase = 0;
+	int64 StopStep = 0;
+	int64 LastFrame = -1;
+	FVector StopPoint = FVector::ZeroVector;
+	FQuat StopWheel = FQuat::Identity;
+	double MinPitch = 90.;
+	double MaxGap = 0.;
+	int32 Samples = 0;
+	bool bCrossing = true;
 	double Start = FPlatformTime::Seconds();
 };
 
@@ -62,7 +73,7 @@ bool FObserveHauler::Update()
 	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
 	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
 	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
-	if (FPlatformTime::Seconds() - Run->Start > 40.)
+	if (FPlatformTime::Seconds() - Run->Start > 90.)
 	{
 		Test->AddError(FString::Printf(TEXT("Hauler timed out in phase %d"), Run->Phase));
 		return true;
@@ -82,7 +93,16 @@ bool FObserveHauler::Update()
 	};
 	if (!Run->Worker)
 	{
-		Run->Worker = Harvest->GetWorkers(0)[0];
+		const auto Workers = Harvest->GetWorkers(0);
+		if (!Test->TestTrue(TEXT("Two starting haulers"), Workers.Num() >= 2))
+		{
+			return true;
+		}
+		Run->Worker = Workers[Run->bCrossing ? 1 : 0];
+		if (Run->bCrossing)
+		{
+			Registry->Find(Run->Worker)->SetActorLocation(FVector(170,-3400,0));
+		}
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
 		Camera->FocusGround(Registry->Find(Run->Worker)->GetActorLocation());
@@ -93,6 +113,8 @@ bool FObserveHauler::Update()
 	{
 		return true;
 	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	const FVector Point = Unit->GetActorLocation();
 	if (Run->Phase == 0)
 	{
 		FVector2D Pixel;
@@ -104,6 +126,12 @@ bool FObserveHauler::Update()
 		if (!Test->TestTrue(TEXT("Click actual hauler"), Player->GetSelectedIds().Contains(Run->Worker)))
 		{
 			return true;
+		}
+		if (Run->bCrossing)
+		{
+			Run->Phase = 1;
+			return !Test->TestTrue(TEXT("Order empty crossing"),
+				Player->Issue(ERealmOrderKind::Move, FVector(170,3400,0), 0, false, 0) == ERealmOrderResult::Accepted);
 		}
 		for (TActorIterator<ARealmDeposit> It(World); It; ++It)
 		{
@@ -122,6 +150,45 @@ bool FObserveHauler::Update()
 	}
 	const int32 Load = Harvest->Cargo(Run->Worker);
 	const int32 Progress = Harvest->HaulProgress(Run->Worker);
+	if (Step == Run->LastFrame)
+	{
+		return false;
+	}
+	Run->LastFrame = Step;
+	FString Frames;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmHaulerFrames="), Frames))
+	{
+		const FString Name = FString::Printf(TEXT("%s%s-%06lld.png"), *Frames, Run->bCrossing ? TEXT("bridge") : TEXT("haul"), Step);
+		FScreenshotRequest::RequestScreenshot(Name, false, false);
+	}
+	if (Run->bCrossing)
+	{
+		Camera->FocusGround(Point);
+		if (!Test->TestTrue(TEXT("Empty on route"), !Load && FMath::Abs(Point.Z - FRealmRoadGraph::SurfaceZ(Point.Y)) < 1.))
+		{
+			return true;
+		}
+		const auto Wheels = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("HaulerWheel"));
+		if (!Test->TestEqual(TEXT("Six wheels on crossing"), Wheels.Num(), 6))
+		{
+			return true;
+		}
+		for (const auto* Wheel : Wheels)
+		{
+			const FVector P = CastChecked<UStaticMeshComponent>(Wheel)->GetComponentLocation();
+			Run->MaxGap = FMath::Max(Run->MaxGap, HaulerContactError(P));
+			++Run->Samples;
+		}
+		if (Point.Y > 3350.)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Hauler crossing samples %d gap %.4f cm"), Run->Samples, Run->MaxGap));
+			Test->TestTrue(TEXT("Tyres on both ramps and deck"), Run->Samples >= 300 && Run->MaxGap < .1);
+			Run->bCrossing = false;
+			Run->Worker = 0;
+			Run->Phase = 0;
+		}
+		return false;
+	}
 	if (Run->Phase == 1 && !Load && Progress >= 30)
 	{
 		Shot(TEXT("empty"));
@@ -130,14 +197,58 @@ bool FObserveHauler::Update()
 	else if (Run->Phase == 2 && Load == 100)
 	{
 		Shot(TEXT("full"));
+		Test->AddInfo(FString::Printf(TEXT("Hauler full step %lld"), Step));
+		Run->StopPoint = Point;
 		Run->Phase = 3;
 	}
-	else if (Run->Phase == 3 && Load && Progress >= 80)
+	else if (Run->Phase == 3 && FVector::Dist2D(Point, Run->StopPoint) > 300.)
+	{
+		Run->StopPoint = Point;
+		Run->StopStep = Step;
+		Test->AddInfo(FString::Printf(TEXT("Hauler brake step %lld"), Step));
+		Run->Phase = 4;
+		return !Test->TestTrue(TEXT("Stop during return trip"),
+			Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false) == ERealmOrderResult::Accepted);
+	}
+	else if (Run->Phase == 4)
+	{
+		auto Part = [Unit](FName Tag)
+		{
+			const auto Matches = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+			return Matches.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Matches.Last());
+		};
+		const auto* Body = Part(TEXT("HaulerChassis"));
+		const auto* Wheel = Part(TEXT("HaulerWheel"));
+		const auto* Cargo = Part(TEXT("HaulerCargo"));
+		if (!Test->TestTrue(TEXT("Stopped with full cargo"), Body && Wheel && Cargo && Cargo->IsVisible()
+			&& Load == 100 && Point.Equals(Run->StopPoint, .1) && !Harvest->GetEconomy(0)->GetCollected()))
+		{
+			return true;
+		}
+		const double Pitch = Body->GetRelativeRotation().Pitch;
+		if (Run->MinPitch == 90.)
+		{
+			Run->StopWheel = Wheel->GetRelativeRotation().Quaternion();
+		}
+		Run->MinPitch = FMath::Min(Run->MinPitch, Pitch);
+		Test->TestTrue(TEXT("Wheel stays still"), Run->StopWheel.Equals(Wheel->GetRelativeRotation().Quaternion(), .001));
+		if (Step - Run->StopStep >= 20)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Hauler stop load %d pitch %.3f settled %.3f"), Load, Run->MinPitch, Pitch));
+			Test->TestTrue(TEXT("Loaded suspension rebounds"), Run->MinPitch < .9 && FMath::IsNearlyEqual(Pitch, 1.3, .02));
+			Run->Phase = 5;
+			const uint32 Station = Harvest->GetStation(0);
+			return !Test->TestTrue(TEXT("Resume delivery"), Station && Player->Issue(ERealmOrderKind::Interact,
+				Registry->Find(Station)->GetActorLocation(), Station, false) == ERealmOrderResult::Accepted);
+		}
+	}
+	else if (Run->Phase == 5 && Load && Progress >= 80)
 	{
 		Shot(TEXT("tip"));
-		Run->Phase = 4;
+		Test->AddInfo(FString::Printf(TEXT("Hauler tip step %lld"), Step));
+		Run->Phase = 6;
 	}
-	else if (Run->Phase == 4 && !Load)
+	else if (Run->Phase == 6 && !Load)
 	{
 		Test->TestEqual(TEXT("One credited load"), Harvest->GetEconomy(0)->GetCollected(), int64(100));
 		Shot(TEXT("delivered"));

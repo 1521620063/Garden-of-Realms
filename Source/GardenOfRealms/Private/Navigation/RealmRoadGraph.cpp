@@ -10,6 +10,8 @@ namespace
 constexpr double Salt = 12500.;
 constexpr double Hall = -10500.;
 constexpr double Ridge = -19500.;
+constexpr double RidgeHalfWidth = 700.;
+constexpr double BridgeHalfWidth = 480.;
 
 double OldRoadX(double Y)
 {
@@ -41,6 +43,14 @@ double Crossing(double X, double Ring, bool bHeavy)
 double FRealmRoadGraph::SurfaceZ(double Y)
 {
 	return 800. * FMath::Clamp((Bank - FMath::Abs(Y)) / 1400., 0., 1.);
+}
+
+double FRealmRoadGraph::RaisedRoadScale(const FVector& Point)
+{
+	// The old road shares XY with the deck even after its entrances close.
+	const double Scale = FMath::Abs(Point.X) <= BridgeHalfWidth ? 1. :
+		FMath::Abs(Point.X - Ridge) <= RidgeHalfWidth ? .5 : 0.;
+	return FMath::IsNearlyEqual(Point.Z, Scale * SurfaceZ(Point.Y), 2.) ? Scale : 0.;
 }
 
 uint8 FRealmRoadGraph::LayerAt(FVector Position, uint8 RouteLayer)
@@ -112,7 +122,7 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 		}
 		return {};
 	};
-	const auto Deck = RaisedRoad(0., 480., 800.);
+	const auto Deck = RaisedRoad(0., BridgeHalfWidth, SurfaceZ(0.));
 	const bool bLower = bOldRoad && FMath::Abs(Ground.X - OldRoadX(Ground.Y)) <= 330.;
 	if (bLower && (!Deck || PreferredLayer == 1))
 	{
@@ -122,7 +132,7 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 	{
 		return {true, ERealmBayRoute::Bridge, *Deck, 0};
 	}
-	if (const auto Pass = RaisedRoad(Ridge, 700., 400.))
+	if (const auto Pass = RaisedRoad(Ridge, RidgeHalfWidth, SurfaceZ(0.) * .5))
 	{
 		return {true, ERealmBayRoute::Ridge, *Pass, 0};
 	}

@@ -48,6 +48,7 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	double OuterRadius() const { return Ring; }
 	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
 	static double SurfaceZ(double Y);
+	static double RaisedRoadScale(const FVector& Point);
 	FRealmRoadHit TraceLayer(const FRay& Ray, uint8 PreferredLayer) const;
 	TOptional<FVector> ProjectSurface(FVector Point, uint8 Layer) const;
 	TOptional<FVector> ProjectExistingEffect(FVector Point, uint8 Layer) const;
