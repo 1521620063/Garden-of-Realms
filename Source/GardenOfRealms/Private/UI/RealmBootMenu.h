@@ -17,6 +17,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Match)
 	void OpenSetup();
 	void CloseSetup();
+	void OpenCodex();
 	UFUNCTION(BlueprintCallable, Category = Match)
 	void OpenLan();
 
@@ -27,8 +28,7 @@ protected:
 private:
 	FReply Quit();
 	FReply Practice();
-	FReply Browse(int32 Direction);
-	FReply Home();
+
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> Background;
@@ -40,5 +40,6 @@ private:
 	TSubclassOf<class URealmMatchSetup> SetupClass;
 	bool bInSetup = false;
 	FSlateBrush Artwork;
-	int32 Civilization = INDEX_NONE;
+	UPROPERTY()
+	TSubclassOf<class URealmCodex> CodexClass;
 };

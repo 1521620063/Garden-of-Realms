@@ -1,11 +1,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Core/RealmCatalogAsset.h"
 #include "Core/RealmLayout.h"
 #include "Core/RealmMatchRules.h"
 #include "Core/RealmMatchTravel.h"
 #include "Misc/AutomationTest.h"
 #include "Network/RealmLobbyState.h"
+#include "Tests/AutomationCommon.h"
+#include "UI/RealmBootMenu.h"
+#include "UI/RealmCodex.h"
 #include "UI/RealmMatchSetup.h"
+#include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMatchFlowTest, "GardenOfRealms.UI.MatchFlow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -90,6 +96,140 @@ bool FRealmMatchFlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Difficulty stays with each seat"), Frozen.Seats[2].Difficulty == D::Hard
 		&& Frozen.Seats[3].Difficulty == D::Easy && Frozen.Seats[4].Difficulty == D::Normal);
 	TestTrue(TEXT("Locked"), Lobby.SetDifficulty(0, 2, D::Easy, Lobby.Revision()) == R::Locked);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCodexTest, "GardenOfRealms.UI.Codex",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmCodexTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	auto* Book = NewObject<URealmCodex>();
+	Book->Populate(Data);
+	TestEqual(TEXT("Eight chapters and five homelands"), Book->Entries().Num(), 13);
+	TSet<FName> Nations;
+	TSet<FString> Titles;
+	for (int32 I = 0; I < Book->Entries().Num(); ++I)
+	{
+		const auto& Entry = Book->Entries()[I];
+		TestTrue(TEXT("Direct navigation without unlock"), Book->SelectEntry(I) && Book->SelectedIndex() == I);
+		TestTrue(TEXT("Readable history"), !Entry.Title.IsEmpty() && !Entry.Subtitle.IsEmpty() && Entry.Story.Len() > 60);
+		Titles.Add(Entry.Title);
+		if (!Entry.Civilization.IsNone())
+		{
+			Nations.Add(Entry.Civilization);
+			for (const TCHAR* Suffix : {TEXT("_A16"), TEXT("_A17")})
+			{
+				const auto* Ability = Data->GetCatalog().GetAbilities().Find(FName(*(Entry.Civilization.ToString() + Suffix)));
+				TestTrue(TEXT("Live ability descriptions"), Ability && Entry.Rules.Contains(Ability->NameZh)
+					&& Entry.Rules.Contains(Ability->EffectZh));
+			}
+		}
+	}
+	TestTrue(TEXT("Five unique civilizations"), Nations.Num() == 5 && Nations.Contains(TEXT("FED")) && Nations.Contains(TEXT("ARC"))
+		&& Nations.Contains(TEXT("TAI")) && Nations.Contains(TEXT("EMR")) && Nations.Contains(TEXT("NGT")));
+	TestTrue(TEXT("Complete story"), Titles.Num() == 13 && Titles.Contains(TEXT("第七站台")) && Titles.Contains(TEXT("万象归途")));
+	const int32 Previous = Book->SelectedIndex();
+	TestTrue(TEXT("Bad index preserves page"), !Book->SelectEntry(-1) && !Book->SelectEntry(13) && Book->SelectedIndex() == Previous);
+	TestNotNull(TEXT("Cookable codex widget"), LoadClass<URealmCodex>(nullptr, TEXT("/Game/UI/WBP_Codex.WBP_Codex_C"), nullptr, LOAD_NoWarn));
+	TestNotNull(TEXT("Cookable main menu"), LoadClass<URealmBootMenu>(nullptr, TEXT("/Game/UI/WBP_MainMenu.WBP_MainMenu_C"), nullptr, LOAD_NoWarn));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReadCodexTest, "GardenOfRealms.UI.ReadCodex",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FReadRealmCodex, FAutomationTestBase*, Test, int32, Phase);
+
+bool FReadRealmCodex::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	TArray<UUserWidget*> Panels;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmBootMenu::StaticClass(), true);
+	if (!Test->TestEqual(TEXT("One menu"), Panels.Num(), 1))
+	{
+		return true;
+	}
+	auto* Menu = CastChecked<URealmBootMenu>(Panels[0]);
+	TArray<UUserWidget*> Books;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Books, URealmCodex::StaticClass(), true);
+	auto Shot = [](const TCHAR* Suffix)
+	{
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmBookShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + Suffix + TEXT(".png"), true, false);
+		}
+	};
+	if (Phase == 0)
+	{
+		Test->TestEqual(TEXT("Main menu class"), Menu->GetClass()->GetName(), FString(TEXT("WBP_MainMenu_C")));
+		Shot(TEXT("-menu"));
+	}
+	else if (Phase == 1 || Phase == 7)
+	{
+		Test->TestTrue(TEXT("No stale book"), Books.IsEmpty());
+		Menu->OpenCodex();
+		Menu->OpenCodex();
+	}
+	else if (Phase == 9)
+	{
+		Menu->OpenSetup();
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmMatchSetup::StaticClass(), true);
+		Test->TestTrue(TEXT("Menu accepts next action"), Panels.Num() == 1 && Books.IsEmpty());
+	}
+	else if (Test->TestEqual(TEXT("Exactly one reader"), Books.Num(), 1))
+	{
+		auto* Book = CastChecked<URealmCodex>(Books[0]);
+		switch (Phase)
+		{
+		case 2:
+			Test->TestEqual(TEXT("Correct blueprint"), Book->GetClass()->GetName(), FString(TEXT("WBP_Codex_C")));
+			Test->TestEqual(TEXT("Opens at prologue"), Book->SelectedIndex(), 0);
+			Shot(TEXT("-story"));
+			break;
+		case 3:
+			Book->Turn(-1);
+			break;
+		case 4:
+			Test->TestEqual(TEXT("Wraps to last homeland"), Book->SelectedIndex(), 12);
+			Shot(TEXT("-night"));
+			break;
+		case 5:
+			Book->Turn(1);
+			Test->TestEqual(TEXT("Wraps forward"), Book->SelectedIndex(), 0);
+			Test->TestTrue(TEXT("Jump to finale"), Book->SelectEntry(7));
+			break;
+		case 6:
+			Test->TestEqual(TEXT("Finale retained"), Book->SelectedIndex(), 7);
+			Book->Back();
+			break;
+		case 8:
+			Test->TestEqual(TEXT("Reopen at first page"), Book->SelectedIndex(), 0);
+			Book->Back();
+			break;
+		}
+	}
+	return true;
+}
+
+bool FRealmReadCodexTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < 10; ++I)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+		ADD_LATENT_AUTOMATION_COMMAND(FReadRealmCodex(this, I));
+	}
 	return true;
 }
 

@@ -2,6 +2,7 @@
 
 #include "Core/RealmCatalogAsset.h"
 #include "UI/RealmMatchSetup.h"
+#include "UI/RealmCodex.h"
 #include "Network/RealmLobbyController.h"
 #include "GameFramework/PlayerController.h"
 #include "Core/RealmMatchTravel.h"
@@ -22,7 +23,6 @@
 
 namespace
 {
-constexpr int32 CivilizationCount = 5;
 const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(238, 203, 143));
 const FLinearColor Ivory = FLinearColor::FromSRGBColor(FColor(255, 247, 226));
 
@@ -59,6 +59,8 @@ URealmBootMenu::URealmBootMenu(const FObjectInitializer& Initializer)
 	Background = Station.Object;
 	static ConstructorHelpers::FClassFinder<URealmMatchSetup> Setup(TEXT("/Game/UI/WBP_MatchSetup"));
 	SetupClass = Setup.Class;
+	static ConstructorHelpers::FClassFinder<URealmCodex> Book(TEXT("/Game/UI/WBP_Codex"));
+	CodexClass = Book.Class;
 	SetIsFocusable(true);
 }
 
@@ -107,27 +109,23 @@ FReply URealmBootMenu::Quit()
 	return FReply::Handled();
 }
 
-FReply URealmBootMenu::Browse(int32 Direction)
+void URealmBootMenu::OpenCodex()
 {
-	Civilization = (Civilization + Direction + CivilizationCount) % CivilizationCount;
-	return FReply::Handled();
-}
-
-FReply URealmBootMenu::Home()
-{
-	Civilization = INDEX_NONE;
-	return FReply::Handled();
+	if (!bInSetup && Catalog && CodexClass)
+	{
+		if (auto* Book = CreateWidget<URealmCodex>(GetOwningPlayer(), CodexClass))
+		{
+			bInSetup = true;
+			Book->Open(this, Catalog);
+		}
+	}
 }
 
 FReply URealmBootMenu::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	if (Event.GetKey() == EKeys::Escape)
+	if (!bInSetup && Event.GetKey() == EKeys::Escape)
 	{
-		return Civilization == INDEX_NONE ? Quit() : Home();
-	}
-	if (Civilization != INDEX_NONE && (Event.GetKey() == EKeys::Left || Event.GetKey() == EKeys::Right))
-	{
-		return Browse(Event.GetKey() == EKeys::Left ? -1 : 1);
+		return Quit();
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);
 }
@@ -150,6 +148,11 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 		Main->AddSlot().AutoHeight()[Action(TEXT("局域网对战"), FOnClicked::CreateLambda([this]()
 		{
 			OpenLan();
+			return FReply::Handled();
+		}))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("文明百科"), FOnClicked::CreateLambda([this]()
+		{
+			OpenCodex();
 			return FReply::Handled();
 		}))];
 #if !UE_BUILD_SHIPPING
@@ -180,7 +183,6 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 			return FReply::Handled();
 		}))];
 #endif
-		Main->AddSlot().AutoHeight()[Action(TEXT("文明图鉴"), FOnClicked::CreateUObject(this, &URealmBootMenu::Browse, 1))];
 	}
 	else
 	{
@@ -188,46 +190,6 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	}
 	Main->AddSlot().AutoHeight()[Action(TEXT("退出游戏"), FOnClicked::CreateUObject(this, &URealmBootMenu::Quit))];
 
-	TSharedRef<SOverlay> Pages = SNew(SOverlay);
-	Pages->AddSlot().VAlign(VAlign_Center)
-	[
-		SNew(SBox).Visibility_Lambda([this]() { return !bInSetup && Civilization == INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
-		[Main]
-	];
-	if (Catalog)
-	{
-		static const TCHAR* Names[] = {TEXT("曙光联邦"), TEXT("奥术议会"), TEXT("太虚仙盟"), TEXT("翡翠王庭"), TEXT("永夜帝国")};
-		static const TCHAR* Ids[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
-		const auto& Abilities = Catalog->GetCatalog().GetAbilities();
-		for (int32 Index = 0; Index < CivilizationCount; ++Index)
-		{
-			const FString Id(Ids[Index]);
-			TSharedRef<SVerticalBox> Page = SNew(SVerticalBox);
-			Page->AddSlot().AutoHeight()[Label(FString::Printf(TEXT("文明图鉴     /     0%d   —   05"), Index + 1), 15, Gold)];
-			Page->AddSlot().AutoHeight().Padding(0, 14, 0, 12)[Label(Names[Index], 40, Ivory)];
-			for (const TCHAR* Suffix : {TEXT("_A16"), TEXT("_A17")})
-			{
-				const auto& Ability = Abilities.FindChecked(FName(*(Id + Suffix)));
-				Page->AddSlot().AutoHeight().Padding(0, 18, 0, 6)[Label(Ability.NameZh, 19, Gold)];
-				TSharedRef<STextBlock> Description = Label(Ability.EffectZh, 16, Ivory);
-				Description->SetWrapTextAt(425.f);
-				Page->AddSlot().AutoHeight()[Description];
-			}
-			Page->AddSlot().AutoHeight().Padding(0, 28, 0, 0)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 30, 0)
-				[Action(TEXT("下一文明"), FOnClicked::CreateUObject(this, &URealmBootMenu::Browse, 1))]
-				+ SHorizontalBox::Slot().AutoWidth()
-				[Action(TEXT("返回"), FOnClicked::CreateUObject(this, &URealmBootMenu::Home))]
-			];
-			Pages->AddSlot().VAlign(VAlign_Center)
-			[
-				SNew(SBox).Visibility_Lambda([this, Index]() { return Civilization == Index ? EVisibility::Visible : EVisibility::Collapsed; })
-				[Page]
-			];
-		}
-	}
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
@@ -240,8 +202,12 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 			.StartColor(FLinearColor(0.005f, 0.017f, 0.04f, 0.95f))
 			.EndColor(FLinearColor(0.005f, 0.017f, 0.04f, 0.f))
 		]
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(116, 0, 0, 0)
-		[Pages]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(116, 28, 0, 106)
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			.Visibility_Lambda([this]() { return bInSetup ? EVisibility::Collapsed : EVisibility::Visible; })
+			[Main]
+		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(120, 0, 0, 65)
 		[Label(TEXT("白鹭湾前哨    /    自由港站台"), 14, Gold)];
 }

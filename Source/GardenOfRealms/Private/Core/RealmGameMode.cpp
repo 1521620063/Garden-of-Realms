@@ -335,7 +335,8 @@ void ARealmGameMode::StartPlay()
 	APlayerController* Player = GetGameInstance()->GetFirstLocalPlayerController();
 	if (Player && Player->IsLocalController())
 	{
-		URealmBootMenu* Menu = CreateWidget<URealmBootMenu>(Player);
+		auto* MenuClass = LoadClass<URealmBootMenu>(nullptr, TEXT("/Game/UI/WBP_MainMenu.WBP_MainMenu_C"));
+		URealmBootMenu* Menu = CreateWidget<URealmBootMenu>(Player, MenuClass ? MenuClass : URealmBootMenu::StaticClass());
 		Menu->Open(Catalog);
 		auto* Service = GetGameInstance()->GetSubsystem<URealmLanSessionService>();
 		Service->Completed.AddWeakLambda(this, [this, Service](const FRealmSessionResult& Result)
