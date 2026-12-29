@@ -149,9 +149,9 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 | EMR_B01 古树议厅 | 粗根、议席、林冠、出口。对照简化工坊，演示受损和核心熄灭 | 灰度下可认出固定核心，遮挡时仍能点选相邻单位 |
 | 九拱桥单跨 | 独立桥面、桥荫、入口灯牌与下层旧路，20 个单位上下分流 | 切层前后、射线落点、上层受击与下层安全的对照画面 |
 
-- [ ] 1. 设置测试场景。FED_U01、FED_B07、EMR_U09、EMR_B01 及九拱桥单跨。关键断言为 `TestTrue(TEXT("Samples"), ValidSamples == 5 && MissingSockets == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例已注册，在实现前复现风险。模型比例、正面、原点、骨骼或选择碰撞错误导致批量返工。
-- [ ] 3. 建立 Blender Python 导出规范，核验 1 米对应 100 UE 单位、+X 前向、+Z 向上。验证挂点、碰撞、形体和重复导入。保留概念稿与来源。
+- [x] 1. 设置测试场景。FED_U01、FED_B07、EMR_U09、EMR_B01 及九拱桥单跨。关键断言为 `TestTrue(TEXT("Samples"), ValidSamples == 5 && MissingSockets == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例已注册，在实现前复现风险。模型比例、正面、原点、骨骼或选择碰撞错误导致批量返工。
+- [x] 3. 建立 Blender Python 导出规范，核验 1 米对应 100 UE 单位、+X 前向、+Z 向上。验证挂点、碰撞、形体和重复导入。保留概念稿与来源。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.FiveSamples`，确认用例通过并核对以下结果。按上表留存横向视野 45、100、180 米及灰度截图、动作短片和重导入前后差异。工坊迁营无穿插，桥面碰撞独立。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Verify representative art samples`。
 
