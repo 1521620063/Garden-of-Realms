@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Units/RealmUnit.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Misc/FileHelper.h"
@@ -18,6 +19,7 @@
 #include "Tests/HaulerContact.h"
 #include "Network/RealmSeatView.h"
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmScoutVisual.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReleaseCoverage, "GardenOfRealms.Art.ReleaseCoverage",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -184,6 +186,78 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing.IsEmpty() && FirstBatch == 25
 			&& Temporary.IsEmpty() && bAuditPackage && Omitted.IsEmpty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutArtTest, "GardenOfRealms.Art.FederationScout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmScoutArtTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Catalog);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto* Scout = Battle.World->SpawnActor<ARealmUnit>(FVector(4200,5200,0), FRotator::ZeroRotator);
+	Scout->Initialize(0, TEXT("FED_U02"));
+	Scout->SetMaxHealth(125);
+	FRealmBlockout::Dress(Scout, Catalog);
+	const auto Wheels = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutWheel"));
+	const auto Sensors = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutSensor"));
+	if (!TestTrue(TEXT("Four rolling wheels and a steerable scanner"), Wheels.Num() == 4 && Sensors.Num() == 1))
+	{
+		return false;
+	}
+	for (auto* Part : TInlineComponentArray<UStaticMeshComponent*>(Scout))
+	{
+		const UStaticMesh* Mesh = Part->GetStaticMesh();
+		TestTrue(TEXT("Project geometry with three detail levels and no pick blockers"), Mesh
+			&& Mesh->GetPathName().StartsWith(TEXT("/Game/Civilizations/Federation/"))
+			&& Mesh->GetNumLODs() == 3 && Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	auto* Hull = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Federation/FED_U02_Mesh.FED_U02_Mesh"));
+	auto* Anchor = Hull ? Hull->FindSocket(TEXT("Sensor")) : nullptr;
+	auto* Sensor = CastChecked<UStaticMeshComponent>(Sensors[0]);
+	TestTrue(TEXT("Scanner mounted off center on sensor anchor"), Anchor && FMath::Abs(Anchor->RelativeLocation.Y) > 40.
+		&& Sensor->GetComponentLocation().Equals(Scout->GetActorLocation() + Anchor->RelativeLocation, 1.));
+	auto* Rig = Scout->FindComponentByClass<URealmScoutVisual>();
+	const auto Guns = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutGun"));
+	const auto Doors = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutShutter"));
+	if (!TestTrue(TEXT("Mast and gun assembled"), Rig && Guns.Num() == 1 && Doors.Num() == 2))
+	{
+		return false;
+	}
+	const auto* Gun = CastChecked<UStaticMeshComponent>(Guns[0]);
+	const auto* Front = CastChecked<UStaticMeshComponent>(Wheels[0]);
+	const auto GunHome = Gun->GetRelativeLocation();
+	const auto WheelStart = Front->GetComponentQuat();
+	Scout->AddActorWorldOffset({42.,0.,0.});
+	Rig->Present(.25f, true, true, 125);
+	TestTrue(TEXT("Travel one radius rolls one radian"), FMath::IsNearlyEqual(
+		WheelStart.AngularDistance(Front->GetComponentQuat()), 1., .001));
+	TestTrue(TEXT("Gun recoils and lens rises"), Gun->GetRelativeLocation().X < GunHome.X - 10.
+		&& Sensor->GetRelativeRotation().Pitch > 20.);
+	for (auto* Door : Doors)
+	{
+		TestTrue(TEXT("Clear of glass"), FMath::Abs(CastChecked<USceneComponent>(Door)->GetRelativeLocation().Y) > 20.);
+	}
+	Rig->Present(.25f, false, false, 90);
+	TestTrue(TEXT("Hit rocks mast as barrel returns"), FMath::Abs(Sensor->GetRelativeRotation().Roll) > 5.
+		&& Gun->GetRelativeLocation().Equals(GunHome));
+	Rig->Present(.45f, false, false, 90);
+	TestTrue(TEXT("Lens retracts and damage reaction settles"), FMath::IsNearlyZero(Sensor->GetRelativeRotation().Pitch)
+		&& FMath::IsNearlyZero(Sensor->GetRelativeRotation().Roll));
+	for (auto* Door : Doors)
+	{
+		TestTrue(TEXT("Shutters reset"), CastChecked<USceneComponent>(Door)->GetRelativeLocation().IsNearlyZero());
 	}
 	return true;
 }

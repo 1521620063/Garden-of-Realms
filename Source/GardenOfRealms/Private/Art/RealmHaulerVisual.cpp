@@ -1,4 +1,5 @@
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmWheelContact.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmEntity.h"
@@ -9,32 +10,6 @@
 namespace
 {
 constexpr double TyreRadius = 54.;
-
-// Highest supporting point on the bank, slope or crown. At a sharp crest
-// the tyre follows a circular arc around the edge until it reaches the deck.
-double HubHeight(double Y, double Scale)
-{
-	if (Scale == 0.)
-	{
-		return TyreRadius;
-	}
-	constexpr double Crest = 1400.;
-	const double Height = Scale * FRealmRoadGraph::SurfaceZ(0.);
-	const double Along = FMath::Abs(Y);
-	if (Along <= Crest)
-	{
-		return Height + TyreRadius;
-	}
-	const double Grade = Height / (FRealmRoadGraph::Bank - Crest);
-	const double Tangent = Along - TyreRadius * Grade / FMath::Sqrt(1. + Grade * Grade);
-	const double Contact = FMath::Max(Crest, Tangent);
-	if (Contact >= FRealmRoadGraph::Bank)
-	{
-		return TyreRadius;
-	}
-	const double Rise = FMath::Sqrt(FMath::Square(TyreRadius) - FMath::Square(Along - Contact));
-	return FMath::Max(TyreRadius, Scale * FRealmRoadGraph::SurfaceZ(Contact) + Rise);
-}
 }
 
 bool URealmHaulerVisual::Attach(ARealmEntity* Truck, UMaterialInterface* SeatColor)
@@ -116,7 +91,7 @@ void URealmHaulerVisual::UpdateHaul(int32 Amount, bool bFull, int32 Loading, int
 	{
 		auto Offset = Wheels[I]->GetRelativeLocation();
 		const double Y = Point.Y + GetComponentQuat().RotateVector(Offset).Y;
-		const double Hub = HubHeight(Y, Road);
+		const double Hub = RealmHubHeight(Y, Road, TyreRadius);
 		const double Vertical = Hub - (Point.Z - Travel.Z + Offset.Z);
 		if (Distance > .01)
 		{

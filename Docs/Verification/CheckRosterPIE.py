@@ -294,12 +294,26 @@ def check():
             assert "光学扫描" in ability_bar(host) and "星辉照明" in ability_bar(guest)
             assert "半径 14 米反隐 6 秒" in ability_bar(host), ability_bar(host)
             assert "12 米反隐区 8 秒" in ability_bar(guest), ability_bar(guest)
+            if "-RealmScoutModelPIE" in ue.SystemLibrary.get_command_line():
+                meshes = unit.get_components_by_class(ue.StaticMeshComponent)
+                assert len([p for p in meshes if p.component_has_tag("ScoutWheel")]) == 4
+                assert len([p for p in meshes if p.component_has_tag("ScoutShutter")]) == 2
+                host.command_at(pixel, False, False)
             ue.log("GARDEN scout " + message)
             for player in (host, guest):
                 ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Scan", player)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
-            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 8.1:
+            elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if "-RealmScoutModelPIE" in ue.SystemLibrary.get_command_line() and (1 < elapsed < 4 or elapsed >= 8.1):
+                parts = [part for actor in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                         if actor.actor_has_tag("FED_U02_Mesh")
+                         for part in actor.get_components_by_class(ue.StaticMeshComponent)
+                         if part.component_has_tag("ScoutShutter")]
+                assert parts
+                travel = max(abs(part.get_editor_property("relative_location").y) for part in parts)
+                assert (travel > 20 if elapsed < 4 else travel < .1), (elapsed, travel)
+            if elapsed < 8.1:
                 return False
             message = guest.get_selection_message()
             assert "冷却" in message and "生效中" not in message, message

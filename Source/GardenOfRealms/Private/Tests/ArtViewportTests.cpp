@@ -66,6 +66,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBridgeView, "GardenOfRealms.Art.BridgeVie
 struct FBridgeRun
 {
 	FBridgeMarch March;
+	uint32 Scanner = 0;
+	bool bOpenSeen = false;
+	bool bClosedSeen = false;
+	bool bClimbed = false;
+	bool bRecordScout = false;
 	double Start = FPlatformTime::Seconds();
 	int64 Since = 0;
 	int64 Last = -1;
@@ -113,6 +118,7 @@ bool FObserveBridge::Update()
 			return true;
 		}
 		FParse::Value(FCommandLine::Get(), TEXT("RealmBridgeFrames="), Run->Prefix);
+		Run->bRecordScout = FParse::Param(FCommandLine::Get(), TEXT("RealmScoutFrames"));
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(100);
 		Camera->FocusGround(FVector(150,0,0));
@@ -151,8 +157,32 @@ bool FObserveBridge::Update()
 		{
 			return true;
 		}
+		Run->Scanner = Run->March.Upper[0];
 		Next();
 		return false;
+	}
+	auto* Scout = Registry->Find(Run->Scanner);
+	if (!Test->TestNotNull(TEXT("Scout survives"), Scout))
+	{
+		return true;
+	}
+	const auto Bodies = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutBody"));
+	const auto Shutters = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutShutter"));
+	if (!Test->TestTrue(TEXT("Playable scout parts"), Bodies.Num() == 1 && Shutters.Num() == 2))
+	{
+		return true;
+	}
+	const auto* Body = CastChecked<USceneComponent>(Bodies[0]);
+	const auto* Door = CastChecked<USceneComponent>(Shutters[0]);
+	if (Run->Phase == 1 && Body->GetRelativeRotation().Pitch > 20.)
+	{
+		Run->bClimbed = true;
+	}
+	if (Run->Phase >= 2)
+	{
+		const double Slide = FMath::Abs(Door->GetRelativeLocation().Y);
+		Run->bOpenSeen |= Slide > 20.;
+		Run->bClosedSeen |= Run->bOpenSeen && Slide < .1;
 	}
 	if (Run->Phase == 1 && Run->March.Arrived(World) < 20)
 	{
@@ -169,6 +199,14 @@ bool FObserveBridge::Update()
 	}
 	if (Run->Phase == 1)
 	{
+		Test->TestTrue(TEXT("Scout follows bridge grade"), Run->bClimbed);
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		FRealmOrder Scan;
+		Scan.Kind = ERealmOrderKind::Ability;
+		Scan.DefinitionId = TEXT("FED_A02");
+		Scan.Sequence = Router->LastConsumed(0) + 1;
+		Scan.UnitIds = {Run->Scanner};
+		Test->TestTrue(TEXT("Scan accepted on bridge"), Router->Submit(0, Scan) == ERealmOrderResult::Accepted);
 		Next();
 		return false;
 	}
@@ -184,6 +222,14 @@ bool FObserveBridge::Update()
 	if (Age >= (bStill ? 13 : 30))
 	{
 		Test->TestTrue(TEXT("Chosen view"), ARealmBridgeVisual::WantsLower(World) == bLower);
+		if (Run->Phase == 2)
+		{
+			Test->TestTrue(TEXT("Active scan opens shutters"), Run->bOpenSeen);
+		}
+		if (Run->Phase == 11)
+		{
+			Test->TestTrue(TEXT("Expired scan closes shutters"), Run->bClosedSeen);
+		}
 		Test->TestTrue(TEXT("Requested width"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1));
 		TSet<FPrimitiveComponentId> Hidden;
 		Player->UpdateHiddenComponents(Camera->GetActorLocation(), Hidden);
@@ -228,9 +274,10 @@ bool FObserveBridge::Update()
 		Test->TestTrue(TEXT("Same pixel different surface"), Hit.bHit && Hit.Layer == uint8(bLower)
 			&& FMath::IsNearlyEqual(Hit.Position.Z, bLower ? 0. : 800., .1));
 		Test->AddInfo(FString::Printf(TEXT("Bridge ray %d pixel %.2f %.2f %s"), Run->Phase, Pixel.X, Pixel.Y, *Hit.Position.ToString()));
-		if (!Run->Prefix.IsEmpty() && bStill)
+		if (!Run->Prefix.IsEmpty() && (bStill || (Run->bRecordScout && Run->Phase == 2)))
 		{
-			FScreenshotRequest::RequestScreenshot(Run->Prefix + (bLower ? TEXT("lower-") : TEXT("deck-"))
+			const FString Label = !bStill ? TEXT("scan-") : bLower ? TEXT("lower-") : TEXT("deck-");
+			FScreenshotRequest::RequestScreenshot(Run->Prefix + Label
 				+ FString::FromInt(Width) + TEXT(".png"), false, false);
 		}
 		if (Run->Phase == 3)

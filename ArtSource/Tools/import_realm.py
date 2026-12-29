@@ -111,7 +111,19 @@ def import_sample(entry):
     return mesh
 
 
-if '-RealmBridgeParts' in ue.SystemLibrary.get_command_line():
+if '-RealmScoutParts' in ue.SystemLibrary.get_command_line():
+    base = base / 'Scout'
+    entry = json.loads((base/'Scout.json').read_text(encoding='utf-8'))
+    hull = import_sample(entry)
+    for name in entry['Socket']:
+        socket = hull.find_socket(name)
+        assert socket, name
+        ue.log(f'GARDEN socket {name} {socket.get_editor_property("relative_location")}')
+    for name in entry['Pivots']:
+        import_sample(dict(MeshKey='FED_U02_' + name, Folder='Civilizations/Federation/Scout',
+                           Bones=[], LOD=entry['LOD']))
+    ue.log('GARDEN imported scout')
+elif '-RealmBridgeParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Span'
     for part in ('Deck', 'Arch', 'Lower', 'Signal'):
         import_sample(dict(MeshKey='BAY_Span_' + part, Folder='Environment/Bay/Span',

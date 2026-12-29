@@ -1,5 +1,6 @@
 #include "Core/RealmBlockout.h"
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmScoutVisual.h"
 #include "Art/RealmFactoryVisual.h"
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
@@ -217,6 +218,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	{
 		Entity->Tags.AddUnique(Unit->MeshKey);
 		if (Id == TEXT("EMR_U09") && URealmWorkshopVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("FED_U02") && URealmScoutVisual::Attach(Entity, Color))
 		{
 			return;
 		}

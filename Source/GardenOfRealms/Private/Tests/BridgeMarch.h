@@ -24,7 +24,8 @@ struct FBridgeMarch
 				for (int32 Index = 0; Index < 5; ++Index)
 				{
 					// Keep the deck's central deposit clear on both sides.
-					const double Y = Direction * (Layer ? 720. - Index * 360. : 1160. - Index * 205.);
+					constexpr double DeckStops[] = {1120., 780., 440., -440., -780.};
+					const double Y = Direction * (Layer ? 720. - Index * 360. : DeckStops[Index]);
 					const double Lane = 170. * Direction;
 					const double Bend = Layer ? -920. * FMath::Clamp((FMath::Abs(Y) - 500.) / 900., 0., 1.) : 0.;
 					auto* Unit = World->SpawnActor<ARealmUnit>(
