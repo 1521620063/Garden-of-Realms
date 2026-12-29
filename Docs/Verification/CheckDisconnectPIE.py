@@ -5,6 +5,7 @@ import traceback
 import unreal as ue
 
 levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
+council = "-RealmCouncilPIE" in ue.SystemLibrary.get_command_line()
 
 assert levels.load_level("/Game/Maps/L_Boot")
 
@@ -62,10 +63,22 @@ def check():
     def actors(pc):
         return ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
 
+    def remains(pc):
+        return ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), 'CouncilRemnant')
+
     state = ue.GameplayStatics.get_game_state(guest.get_world())
     if phase == 5:
         if not guest.observed_balance() or state.alive_count() != 5:
             return False
+        if council:
+            for pc in (host, guest):
+                sites = ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                tree = next(b for b in sites if b.actor_has_tag('EMR_B01_Mesh'))
+                parts = tree.get_components_by_class(ue.StaticMeshComponent)
+                assert sum(p.component_has_tag('CouncilCrown') for p in parts) == 5
+                assert sum(p.component_has_tag('CouncilSeat') for p in parts) == 7
+                assert not remains(pc)
+            ue.log('GARDEN council host and guest models ready')
         assert host.surrender()
         assert not host.surrender()
     elif phase == 6:
@@ -81,6 +94,24 @@ def check():
             return False
         assert guest.observed_balance() == 0 and not state.is_finished()
         assert not guest.surrender()
+        if council:
+            assert not remains(host), 'Unobserved council revealed on host'
+            props = remains(guest)
+            assert len(props) == 1, len(props)
+            parts = props[0].get_components_by_class(ue.StaticMeshComponent)
+            beacon = next(p for p in parts if p.component_has_tag('CouncilBeacon'))
+            if beacon.is_visible():
+                return False
+            ue.log('GARDEN council guest beacon off, no prop outside host vision')
+            phase += 1
+            last = frames
+            return False
+        ue.log('GARDEN PIE passed, guest surrendered, no live units on guest, three seats remain')
+        return True
+    elif phase == 8:
+        if remains(guest):
+            return False
+        assert not remains(host)
         ue.log('GARDEN PIE passed, guest surrendered, no live units on guest, three seats remain')
         return True
     phase += 1

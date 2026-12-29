@@ -24,6 +24,10 @@ Original production concept sheet for the tactical game Garden of Realms. One co
 
 后台 Blender 运行 `ArtSource/Tools/export_workshop.py`，在 Workshop 下导出滑橇平台、棚架、篷布、折梯、卷篷和绞索六个原创 FBX。下方 UE 导入命令追加 `-RealmWorkshopParts`，写入 `/Game/Civilizations/Emerald/Workshop`。平台以 8×6 米占地的地面中心为原点，梯以铰链为原点，绳沿 +Z 延伸 1 米。分件沿用本项目色板、三级 LOD 和许可。战场用 EMR_U09_Mesh 的 Workshop、Winch_L 和 Winch_R 驱动载荷和双索，吊耳位于平台局部坐标 (0, ±272, 136) 厘米。
 
+## 王庭古树议厅实战分件
+
+后台 Blender 运行 `ArtSource/Tools/export_council.py`，按 realm_emerald.py 的原创 council 模型在 Council 下导出 14 个 FBX。根台包含枝屋，五片林冠绕主枝分叉处转动，七个议席与信标共用环心。下方 UE 导入命令追加 `-RealmCouncilParts`，写入 `/Game/Civilizations/Emerald/Council`。沿用样板色板、许可和三级 LOD，战场旋转 −90° 使根阶朝向核心的 −Y 出口。整树样板用于 Exit 和 Beacon 挂点核验。
+
 ## 复现
 
 以下命令在工程根目录执行，重新生成会覆盖同名样板。UE 使用独立编辑器进程，先关闭同一工作目录的编辑器。需要 Blender 5.3 和 UE 5.9。短片编码工具使用带 Pillow 与 imageio-ffmpeg 的 Python 环境和本机微软雅黑。视频无声。

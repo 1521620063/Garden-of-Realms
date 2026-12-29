@@ -111,7 +111,13 @@ def import_sample(entry):
     return mesh
 
 
-if '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
+if '-RealmCouncilParts' in ue.SystemLibrary.get_command_line():
+    base = base / 'Council'
+    for part in ['Base', 'Beacon'] + [f'Crown{i}' for i in range(5)] + [f'Seat{i}' for i in range(7)]:
+        import_sample(dict(MeshKey='EMR_B01_' + part, Folder='Civilizations/Emerald/Council',
+                           Bones=[], LOD=[1., .52, .23]))
+    ue.log('GARDEN imported council parts')
+elif '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Workshop'
     for part in ('Deck', 'Frame', 'Canvas', 'Ladder', 'Roll', 'Rope'):
         import_sample(dict(MeshKey='EMR_B03_' + part, Folder='Civilizations/Emerald/Workshop',

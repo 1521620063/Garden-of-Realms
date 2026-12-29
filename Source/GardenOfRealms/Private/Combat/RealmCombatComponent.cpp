@@ -1,4 +1,5 @@
 #include "Combat/RealmCombatComponent.h"
+#include "Art/RealmCouncilVisual.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Civilizations/RealmCivilizationComponent.h"
@@ -552,6 +553,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 
 void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 {
+	if (auto* Visual = Entity->FindComponentByClass<URealmCouncilVisual>())
+	{
+		Visual->Extinguish();
+	}
 	const uint32 Id = Entity->GetEntityId();
 	ReadyAt.Remove(Id);
 	PulseTargets.Remove(Id);

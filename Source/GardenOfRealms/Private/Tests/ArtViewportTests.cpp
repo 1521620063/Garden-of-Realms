@@ -5,6 +5,8 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmBlockout.h"
+#include "Combat/RealmCombatComponent.h"
+#include "Core/RealmGameState.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Economy/RealmEconomyComponent.h"
@@ -34,7 +36,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerView, "GardenOfRealms.Art.HaulerVie
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
-DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FStartBattleView, FAutomationTestBase*, Test, FName, Faction);
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FStartBattleView, FAutomationTestBase*, Test, FName, Faction, int32, Seats);
 
 bool FStartBattleView::Update()
 {
@@ -49,8 +51,204 @@ bool FStartBattleView::Update()
 	Menus.Reset();
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, URealmMatchSetup::StaticClass(), true);
 	auto* Setup = Menus.Num() == 1 ? Cast<URealmMatchSetup>(Menus[0]) : nullptr;
-	Test->TestTrue(TEXT("Launch BAY"), Setup && Setup->SelectBattle(TEXT("BAY"), 2, Faction, 0)
+	Test->TestTrue(TEXT("Launch BAY"), Setup && Setup->SelectBattle(TEXT("BAY"), Seats, Faction, 0)
 		&& Setup->LaunchSelected());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCouncilView, "GardenOfRealms.Art.CouncilViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FCouncilRun
+{
+	double Start = FPlatformTime::Seconds();
+	double Since = 0.;
+	uint32 Core = 0;
+	uint32 Scout = 0;
+	uint32 Shop = 0;
+	int32 Phase = 0;
+	int32 Last = -1;
+	FString Prefix;
+	TWeakObjectPtr<AActor> Remnant;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveCouncil, FAutomationTestBase*, Test, TSharedPtr<FCouncilRun>, Run);
+
+bool FObserveCouncil::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Council timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Harvest->GetCore(0))
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	const double Now = World->GetTimeSeconds();
+	const int32 Frame = FMath::FloorToInt(Now * 20.);
+	if (Run->Last == Frame)
+	{
+		return false;
+	}
+	Run->Last = Frame;
+	const FVector Center(-100,-11400,0);
+	const int32 Widths[] = {180,100,45};
+	if (!Run->Core)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Council catalog"), Data))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmCouncilFrames="), Run->Prefix);
+		Run->Core = Harvest->GetCore(0);
+		auto* Core = Registry->Find(Run->Core);
+		Core->SetActorLocation(Center);
+		auto* Shop = World->SpawnActor<ARealmBuilding>(Center - FVector(0,1370,0), FRotator::ZeroRotator);
+		Run->Shop = Shop->Initialize(0, TEXT("EMR_B03"));
+		FRealmBlockout::Dress(Shop, Data);
+		auto* Scout = World->SpawnActor<ARealmUnit>(Center + FVector(735,235,0), FRotator::ZeroRotator);
+		Run->Scout = Scout->Initialize(0, TEXT("EMR_U02"));
+		FRealmBlockout::Dress(Scout, Data);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(Widths[0]);
+		Camera->FocusGround(Center + FVector(250,-450,0));
+		Run->Since = Now;
+		return false;
+	}
+	const double Age = Now - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Council phase %d frame %d"), Run->Phase, Frame));
+		++Run->Phase;
+		Run->Since = Now;
+	};
+	auto* Core = Cast<ARealmBuilding>(Registry->Find(Run->Core));
+	if (Run->Phase < 3)
+	{
+		const int32 Width = Widths[Run->Phase];
+		Camera->SetViewWidth(Width);
+		if (Age < .8)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Council framing"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1));
+		for (uint32 Id : {Run->Core, Run->Shop, Run->Scout})
+		{
+			auto* Target = Registry->Find(Id);
+			FVector2D Pixel = FVector2D::ZeroVector;
+			if (!Test->TestTrue(TEXT("Project subject"), Target && Player->ProjectWorldLocationToScreen(Target->GetActorLocation(), Pixel)))
+			{
+				return true;
+			}
+			Player->SelectScreen(Pixel, Pixel, false, false);
+			Test->TestTrue(TEXT("Pick core, workshop and scout"), Player->GetSelectedIds().Contains(Id));
+		}
+		Player->SelectScreen({-100,-100}, {-100,-100}, false, false);
+		if (!Run->Prefix.IsEmpty())
+		{
+			FScreenshotRequest::RequestScreenshot(Run->Prefix + FString::FromInt(Width) + TEXT(".png"), false, false);
+		}
+		Next();
+		return false;
+	}
+	if (!Run->Prefix.IsEmpty() && Run->Phase <= 6)
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%sclip-%d-%06d.png"), *Run->Prefix, Run->Phase, Frame), false, false);
+	}
+	switch (Run->Phase)
+	{
+	case 3:
+		if (Age > 1.)
+		{
+			Test->TestTrue(TEXT("Schedule damage"), Combat->ScheduleImpact(1, Run->Core, 4200, State->Step() + 1));
+			Next();
+		}
+		break;
+	case 4:
+		if (Age > 2.)
+		{
+			if (!Test->TestTrue(TEXT("Council survives"), Core && Core->GetHealth() == 2300))
+			{
+				return true;
+			}
+			Test->TestTrue(TEXT("Schedule lethal hit"), Combat->ScheduleImpact(1, Run->Core, 10000, State->Step() + 1));
+			Next();
+		}
+		break;
+	case 5:
+		if (!Core)
+		{
+			Test->TestTrue(TEXT("Real elimination"), State->Eliminated(0));
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				if (It->ActorHasTag(TEXT("CouncilRemnant")))
+				{
+					Run->Remnant = *It;
+				}
+			}
+			if (!Test->TestTrue(TEXT("Visible remains"), Run->Remnant.IsValid()))
+			{
+				return true;
+			}
+			Next();
+		}
+		break;
+	case 6:
+		if (Age > 2.1)
+		{
+			auto* Prop = Run->Remnant.Get();
+			if (!Test->TestNotNull(TEXT("Remains survive the animation"), Prop))
+			{
+				return true;
+			}
+			for (auto* Part : TInlineComponentArray<UStaticMeshComponent*>(Prop))
+			{
+				if (Part->ComponentHasTag(TEXT("CouncilBeacon")))
+				{
+					Test->TestFalse(TEXT("Extinguished"), Part->IsVisible());
+				}
+				if (Part->ComponentHasTag(TEXT("CouncilSeat")))
+				{
+					Test->TestTrue(TEXT("Folded seat"), Part->GetRelativeScale3D().Z < .4);
+				}
+			}
+			Next();
+		}
+		break;
+	case 7:
+		if (Age > .8)
+		{
+			Test->TestFalse(TEXT("Local prop cleared"), Run->Remnant.IsValid());
+			return true;
+		}
+		break;
+	}
+	return false;
+}
+
+bool FRealmCouncilView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 3));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveCouncil(this, MakeShared<FCouncilRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
 
@@ -153,7 +351,7 @@ bool FObserveCarrier::Update()
 		Test->TestTrue(TEXT("Carrier framing"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1));
 		for (auto* Subject : {Beast, static_cast<ARealmEntity*>(Shop)})
 		{
-			FVector2D Pixel;
+			FVector2D Pixel = FVector2D::ZeroVector;
 			if (!Test->TestTrue(TEXT("Project subject"), Player->ProjectWorldLocationToScreen(Subject->GetActorLocation(), Pixel)))
 			{
 				return true;
@@ -242,7 +440,7 @@ bool FRealmCarrierView::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR"))));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCarrier(this, MakeShared<FCarrierRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
@@ -508,7 +706,7 @@ bool FRealmFactoryView::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED"))));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFactory(this, MakeShared<FFactoryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
@@ -730,7 +928,7 @@ bool FRealmHaulerView::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED"))));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveHauler(this, MakeShared<FHaulerRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
