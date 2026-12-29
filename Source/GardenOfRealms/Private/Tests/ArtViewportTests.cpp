@@ -28,6 +28,7 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreDelegates.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmRoadGraph.h"
 #include "Tests/AutomationCommon.h"
@@ -63,8 +64,79 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSiegeGunView, "GardenOfRealms.Art.SiegeGu
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+// Keep measuring across changes of subject, including the second hauler.
+struct FArtFrameSample
+{
+	bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("RealmArtTiming"));
+	double Previous = 0.;
+	uint64 LastFrame = 0;
+	int32 Skipped = 0;
+	TArray<double> Times;
+
+	FDelegateHandle Handle;
+
+	~FArtFrameSample()
+	{
+		if (Handle.IsValid())
+		{
+			FCoreDelegates::OnBeginFrame.Remove(Handle);
+		}
+	}
+
+	void Start()
+	{
+		if (bEnabled && !Handle.IsValid())
+		{
+			Handle = FCoreDelegates::OnBeginFrame.AddRaw(this, &FArtFrameSample::Measure);
+		}
+	}
+
+	void Measure()
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Previous > 0.)
+		{
+			if (LastFrame + 1 == GFrameCounter)
+			{
+				Times.Add((Now - Previous) * 1000.);
+			}
+			else
+			{
+				++Skipped;
+			}
+		}
+		Previous = Now;
+		LastFrame = GFrameCounter;
+	}
+
+	void Report(FAutomationTestBase* Test, const TCHAR* Asset)
+	{
+		if (!bEnabled || !Test->TestTrue(TEXT("Contiguous PIE frame samples"), Times.Num() >= 20 && !Skipped))
+		{
+			return;
+		}
+		Times.Sort();
+		double Total = 0.;
+		double Slow = 0.;
+		const int32 Count = Times.Num();
+		const int32 Tail = FMath::DivideAndRoundUp(Count, 100);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			Total += Times[I];
+			if (I >= Count - Tail)
+			{
+				Slow += Times[I];
+			}
+		}
+		Test->AddInfo(FString::Printf(TEXT("Art timing %s frames=%d seconds=%.3f mean_ms=%.3f p95_ms=%.3f slow1_ms=%.3f avg_fps=%.2f low1_fps=%.2f"),
+			Asset, Count, Total / 1000., Total / Count, Times[FMath::CeilToInt(Count * .95) - 1],
+			Slow / Tail, 1000. * Count / Total, 1000. * Tail / Slow));
+	}
+};
+
 struct FSiegeGunRun
 {
+	FArtFrameSample Timing;
 	double Start = FPlatformTime::Seconds();
 	int64 Since = 0;
 	int64 Last = -1;
@@ -117,6 +189,7 @@ bool FObserveSiegeGun::Update()
 		Run->Id = Unit->Initialize(0, TEXT("FED_U08"));
 		Unit->SetMaxHealth(295);
 		FRealmBlockout::Dress(Unit, Data);
+		Run->Timing.Start();
 		Run->Since = Step;
 		return false;
 	}
@@ -258,6 +331,7 @@ bool FObserveSiegeGun::Update()
 			Test->TestTrue(TEXT("Gun falls sideways"), Run->bSlumped);
 			Test->TestEqual(TEXT("Wreck expires"), Count, 0);
 			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_U08"));
 			Advance();
 			return true;
 		}
@@ -285,6 +359,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRailTankView, "GardenOfRealms.Art.RailTan
 
 struct FRailTankRun
 {
+	FArtFrameSample Timing;
 	double Start = FPlatformTime::Seconds();
 	int64 Since = 0;
 	int64 Last = -1;
@@ -338,6 +413,7 @@ bool FObserveRailTank::Update()
 		Run->Id = Unit->Initialize(0, TEXT("FED_U06"));
 		Unit->SetMaxHealth(620);
 		FRealmBlockout::Dress(Unit, Data);
+		Run->Timing.Start();
 		Run->Since = Step;
 		return false;
 	}
@@ -466,6 +542,7 @@ bool FObserveRailTank::Update()
 			Test->TestTrue(TEXT("Track separated and barrel dropped"), Run->bSlumped);
 			Test->TestEqual(TEXT("Wreck expires"), Count, 0);
 			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_U06"));
 			Advance();
 			return true;
 		}
@@ -493,6 +570,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutExitView, "GardenOfRealms.Art.ScoutE
 
 struct FScoutExitRun
 {
+	FArtFrameSample Timing;
 	double Start = FPlatformTime::Seconds();
 	int64 Since = 0;
 	int64 Last = -1;
@@ -542,6 +620,7 @@ bool FObserveScoutExit::Update()
 		Run->Id = Unit->Initialize(0, TEXT("FED_U02"));
 		Unit->SetMaxHealth(125);
 		FRealmBlockout::Dress(Unit, Data);
+		Run->Timing.Start();
 		Run->Since = Step;
 		return false;
 	}
@@ -617,6 +696,7 @@ bool FObserveScoutExit::Update()
 			Test->TestTrue(TEXT("Car settled sideways"), Run->bSlumped);
 			Test->TestEqual(TEXT("Wreck cleared"), Count, 0);
 			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_U02"));
 			Advance();
 			return true;
 		}
@@ -898,6 +978,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmStationView, "GardenOfRealms.Art.StationV
 
 struct FStationRun
 {
+	FArtFrameSample Timing;
 	double Start = FPlatformTime::Seconds();
 	double Since = 0.;
 	uint32 Core = 0;
@@ -958,6 +1039,7 @@ bool FObserveStation::Update()
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
 		Camera->FocusGround(Center + FVector(100.,-120.,0.));
+		Run->Timing.Start();
 		Run->Since = Now;
 		return false;
 	}
@@ -1097,6 +1179,7 @@ bool FObserveStation::Update()
 	{
 		Test->TestFalse(TEXT("Cleared"), Run->Remnant.IsValid());
 		Camera->SetActorTickEnabled(true);
+		Run->Timing.Report(Test, TEXT("FED_B01"));
 		Next();
 		return true;
 	}
@@ -1776,6 +1859,7 @@ bool FRealmFactoryView::RunTest(const FString& Parameters)
 
 struct FHaulerRun
 {
+	FArtFrameSample Timing;
 	uint32 Worker = 0;
 	int32 Phase = 0;
 	int64 StopStep = 0;
@@ -1830,6 +1914,7 @@ bool FObserveHauler::Update()
 		}
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
+		Run->Timing.Start();
 		Camera->FocusGround(Registry->Find(Run->Worker)->GetActorLocation());
 		return false;
 	}
@@ -1977,6 +2062,7 @@ bool FObserveHauler::Update()
 	{
 		Test->TestEqual(TEXT("One credited load"), Harvest->GetEconomy(0)->GetCollected(), int64(100));
 		Shot(TEXT("delivered"));
+		Run->Timing.Report(Test, TEXT("FED_U01"));
 		return true;
 	}
 	return false;
