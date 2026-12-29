@@ -45,6 +45,11 @@ bool FRealmVisionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Unknown seat"), Fog->CanObserve(2, Upper));
 	TestFalse(TEXT("Beyond detection radius"), Fog->CanObserve(0, Hidden->GetEntityId()));
 	TestTrue(TEXT("Visible building"), Fog->CanObserve(0, Building));
+	const auto* Friendly = Fog->Contacts(0).Find(Scout->GetEntityId());
+	const auto* Enemy = Fog->Contacts(0).Find(Upper);
+	const auto* Site = Fog->Contacts(0).Find(Building);
+	TestTrue(TEXT("Minimap distinguishes visible seats"), Friendly && Friendly->Owner == 0
+		&& Enemy && Enemy->Owner == 1 && Site && Site->Owner == 1);
 	TestTrue(TEXT("Audible visible source"), Fog->CuePosition(0, Building).IsSet());
 	TestFalse(TEXT("Layered exploration"), Fog->Explored(0, Low->GetActorLocation(), 1));
 	TestFalse(TEXT("Unexplored"), Fog->Explored(0, FVector(16000,0,0), 0));
@@ -74,6 +79,7 @@ bool FRealmVisionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No sound or preview from an old footprint"), Fog->CuePosition(0, Building).IsSet());
 	TestFalse(TEXT("Cannot localize a hidden unit"), Fog->CuePosition(0, Upper).IsSet());
 	TestTrue(TEXT("Stale building snapshot"), Memory && Memory->bRemembered && Memory->Position == Last && Memory->Step == 2);
+	TestTrue(TEXT("No active seat badge on old footprint"), Memory && Memory->Owner == MAX_uint8);
 	Attack.Sequence++;
 	TestTrue(TEXT("No tracking outside vision"), Router->Submit(0, Attack) == ERealmOrderResult::InvalidTarget);
 	Scout->SetActorLocation(FVector::ZeroVector);

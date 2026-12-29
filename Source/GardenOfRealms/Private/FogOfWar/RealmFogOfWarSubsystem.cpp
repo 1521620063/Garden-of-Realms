@@ -211,6 +211,7 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 			else
 			{
 				Old.bRemembered = true;
+				Old.Owner = MAX_uint8;
 			}
 		}
 		for (auto* Entity : Entities)
@@ -225,7 +226,8 @@ void URealmFogOfWarSubsystem::Refresh(int64 Step, const TMap<uint32, uint8>& Lay
 			Entity->SetVisibleTo(Seat, bObserved);
 			if (bObserved)
 			{
-				View.Markers.Add(Id, FRealmContact{Position, Step, Layer, false, Entity->IsA<ARealmBuilding>(), bOwned, bHidden});
+				View.Markers.Add(Id, FRealmContact{Position, Step, Layer, false, Entity->IsA<ARealmBuilding>(),
+					bOwned, bHidden, Entity->GetOwnerSeat()});
 				View.History.Add(Cell(Position, Layer));
 			}
 			if (Local && Local->IsLocalController() && Local->GetSeatId() == Seat)
@@ -251,7 +253,9 @@ void URealmFogOfWarSubsystem::ApplyView(const FRealmSeatView& View, const URealm
 	for (const auto& Item : View.Entities)
 	{
 		const bool bOwn = Item.Owner == View.Seat;
-		Local.Markers.Add(Item.Id, FRealmContact{Item.Location, Item.ObservedAt, Item.Layer, Item.bRemembered, Item.bBuilding, bOwn, Item.bConcealed});
+		const uint8 Owner = Item.bRemembered ? MAX_uint8 : Item.Owner;
+		Local.Markers.Add(Item.Id, FRealmContact{Item.Location, Item.ObservedAt, Item.Layer, Item.bRemembered,
+			Item.bBuilding, bOwn, Item.bConcealed, Owner});
 		Local.History.Add(Cell(Item.Location, Item.Layer));
 		if (bOwn && !Item.bRemembered && Item.Definition != TEXT("SoulLamp"))
 		{

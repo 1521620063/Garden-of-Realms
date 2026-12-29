@@ -3,10 +3,12 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Commands/RealmPlayerController.h"
+#include "Core/RealmTypes.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmTideSubsystem.h"
 #include "Styling/CoreStyle.h"
+#include "UI/RealmInsignia.h"
 
 namespace
 {
@@ -72,14 +74,44 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	if (Player && Fog->Active())
 	{
 		const uint8 Seat = Player->GetSeatId();
-		for (const auto& Pair : Fog->Contacts(Seat))
+		// Place at most one numbered badge per visible seat. Prefer a building, then the lowest id.
+		TMap<uint8, uint32> Anchors;
+		const auto& Contacts = Fog->Contacts(Seat);
+		for (const auto& Pair : Contacts)
 		{
 			const auto& Marker = Pair.Value;
-			const auto Color = Marker.bOwned ? FLinearColor(.2f,.78f,1.f) :
-				Marker.bRemembered ? FLinearColor(.42f,.48f,.5f) : FLinearColor(1.f,.27f,.21f);
+			const bool bActive = !Marker.bRemembered && Marker.Owner < MaxRealmSeats;
+			const auto Color = bActive ? SRealmInsignia::SeatTint(Marker.Owner) : FLinearColor(.42f,.48f,.5f);
+			if (bActive)
+			{
+				const uint32* Previous = Anchors.Find(Marker.Owner);
+				const auto* Prior = Previous ? Contacts.Find(*Previous) : nullptr;
+				if (!Prior || (Prior->bBuilding != Marker.bBuilding ? Marker.bBuilding : Pair.Key < *Previous))
+				{
+					Anchors.Add(Marker.Owner, Pair.Key);
+				}
+			}
 			const double Radius = Marker.bBuilding ? 3. : 2.;
 			Box(Inset + Camera->GroundToMap(Marker.Position) * Field - FVector2D(Radius, Radius),
 				FVector2D(Radius * 2., Radius * 2.), Color);
+		}
+		for (const auto& Anchor : Anchors)
+		{
+			const auto& Marker = Contacts.FindChecked(Anchor.Value);
+			const FVector2D Point = Inset + Camera->GroundToMap(Marker.Position) * Field;
+			const FVector2D Offset(Point.X < Size.X * .5 ? 16. : -16., Point.Y < Size.Y * .5 ? 16. : -16.);
+			const FVector2D Center = Point + Offset;
+			const auto Tint = SRealmInsignia::SeatTint(Anchor.Key);
+			FSlateDrawElement::MakeLines(Elements, ++Layer, Geometry.ToPaintGeometry(),
+				{FVector2f(Point), FVector2f(Center)}, ESlateDrawEffect::None, Tint, true, 1.f);
+			Box(Center - FVector2D(12,12), {24,24}, {.008f,.023f,.032f,.92f});
+			const bool bTriangle = Anchor.Key == 2;
+			FSlateDrawElement::MakeLines(Elements, ++Layer, Geometry.ToPaintGeometry(),
+				SRealmInsignia::SeatOutline(Anchor.Key, FVector2f(Center) + FVector2f(0, bTriangle ? 2 : 0),
+					bTriangle || Anchor.Key == 1 ? 13.f : 11.f), ESlateDrawEffect::None, Tint, true, 1.75f);
+			FSlateDrawElement::MakeText(Elements, ++Layer, Geometry.ToPaintGeometry(FVector2f(12,16),
+				FSlateLayoutTransform(FVector2f(Center) - FVector2f(4, bTriangle ? 6 : 8))),
+				FString::FromInt(Anchor.Key + 1), FCoreStyle::GetDefaultFontStyle("Bold", 9), ESlateDrawEffect::None, Tint);
 		}
 	}
 	FPaintContext Paint(Geometry, Cull, Elements, Layer, Style, bEnabled);

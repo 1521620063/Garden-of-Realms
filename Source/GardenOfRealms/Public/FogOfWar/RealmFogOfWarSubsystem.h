@@ -14,6 +14,7 @@ struct FRealmContact
 	bool bBuilding = false;
 	bool bOwned = false;
 	bool bConcealed = false;
+	uint8 Owner = MAX_uint8;
 };
 
 struct FRealmObserver

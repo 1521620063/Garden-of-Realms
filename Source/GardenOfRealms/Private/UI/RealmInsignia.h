@@ -12,6 +12,7 @@ public:
 
 	void Construct(const FArguments& Args);
 	static FLinearColor SeatTint(uint8 Index);
+	static TArray<FVector2f> SeatOutline(uint8 Index, FVector2f Center, float Radius);
 	static FLinearColor FactionTint(FName Faction);
 	uint8 SeatId() const { return Seat.Get(); }
 	FName Nation() const { return Civilization.Get(); }

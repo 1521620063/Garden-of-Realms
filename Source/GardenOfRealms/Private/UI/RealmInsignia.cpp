@@ -19,6 +19,25 @@ FLinearColor SRealmInsignia::SeatTint(uint8 Index)
 	return Index < MaxRealmSeats ? FLinearColor::FromSRGBColor(Colors[Index]) : FLinearColor::White;
 }
 
+TArray<FVector2f> SRealmInsignia::SeatOutline(uint8 Index, FVector2f Center, float Radius)
+{
+	static constexpr int32 Sides[] = {32, 4, 3, 4, 5};
+	static_assert(UE_ARRAY_COUNT(Sides) == MaxRealmSeats);
+	TArray<FVector2f> Points;
+	if (Index < MaxRealmSeats)
+	{
+		const int32 Count = Sides[Index];
+		const float Start = Index == 1 ? PI / 4.f : -PI / 2.f;
+		Points.Reserve(Count + 1);
+		for (int32 I = 0; I <= Count; ++I)
+		{
+			const float Angle = Start + 2.f * PI * I / Count;
+			Points.Add(Center + Radius * FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)));
+		}
+	}
+	return Points;
+}
+
 FLinearColor SRealmInsignia::FactionTint(FName Faction)
 {
 	if (Faction == TEXT("FED"))
@@ -68,10 +87,8 @@ int32 SRealmInsignia::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSl
 		}
 		Stroke(MoveTemp(Points), Tint);
 	};
-	const int32 Sides[] = {32, 4, 3, 4, 5};
 	const bool bTriangle = Index == 2;
-	Polygon({23, bTriangle ? 26.f : 24.f}, Sides[Index], bTriangle ? 22.f : 19.f,
-		Index == 1 ? PI / 4.f : -PI / 2.f, SeatColor);
+	Stroke(SeatOutline(Index, {23, bTriangle ? 26.f : 24.f}, bTriangle ? 22.f : 19.f), SeatColor);
 	FSlateDrawElement::MakeText(Out, ++Layer, Geo.ToPaintGeometry(FVector2f(16,23), FSlateLayoutTransform(FVector2f(17, bTriangle ? 14 : 12))),
 		FString::FromInt(Index + 1), FCoreStyle::GetDefaultFontStyle("Bold", 14), ESlateDrawEffect::None, SeatColor);
 

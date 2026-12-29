@@ -97,7 +97,7 @@ bool FRealmSeatVisibilityTest::RunTest(const FString& Parameters)
 	}));
 	TestTrue(TEXT("Remembered station is inert"), Far.Entities.ContainsByPredicate([Station](const auto& Item)
 	{
-		return Item.Id == Station && Item.bRemembered && Item.Location == FVector(4500.,0.,0.)
+		return Item.Id == Station && Item.bRemembered && Item.Owner == MAX_uint8 && Item.Location == FVector(4500.,0.,0.)
 			&& Item.ObservedAt == 2 && Item.Definition.IsNone() && Item.Producing.IsNone() && !Item.Health && !Item.MaxHealth;
 	}));
 	const auto Private = View(1);

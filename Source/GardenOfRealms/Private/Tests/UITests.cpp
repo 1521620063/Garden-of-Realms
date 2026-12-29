@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Commands/RealmPlayerController.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmLayout.h"
 #include "Core/RealmMatchRules.h"
@@ -13,6 +15,7 @@
 #include "UI/RealmSidebar.h"
 #include "Tests/AutomationCommon.h"
 #include "UI/RealmBootMenu.h"
+#include "UI/RealmMinimap.h"
 #include "UI/RealmCodex.h"
 #include "UI/RealmMatchSetup.h"
 #include "UnrealClient.h"
@@ -31,6 +34,35 @@ void CheckGroupInPIE(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	TArray<UUserWidget*> Widgets;
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, URealmMinimap::StaticClass(), true);
+	if (!Player || Widgets.Num() != 1 || !Widgets[0]->IsVisible())
+	{
+		UE_LOG(LogTemp, Error, TEXT("Missing active minimap"));
+		return;
+	}
+	const uint8 Seat = Player->GetSeatId();
+	const auto& Contacts = World->GetSubsystem<URealmFogOfWarSubsystem>()->Contacts(Seat);
+	int32 OwnCount = 0;
+	int32 Mines = 0;
+	for (const auto& Entry : Contacts)
+	{
+		const auto& Marker = Entry.Value;
+		const auto* Row = Player->BattleView().Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Entry.Key; });
+		if (!Row || Marker.bRemembered || Marker.Owner != Row->Owner)
+		{
+			UE_LOG(LogTemp, Error, TEXT("Unexpected minimap contact for seat %d"), Seat);
+			return;
+		}
+		OwnCount += Marker.bOwned && Marker.Owner == Seat;
+		Mines += !Marker.bOwned && Marker.Owner == MAX_uint8 && Row->Definition == TEXT("CrystalDeposit");
+	}
+	if (OwnCount != 5 || !Mines || Contacts.Num() != OwnCount + Mines)
+	{
+		UE_LOG(LogTemp, Error, TEXT("Unexpected initial minimap contacts for seat %d, owned %d mines %d"), Seat, OwnCount, Mines);
+		return;
+	}
+	UE_LOG(LogTemp, Display, TEXT("Minimap seat %d has five owned contacts and %d neutral mines"), Seat, Mines);
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, URealmPracticeBar::StaticClass(), true);
 	if (Widgets.Num() == 1 && Widgets[0]->GetCachedWidget()
 		&& ClickRosterButton(Widgets[0]->GetCachedWidget().ToSharedRef(), FName(*Args[0])))
