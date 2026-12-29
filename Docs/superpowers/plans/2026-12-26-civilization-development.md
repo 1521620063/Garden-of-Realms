@@ -95,8 +95,10 @@
 - [x] 1. 设置测试场景。半完成队列、巨兽 U09、一座 B03、非法落点、移动中阵亡和装载 B01 请求。关键断言为 `TestTrue(TEXT("Paused"), Paid == Before && Spawned == 0 && !bCorePacked)`。
 - [x] 2. 运行 `Automation RunTests GardenOfRealms.Emerald.MoveWorkshop`，确认用例已注册，在实现前复现风险。迁营时生产继续、工坊复制、已付金额消失或固定核心可装载。
 - [x] 3. 仅可装载一座同席位 B03。装载与展开各 6 秒。暂停队列、保留付款和人口，拒绝无空间落点，运输阵亡统一结清，允许重造巨兽。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Emerald.MoveWorkshop`，确认用例通过并核对以下结果。换矿后续造一次、巨兽销毁释放在造预留，U01 和 U12 能使用每图林地。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Emerald.MoveWorkshop`，确认用例通过并核对以下结果。换矿后续造一次、巨兽销毁释放在造预留，U01 和 U12 能使用每图林地。
 - [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Move one emerald workshop safely`。
+
+四套布局的[迁营与林地复验](../../Verification/P4.md#白鹭湾布局调整后的文明复验)已通过。
 
 ### C05　帝国回收和重塑
 
@@ -145,8 +147,8 @@
 **接口**　`bool FRealmResearch::Start(FName ResearchId)`、`bool HasCompleted(FName ResearchId) const`。
 
 - [x] 1. 设置测试场景。五方逐项执行 4 条三段研究，测试未研究 T01 直接请求 T02 与多次请求同一研究。关键断言为 `TestTrue(TEXT("Research"), DistinctApplied == 60 && FinalCapacity == 80)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Technology.ThreeTiers`，确认用例已注册，在实现前复现风险。升级在读档或重建研究所时重复应用，研究进度取消后仍解锁。
-- [ ] 3. 独立时代升级使用 900/60 秒及 1800/90 秒，B06 串行队列。按科技表应用效果一次。已研究标记与基础值重算分离。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Technology.ThreeTiers`，确认用例已注册，在实现前复现风险。升级在读档或重建研究所时重复应用，研究进度取消后仍解锁。
+- [x] 3. 独立时代升级使用 900/60 秒及 1800/90 秒，B06 串行队列。按科技表应用效果一次。已研究标记与基础值重算分离。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Technology.ThreeTiers`，确认用例通过并核对以下结果。50、65、80 阶段正确，B06 损毁不撤销已完成研究，读档后效果保持一致。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Apply unique research effects and tiers`。
 
@@ -162,9 +164,9 @@
 
 **接口**　`ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRealmOrder& Order)`。
 
-- [ ] 1. 设置测试场景。五方每项能力、重复请求、180 秒充能、敌方区域预警、同施法多次命中 6500 生命核心。关键断言为 `TestTrue(TEXT("Cap"), Supported == 86 && CoreDamage <= 1625)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Abilities.CoreDamageCap`，确认用例已注册，在实现前复现风险。持续伤害多段累计越过核心上限，充能被取消后重复返还。
-- [ ] 3. 绑定主动、被动、持续及文明机制。按施法编号和核心 ID 累计伤害，敌对终极预警 8 秒。塔损毁中止未完成充能，恢复和重塑不能复活核心。
+- [x] 1. 设置测试场景。五方每项能力、重复请求、180 秒充能、敌方区域预警、同施法多次命中 6500 生命核心。关键断言为 `TestTrue(TEXT("Cap"), Supported == 86 && CoreDamage <= 1625)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Abilities.CoreDamageCap`，确认用例已注册，在实现前复现风险。持续伤害多段累计越过核心上限，充能被取消后重复返还。
+- [x] 3. 绑定主动、被动、持续及文明机制。按施法编号和核心 ID 累计伤害，敌对终极预警 8 秒。塔损毁中止未完成充能，恢复和重塑不能复活核心。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Abilities.CoreDamageCap`，确认用例通过并核对以下结果。86 项全部有触发与拒绝场景，主动技能显示费用、目标、冷却与反制窗口。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Resolve faction abilities and ultimate limits`。
 
