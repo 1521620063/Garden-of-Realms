@@ -17,6 +17,8 @@ struct GARDENOFREALMS_API FRealmCultivation
 	void Configure(URealmProductionComponent* Lines, URealmCombatComponent* InCombat);
 	void BindCombat(URealmCombatComponent* InCombat);
 	void AdvanceOneStep();
+	bool CaptureCultivation(TArray<uint8>& Out) const;
+	bool RestoreCultivation(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	void OnProductionCompleted(FName Definition);
 	void OnEntityRemoved(uint32 Id);
 	void RecordEngagement(uint32 Id);
@@ -59,6 +61,7 @@ private:
 
 	bool InRange(const ARealmEntity& Unit, const ARealmEntity& Site) const;
 	void UpdateFormations(uint32 Removed = 0);
+	bool TransferCultivation(FArchive& Ar, int64 ExpectedStep);
 	bool TryExit(uint32 Id, FDisciple& State);
 	bool BeginRetreat(uint32 Id, uint32 Anchor);
 	bool ToggleFormation(uint32 Anchor);

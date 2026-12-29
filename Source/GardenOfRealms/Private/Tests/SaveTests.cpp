@@ -1207,4 +1207,154 @@ bool FRealmSaveCamp::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveCultivation, "GardenOfRealms.Save.Cultivation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveCultivation::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("TAI"), NAME_None, TEXT("EMR"));
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("TAI"), 0, 718);
+	auto& Rules = Live.Civ->Cultivation;
+	uint32 Anchor = 0;
+	for (uint32 Id : Live.Registry->OwnedIds(0))
+	{
+		if (Live.Registry->Find(Id)->GetDefinitionId() == TEXT("TAI_B04"))
+		{
+			Anchor = Id;
+		}
+	}
+	auto Spawn = [&](FName Type, FVector Offset)
+	{
+		auto* Unit = Live.World->SpawnActor<ARealmUnit>(FVector(900,3800,0) + Offset, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(0, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		return Id;
+	};
+	const uint32 First = Spawn(TEXT("TAI_U03"), {-650,0,0});
+	const uint32 Second = Spawn(TEXT("TAI_U03"), {650,0,0});
+	Spawn(TEXT("TAI_U03"), {0,-650,0});
+	Spawn(TEXT("TAI_U03"), {-500,550,0});
+	const uint32 Master = Spawn(TEXT("TAI_U13"), {500,550,0});
+	auto* Fog = Live.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Advance();
+	Rules.AdvanceOneStep();
+	for (int32 I = 0; I < 1000; ++I)
+	{
+		Rules.RecordEngagement(First);
+		Rules.AdvanceOneStep();
+	}
+	auto Issue = [&](uint32 Id, FName Skill, uint32 Target = 0)
+	{
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = Skill;
+		Order.TargetEntityId = Target;
+		return Rules.ApplyOrder(Order, *Live.Registry->Find(Id)) == ERealmOrderResult::Accepted;
+	};
+	if (!TestTrue(TEXT("Storm, gathering and occupied anchor"), Anchor && Rules.Points(First) == 100
+		&& Issue(Anchor, TEXT("TAI_A16")) && Issue(Master, TEXT("TAI_A13"))
+		&& Issue(Anchor, TEXT("TAI_A16")) && Issue(Anchor, TEXT("TAI_A16"))
+		&& Issue(First, TEXT("TAI_A16"), Anchor)))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < 173; ++I)
+	{
+		if (I >= 164)
+		{
+			Rules.RecordEngagement(Second);
+		}
+		Rules.AdvanceOneStep();
+	}
+	Fog->Advance();
+	TArray<uint8> Entities, Vision, Bytes;
+	if (!TestTrue(TEXT("Save hidden occupant, active formation and spell recovery"),
+		Rules.Remaining(Anchor) == 227 && Rules.Cooldown(Master) == 827
+		&& Rules.Formation(Second) == ERealmFormationKind::Gathering && !Fog->CanObserve(0, First)
+		&& FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Config, Entities) && Fog->CaptureVision(Vision))
+		|| !TestTrue(TEXT("Capture cultivation timers"), Rules.CaptureCultivation(Bytes)))
+	{
+		return false;
+	}
+
+	auto Resume = [&](bool bDestroy)
+	{
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(State);
+		auto* Lines = NewObject<URealmProductionComponent>(State);
+		auto* Civ = NewObject<URealmCivilizationComponent>(State);
+		auto* Combat = NewObject<URealmCombatComponent>(State);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		World->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, false);
+		World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+		if (!TestTrue(TEXT("Restore disciples and anchor"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Config, Entities)))
+		{
+			return false;
+		}
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Civ->Configure(Harvest, Lines);
+		Combat->Configure(Data, Harvest, Lines, State);
+		auto* Sight = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Sight->Configure(Data, 2);
+		auto& Copy = Civ->Cultivation;
+		auto Broken = Bytes;
+		Broken.Pop();
+		TArray<uint8> Again;
+		if (!TestTrue(TEXT("Recover private state before rebuilding sight"),
+			!Copy.RestoreCultivation(1175, Bytes) && !Copy.RestoreCultivation(1174, Broken)
+			&& !Copy.Retreating(First) && Copy.RestoreCultivation(1174, Bytes)
+			&& Copy.RestoreCultivation(1174, Bytes) && Copy.CaptureCultivation(Again) && Again == Bytes
+			&& Sight->RestoreVision(Vision) && !Sight->CanObserve(0, First) && !Sight->CanObserve(1, First)
+			&& Copy.Remaining(Anchor) == 227 && Copy.Formation(First) == ERealmFormationKind::None
+			&& Copy.Formation(Second) == ERealmFormationKind::Gathering && Copy.Cooldown(Master) == 827
+			&& Lines->Population(0) == Live.Lines->Population(0)))
+		{
+			return false;
+		}
+		if (bDestroy)
+		{
+			Combat->ScheduleImpact(1, Anchor, 10000, 1);
+			Combat->ResolveStep(1);
+			for (int32 I = 0; I < 230; ++I)
+			{
+				Copy.AdvanceOneStep();
+			}
+			Sight->Advance();
+			return TestTrue(TEXT("Anchor loss releases without late promotion"), !Registry->Find(Anchor)
+				&& !Copy.Retreating(First) && Copy.Points(First) == 100 && Copy.Rank(First) == 0
+				&& Copy.Formation(Second) == ERealmFormationKind::None && Sight->CanObserve(0, First));
+		}
+		for (int32 I = 1; I <= 827; ++I)
+		{
+			Rules.AdvanceOneStep();
+			Copy.AdvanceOneStep();
+			TArray<uint8> Control;
+			if (!TestTrue(TEXT("Same cultivation, cooldown and breakthrough tick as uninterrupted play"),
+				Copy.Retreating(First) == (I < 227) && Copy.Cooldown(Master) == 827 - I
+				&& Rules.CaptureCultivation(Control) && Copy.CaptureCultivation(Again) && Control == Again))
+			{
+				return false;
+			}
+		}
+		Sight->Advance();
+		const auto* Promoted = CastChecked<ARealmUnit>(Registry->Find(First));
+		const auto* Original = CastChecked<ARealmUnit>(Live.Registry->Find(First));
+		return TestTrue(TEXT("Single promotion with matching exit and formation"), Copy.Rank(First) == 1
+			&& Copy.Points(First) == 6 && Promoted->GetMaxHealth() == Original->GetMaxHealth()
+			&& Promoted->GetMaxHealth() > Data->GetCatalog().GetUnits().FindChecked(TEXT("TAI_U03")).Health
+			&& Promoted->GetActorLocation().Equals(Original->GetActorLocation()) && Sight->CanObserve(0, First)
+			&& Copy.Formation(First) == ERealmFormationKind::Gathering);
+	};
+	return Resume(true) && Resume(false);
+}
+
 #endif
