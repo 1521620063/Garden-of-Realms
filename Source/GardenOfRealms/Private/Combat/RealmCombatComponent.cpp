@@ -1,5 +1,6 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Art/RealmCouncilVisual.h"
+#include "Art/RealmStationVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
 #include "Commands/RealmPlayerController.h"
@@ -556,6 +557,10 @@ void URealmCombatComponent::Aim(ARealmEntity* Source, int64 Step, const TArray<A
 
 void URealmCombatComponent::RemoveEntity(ARealmEntity* Entity)
 {
+	if (auto* Visual = Entity->FindComponentByClass<URealmStationVisual>())
+	{
+		Visual->Extinguish();
+	}
 	if (auto* Visual = Entity->FindComponentByClass<URealmCouncilVisual>())
 	{
 		Visual->Extinguish();

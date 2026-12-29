@@ -1,4 +1,5 @@
 #include "Art/RealmScoutVisual.h"
+#include "Art/RealmStationVisual.h"
 
 #include "Art/RealmWheelContact.h"
 #include "Art/RealmBridgeVisual.h"
@@ -27,7 +28,27 @@ bool URealmScoutVisual::Attach(ARealmEntity* Entity, UMaterialInterface* SeatCol
 	{
 		return true;
 	}
-	return Assemble(Entity, SeatColor) != nullptr;
+	auto* Rig = Assemble(Entity, SeatColor);
+	if (!Rig)
+	{
+		return false;
+	}
+	const auto* Registry = Entity->GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->OwnedIds(Entity->GetOwnerSeat()))
+	{
+		const auto* Site = Registry->Find(Id);
+		if (Site && Site->GetDefinitionId() == TEXT("FED_B01"))
+		{
+			const auto* Station = Site->FindComponentByClass<URealmStationVisual>();
+			if (Station && Station->LaunchPoint().Equals(Entity->GetActorLocation(), 1.))
+			{
+				Rig->Heading = Station->GetComponentRotation().Yaw;
+				Rig->SetRelativeRotation(FRotator(0., Rig->Heading, 0.));
+			}
+			break;
+		}
+	}
+	return true;
 }
 
 URealmScoutVisual* URealmScoutVisual::Assemble(AActor* Entity, UMaterialInterface* SeatColor)

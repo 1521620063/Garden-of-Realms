@@ -1,4 +1,4 @@
-"""Encode one validated BAY recording of a Federation vehicle."""
+"""Encode one validated BAY recording of a Federation asset."""
 from pathlib import Path
 import re
 import sys
@@ -11,7 +11,13 @@ def encode(prefix, log, output):
     report = log.read_text(encoding='utf-8', errors='replace')
     tank = 'Rail tank phase' in report
     siege = 'Siege gun phase' in report
-    if siege:
+    station = 'Station phase' in report
+    if station:
+        title, label, test = '联邦指挥站', 'Station', 'StationViewport'
+        events = ['待机    ·    双轨交替亮灯', '生产侦察车    ·    折臂放行', '出车    /    45 米',
+                  '出车    /    100 米', '出车    /    180 米', '轨缘断灯    ·    剩余 2000 生命',
+                  '核心被毁', '横舱下沉    ·    冠标熄灭', '残骸清理']
+    elif siege:
         title, label, test = '联邦攻城炮车', 'Siege gun', 'SiegeGunViewport'
         events = ['行军姿态', '四脚展开    ·    架稳后射击', '架稳    /    45 米', '架稳    /    100 米',
                   '架稳    /    180 米', '收炮    ·    恢复移动', '受击    ·    支架回震', '炮管侧落    ·    单位已注销']
@@ -33,7 +39,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege:
+    if tank or siege or station:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -66,15 +72,25 @@ def encode(prefix, log, output):
             half = 152 if siege else 105
             if siege:
                 center = 308
-            board.paste(scene.crop((640-half, center-half, 640+half, center+half)).resize((420, 420)), (816, 71))
+            left, side = 816, 420
+            x, detail = 640, '车身细节'
+            if station:
+                left, side = 890, 360
+                if phase < 3:
+                    x, center, half, detail = 504, 361, 137, '双轨出口'
+                else:
+                    x, center, half, detail = 685, 330, 92 if phase <= 4 else 148, '指挥横舱'
             draw = ImageDraw.Draw(board)
-            draw.rectangle((815, 70, 1236, 491), outline='#e6bc7e', width=2)
-            draw.rectangle((816, 492, 1235, 535), fill='#122833')
-            draw.text((838, 499), f'车身细节    /    {210/half:.2f} 倍放大', font=small, fill='#dbe8e5')
+            if not station or phase < 8:
+                board.paste(scene.crop((x-half, center-half, x+half, center+half)).resize((side, side)), (left, 71))
+                draw.rectangle((left-1, 70, left+side, 71+side), outline='#e6bc7e', width=2)
+                draw.rectangle((left, 72+side, left+side-1, 115+side), fill='#122833')
+                draw.text((left+22, 79+side), f'{detail}    /    {side/(2*half):.2f} 倍放大', font=small, fill='#dbe8e5')
             event = events[phase]
             draw.text((28, 740), '白鹭湾    /    ' + title, font=font, fill='#e6bc7e')
             draw.text((402, 745), event, font=small, fill='#e2eeef')
-            draw.text((1248, 757), f'模拟步 {source}', font=small, fill='#b5d8d7', anchor='rm')
+            stamp = f'{(step-min(frames))/20:.2f} 秒' if station else f'模拟步 {source}'
+            draw.text((1248, 757), stamp, font=small, fill='#b5d8d7', anchor='rm')
             video.send(board.tobytes())
     finally:
         video.close()

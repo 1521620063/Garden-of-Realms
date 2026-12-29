@@ -1,0 +1,85 @@
+{
+  "MeshKey": "FED_B01_Mesh",
+  "Source": "FED_B01_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Exit": [
+      8.5,
+      0,
+      0
+    ],
+    "Beacon": [
+      -0.72,
+      0,
+      7.35
+    ],
+    "Antenna": [
+      -1.75,
+      2.96,
+      6.26
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.8
+      ],
+      [
+        11.6,
+        11.6,
+        3.6
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    1180.0,
+    1180.0,
+    843.0
+  ],
+  "Triangles": 5500,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Cabin": [
+      -0.72,
+      0,
+      3.58
+    ],
+    "Beacon": [
+      -0.72,
+      0,
+      7.35
+    ],
+    "Antenna": [
+      -1.75,
+      2.96,
+      6.26
+    ],
+    "Arm": [
+      4.55,
+      2.0,
+      1.72
+    ],
+    "Signal": [
+      4.98,
+      1.54,
+      0.32
+    ]
+  }
+}

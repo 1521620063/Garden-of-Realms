@@ -1,6 +1,7 @@
 #include "Core/RealmEntity.h"
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
+#include "Art/RealmStationVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
 #include "Art/RealmHaulerVisual.h"
@@ -136,6 +137,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			FRealmBlockout::Dress(Actor, Data);
 		}
 		Actor->SetActorLocation(Item.Location);
+		if (Item.Definition == TEXT("FED_B01"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmStationVisual>())
+			{
+				Visual->Present(Item.Health, Item.MaxHealth, Item.Jobs);
+			}
+		}
 		if (Item.Definition == TEXT("EMR_B01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmCouncilVisual>())
@@ -188,12 +196,16 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				}
 				// Losing sight preserves a remembered building. Clearing a defeated player's
 				// entire view must not play the deaths of the other seats' cores.
-				if (auto* Council = Actor->FindComponentByClass<URealmCouncilVisual>())
+				if (Actor->GetOwnerSeat() == View.Seat || (View.Core != 0
+					&& !View.Entities.ContainsByPredicate([Id](const auto& Item) { return Item.Id == Id; })))
 				{
-					if (Actor->GetOwnerSeat() == View.Seat || (View.Core != 0
-						&& !View.Entities.ContainsByPredicate([Id](const auto& Item) { return Item.Id == Id; })))
+					if (auto* Council = Actor->FindComponentByClass<URealmCouncilVisual>())
 					{
 						Council->Extinguish();
+					}
+					if (auto* Station = Actor->FindComponentByClass<URealmStationVisual>())
+					{
+						Station->Extinguish();
 					}
 				}
 				Actor->Destroy();

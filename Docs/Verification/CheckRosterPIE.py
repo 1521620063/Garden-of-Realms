@@ -51,6 +51,9 @@ if mobile_test or sword_dash or rain_test:
 elif night_dash:
     guest_civ = "NGT"
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
+station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
+if station_test:
+    guest_civ = "FED"
 if restoration_test:
     guest_civ = "EMR"
 phase = 0
@@ -64,7 +67,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    if frames - last < (2 if factory_art and phase >= 17 else 20):
+    if frames - last < (2 if (factory_art and phase >= 17) or (station_test and phase >= 7) else 20):
         return False
     if phase < 5:
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
@@ -139,7 +142,61 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if restoration_test:
+    if station_test:
+        station = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
+        if not station:
+            return False
+        home = station.get_actor_location()
+        server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                      if (b.get_actor_location() - home).length() < 1)
+
+        def gate(site):
+            meshes = site.get_components_by_class(ue.StaticMeshComponent)
+            preview, = [m for m in meshes if m.component_has_tag("StationScout")]
+            arms = [abs(m.get_editor_property("relative_rotation").roll)
+                    for m in meshes if m.component_has_tag("StationArm")]
+            assert len(arms) == 2
+            return preview, arms
+
+        remote, closed = gate(server)
+        assert not remote.is_visible() and max(closed) < 1, "Private launch visible on host"
+        car, angles = gate(station)
+        scouts = [u for u in units if u.actor_has_tag("FED_U02_Mesh")]
+        if phase == 5:
+            original = {u.get_name() for u in scouts}
+            assert not car.is_visible() and max(angles) < 1
+            select(home)
+        elif phase == 6:
+            click("FED_U02")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 7:
+            if not car.is_visible() or min(angles) < 80:
+                return False
+            assert all(u.get_name() in original for u in scouts)
+            ue.log(f"GARDEN station arms {angles}")
+        elif phase == 8:
+            if not car.is_visible() or car.get_editor_property("relative_location").x <= 500:
+                return False
+            ue.log(f"GARDEN station sliding {car.get_editor_property('relative_location')}")
+        elif phase == 9:
+            new = [u for u in scouts if u.get_name() not in original]
+            if not new:
+                return False
+            elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            assert 7.9 <= elapsed < 9 and not car.is_visible() and len(new) == 1, elapsed
+            assert (new[0].get_actor_location() - home - ue.Vector(0, -850, 0)).length() < 1
+            body = next(m for m in new[0].get_components_by_class(ue.StaticMeshComponent)
+                        if m.component_has_tag("ScoutBody"))
+            assert abs(body.get_world_rotation().yaw + 90) < 1
+            select(new[0].get_actor_location())
+            ue.log(f"GARDEN station scout after {elapsed:.2f}s " + guest.get_selection_message())
+        elif phase == 10:
+            if max(angles) > 1:
+                return False
+            assert not car.is_visible() and guest.get_selection_count() == 1
+            ue.log("GARDEN PIE passed, guest station launch and host privacy")
+            return True
+    elif restoration_test:
         def probe(player, action):
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestRestoration " + action, player)
 
