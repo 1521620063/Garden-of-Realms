@@ -157,11 +157,11 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`bool URealmSnapshotService::WriteSlot(const FString& SlotName)` 与 `bool RestoreSlot(const FString& SlotName, FText& OutError)`。
 
-- [ ] 1. 设置测试场景。闸口内单位、半程采集、在途弹药、迁营、闭关、魂灯、未付款和已预留订单，另加损坏文件与版本失配。关键断言为 `TestTrue(TEXT("RoundTrip"), StateBefore == StateAfter && !bCorruptLoaded)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Save.RoundTrip`，确认用例已注册，在实现前复现风险。读档会重复付费、重复生成单位或更改迷雾，损坏文件覆盖好档。
-- [ ] 3. 按技术架构在完整步末保存，校验版本、引用、席位与唯一文明，分阶段恢复，保留前一份可读档。多人禁用。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Save.RoundTrip`，确认用例通过并核对以下结果。恢复瞬间数据相同，推进下一步不重复结算，读坏档有说明且当前单机局不受损。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Restore versioned offline match snapshots`。
+- [x] 1. 设置测试场景。闸口内单位、半程采集、在途弹药、迁营、闭关、魂灯、未付款和已预留订单，另加损坏文件与版本失配。关键断言为 `TestTrue(TEXT("RoundTrip"), StateBefore == StateAfter && !bCorruptLoaded)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Save.RoundTrip`，确认用例已注册，在实现前复现风险。读档会重复付费、重复生成单位或更改迷雾，损坏文件覆盖好档。
+- [x] 3. 按技术架构在完整步末保存，校验版本、引用、席位与唯一文明，分阶段恢复，保留前一份可读档。多人禁用。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Save.RoundTrip`，确认用例通过并核对以下结果。恢复瞬间数据相同，推进下一步不重复结算，读坏档有说明且当前单机局不受损。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Restore versioned offline match snapshots`。
 
 **A06 分项验收**
 
@@ -188,6 +188,7 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 - [x] [存档面板与备份恢复](../../Verification/P6.md#a06-存档面板与备份恢复)已验证主档和备份的独立校验、取消返回、损坏提示与保留原档恢复。
 - [x] [局域网存读档限制](../../Verification/P6.md#a06-局域网存读档限制)已验证双人 PIE 房主与访客的菜单、存读档拒绝及对方操作。
 - [x] [单机编辑器内恢复](../../Verification/P6.md#a06-单机编辑器内恢复)已验证五席单机 PIE 的主档和损坏后备份恢复、鹰眼冷却、电脑命令及首次移动。
+- [x] [五席复杂状态恢复](../../Verification/P6.md#a06-五席复杂状态恢复)已验证八个检查点、损坏档拒绝与下一步结算。
 
 ### A07　战报和重开
 

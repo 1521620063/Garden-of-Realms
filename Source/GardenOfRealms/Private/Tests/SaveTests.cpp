@@ -6,12 +6,202 @@
 #include "SaveGame/RealmMovementSnapshot.h"
 #include "SaveGame/RealmProductionSnapshot.h"
 #include "Tests/RealmResearchMatch.h"
+#include "Tests/RealmOfflineWorld.h"
 #include "Core/RealmMatchTravel.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/Crc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+
+namespace
+{
+bool CheckMixedBattle(FAutomationTestBase& Test, const URealmCatalogAsset& Data)
+{
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 5, TEXT("FED"), 0, 791);
+	FOfflineWorld Live(Data);
+	if (!Test.TestTrue(TEXT("Start five factions"), Live.Start(Config)))
+	{
+		return false;
+	}
+	auto* Registry = Live.World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = Live.World->GetSubsystem<URealmOrderRouter>();
+	auto& Harvest = Live.Match.Harvest;
+	auto& Lines = Live.Match.Production;
+	auto& Civ = Live.Match.Civ;
+	auto Core = [&](uint8 Seat) { return Registry->Find(Harvest.GetCore(Seat)); };
+	auto Building = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Site = Live.World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Site->Initialize(Seat, Type);
+		Site->SetMaxHealth(Data.GetCatalog().GetBuildings().FindChecked(Type).Health);
+		return Id;
+	};
+	auto Unit = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Actor = Live.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Actor->Initialize(Seat, Type);
+		Actor->SetMaxHealth(Data.GetCatalog().GetUnits().FindChecked(Type).Health);
+		return Id;
+	};
+	auto AdvanceTo = [&](int64 Step)
+	{
+		while (Live.Nav->SimulationStep() < Step)
+		{
+			Live.Nav->Step();
+		}
+	};
+
+	AdvanceTo(3300);
+	if (!Test.TestTrue(TEXT("Five-seat fixture has the required bases and workers"),
+		Core(0) && Core(1) && Core(3) && Core(4) && Harvest.GetWorkers(0).Num() == 2))
+	{
+		return false;
+	}
+	const FVector Temple = Core(3)->GetActorLocation() + FVector(-2500,1000,0);
+	const uint32 Anchor = Building(3, TEXT("TAI_B04"), Temple);
+	const uint32 Student = Unit(3, TEXT("TAI_U03"), Temple + FVector(650,0,0));
+	Live.Nav->Step();
+	const auto Workers = Harvest.GetWorkers(0);
+	const uint32 Car = Workers[0], Loader = Workers[1];
+	while (Live.Nav->SimulationStep() < 4439)
+	{
+		if (Live.Nav->SimulationStep() == 3600)
+		{
+			Registry->Find(Car)->SetActorLocation(FVector(-750,-3200,0));
+			FRealmOrder Enter;
+			Enter.Sequence = 1;
+			Enter.UnitIds = {Car};
+			Enter.RoadLayer = 1;
+			Enter.Destination = FVector(170,0,0);
+			if (!Test.TestTrue(TEXT("Move a worker onto the open road"), Router->Submit(0, Enter) == ERealmOrderResult::Accepted))
+			{
+				return false;
+			}
+		}
+		Civ.Cultivation.RecordEngagement(Student);
+		Live.Nav->Step();
+	}
+
+	if (!Test.TestTrue(TEXT("Required units survive until setup"), Registry->Find(Student) && Registry->Find(Loader)))
+	{
+		return false;
+	}
+	const FVector Home = Core(0)->GetActorLocation();
+	const uint32 Barracks = Building(0, TEXT("FED_B03"), Home + FVector(-2500,1000,0));
+	const FVector Camp = Core(1)->GetActorLocation() + FVector(-2500,1000,0);
+	const uint32 Shop = Building(1, TEXT("EMR_B03"), Camp);
+	const uint32 Beast = Unit(1, TEXT("EMR_U09"), Camp + FVector(700,0,0));
+	const uint32 Fallen = Unit(4, TEXT("NGT_U03"), Core(4)->GetActorLocation() + FVector(2500,0,0));
+	const FVector MinePoint = Home + FVector(3000,1200,0);
+	const uint32 Mine = Harvest.AddDeposit(MinePoint, 500, 0);
+	Registry->Find(Loader)->SetActorLocation(MinePoint - FVector(300,550,0));
+	Live.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	FRealmOrder Gather;
+	Gather.Kind = ERealmOrderKind::Interact;
+	Gather.Sequence = 2;
+	Gather.UnitIds = {Loader};
+	Gather.TargetEntityId = Mine;
+	FRealmOrder Retreat;
+	Retreat.Kind = ERealmOrderKind::Ability;
+	Retreat.DefinitionId = TEXT("TAI_A16");
+	Retreat.TargetEntityId = Anchor;
+	if (!Test.TestTrue(TEXT("Start loading"), Router->Submit(0, Gather) == ERealmOrderResult::Accepted)
+		|| !Test.TestTrue(TEXT("Start retreat"), Civ.Cultivation.ApplyOrder(Retreat, *Registry->Find(Student)) == ERealmOrderResult::Accepted)
+		|| !Test.TestTrue(TEXT("Pack workshop"), Civ.Workshops.Pack(Beast, Shop))
+		|| !Test.TestTrue(TEXT("Queue two recruits"), Lines.Queue(0, Barracks, TEXT("FED_U03")) && Lines.Queue(0, Barracks, TEXT("FED_U04")))
+		|| !Test.TestTrue(TEXT("Schedule lamp and impact"), Live.Match.Combat.ScheduleImpact(0, Fallen, 10000, 4499)
+			&& Live.Match.Combat.ScheduleImpact(1, Harvest.GetCore(0), 37, 4500)))
+	{
+		return false;
+	}
+	AdvanceTo(4499);
+	uint32 Lamp = 0;
+	for (uint32 Id : Registry->OwnedIds(4))
+	{
+		const auto* Soul = Cast<ARealmSoulLamp>(Registry->Find(Id));
+		if (Soul && Soul->DeathId == Fallen)
+		{
+			Lamp = Id;
+		}
+	}
+	const auto& Jobs = Lines.GetJobs(Barracks);
+	const auto* Packing = Civ.Workshops.Find(Beast);
+	if (!Test.TestTrue(TEXT("Inside gate"), Live.Nav->GetLayer(Car) == 1 && Live.Nav->Bay()->IsOldRoadOpen())
+		|| !Test.TestTrue(TEXT("Half paid and unpaid"), Jobs.Num() == 2 && Jobs[0].Paid == 50 && Jobs[1].Paid == 0
+			&& Lines.Reserved(0) == 1)
+		|| !Test.TestTrue(TEXT("Retreat and camp timers"), Civ.Cultivation.Remaining(Anchor) == 340
+			&& Packing && Packing->Remaining == 60)
+		|| !Test.TestTrue(TEXT("New ground lamp"), Lamp != 0))
+	{
+		return false;
+	}
+
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+	FText Error;
+	FRealmOfflineSnapshot Saved, Read;
+	if (!Test.TestTrue(TEXT("Save combined battle"), Live.Match.Capture(Config, Saved)
+		&& FRealmSaveGame::Write(Slot, Saved, Error) && FRealmSaveGame::Read(Slot, Read, Error))
+		|| !Test.TestTrue(TEXT("Validate combined battle"), FRealmMatchSnapshot::Validate(Data, Read)))
+	{
+		return false;
+	}
+	FRealmOfflineSnapshot Unchanged;
+	if (!Test.TestTrue(TEXT("Truncate the isolated file"), UGameplayStatics::SaveDataToSlot({1, 2, 3}, Slot, 0)))
+	{
+		return false;
+	}
+	const bool bCorruptLoaded = FRealmSaveGame::Read(Slot, Read, Error);
+	if (!Test.TestTrue(TEXT("RoundTrip"), !bCorruptLoaded && !Error.IsEmpty()
+		&& Read.Simulation == Saved.Simulation && Live.Match.Capture(Config, Unchanged)
+		&& Unchanged.Step == Saved.Step && Unchanged.Simulation == Saved.Simulation))
+	{
+		return false;
+	}
+	FOfflineWorld Loaded(Data);
+	if (!Test.TestTrue(TEXT("Restore all systems together"), Loaded.Match.RestoreFresh(Read)))
+	{
+		return false;
+	}
+	const int32 Health = CastChecked<ARealmBuilding>(Core(0))->GetHealth();
+	auto* Other = Loaded.World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Castle = Cast<ARealmBuilding>(Other->Find(Harvest.GetCore(0)));
+	auto& Copy = Loaded.Match;
+	for (int32 Step : {4499, 4500, 4501, 4558, 4559, 4560, 4760, 4839})
+	{
+		AdvanceTo(Step);
+		while (Loaded.Nav->SimulationStep() < Step)
+		{
+			Loaded.Nav->Step();
+		}
+		FRealmOfflineSnapshot A, B;
+		if (!Test.TestTrue(*FString::Printf(TEXT("RoundTrip at %d"), Step), Live.Match.Capture(Config, A)
+			&& Copy.Capture(Read.Match, B) && A.Step == Step && B.Step == Step && A.Simulation == B.Simulation
+			&& Castle && Castle->GetHealth() == Health - (Step >= 4500 ? 37 : 0)
+			&& Loaded.Nav->Bay()->IsOldRoadOpen() == (Step < 4500)))
+		{
+			return false;
+		}
+		if (Step == 4558)
+		{
+			Test.TestEqual(TEXT("Still loading after 119 steps"), Copy.Harvest.Stock(Mine), 500);
+		}
+		if (Step == 4559)
+		{
+			const auto* Moving = Copy.Civ.Workshops.Find(Beast);
+			const auto& Queue = Copy.Production.GetJobs(Barracks);
+			Test.TestTrue(TEXT("Single load, one recruit and one packed camp"), Copy.Harvest.Cargo(Loader) == 100
+				&& Copy.Harvest.Stock(Mine) == 400 && Queue.Num() == 1 && Queue[0].Paid == 0
+				&& Moving && Moving->Phase == ERealmCampPhase::Travelling);
+		}
+	}
+	Test.AddInfo(FString::Printf(TEXT("Mixed battle: %d bytes, 8 checkpoints from 4499 to 4839, damage %d"),
+		Saved.Simulation.Num(), Health - Castle->GetHealth()));
+	return Test.TestTrue(TEXT("Evacuated and promoted"), Other->Find(Car) && Loaded.Nav->GetLayer(Car) == 0
+		&& Copy.Civ.Cultivation.Rank(Student) == 1 && !Copy.Civ.Cultivation.Retreating(Student));
+}
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveRoundTrip, "GardenOfRealms.Save.RoundTrip",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -139,7 +329,9 @@ bool FRealmSaveRoundTrip::RunTest(const FString& Parameters)
 	TestTrue(TEXT("New write keeps a readable backup even after corruption"),
 		FRealmSaveGame::Write(Slot, Input, Error) && FRealmSaveGame::Read(Slot, Previous, Error, true)
 		&& Previous.Step == 3604 && FRealmSaveGame::Read(Slot, Loaded, Error) && Loaded.Step == 3605);
-	return true;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	return TestNotNull(TEXT("Catalog"), Data) && CheckMixedBattle(*this, *Data);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveProduction, "GardenOfRealms.Save.Production",
