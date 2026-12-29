@@ -1532,4 +1532,146 @@ bool FRealmSaveSouls::RunTest(const FString& Parameters)
 	return Resume(false) && Resume(true);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSavePower, "GardenOfRealms.Save.Power",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSavePower::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	const auto Config = URealmMatchTravel::Duel(false, 0, 842);
+	auto& Grid = Live.Civ->Power;
+	uint32 Station = 0, Factory = 0;
+	for (uint32 Id : Live.Registry->OwnedIds(0))
+	{
+		const FName Type = Live.Registry->Find(Id)->GetDefinitionId();
+		if (Type == TEXT("FED_B04"))
+		{
+			Station = Id;
+		}
+		if (Type == TEXT("FED_B07"))
+		{
+			Factory = Id;
+		}
+	}
+	const uint32 Extra = Live.Building(TEXT("_B04"), FVector(-4500,0,0));
+	auto* ExtraSite = CastChecked<ARealmBuilding>(Live.Registry->Find(Extra));
+	ExtraSite->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("FED_B04")).Health);
+	auto* Lab = CastChecked<ARealmBuilding>(Live.Registry->Find(Live.Lab));
+	Live.Queue(TEXT("Age2"));
+	Live.Work(1200);
+	const int32 Start = Live.Wallet->GetBalance();
+	Lab->ApplyDamagePoints(30);
+	if (!TestTrue(TEXT("Start repair and train vehicle"), Grid.Assign(Extra, Live.Lab, true)
+		&& Live.Lines->Queue(0, Factory, TEXT("FED_U06")) != 0))
+	{
+		return false;
+	}
+	for (int32 I = 1; I <= 117; ++I)
+	{
+		Live.Nav->Step();
+		if (I == 60 && !TestTrue(TEXT("Power factory"), Grid.Assign(Station, Factory)))
+		{
+			return false;
+		}
+		if (I == 80 && !TestTrue(TEXT("Begin line change"), Grid.Switch(Factory)))
+		{
+			return false;
+		}
+	}
+	TArray<uint8> Entities, Production, Power;
+	if (!TestTrue(TEXT("Save two steps before repair with a suspended production line"),
+		Grid.Switching(Factory) == 63 && Grid.Cooldown(Station) == 43 && Lab->GetHealth() == 1320
+		&& FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Config, Entities)
+		&& FRealmProductionSnapshot::Capture(*Live.Lines, Config, Production))
+		|| !TestTrue(TEXT("Capture grid and switch timers"), Grid.CapturePower(Power)))
+	{
+		return false;
+	}
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* State = World->SpawnActor<ARealmGameState>();
+	auto* Harvest = NewObject<URealmHarvestComponent>(State);
+	auto* Lines = NewObject<URealmProductionComponent>(State);
+	auto* Civ = NewObject<URealmCivilizationComponent>(State);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	Nav->Configure(Data, false);
+	World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+	if (!TestTrue(TEXT("Restore grid buildings"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Config, Entities)))
+	{
+		return false;
+	}
+	World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+	Lines->Configure(Data, Harvest);
+	Civ->Configure(Harvest, Lines);
+	auto& Copy = Civ->Power;
+	auto* Wallet = Harvest->GetEconomy(0);
+	auto* RestoredLab = CastChecked<ARealmBuilding>(Registry->Find(Live.Lab));
+	auto Broken = Power;
+	Broken.Pop();
+	TArray<uint8> Again;
+	if (!TestTrue(TEXT("Reject corrupt data, restore twice without charging or restarting"),
+		FRealmProductionSnapshot::Restore(*Lines, Config, Production)
+		&& !Copy.RestorePower(118, Power) && !Copy.RestorePower(117, Broken) && Copy.Links().IsEmpty()
+		&& Copy.RestorePower(117, Power) && Copy.RestorePower(117, Power)
+		&& Copy.CapturePower(Again) && Power == Again && Copy.IsRepairing(Live.Lab)
+		&& Copy.Rate(Factory) == 1.25f && Copy.Switching(Factory) == 63 && !Copy.Switch(Factory)
+		&& Copy.Cooldown(Station) == 43 && !Copy.Assign(Station, Live.Harvest->GetStation(0))
+		&& Live.Wallet->GetBalance() == Wallet->GetBalance() && Lines->Reserved(0) == 1))
+	{
+		return false;
+	}
+	const int32 Held = Wallet->GetBalance();
+	const int32 Before = Lines->Population(0);
+	const FName Vehicle(TEXT("FED_U06"));
+	for (int32 I = 118; I <= 640; ++I)
+	{
+		Live.Nav->Step();
+		Nav->Step();
+		TArray<uint8> Control, Restored;
+		if (!TestTrue(TEXT("Match every grid, payment and queue step"),
+			Grid.CapturePower(Power) && Copy.CapturePower(Again) && Power == Again
+			&& FRealmProductionSnapshot::Capture(*Live.Lines, Config, Control)
+			&& FRealmProductionSnapshot::Capture(*Lines, Config, Restored) && Control == Restored
+			&& Lab->GetHealth() == RestoredLab->GetHealth()
+			&& Wallet->GetBalance() == Live.Wallet->GetBalance() && Lines->Population(0) == Live.Lines->Population(0)))
+		{
+			return false;
+		}
+		if (I == 118 || I == 119 || I == 139)
+		{
+			const int32 Cost = I == 118 ? 0 : I == 119 ? 2 : 3;
+			TestTrue(TEXT("Restore exact repair cadence"), RestoredLab->GetHealth() == 1320 + Cost * 10
+				&& Wallet->GetBalance() == Held - Cost && Copy.IsRepairing(Live.Lab) == (I < 139));
+		}
+		if (I == 180)
+		{
+			FRealmPowerGrid Boundary;
+			Boundary.Configure(Harvest, Lines);
+			if (!TestTrue(TEXT("Last switch step stays stopped after restore"),
+				Boundary.RestorePower(I, Power) && Boundary.IsHeavy(Factory) && Boundary.Switching(Factory) == 0
+				&& Boundary.ProductionRate(Factory, Vehicle) == 0 && Wallet->GetBalance() == Held - 3))
+			{
+				return false;
+			}
+			Copy = MoveTemp(Boundary);
+		}
+		if (I == 181)
+		{
+			TestTrue(TEXT("Resume on next step, then lose power"), Copy.ProductionRate(Factory, Vehicle) == 1250
+				&& Copy.Assign(Station, Harvest->GetStation(0)) && Grid.Assign(Station, Live.Harvest->GetStation(0))
+				&& Copy.ProductionRate(Factory, Vehicle) == 1000);
+		}
+	}
+	return TestTrue(TEXT("One vehicle, one payment, and three repair crystals"),
+		Lines->GetJobs(Factory).IsEmpty() && Lines->Population(0) == Before + 1 && !Lines->Reserved(0)
+		&& Wallet->GetBalance() == Start - Data->GetCatalog().GetUnits().FindChecked(Vehicle).Cost - 3);
+}
+
 #endif

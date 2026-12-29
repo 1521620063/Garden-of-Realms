@@ -23,10 +23,13 @@ struct GARDENOFREALMS_API FRealmPowerGrid
 	int32 Cooldown(uint32 Id) const { return FMath::Max<int64>(0, ReadyAt.FindRef(Id) - Clock); }
 	const TMap<uint32, uint32>& Links() const { return Targets; }
 	void AdvanceOneStep();
+	bool CapturePower(TArray<uint8>& Out) const;
+	bool RestorePower(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	void Remove(uint32 Id);
 
 private:
 	bool Boosted(uint32 Target) const;
+	bool TransferPower(FArchive& Ar, int64 ExpectedStep);
 	int64 Clock = 0;
 	TWeakObjectPtr<URealmHarvestComponent> Harvest;
 	TWeakObjectPtr<URealmProductionComponent> Production;
