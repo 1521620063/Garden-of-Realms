@@ -29,6 +29,7 @@ public:
 	const TArray<FRealmOrder>& GetQueue(uint32 Id) const;
 
 private:
+	friend struct FRealmMovementSnapshot;
 	friend struct FRealmSoulLedger;
 	friend struct FRealmFieldSupport;
 	void ReturnToTower(const FRealmOrder& Ability, const class ARealmEntity& Tower);

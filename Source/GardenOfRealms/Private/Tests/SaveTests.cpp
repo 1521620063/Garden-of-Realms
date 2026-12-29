@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "SaveGame/RealmSaveGame.h"
+#include "SaveGame/RealmMovementSnapshot.h"
 #include "SaveGame/RealmProductionSnapshot.h"
 #include "Tests/RealmResearchMatch.h"
 #include "Core/RealmMatchTravel.h"
@@ -414,6 +415,193 @@ bool FRealmSaveHaul::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("Reject both old delivery IDs"), !Loaded.Wallet->Deliver(1, 100) && !Loaded.Wallet->Deliver(2, 45));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveMovement, "GardenOfRealms.Save.Movement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveMovement::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using Motion = FRealmMovementSnapshot;
+	using Economy = FRealmProductionSnapshot;
+	const auto Config = URealmMatchTravel::Duel(false, 0, 123);
+	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	auto Prepare = [](FResearchMatch& M)
+	{
+		const auto Mine = M.Harvest->AddDeposit(FVector(0,3800,0), 145, 0);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		M.Nav->AfterMovement.AddUObject(M.Harvest, &URealmHarvestComponent::AdvanceOneStep);
+		return Mine;
+	};
+	const uint32 Mine = Prepare(Live);
+	const auto Workers = Live.Harvest->GetWorkers(0);
+	const int32 Initial = Live.Wallet->GetBalance();
+	FRealmOrder Gather;
+	Gather.Sequence = 1;
+	Gather.Kind = ERealmOrderKind::Interact;
+	Gather.UnitIds = Workers;
+	Gather.TargetEntityId = Mine;
+	FRealmOrder Move;
+	Move.Sequence = 2;
+	Move.UnitIds = Workers;
+	Move.Destination = FVector(-4200,1400,0);
+	Move.bAppend = true;
+	if (!TestTrue(TEXT("Harvest then leave"), Live.Router->Submit(0, Gather) == ERealmOrderResult::Accepted
+		&& Live.Router->Submit(0, Move) == ERealmOrderResult::Accepted))
+	{
+		return false;
+	}
+	FRealmOrder Rejected;
+	Rejected.Sequence = 3;
+	TestTrue(TEXT("Consume invalid order"), Live.Router->Submit(0, Rejected) == ERealmOrderResult::InvalidSource);
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		UGameplayStatics::DeleteGameInSlot(Slot, 0);
+		UGameplayStatics::DeleteGameInSlot(Slot + TEXT("_Previous"), 0);
+	};
+	for (int32 At : {8, 155, 265})
+	{
+		while (Live.Nav->SimulationStep() < At)
+		{
+			Live.Nav->Step();
+		}
+		TArray<uint8> Ledger;
+		FRealmOfflineSnapshot Save, Read;
+		Save.Match = Config;
+		Save.Step = At;
+		FText Error;
+		if (!TestTrue(TEXT("Store current march and pending commands"),
+			Economy::Capture(*Live.Lines, Config, Ledger) && Motion::Capture(*Live.Nav, Config, Save.Simulation)
+			&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+		{
+			return false;
+		}
+		FResearchMatch Loaded(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+		TestEqual(TEXT("Matching mine"), Prepare(Loaded), Mine);
+		const FVector Start = Loaded.Registry->Find(Workers[0])->GetActorLocation();
+		auto Short = Read.Simulation;
+		Short.Pop();
+		TestTrue(TEXT("Truncated route has no side effects"), !Motion::Restore(*Loaded.Nav, Config, At, Short)
+			&& !Motion::Restore(*Loaded.Nav, Config, At + 1, Read.Simulation)
+			&& Loaded.Nav->SimulationStep() == 0 && Loaded.Router->ActiveIds().IsEmpty()
+			&& Loaded.Registry->Find(Workers[0])->GetActorLocation() == Start);
+		if (!TestTrue(TEXT("Resume without reissuing commands"), Economy::Restore(*Loaded.Lines, Config, Ledger)
+			&& Motion::Restore(*Loaded.Nav, Config, Read.Step, Read.Simulation)
+			&& Loaded.Router->Submit(0, Rejected) == ERealmOrderResult::Replay))
+		{
+			return false;
+		}
+		const int32 End = At == 8 ? 155 : At == 155 ? 265 : 540;
+		for (int32 Tick = At; Tick <= End; ++Tick)
+		{
+			if (Tick > At)
+			{
+				Live.Nav->Step();
+				Loaded.Nav->Step();
+			}
+			TArray<uint8> Control, Resumed;
+			if (!TestTrue(*FString::Printf(TEXT("March at %d after save %d"), Tick, At),
+				Motion::Capture(*Live.Nav, Config, Control) && Motion::Capture(*Loaded.Nav, Config, Resumed)
+				&& Control == Resumed && Live.Harvest->Stock(Mine) == Loaded.Harvest->Stock(Mine)
+				&& Live.Wallet->GetBalance() == Loaded.Wallet->GetBalance()
+				&& Live.Harvest->Cargo(Workers[0]) == Loaded.Harvest->Cargo(Workers[0])
+				&& Live.Harvest->Cargo(Workers[1]) == Loaded.Harvest->Cargo(Workers[1])))
+			{
+				return false;
+			}
+		}
+	}
+	TestTrue(TEXT("Pay both trips once then complete appended moves"), Live.Harvest->Stock(Mine) == 0
+		&& Live.Wallet->GetBalance() == Initial + 145 + 54 && Live.Router->ActiveIds().IsEmpty()
+		&& Live.Registry->Find(Workers[0])->GetActorLocation().X < -3800);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveGate, "GardenOfRealms.Save.Gate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveGate::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	using Snapshot = FRealmMovementSnapshot;
+	const auto Config = URealmMatchTravel::Duel(false, 0, 72);
+	auto Setup = [Catalog]()
+	{
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Nav->Configure(Catalog, false);
+		Nav->ConfigureBay(2);
+		World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+		World->SpawnActor<ARealmUnit>(FVector(-750,-3200,0), FRotator::ZeroRotator)->Initialize(0, TEXT("FED_U01"));
+		return World;
+	};
+	auto* World = Setup();
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const uint32 Car = Registry->OwnedIds(0)[0];
+	for (int32 I = 0; I < 3600; ++I)
+	{
+		Nav->Step();
+	}
+	FRealmOrder Enter;
+	Enter.Sequence = 1;
+	Enter.UnitIds = {Car};
+	Enter.RoadLayer = 1;
+	Enter.Destination = FVector(170,0,0);
+	if (!TestTrue(TEXT("Enter the actual open road"), Nav->Bay()->IsOldRoadOpen()
+		&& World->GetSubsystem<URealmOrderRouter>()->Submit(0, Enter) == ERealmOrderResult::Accepted))
+	{
+		return false;
+	}
+	for (int32 At : {4499, 4520})
+	{
+		while (Nav->SimulationStep() < At)
+		{
+			Nav->Step();
+		}
+		TArray<uint8> Bytes;
+		auto* Reload = Setup();
+		ON_SCOPE_EXIT { Reload->DestroyWorld(false); };
+		auto* Other = Reload->GetSubsystem<URealmNavigationSubsystem>();
+		if (!TestTrue(TEXT("Resume parked and evacuating cars inside the gate"),
+			Nav->GetLayer(Car) == 1 && Nav->Bay()->IsOldRoadOpen() == (At < 4500)
+			&& Snapshot::Capture(*Nav, Config, Bytes) && Snapshot::Restore(*Other, Config, At, Bytes)))
+		{
+			return false;
+		}
+		const int32 End = At == 4499 ? 4520 : 4760;
+		for (int32 Tick = At; Tick <= End; ++Tick)
+		{
+			if (Tick > At)
+			{
+				Nav->Step();
+				Other->Step();
+			}
+			const FVector Pos = Reload->GetSubsystem<URealmEntityRegistry>()->Find(Car)->GetActorLocation();
+			if (!TestTrue(TEXT("Closure, lane, position and direction match continuous movement"),
+				Other->Bay()->IsOldRoadOpen() == (Tick < 4500) && Other->GetLayer(Car) == Nav->GetLayer(Car)
+				&& Pos.Equals(Registry->Find(Car)->GetActorLocation(), .01)))
+			{
+				return false;
+			}
+		}
+	}
+	TestTrue(TEXT("Evacuate to the original destination bank"),
+		Nav->GetLayer(Car) == 0 && Registry->Find(Car)->GetActorLocation().Y >= 3150. - .01);
 	return true;
 }
 
