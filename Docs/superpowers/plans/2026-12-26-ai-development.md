@@ -200,11 +200,13 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`FRealmMatchSummary BuildSummary(const FRealmMatchState& State)`，每席位记录收入、生产、损失、击毁、研究和存活时长。
 
-- [ ] 1. 设置测试场景。两方互毁、五方逐个出局、房主强退、单机读档后结算和再来一局。关键断言为 `TestTrue(TEXT("Summary"), FinalizedOnce && !StaleStats && !AbortHasWinner)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Results.ResetAndExplain`，确认用例已注册，在实现前复现风险。统计把保底收入归入矿产或把房主退出当作正常获胜。
-- [ ] 3. 分开采集、保底和退款。显示获胜、淘汰、平局、中止及不同退出方式。单机重开沿用对局设定，重新分配本局状态。局域网回房清准备。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Results.ResetAndExplain`，确认用例通过并核对以下结果。进菜单、开局、暂停、读档、结束、重开、退出所有路径可独立操作。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Show accurate battle results and rematch controls`。
+- [x] 1. 设置测试场景。两方互毁、五方逐个出局、房主强退、单机读档后结算和再来一局。关键断言为 `TestTrue(TEXT("Summary"), FinalizedOnce && !StaleStats && !AbortHasWinner)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Results.ResetAndExplain`，确认用例已注册，在实现前复现风险。统计把保底收入归入矿产或把房主退出当作正常获胜。
+- [x] 3. 分开采集、保底和退款。显示获胜、淘汰、平局、中止及不同退出方式。单机重开沿用对局设定，重新分配本局状态。局域网回房清准备。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Results.ResetAndExplain`，确认用例通过并核对以下结果。进菜单、开局、暂停、读档、结束、重开、退出所有路径可独立操作。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Show accurate battle results and rematch controls`。
+
+[A07 验收记录](../../Verification/P6.md#a07-战报和重开)含战报截图、读档结算、单机重开、双人回房与中止测试。
 
 ## 试玩记录
 

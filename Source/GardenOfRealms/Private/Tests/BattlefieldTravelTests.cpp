@@ -6,6 +6,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputActionValue.h"
 #include "UI/RealmPause.h"
+#include "UI/RealmResult.h"
+#include "Combat/RealmCombatComponent.h"
 #include "SaveGame/RealmSnapshotService.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
@@ -916,6 +918,80 @@ bool FCheckRealmSavedBattle::Update()
 	return true;
 }
 
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FCheckRealmRematch, FAutomationTestBase*, Test, int32, Phase,
+	TSharedPtr<FRealmMatchConfig>, Previous);
+
+bool FCheckRealmRematch::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Mode = World ? World->GetAuthGameMode<ARealmGameMode>() : nullptr;
+	const auto* State = World ? World->GetGameState<ARealmGameState>() : nullptr;
+	if (Phase == 4)
+	{
+		TArray<UUserWidget*> Menus;
+		if (World)
+		{
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, URealmBootMenu::StaticClass(), true);
+		}
+		Test->TestTrue(TEXT("Result exits to main menu"), Menus.Num() == 1);
+		return true;
+	}
+	const auto* Config = Mode ? Mode->GetMatchConfig() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	if (!Test->TestTrue(TEXT("Offline five seats"), Player && Combat && Harvest && State && Config
+		&& Config->Seats.Num() == 5 && World->GetNetMode() == NM_Standalone))
+	{
+		return true;
+	}
+	if (Phase == 0)
+	{
+		*Previous = *Config;
+		for (uint8 Id = 1; Id < 5; ++Id)
+		{
+			Test->TestTrue(TEXT("Eliminate rival"), Combat->ScheduleImpact(0, Harvest->GetCore(Id), 100000, State->Step() + Id));
+		}
+		return true;
+	}
+	if (Phase == 2)
+	{
+		Test->TestTrue(TEXT("Fresh round after loading"), !State->IsFinished() && State->AliveCount() == 5
+			&& !Player->HasResult() && !Combat->Report(0) && State->Step() > 0 && State->Step() < 36
+			&& Config->MapId == Previous->MapId && Config->Seed == Previous->Seed && Previous->Seats.Num() == 5);
+		for (int32 I = 0; I < Previous->Seats.Num(); ++I)
+		{
+			const auto& A = Previous->Seats[I];
+			const auto& B = Config->Seats[I];
+			Test->TestTrue(TEXT("Keep all seat choices"), A.CivilizationId == B.CivilizationId
+				&& A.ControllerKind == B.ControllerKind && A.SpawnIndex == B.SpawnIndex && A.Difficulty == B.Difficulty);
+		}
+		const auto View = Mode->BuildSeatView(0);
+		const auto* Scout = View.Own(TEXT("EMR_U02"));
+		Test->TestTrue(TEXT("Fresh scout and wallet"), Scout && Scout->AbilityCooldown == 0
+			&& Harvest->GetEconomy(0)->GetBalance() == 2000 + Harvest->GetEconomy(0)->GetIncome());
+		for (uint8 Id = 0; Id < 5; ++Id)
+		{
+			Test->TestTrue(TEXT("Simultaneous core loss"), Combat->ScheduleImpact((Id + 1) % 5,
+				Harvest->GetCore(Id), 100000, State->Step() + 1));
+		}
+		return true;
+	}
+	TArray<UUserWidget*> Panels;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmResult::StaticClass(), true);
+	const auto* Report = Combat->Report(0);
+	if (!Test->TestTrue(TEXT("One result with fresh statistics"), Panels.Num() == 1 && Panels[0]->GetCachedWidget()
+		&& Player->HasResult() && Report && Report->BuildingsDestroyed == (Phase == 1 ? 4 : 1)
+		&& (Phase == 1 ? State->Winner() == 0 : State->Drew(0))))
+	{
+		return true;
+	}
+	Test->AddInfo(FString::Printf(TEXT("Result phase %d step %lld destroyed %d"), Phase, State->Step(), Report->BuildingsDestroyed));
+	Test->TestTrue(TEXT("Click result action"), ClickRosterButton(Panels[0]->GetCachedWidget().ToSharedRef(),
+		Phase == 1 ? TEXT("Rematch") : TEXT("ExitResult")));
+	return true;
+}
+
 bool FRealmSaveMenuTest::RunTest(const FString& Parameters)
 {
 	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
@@ -936,7 +1012,21 @@ bool FRealmSaveMenuTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.9f));
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmSavedBattle(this, Phase, Frozen));
 	}
-	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
+	auto Previous = MakeShared<FRealmMatchConfig>();
+	for (int32 Phase = 0; Phase <= 4; ++Phase)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmRematch(this, Phase, Previous));
+		if (Phase == 0)
+		{
+			FString Name;
+			if (FParse::Value(FCommandLine::Get(), TEXT("RealmResultShot="), Name))
+			{
+				ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.55f));
+				ADD_LATENT_AUTOMATION_COMMAND(FExecStringLatentCommand(FString::Printf(TEXT("Shot showui filename=%s"), *Name)));
+			}
+		}
+	}
 	return true;
 }
 

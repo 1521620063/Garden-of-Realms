@@ -4,7 +4,7 @@
 
 bool FRealmSessionRoom::Compatible() const
 {
-	return RulesVersion == RealmRulesVersion && ContentRevision == RealmContentRevision
+	return RulesVersion == RealmLanRulesVersion && ContentRevision == RealmContentRevision
 		&& MaxSeats >= 2 && MaxSeats <= MaxRealmSeats;
 }
 
@@ -33,7 +33,7 @@ bool FRealmSessionFlow::Finish(ERealmSessionAction Operation, bool bSuccess)
 
 bool FRealmSessionFlow::Accepts(const FString& Options)
 {
-	return UGameplayStatics::ParseOption(Options, TEXT("GORRules")) == FString::FromInt(RealmRulesVersion)
+	return UGameplayStatics::ParseOption(Options, TEXT("GORRules")) == FString::FromInt(RealmLanRulesVersion)
 		&& UGameplayStatics::ParseOption(Options, TEXT("GORContent")) == FString::FromInt(RealmContentRevision);
 }
 

@@ -920,7 +920,12 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	{
 		for (auto& Pair : Reports)
 		{
-			Pair.Value.Income = Harvest->GetEconomy(Pair.Key)->GetIncome();
+			const auto* Wallet = Harvest->GetEconomy(Pair.Key);
+			Pair.Value.Income = Wallet->GetIncome();
+			Pair.Value.Collected = Wallet->GetCollected();
+			Pair.Value.CoreIncome = Wallet->GetCoreIncome();
+			Pair.Value.Refunded = Wallet->GetRefunded();
+			Pair.Value.bFullHistory = Wallet->HasFullHistory();
 			Pair.Value.Age = Production->Age(Pair.Key);
 			Pair.Value.Studies = Production->Studies(Pair.Key);
 		}

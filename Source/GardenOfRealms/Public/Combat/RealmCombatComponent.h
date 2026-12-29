@@ -30,6 +30,14 @@ struct FRealmBattleReport
 	UPROPERTY()
 	int64 Income = 0;
 	UPROPERTY()
+	int64 Collected = 0;
+	UPROPERTY()
+	int64 CoreIncome = 0;
+	UPROPERTY()
+	int64 Refunded = 0;
+	UPROPERTY()
+	bool bFullHistory = true;
+	UPROPERTY()
 	int32 Produced = 0;
 	UPROPERTY()
 	int32 UnitsLost = 0;

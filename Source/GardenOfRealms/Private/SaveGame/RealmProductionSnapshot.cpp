@@ -16,7 +16,7 @@
 
 namespace
 {
-constexpr uint32 ProductionVersion = 2;
+constexpr uint32 ProductionVersion = 3;
 
 // Fleet order determines which worker reaches a free bay first. Preserve it separately
 // from the queues at each dock, including partially loaded and stranded workers.
@@ -153,6 +153,10 @@ struct FSeatLedger
 {
 	int32 Balance = 0;
 	int64 Income = 0;
+	int64 Collected = 0;
+	int64 CoreIncome = 0;
+	int64 Refunded = 0;
+	uint8 FullHistory = 0;
 	int32 IncomeSteps = 0;
 	uint32 NextTrip = 1;
 	TArray<uint32> Delivered;
@@ -298,6 +302,8 @@ bool FRealmProductionSnapshot::Capture(const URealmProductionComponent& Source, 
 		uint32 NextTrip = Fleet->NextTrip;
 		int32 Trips = Delivered.Num();
 		Writer << Wallet->Balance << Wallet->Income << Wallet->IncomeSteps << NextTrip << Trips;
+		uint8 FullHistory = Wallet->bFullHistory;
+		Writer << Wallet->Collected << Wallet->CoreIncome << Wallet->Refunded << FullHistory;
 		for (uint32 Trip : Delivered)
 		{
 			Writer << Trip;
@@ -390,7 +396,7 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 	uint32 NextId = 0;
 	int32 Count = 0;
 	Reader << Version << NextId << Count;
-	if (Reader.IsError() || Version != ProductionVersion || !NextId || Count != Config.Seats.Num())
+	if (Reader.IsError() || (Version != 2 && Version != ProductionVersion) || !NextId || Count != Config.Seats.Num())
 	{
 		return false;
 	}
@@ -409,7 +415,16 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 		auto& Ledger = Ledgers[Id];
 		int32 Trips = 0;
 		Reader << Ledger.Balance << Ledger.Income << Ledger.IncomeSteps << Ledger.NextTrip << Trips;
+		// Version 2 only stored the total. Never attribute that balance to a guessed source.
+		if (Version >= 3)
+		{
+			Reader << Ledger.Collected << Ledger.CoreIncome << Ledger.Refunded << Ledger.FullHistory;
+		}
 		if (Reader.IsError() || Ledger.Balance < 0 || Ledger.Income < 0 || Ledger.Income > MAX_int64 - MAX_int32
+			|| Ledger.Collected < 0 || Ledger.Collected > Ledger.Income || Ledger.CoreIncome < 0
+			|| Ledger.CoreIncome > Ledger.Income - Ledger.Collected || Ledger.FullHistory > 1
+			|| (Ledger.FullHistory && Ledger.CoreIncome != Ledger.Income - Ledger.Collected)
+			|| Ledger.Refunded < 0 || Ledger.Refunded > MAX_int64 - MAX_int32
 			|| Ledger.IncomeSteps < 0 || Ledger.IncomeSteps >= 20 || !Ledger.NextTrip || Trips < 0
 			|| Trips > (Reader.TotalSize() - Reader.Tell()) / 4)
 		{
@@ -566,6 +581,10 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 		auto* Wallet = Target.Harvest->GetEconomy(Id);
 		Wallet->Balance = Ledger.Balance;
 		Wallet->Income = Ledger.Income;
+		Wallet->Collected = Ledger.Collected;
+		Wallet->CoreIncome = Ledger.CoreIncome;
+		Wallet->Refunded = Ledger.Refunded;
+		Wallet->bFullHistory = Ledger.FullHistory != 0;
 		Wallet->IncomeSteps = Ledger.IncomeSteps;
 		Wallet->Delivered.Reset();
 		Wallet->Delivered.Append(Ledger.Delivered);

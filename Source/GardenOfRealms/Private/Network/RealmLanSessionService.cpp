@@ -131,7 +131,7 @@ void URealmLanSessionService::Host(int32 MaxSeats)
 	Settings.bIsLANMatch = true;
 	Settings.bShouldAdvertise = true;
 	Settings.bAllowJoinInProgress = false;
-	Settings.Set(RulesKey, RealmRulesVersion, EOnlineDataAdvertisementType::ViaOnlineService);
+	Settings.Set(RulesKey, RealmLanRulesVersion, EOnlineDataAdvertisementType::ViaOnlineService);
 	Settings.Set(ContentKey, RealmContentRevision, EOnlineDataAdvertisementType::ViaOnlineService);
 	Seats = MaxSeats;
 	CreateHandle = Sessions->AddOnCreateSessionCompleteDelegate_Handle(
@@ -206,7 +206,7 @@ void URealmLanSessionService::OnFound(bool bSuccess)
 
 void URealmLanSessionService::Join(const FString& Address)
 {
-	Connect(Address, RealmRulesVersion, RealmContentRevision);
+	Connect(Address, RealmLanRulesVersion, RealmContentRevision);
 }
 
 void URealmLanSessionService::Connect(const FString& Address, int32 Rules, int32 Content)

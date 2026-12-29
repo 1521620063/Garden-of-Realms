@@ -25,6 +25,8 @@ def check():
             raise AssertionError("Guest travelled before receiving its report")
         if live[0].has_result():
             assert ue.GameplayStatics.get_game_state(live[0].get_world()).winner() == 4
+            if "-RealmReportPIE" in ue.SystemLibrary.get_command_line():
+                ue.SystemLibrary.execute_console_command(live[0].get_world(), "Realm.TestReport", live[0])
             ue.log('GARDEN PIE guest received report after immediate R')
             phase = 7
             last = frames
@@ -121,6 +123,8 @@ def check():
         if not host.has_result():
             return False
         assert ue.GameplayStatics.get_game_state(host.get_world()).winner() == 4
+        if "-RealmReportPIE" in ue.SystemLibrary.get_command_line():
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestReport", host)
         ue.log(f'GARDEN PIE early return, guest ready={guest.has_result()}')
         assert host.return_after_result()
         phase = 11

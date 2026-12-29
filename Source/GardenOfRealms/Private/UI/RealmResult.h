@@ -3,13 +3,6 @@
 #include "Blueprint/UserWidget.h"
 #include "RealmResult.generated.h"
 
-struct FRealmResultSummary
-{
-	explicit FRealmResultSummary(const class ARealmGameState& State);
-	FString Outcome;
-	FString LossOrder;
-};
-
 UCLASS()
 class URealmResult : public UUserWidget
 {

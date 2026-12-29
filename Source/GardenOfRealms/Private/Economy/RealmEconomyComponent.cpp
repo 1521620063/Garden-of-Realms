@@ -20,6 +20,7 @@ bool URealmEconomyComponent::DeliverCargo(uint32 TripId, int32 Amount, const FRe
 		return false;
 	}
 	Delivered.Add(TripId);
+	Collected += Credit;
 	Income += Credit;
 	Balance += Credit;
 	return true;
@@ -42,6 +43,7 @@ void URealmEconomyComponent::AdvanceOneStep(bool bCoreAlive, const FRealmResearc
 		IncomeSteps = 0;
 		const int32 Rate = Research && Research->HasCompleted(TEXT("TAI_T03")) ? 3 : 2;
 		const int32 Credit = FMath::Min(Rate, MAX_int32 - Balance);
+		CoreIncome += Credit;
 		Income += Credit;
 		Balance += Credit;
 	}
@@ -51,6 +53,8 @@ void URealmEconomyComponent::Refund(int32 Amount)
 {
 	if (Amount > 0)
 	{
-		Balance = FMath::Min(MAX_int32 - Amount, Balance) + Amount;
+		const int32 Credit = FMath::Min(Amount, MAX_int32 - Balance);
+		Refunded += Credit;
+		Balance += Credit;
 	}
 }

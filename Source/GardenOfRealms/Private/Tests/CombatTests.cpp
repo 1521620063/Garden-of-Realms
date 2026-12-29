@@ -13,7 +13,7 @@
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
-#include "UI/RealmResult.h"
+#include "Core/RealmMatchSummary.h"
 #include "Units/RealmUnit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCombatTest, "GardenOfRealms.Combat.SimultaneousCoreLoss",
@@ -100,7 +100,7 @@ bool FRealmCombatTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Draw"), Damage == 88 && AliveCount == 0 && bDraw);
 			TestTrue(TEXT("Only last two drew"), State->Drew(0) && State->Drew(1) && !State->Drew(2));
 		}
-		const FRealmResultSummary Summary(*State);
+		const auto Summary = BuildSummary(*State);
 		if (Pass == 2)
 		{
 			TestEqual(TEXT("Survivor seat"), Summary.Outcome, FString(TEXT("第 1 席获胜")));

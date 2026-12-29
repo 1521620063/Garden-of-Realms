@@ -180,7 +180,7 @@ bool FRealmCheckLobby::Update()
 			Test->TestTrue(TEXT("Civilization swap retains difficulty on seat"), Locked.Seats[1].Difficulty == ERealmAIDifficulty::Normal
 				&& Locked.Seats[2].Difficulty == ERealmAIDifficulty::Hard && Locked.Seats[3].Difficulty == ERealmAIDifficulty::Easy);
 			FString Rejection;
-			const FString Options = FString::Printf(TEXT("?GORRules=%d?GORContent=%d"), RealmRulesVersion, RealmContentRevision);
+			const FString Options = FString::Printf(TEXT("?GORRules=%d?GORContent=%d"), RealmLanRulesVersion, RealmContentRevision);
 			Mode->PreLogin(Options, TEXT("127.0.0.1"), FUniqueNetIdRepl(), Rejection);
 			Test->TestEqual(TEXT("Reject compatible late login before travel"), Rejection, FString(TEXT("房间已锁定")));
 			Test->AddInfo(FString::Printf(TEXT("Late PreLogin returned %s"), *Rejection));

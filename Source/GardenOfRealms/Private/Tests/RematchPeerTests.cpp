@@ -7,6 +7,7 @@
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
 #include "Economy/RealmHarvestComponent.h"
+#include "Economy/RealmEconomyComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -28,6 +29,11 @@ void FinishFixture(UWorld* World)
 	auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
 	auto* Harvest = Mode->FindComponentByClass<URealmHarvestComponent>();
 	const auto Step = World->GetGameState<ARealmGameState>()->Step();
+	if (World->WorldType == EWorldType::PIE && FParse::Param(FCommandLine::Get(), TEXT("RealmReportPIE")))
+	{
+		Harvest->GetEconomy(0)->Refund(17);
+		Harvest->GetEconomy(1)->Refund(39);
+	}
 	for (uint8 Seat = 0; Seat < Last; ++Seat)
 	{
 		Combat->ScheduleImpact(Last, Harvest->GetCore(Seat), 10000, Step + 1);
@@ -36,6 +42,29 @@ void FinishFixture(UWorld* World)
 
 FAutoConsoleCommandWithWorld FinishCommand(TEXT("Realm.TestFinish"), TEXT("Resolve simultaneous core losses in a LAN fixture"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishFixture));
+
+void CheckReport(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || !FParse::Param(FCommandLine::Get(), TEXT("RealmReportPIE")))
+	{
+		return;
+	}
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
+	const auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	const int32 Seat = Player ? Player->GetSeatId() : INDEX_NONE;
+	const auto* Stats = Player ? (Combat ? Combat->Report(Seat) : Player->GetPrivateReport()) : nullptr;
+	if (!Stats || !Player->HasResult() || !Stats->bFullHistory || Stats->Refunded != (Seat == 0 ? 17 : 39)
+		|| Stats->Income != Stats->CoreIncome + Stats->Collected || Stats->BuildingsLost != 1)
+	{
+		UE_LOG(LogTemp, Error, TEXT("GARDEN report failed seat=%d"), Seat);
+		return;
+	}
+	UE_LOG(LogTemp, Display, TEXT("GARDEN report passed seat=%d refund=%lld income=%lld"), Seat, Stats->Refunded, Stats->Income);
+}
+
+FAutoConsoleCommandWithWorld ReportCommand(TEXT("Realm.TestReport"), TEXT("Check private result in rematch PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&CheckReport));
 
 void RunRematchPeer(const TArray<FString>& Args, UWorld* World)
 {

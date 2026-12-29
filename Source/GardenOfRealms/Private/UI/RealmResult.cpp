@@ -4,6 +4,7 @@
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
+#include "Core/RealmMatchSummary.h"
 #include "Core/RealmTypes.h"
 #include "UI/RealmMatchSetup.h"
 #include "Kismet/GameplayStatics.h"
@@ -17,33 +18,6 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
-
-FRealmResultSummary::FRealmResultSummary(const ARealmGameState& State)
-{
-	TArray<FString> Drawn;
-	TMap<int64, TArray<FString>> Losses;
-	for (uint8 Id = 0; Id < MaxRealmSeats; ++Id)
-	{
-		if (State.Drew(Id))
-		{
-			Drawn.Add(FString::FromInt(Id + 1));
-		}
-		else if (State.Eliminated(Id))
-		{
-			Losses.FindOrAdd(State.TimePlayed(Id)).Add(FString::FromInt(Id + 1));
-		}
-	}
-	Outcome = State.IsDraw()
-		? FString::Printf(TEXT("第 %s 席平局"), *FString::Join(Drawn, TEXT("、")))
-		: FString::Printf(TEXT("第 %d 席获胜"), State.Winner() + 1);
-	Losses.KeySort([](int64 A, int64 B) { return A < B; });
-	TArray<FString> Groups;
-	for (const auto& Loss : Losses)
-	{
-		Groups.Add(FString::Join(Loss.Value, TEXT("、")));
-	}
-	LossOrder = FString::Join(Groups, TEXT(" → "));
-}
 
 bool URealmResult::Rematch()
 {
@@ -86,14 +60,15 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 {
 	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 	const auto* State = GetWorld() ? GetWorld()->GetGameState<ARealmGameState>() : nullptr;
-	if (!State || !Player)
+	if (!State || !Player || !State->IsFinished())
 	{
 		return SNullWidget::NullWidget;
 	}
 	const uint8 Seat = Player->GetSeatId();
+	const auto Summary = BuildSummary(*State);
 	const FString Outcome = State->Drew(Seat) ? TEXT("平局") :
-		State->Winner() == Seat ? TEXT("胜利") : TEXT("战败");
-	const int32 Seconds = int32(State->TimePlayed(Seat) / 20);
+		Summary.Winner == Seat ? TEXT("胜利") : TEXT("战败");
+	const int32 Seconds = int32(Summary.SurvivalSteps.FindRef(Seat) / 20);
 	const FString Line = FString::Printf(TEXT("存活时间　%02d:%02d　　剩余席位　%d"), Seconds / 60, Seconds % 60, State->AliveCount());
 	const auto* Brush = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const FLinearColor Gold(.98f,.73f,.37f);
@@ -123,7 +98,6 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 	const auto NetMode = GetWorld()->GetNetMode();
 	if (!Config || Config->Seats.Num() > 2)
 	{
-		const FRealmResultSummary Summary(*State);
 		Body->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,14)[Label(Summary.Outcome, 18, Mint)];
 		if (!Summary.LossOrder.IsEmpty())
 		{
@@ -146,6 +120,13 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 			];
 		};
 		Row(TEXT("庭晶收入"), FString::Printf(TEXT("%lld"), Stats->Income));
+		if (!Stats->bFullHistory)
+		{
+			Body->AddSlot().AutoHeight().Padding(0,4)
+				[Label(TEXT("旧存档仅记录总收入，以下明细从首次载入后统计"), 12, Gold)];
+		}
+		Row(TEXT("收入明细"), FString::Printf(TEXT("采集 %lld　保底 %lld"), Stats->Collected, Stats->CoreIncome));
+		Row(TEXT("退款（不计入收入）"), FString::Printf(TEXT("%lld"), Stats->Refunded));
 		Row(TEXT("训练单位"), FString::FromInt(Stats->Produced));
 		Row(TEXT("战损"), FString::Printf(TEXT("单位 %d　建筑 %d"), Stats->UnitsLost, Stats->BuildingsLost));
 		Row(TEXT("击毁"), FString::Printf(TEXT("单位 %d　建筑 %d"), Stats->UnitsDestroyed, Stats->BuildingsDestroyed));
@@ -162,6 +143,7 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 		Actions->AddSlot().AutoWidth().Padding(0,0,32,0)
 		[
 			SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.Tag(TEXT("Rematch"))
 			.OnClicked_Lambda([this]() { Rematch(); return FReply::Handled(); })
 			[Label(Config ? TEXT("再战一局　R") : TEXT("返回房间　R"), 18, Gold)]
 		];
@@ -169,6 +151,7 @@ TSharedRef<SWidget> URealmResult::RebuildWidget()
 	Actions->AddSlot().AutoWidth()
 	[
 		SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+		.Tag(TEXT("ExitResult"))
 		.OnClicked_Lambda([this]()
 		{
 			ExitResult();

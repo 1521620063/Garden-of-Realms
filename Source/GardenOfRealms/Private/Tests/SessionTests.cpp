@@ -20,7 +20,7 @@ bool FRealmSessionRetryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Cancel discovery"), Flow.Begin(E::Find) && Flow.Begin(E::Leave));
 	TestFalse(TEXT("Drop late response"), Flow.Finish(E::Find, true));
 	TestTrue(TEXT("Destroyed"), Flow.Finish(E::Leave, true));
-	FRealmSessionRoom Room{TEXT("192.168.1.7:7777"), 5, RealmRulesVersion, RealmContentRevision + 1};
+	FRealmSessionRoom Room{TEXT("192.168.1.7:7777"), 5, RealmLanRulesVersion, RealmContentRevision + 1};
 	const bool bJoinedIncompatible = Room.Compatible() || Flow.Accepts(FString::Printf(
 		TEXT("?GORRules=%d?GORContent=%d"), Room.RulesVersion, Room.ContentRevision));
 	--Room.ContentRevision;
@@ -31,9 +31,9 @@ bool FRealmSessionRetryTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No double host"), Flow.Begin(E::Host));
 	TestTrue(TEXT("Leave then recreate"), Flow.Begin(E::Leave) && Flow.Finish(E::Leave, true)
 		&& Flow.Begin(E::Host) && Flow.Finish(E::Host, true));
-	TestFalse(TEXT("Reject missing revision"), Flow.Accepts(FString::Printf(TEXT("?GORRules=%d"), RealmRulesVersion)));
+	TestFalse(TEXT("Reject missing revision"), Flow.Accepts(FString::Printf(TEXT("?GORRules=%d"), RealmLanRulesVersion)));
 	TestFalse(TEXT("Reject previous battle view format"), Flow.Accepts(FString::Printf(
-		TEXT("?GORRules=%d?GORContent=%d"), RealmRulesVersion - 1, RealmContentRevision)));
+		TEXT("?GORRules=%d?GORContent=%d"), RealmLanRulesVersion - 1, RealmContentRevision)));
 	TestTrue(TEXT("IPv4 direct"), Flow.Endpoint(TEXT(" 127.0.0.1 ")) == TEXT("127.0.0.1:7777")
 		&& Flow.Endpoint(Room.Address) == Room.Address);
 	for (const TCHAR* Bad : {TEXT(""), TEXT("1.2.3.4:0"), TEXT("localhost?listen"), TEXT("127.0.0.1:65536"),

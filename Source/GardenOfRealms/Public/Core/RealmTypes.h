@@ -5,6 +5,8 @@
 
 constexpr int32 MaxRealmSeats = 5;
 constexpr int32 RealmRulesVersion = 52;
+// The private result RPC changed without changing offline simulation rules.
+constexpr int32 RealmLanRulesVersion = 53;
 constexpr int32 RealmContentRevision = 3;
 
 inline bool IsRealmCivilization(FName Id)
