@@ -13,6 +13,7 @@ public:
 	static FString MenuSlot();
 	bool WriteSlot(const FString& SlotName);
 	bool RestoreSlot(const FString& SlotName, FText& OutError);
+	bool RestoreGeneration(const FString& SlotName, FText& OutError, bool bPrevious);
 	TOptional<FRealmOfflineSnapshot> TakePending();
 
 private:

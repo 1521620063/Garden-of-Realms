@@ -1,6 +1,7 @@
 #include "UI/RealmBootMenu.h"
 
 #include "SaveGame/RealmSnapshotService.h"
+#include "UI/RealmSaveSlots.h"
 
 #include "Core/RealmCatalogAsset.h"
 #include "UI/RealmMatchSetup.h"
@@ -98,12 +99,18 @@ void URealmBootMenu::ContinueOffline()
 	if (!bInSetup)
 	{
 		const FString SaveName = URealmSnapshotService::MenuSlot();
-		if (!UGameplayStatics::DoesSaveGameExist(SaveName, 0))
+		if (!UGameplayStatics::DoesSaveGameExist(SaveName, 0)
+			&& !UGameplayStatics::DoesSaveGameExist(SaveName + TEXT("_Previous"), 0))
 		{
 			Notice = OfflineNotice(SaveName);
 			return;
 		}
-		bInSetup = GetGameInstance()->GetSubsystem<URealmSnapshotService>()->RestoreSlot(SaveName, Notice);
+		auto* Type = LoadClass<URealmSaveSlots>(nullptr, TEXT("/Game/UI/WBP_SaveSlots.WBP_SaveSlots_C"));
+		if (auto* Panel = CreateWidget<URealmSaveSlots>(GetOwningPlayer(), Type ? Type : URealmSaveSlots::StaticClass()))
+		{
+			bInSetup = true;
+			Panel->Open(this);
+		}
 	}
 }
 

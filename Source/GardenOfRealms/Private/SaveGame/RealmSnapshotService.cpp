@@ -70,6 +70,11 @@ bool URealmSnapshotService::WriteSlot(const FString& SlotName)
 
 bool URealmSnapshotService::RestoreSlot(const FString& SlotName, FText& OutError)
 {
+	return RestoreGeneration(SlotName, OutError, false);
+}
+
+bool URealmSnapshotService::RestoreGeneration(const FString& SlotName, FText& OutError, bool bPrevious)
+{
 	OutError = FText::FromString(TEXT("请从主菜单继续单机会战。"));
 	auto* World = GetWorld();
 	if (!World || World->GetNetMode() != NM_Standalone || Pending
@@ -78,7 +83,7 @@ bool URealmSnapshotService::RestoreSlot(const FString& SlotName, FText& OutError
 		return false;
 	}
 	FRealmOfflineSnapshot Save;
-	if (!FRealmSaveGame::Read(SlotName, Save, OutError))
+	if (!FRealmSaveGame::Read(SlotName, Save, OutError, bPrevious))
 	{
 		return false;
 	}

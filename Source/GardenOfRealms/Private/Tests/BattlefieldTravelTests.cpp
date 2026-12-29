@@ -813,10 +813,19 @@ bool FCheckRealmSavedBattle::Update()
 	}
 	else if (Phase == 1)
 	{
-		FString Prefix;
-		if (FParse::Value(FCommandLine::Get(), TEXT("RealmSaveShot="), Prefix))
+		const FString Name = URealmSnapshotService::MenuSlot();
+		if (!Name.StartsWith(TEXT("RealmOffline_")))
 		{
-			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-saved.png"), true, false);
+			return true;
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("RealmBrokenSave")))
+		{
+			Click(URealmPause::StaticClass(), TEXT("SaveOffline"));
+			FRealmOfflineSnapshot Backup;
+			FText Error;
+			Test->TestTrue(TEXT("Damage only the isolated main file after preserving a valid generation"),
+				FRealmSaveGame::Read(Name, Backup, Error, true) && Backup.Step == Frozen->Step
+				&& UGameplayStatics::SaveDataToSlot({1, 2, 3}, Name, 0));
 		}
 		Click(URealmPause::StaticClass(), TEXT("LeaveBattle"));
 	}
@@ -824,11 +833,52 @@ bool FCheckRealmSavedBattle::Update()
 	{
 		Click(URealmBootMenu::StaticClass(), TEXT("ContinueOffline"));
 	}
+	else if (Phase == 3 || Phase == 5)
+	{
+		TArray<UUserWidget*> Panels;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, UUserWidget::StaticClass(), true);
+		auto** Found = Panels.FindByPredicate([](const auto* Panel)
+		{
+			return Panel->GetClass()->GetName() == TEXT("WBP_SaveSlots_C");
+		});
+		if (!Test->TestTrue(TEXT("Save slots panel"), Found && (*Found)->GetCachedWidget()))
+		{
+			return true;
+		}
+		const auto Root = (*Found)->GetCachedWidget().ToSharedRef();
+		const bool bDamaged = FParse::Param(FCommandLine::Get(), TEXT("RealmBrokenSave"));
+		if (Phase == 3)
+		{
+			Test->TestFalse(TEXT("Unavailable slot is disabled"),
+				ClickRosterButton(Root, bDamaged ? TEXT("LoadCurrent") : TEXT("LoadPrevious")));
+			Test->TestTrue(TEXT("Cancel without loading"), ClickRosterButton(Root, TEXT("CancelLoad")));
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Choose a readable generation"),
+				ClickRosterButton(Root, bDamaged ? TEXT("LoadPrevious") : TEXT("LoadCurrent")));
+		}
+	}
+	else if (Phase == 4)
+	{
+		Click(URealmBootMenu::StaticClass(), TEXT("ContinueOffline"));
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmSaveShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-slots.png"), true, false);
+		}
+	}
 	else
 	{
 		const auto Slot = URealmSnapshotService::MenuSlot();
 		if (Slot.StartsWith(TEXT("RealmOffline_")))
 		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("RealmBrokenSave")))
+			{
+				TArray<uint8> Original;
+				Test->TestTrue(TEXT("Recovery leaves damaged primary intact"),
+					UGameplayStatics::LoadDataFromSlot(Original, Slot, 0) && Original == TArray<uint8>{1, 2, 3});
+			}
 			UGameplayStatics::DeleteGameInSlot(Slot, 0);
 			UGameplayStatics::DeleteGameInSlot(Slot + TEXT("_Previous"), 0);
 		}
@@ -878,7 +928,7 @@ bool FRealmSaveMenuTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmPause(this, 0, Frozen));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmPause(this, 1, Frozen));
-	for (int32 Phase = 0; Phase < 4; ++Phase)
+	for (int32 Phase = 0; Phase < 7; ++Phase)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.9f));
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmSavedBattle(this, Phase, Frozen));
