@@ -83,6 +83,107 @@ struct FOfflineWorld
 };
 }
 
+// CheckOfflineResume.ps1 starts a writer, waits for it to exit, then runs
+// the reader against the same slots. Neither process uses the player's slot.
+namespace
+{
+bool CheckProcessResume(FAutomationTestBase& Test, const URealmCatalogAsset& Data, const FString& Run, bool bRead)
+{
+	FGuid Id;
+	if (!FGuid::ParseExact(Run, EGuidFormats::Digits, Id))
+	{
+		Test.AddError(TEXT("Expected a unique offline test run ID"));
+		return false;
+	}
+	for (int32 Count = 2; Count <= MaxRealmSeats; ++Count)
+	{
+		FOfflineWorld Battle(Data);
+		auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), Count, TEXT("FED"), Count - 1, 791);
+		Config.Seats.Last().Difficulty = ERealmAIDifficulty::Hard;
+		auto Slot = [&](int32 Step)
+		{
+			return FString::Printf(TEXT("RealmOffline_%s%d%04d"), *Run.Left(27), Count, Step);
+		};
+		FText Error;
+		if (bRead)
+		{
+			FRealmOfflineSnapshot Input;
+			if (!Test.TestTrue(TEXT("Read the other process's battle"), FRealmSaveGame::Read(Slot(1103), Input, Error)
+				&& Input.Step == 1103 && Input.Match.Seats.Num() == Count && Input.Match.Seed == Config.Seed
+				&& FRealmMatchSnapshot::Validate(Data, Input) && Battle.Match.RestoreFresh(Input)))
+			{
+				return false;
+			}
+			Config = Input.Match;
+		}
+		else if (!Test.TestTrue(TEXT("Start and schedule one hit"), Battle.Start(Config)
+			&& Battle.Match.Combat.ScheduleImpact(1, Battle.Match.Harvest.GetCore(0), 37, 1104)))
+		{
+			return false;
+		}
+
+		const auto* Registry = Battle.World->GetSubsystem<URealmEntityRegistry>();
+		const auto* Core = Cast<ARealmBuilding>(Registry->Find(Battle.Match.Harvest.GetCore(0)));
+		if (!Test.TestNotNull(TEXT("Human core"), Core))
+		{
+			return false;
+		}
+		int32 Before = 0;
+		for (int32 Step : {1103, 1104, 1200, 1600})
+		{
+			for (int64 I = Battle.Nav->SimulationStep(); I < Step; ++I)
+			{
+				Battle.Nav->Step();
+			}
+			if (Step == 1103)
+			{
+				Before = Core->GetHealth();
+			}
+			FRealmOfflineSnapshot Current;
+			if (!Test.TestTrue(*FString::Printf(TEXT("Capture BAY_%d at %d"), Count, Step),
+				Battle.Match.Capture(Config, Current) && Current.Step == Step
+				&& (Step != 1104 || Core->GetHealth() == Before - 37)))
+			{
+				return false;
+			}
+			const auto Name = Slot(Step);
+			if (!bRead)
+			{
+				if (!Test.TestTrue(TEXT("Write a unique reference slot"), !UGameplayStatics::DoesSaveGameExist(Name, 0)
+					&& FRealmSaveGame::Write(Name, Current, Error)))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				FRealmOfflineSnapshot Reference;
+				if (!Test.TestTrue(TEXT("Read uninterrupted reference"), FRealmSaveGame::Read(Name, Reference, Error)
+					&& Reference.Step == Step && Reference.Match.Seats.Num() == Count))
+				{
+					return false;
+				}
+				if (Current.Simulation != Reference.Simulation)
+				{
+					int32 Offset = 0;
+					while (Current.Simulation.IsValidIndex(Offset) && Reference.Simulation.IsValidIndex(Offset)
+						&& Current.Simulation[Offset] == Reference.Simulation[Offset])
+					{
+						++Offset;
+					}
+					Test.AddError(FString::Printf(TEXT("Process mismatch BAY_%d at %d byte %d sizes %d/%d"),
+						Count, Step, Offset, Current.Simulation.Num(), Reference.Simulation.Num()));
+					return false;
+				}
+			}
+			UE_LOG(LogTemp, Display, TEXT("OfflineProcess %s BAY_%d step %d bytes %d pid %u"),
+				bRead ? TEXT("Read") : TEXT("Write"), Count, Step, Current.Simulation.Num(), FPlatformProcess::GetCurrentProcessId());
+		}
+	}
+	return true;
+}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveMatch, "GardenOfRealms.Save.Match",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -93,6 +194,15 @@ bool FRealmSaveMatch::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Catalog"), Data))
 	{
 		return false;
+	}
+	FString Run;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmOfflineWrite="), Run))
+	{
+		return CheckProcessResume(*this, *Data, Run, false);
+	}
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmOfflineRead="), Run))
+	{
+		return CheckProcessResume(*this, *Data, Run, true);
 	}
 	for (int32 Count = 2; Count <= MaxRealmSeats; ++Count)
 	{
