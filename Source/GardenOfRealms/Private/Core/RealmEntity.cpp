@@ -1,5 +1,6 @@
 #include "Core/RealmEntity.h"
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmFactoryVisual.h"
 
 #include "Core/RealmTypes.h"
 #include "Commands/RealmOrderRouter.h"
@@ -131,6 +132,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			FRealmBlockout::Dress(Actor, Data);
 		}
 		Actor->SetActorLocation(Item.Location);
+		if (Item.Definition == TEXT("FED_B07") && Item.Owner == View.Seat)
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmFactoryVisual>())
+			{
+				Visual->Present(Item.bHeavyLine, Item.bPowered, Item.AbilityCooldown, View.Technologies.Contains(TEXT("FED_T11")), Item.Jobs);
+			}
+		}
 		if (Item.Definition == TEXT("FED_U01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmHaulerVisual>())

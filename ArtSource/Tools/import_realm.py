@@ -111,7 +111,13 @@ def import_sample(entry):
     return mesh
 
 
-if '-RealmHaulerParts' in ue.SystemLibrary.get_command_line():
+if '-RealmFactoryParts' in ue.SystemLibrary.get_command_line():
+    base = base / 'Factory'
+    for part in ('Shell', 'Crane', 'HatchL', 'HatchR', 'Relay', 'Light', 'Heavy', 'Gate', 'Drone'):
+        import_sample(dict(MeshKey='FED_B07_' + part, Folder='Civilizations/Federation/Factory',
+                           Bones=[], LOD=[1., .52, .23]))
+    ue.log('GARDEN imported factory parts')
+elif '-RealmHaulerParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Hauler'
     for part in ('Chassis', 'Arm', 'Wheel', 'Hopper', 'Crystals'):
         import_sample(dict(MeshKey='FED_U01_' + part, Folder='Civilizations/Federation/Hauler',

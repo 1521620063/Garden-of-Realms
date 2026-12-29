@@ -16,6 +16,10 @@ Original production concept sheet for the tactical game Garden of Realms. One co
 
 使用 `ArtSource/Tools/export_hauler.py` 在后台 Blender 中导出 Hauler 下的五个 FBX。几何来自同目录 realm_federation.py 的 hauler 和脚本内的原创晶块，沿用样板的单位、朝向、色板、三级 LOD 和许可。Chassis 原点在地面中心，Arm 使用抓臂根部，Hopper 使用货斗底部中心，Wheel 使用轮心，Crystals 使用载荷基点。UE 导入命令沿用下方 import_realm.py 并追加 `-RealmHaulerParts`，写入 `/Game/Civilizations/Federation/Hauler`。整车试制网格继续用于静态尺寸和挂点核验。
 
+## 联邦模块工厂实战分件
+
+后台 Blender 运行 `ArtSource/Tools/export_factory.py`，导出 Factory 下的九个 FBX。厂房、门架、左右舱门和指示灯来自 realm_federation.py 的 factory，窄夹、宽钩、红白拦杆和四旋翼无人机由分件脚本生成，均沿用本项目色板和许可。实战按施工格调整模型朝向和水平尺寸，车门对应 +Y 出兵方向。下方 UE 导入命令追加 `-RealmFactoryParts`，写入 `/Game/Civilizations/Federation/Factory`，分件共用三级 LOD 配置。整厂样板继续用于四个挂点核验。
+
 ## 复现
 
 以下命令在工程根目录执行，重新生成会覆盖同名样板。UE 使用独立编辑器进程，先关闭同一工作目录的编辑器。需要 Blender 5.3 和 UE 5.9。短片编码工具使用带 Pillow 与 imageio-ffmpeg 的 Python 环境和本机微软雅黑。视频无声。

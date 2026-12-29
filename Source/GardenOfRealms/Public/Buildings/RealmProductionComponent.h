@@ -71,6 +71,8 @@ public:
 	const TArray<FRealmProductionJob>& GetJobs(uint32 Facility) const;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FProduced, ARealmUnit*);
 	FProduced OnProduced;
+	DECLARE_MULTICAST_DELEGATE(FOnLinesAdvanced);
+	FOnLinesAdvanced OnLinesAdvanced;
 
 private:
 	friend struct FRealmProductionSnapshot;

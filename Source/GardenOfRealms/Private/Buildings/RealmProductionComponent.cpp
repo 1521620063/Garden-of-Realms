@@ -492,4 +492,5 @@ void URealmProductionComponent::AdvanceOneStep()
 			AdvanceLine(Id);
 		}
 	}
+	OnLinesAdvanced.Broadcast();
 }

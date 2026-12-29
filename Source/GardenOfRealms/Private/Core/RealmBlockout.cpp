@@ -1,5 +1,6 @@
 #include "Core/RealmBlockout.h"
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmFactoryVisual.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -166,6 +167,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	if (const auto* Building = Data->GetCatalog().FindBuilding(Id))
 	{
 		Entity->Tags.AddUnique(Building->MeshKey);
+		if (Id == TEXT("FED_B07") && URealmFactoryVisual::Attach(Entity, Color))
+		{
+			return;
+		}
 		const double W = Building->Grid.X * 2. - .3;
 		const double D = Building->Grid.Y * 2. - .3;
 		auto* Shape = bCourt ? Round : Box;
@@ -204,6 +209,14 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		if (Id == TEXT("FED_U01") && URealmHaulerVisual::Attach(Entity, Color))
 		{
 			return;
+		}
+		if (Id == TEXT("FED_U09"))
+		{
+			if (auto* Drone = URealmFactoryVisual::DroneMesh())
+			{
+				URealmDroneHull::Launch(Entity, Drone, Color);
+				return;
+			}
 		}
 		if (Unit->Movement == TEXT("空"))
 		{

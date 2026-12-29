@@ -41,7 +41,8 @@ beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
 sidebar_test = "-RealmSidebarPIE" in ue.SystemLibrary.get_command_line()
-grid_test = sidebar_test or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
+factory_art = "-RealmFactoryArtPIE" in ue.SystemLibrary.get_command_line()
+grid_test = sidebar_test or factory_art or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
 harvest_test = "-RealmHarvestCardsPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or harvest_test or shatter_test else "ARC"
@@ -63,7 +64,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    if frames - last < 20:
+    if frames - last < (2 if factory_art and phase >= 17 else 20):
         return False
     if phase < 5:
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
@@ -665,6 +666,25 @@ def check():
                 return False
             select(home + ue.Vector(0, -2600, 0))
         elif facility_test:
+            if factory_art:
+                plant = next(b for b in buildings if b.actor_has_tag("FED_B07_Mesh"))
+                server_plant = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                                    if (b.get_actor_location() - plant.get_actor_location()).length() < 1)
+
+                def part(tag, actor=plant):
+                    matches = [m for m in actor.get_components_by_class(ue.StaticMeshComponent)
+                               if m.component_has_tag("Factory" + tag)]
+                    assert len(matches) == 1, tag
+                    return matches[0]
+
+                for tag in ("Relay", "Heavy", "Drone", "Gate"):
+                    assert not part(tag, server_plant).is_visible(), "Private factory state on host " + tag
+                if phase == 12:
+                    assert part("Light").is_visible() and not part("Relay").is_visible()
+                    ue.GameplayStatics.get_player_pawn(guest.get_world(), 0).focus_ground(plant.get_actor_location())
+                if phase == 13:
+                    assert part("Light").is_visible() and not part("Heavy").is_visible()
+                    ue.log("GARDEN switch crane " + str(part("Crane").get_editor_property("relative_location")))
             if phase == 12:
                 card = ability_bar(guest)
                 assert "切换生产线" in card and "常规线" in card and "未供电" in card, card
@@ -709,12 +729,40 @@ def check():
                 duration = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
                 assert (3 if grid_test else 5) - 0.1 <= duration < (4 if grid_test else 6), duration
                 ue.log(f"GARDEN factory switched after {duration:.2f}s " + card.replace("\n", " "))
-                click("FED_U08")
+                if factory_art:
+                    assert part("Heavy").is_visible() and part("Relay").is_visible() and not part("Light").is_visible()
+                    ue.log("GARDEN factory locked and powered on guest only")
+                click("FED_U09" if factory_art else "FED_U08")
                 start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
             elif phase == 17:
                 if grid_test:
                     ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Factory", guest)
-                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0 if factory_art else 5.0)
+            elif factory_art and phase == 18:
+                if not part("Drone").is_visible() or part("Drone").get_editor_property("relative_location").z < 700:
+                    return False
+                assert abs(part("HatchL").get_editor_property("relative_location").y) > 200
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Load", guest)
+                ue.log("GARDEN factory guest drone above hatch")
+            elif factory_art and phase == 19:
+                flyers = [u for u in units if u.actor_has_tag("FED_U09_Mesh")]
+                if not flyers:
+                    return False
+                assert len(flyers) == 1 and not part("Drone").is_visible()
+                hull = flyers[0].get_components_by_class(ue.StaticMeshComponent)[0]
+                offset = hull.get_editor_property("relative_location").length()
+                assert offset > 100, offset
+                ue.log(f"GARDEN factory launch offset {offset:.2f}")
+            elif factory_art and phase == 20:
+                flyers = [u for u in units if u.actor_has_tag("FED_U09_Mesh")]
+                assert len(flyers) == 1
+                if flyers[0].get_components_by_class(ue.StaticMeshComponent)[0].get_editor_property("relative_location").length() > 1:
+                    return False
+                if abs(part("HatchL").get_editor_property("relative_location").y) > 90:
+                    return False
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot ScanEnd", guest)
+                ue.log("GARDEN PIE passed, guest factory launch and host privacy")
+                return True
             elif phase == 18:
                 if not any(u.actor_has_tag("FED_U08_Mesh") for u in units):
                     return False
