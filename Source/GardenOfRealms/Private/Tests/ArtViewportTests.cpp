@@ -1,5 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Art/RealmBridgeVisual.h"
+#include "Tests/BridgeMarch.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -53,6 +56,213 @@ bool FStartBattleView::Update()
 	auto* Setup = Menus.Num() == 1 ? Cast<URealmMatchSetup>(Menus[0]) : nullptr;
 	Test->TestTrue(TEXT("Launch BAY"), Setup && Setup->SelectBattle(TEXT("BAY"), Seats, Faction, 0)
 		&& Setup->LaunchSelected());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBridgeView, "GardenOfRealms.Art.BridgeViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBridgeRun
+{
+	FBridgeMarch March;
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = -1;
+	int32 Phase = 0;
+	FString Prefix;
+	TWeakObjectPtr<ARealmBridgeVisual> Span;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBridge, FAutomationTestBase*, Test, TSharedPtr<FBridgeRun>, Run);
+
+bool FObserveBridge::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 95.)
+	{
+		Test->AddError(FString::Printf(TEXT("Bridge timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Nav || !Nav->Bay() || !Nav->SimulationStep())
+	{
+		return false;
+	}
+	const int64 Step = Nav->SimulationStep();
+	if (Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Span = Run->Span.Get();
+	if (!Span)
+	{
+		for (TActorIterator<ARealmBridgeVisual> It(World); It; ++It)
+		{
+			Span = *It;
+			Run->Span = Span;
+		}
+		if (!Test->TestNotNull(TEXT("BAY bridge installed"), Span))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmBridgeFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(100);
+		Camera->FocusGround(FVector(150,0,0));
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	if (Run->Phase == 12)
+	{
+		if (Age < 3 || FScreenshotRequest::IsScreenshotRequested())
+		{
+			return false;
+		}
+		Span->InspectLower.Reset();
+		Camera->SetActorTickEnabled(true);
+		return true;
+	}
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Bridge phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	const bool bLower = Run->Phase == 3 || Run->Phase == 5 || Run->Phase >= 9;
+	Span->InspectLower = bLower;
+	Span->Refresh(bLower);
+	if (Run->Phase == 0)
+	{
+		if (Age < 16)
+		{
+			return false;
+		}
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestTrue(TEXT("Twenty real move orders"), Data && Run->March.Begin(World, Data)))
+		{
+			return true;
+		}
+		Next();
+		return false;
+	}
+	if (Run->Phase == 1 && Run->March.Arrived(World) < 20)
+	{
+		if (Age > 450)
+		{
+			Test->AddError(FString::Printf(TEXT("Only %d arrivals"), Run->March.Arrived(World)));
+			return true;
+		}
+		if (!Run->Prefix.IsEmpty())
+		{
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%sclip-1-%06lld.png"), *Run->Prefix, Step), false, false);
+		}
+		return false;
+	}
+	if (Run->Phase == 1)
+	{
+		Next();
+		return false;
+	}
+	const bool bStill = Run->Phase >= 6;
+	const int32 Widths[] = {180, 100, 45};
+	const int32 Width = bStill ? Widths[(Run->Phase - 6) % 3] : 45;
+	Camera->SetViewWidth(Width);
+	if (Age < 5)
+	{
+		return false;
+	}
+	const auto& Active = bLower ? Run->March.Lower : Run->March.Upper;
+	if (Age >= (bStill ? 13 : 30))
+	{
+		Test->TestTrue(TEXT("Chosen view"), ARealmBridgeVisual::WantsLower(World) == bLower);
+		Test->TestTrue(TEXT("Requested width"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1));
+		TSet<FPrimitiveComponentId> Hidden;
+		Player->UpdateHiddenComponents(Camera->GetActorLocation(), Hidden);
+		FVector2D Min(1.e6,1.e6), Max(-1.e6,-1.e6);
+		for (const auto& Pair : Run->March.Goals)
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Pair.Key));
+			FVector2D Pixel = FVector2D::ZeroVector;
+			if (!Test->TestTrue(TEXT("Projected scout"), Unit && Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel)))
+			{
+				return true;
+			}
+			for (auto* Part : TInlineComponentArray<UPrimitiveComponent*>(Unit))
+			{
+				Test->TestTrue(TEXT("Only active road rendered"), Hidden.Contains(Part->GetPrimitiveSceneId()) != Active.Contains(Pair.Key));
+			}
+			Min = Min.ComponentMin(Pixel);
+			Max = Max.ComponentMax(Pixel);
+			const bool bUpper = Run->March.Upper.Contains(Pair.Key);
+			const int32 Expected = bUpper && Run->Phase >= 4 ? 90 : 125;
+			Test->TestEqual(TEXT("Per-layer hit points"), Unit->GetHealth(), Expected);
+			if (Active.Contains(Pair.Key))
+			{
+				Player->SelectScreen(Pixel, Pixel, false, false);
+				Test->TestTrue(TEXT("Pick active scout"), Player->GetSelectedIds().Contains(Pair.Key));
+			}
+		}
+		Player->SelectScreen(Min - FVector2D(3,3), Max + FVector2D(3,3), false, false);
+		auto Selected = Player->GetSelectedIds();
+		Test->TestTrue(TEXT("Box selects only this road"), Selected.Num() == 10 &&
+			!Selected.ContainsByPredicate([&](uint32 Id) { return !Active.Contains(Id); }));
+		Player->SelectScreen({-100,-100}, {-100,-100}, false, false);
+		FVector2D Pixel = FVector2D::ZeroVector;
+		FVector Origin, Direction;
+		if (!Player->ProjectWorldLocationToScreen(FVector(280,0,0), Pixel)
+			|| !Player->DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Direction))
+		{
+			Test->AddError(TEXT("Bridge ray unavailable"));
+			return true;
+		}
+		const auto Hit = Nav->Bay()->TraceLayer(FRay(Origin, Direction), ARealmBridgeVisual::WantsLower(World) ? 1 : 0);
+		Test->TestTrue(TEXT("Same pixel different surface"), Hit.bHit && Hit.Layer == uint8(bLower)
+			&& FMath::IsNearlyEqual(Hit.Position.Z, bLower ? 0. : 800., .1));
+		Test->AddInfo(FString::Printf(TEXT("Bridge ray %d pixel %.2f %.2f %s"), Run->Phase, Pixel.X, Pixel.Y, *Hit.Position.ToString()));
+		if (!Run->Prefix.IsEmpty() && bStill)
+		{
+			FScreenshotRequest::RequestScreenshot(Run->Prefix + (bLower ? TEXT("lower-") : TEXT("deck-"))
+				+ FString::FromInt(Width) + TEXT(".png"), false, false);
+		}
+		if (Run->Phase == 3)
+		{
+			auto* Source = World->SpawnActor<ARealmBuilding>(FVector(0,0,800), FRotator::ZeroRotator);
+			Source->Initialize(1, TEXT("ARC_B03"));
+			Source->SetMaxHealth(1000);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->Refresh(Step, Nav->RoadLayers());
+			Test->TestTrue(TEXT("Real area hit"), Combat->GroundBurst(*Source, {TEXT("Test"), 1200, 35, 0, false}));
+			Source->Destroy();
+		}
+		Next();
+		return false;
+	}
+	if (!bStill && !Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%sclip-%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	return false;
+}
+
+bool FRealmBridgeView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBridge(this, MakeShared<FBridgeRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
 

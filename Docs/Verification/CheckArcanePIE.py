@@ -203,12 +203,25 @@ def tide_check(host, guest):
     return False
 
 
+def check_span(player, opened):
+    spans = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), 'BayBridgeSpan')
+    assert len(spans) == 1, spans
+    meshes = spans[0].get_components_by_class(ue.StaticMeshComponent)
+    signals = [part for part in meshes if part.component_has_tag('BaySignal')]
+    assert len(meshes) == 5 and len(signals) == 2
+    expected = 'MI_Aqua' if opened else 'MI_Clay'
+    for lamp in signals:
+        material = lamp.get_material(lamp.get_material_index('amber'))
+        assert material.get_name() == expected, material
+
+
 def underpass_check(host, guest):
     global phase, mark
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
     if phase == 5:
         for player in (host, guest):
             assert probe(player, "Gate") == 0
+            check_span(player, False)
             ue.GameplayStatics.get_player_pawn(player.get_world(), 0).focus_ground(ue.Vector(400, 0, 0))
         assert probe(host, "Setup") == 1
         mark = now
@@ -231,12 +244,15 @@ def underpass_check(host, guest):
                 return False
             assert gates == (1, 1) and pair == (11, 112), (gates, pair)
             for player in (host, guest):
+                check_span(player, True)
                 ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Terrain", player)
             probe(host, "Close")
         elif phase == 8:
             if gates != (0, 0) or elapsed < 1.35:
                 return False
             assert pair == (11, 112), pair
+            for player in (host, guest):
+                check_span(player, False)
             ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Fog", guest)
             assert probe(host, "Eliminate") == 1
         else:

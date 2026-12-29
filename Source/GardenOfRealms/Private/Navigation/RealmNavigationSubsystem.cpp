@@ -1,4 +1,5 @@
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "Art/RealmBridgeVisual.h"
 
 #include "Buildings/RealmPlacement.h"
 #include "Civilizations/RealmCivilizationComponent.h"
@@ -54,6 +55,7 @@ void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 	bBridge = false;
 	Graph = FRealmRoadGraph();
 	Graph.ConfigureLayout(SeatCount);
+	ARealmBridgeVisual::Install(GetWorld());
 }
 
 const FRealmUnitDefinition* URealmNavigationSubsystem::UnitSpec(uint32 Id) const

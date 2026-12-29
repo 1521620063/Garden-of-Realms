@@ -111,7 +111,13 @@ def import_sample(entry):
     return mesh
 
 
-if '-RealmCouncilParts' in ue.SystemLibrary.get_command_line():
+if '-RealmBridgeParts' in ue.SystemLibrary.get_command_line():
+    base = base / 'Span'
+    for part in ('Deck', 'Arch', 'Lower', 'Signal'):
+        import_sample(dict(MeshKey='BAY_Span_' + part, Folder='Environment/Bay/Span',
+                           Bones=[], LOD=[1., .52, .23]))
+    ue.log('GARDEN imported bridge parts')
+elif '-RealmCouncilParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Council'
     for part in ['Base', 'Beacon'] + [f'Crown{i}' for i in range(5)] + [f'Seat{i}' for i in range(7)]:
         import_sample(dict(MeshKey='EMR_B01_' + part, Folder='Civilizations/Emerald/Council',

@@ -17,6 +17,7 @@ class GARDENOFREALMS_API ARealmPlayerController : public APlayerController
 public:
 	ARealmPlayerController();
 	virtual void BeginPlay() override;
+	virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
 	void ShowResult();
 	UFUNCTION(Client, Reliable)
 	void ClientReport(uint32 Round, const FRealmBattleReport& Report);

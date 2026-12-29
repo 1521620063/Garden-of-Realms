@@ -28,6 +28,10 @@ Original production concept sheet for the tactical game Garden of Realms. One co
 
 后台 Blender 运行 `ArtSource/Tools/export_council.py`，按 realm_emerald.py 的原创 council 模型在 Council 下导出 14 个 FBX。根台包含枝屋，五片林冠绕主枝分叉处转动，七个议席与信标共用环心。下方 UE 导入命令追加 `-RealmCouncilParts`，写入 `/Game/Civilizations/Emerald/Council`。沿用样板色板、许可和三级 LOD，战场旋转 −90° 使根阶朝向核心的 −Y 出口。整树样板用于 Exit 和 Beacon 挂点核验。
 
+## 九拱桥实战分件
+
+在 Blender 后台运行 [export_span.py](../Tools/export_span.py)。桥面与桥拱取自项目原创 [realm_bay.py](../Tools/realm_bay.py)，旧路沿白鹭湾路网折向两岸，入口灯牌独立制作。四个 FBX 放在 [Span](Span/)，共用桥心地面原点，灯牌以立柱底部为原点。在下方 UE 导入命令加 `-RealmBridgeParts`，输出到 `/Game/Environment/Bay/Span`。战场将桥面沿 Y 放大至 28 米，桥拱绕 Z 旋转 90°，两个独立查询盒对应桥面和旧路平直段。开路时按住 Alt 查看旧路。见[实机复测](../../Docs/Verification/M06.md#m06-九拱桥单跨)。
+
 ## 复现
 
 以下命令在工程根目录执行，重新生成会覆盖同名样板。UE 使用独立编辑器进程，先关闭同一工作目录的编辑器。需要 Blender 5.3 和 UE 5.9。短片编码工具使用带 Pillow 与 imageio-ffmpeg 的 Python 环境和本机微软雅黑。视频无声。

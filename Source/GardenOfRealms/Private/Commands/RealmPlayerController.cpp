@@ -1,4 +1,5 @@
 #include "Commands/RealmPlayerController.h"
+#include "Art/RealmBridgeVisual.h"
 #include "UI/RealmUserSettings.h"
 #include "UI/RealmPause.h"
 
@@ -254,6 +255,29 @@ bool ARealmPlayerController::CancelProduction()
 		}
 	}
 	return false;
+}
+
+void ARealmPlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
+{
+	Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	if (!Nav || !Nav->Bay() || !Nav->Bay()->IsOldRoadOpen() || Seat == MAX_uint8)
+	{
+		return;
+	}
+	const bool bLower = ARealmBridgeVisual::WantsLower(GetWorld());
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->VisibleIds(Seat))
+	{
+		const auto* Entity = Registry->Find(Id);
+		if (Entity && ARealmBridgeVisual::OnOtherLevel(*Entity, bLower))
+		{
+			for (auto* Part : TInlineComponentArray<UPrimitiveComponent*>(Entity))
+			{
+				HiddenComponents.Add(Part->GetPrimitiveSceneId());
+			}
+		}
+	}
 }
 
 void ARealmPlayerController::BeginPlay()
@@ -542,9 +566,7 @@ TOptional<FBox2D> ARealmPlayerController::GetDragRect() const
 const ARealmEntity* ARealmPlayerController::Pick(FVector2D Cursor, bool bOwnedOnly) const
 {
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
-	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
-	const bool bUnder = Nav->Bay() && Nav->Bay()->IsOldRoadOpen() && FSlateApplication::IsInitialized()
-		&& FSlateApplication::Get().GetModifierKeys().IsAltDown();
+	const bool bUnder = ARealmBridgeVisual::WantsLower(GetWorld());
 	const ARealmEntity* Closest = nullptr;
 	double Best = TNumericLimits<double>::Max();
 	for (uint32 Id : Registry->VisibleIds(Seat))
@@ -563,8 +585,7 @@ const ARealmEntity* ARealmPlayerController::Pick(FVector2D Cursor, bool bOwnedOn
 		const double Radius = FMath::Max(8., (Pixel - Side).Size());
 		const double Distance = FMath::PointDistToSegment(FVector(Cursor, 0.), FVector(Pixel, 0.), FVector(Top, 0.));
 		// In the overlapping spans a deck deposit must not consume a lower-road click.
-		const bool bOnDeck = Entity->GetActorLocation().Z >= 790. && FMath::Abs(Entity->GetActorLocation().Y) < 1400.;
-		if (Nav->Bay() && ((bUnder && bOnDeck) || (!bUnder && Nav->GetLayer(Id) == 1)))
+		if (ARealmBridgeVisual::OnOtherLevel(*Entity, bUnder))
 		{
 			continue;
 		}
@@ -585,6 +606,7 @@ void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool b
 	TArray<uint32> Candidates;
 	if (bBox || (Closest && bSameType))
 	{
+		const bool bUnder = ARealmBridgeVisual::WantsLower(GetWorld());
 		int32 Width, Height;
 		GetViewportSize(Width, Height);
 		const FBox2D Bounds = bBox ? FBox2D(Start.ComponentMin(End), Start.ComponentMax(End))
@@ -594,6 +616,7 @@ void ARealmPlayerController::SelectScreen(FVector2D Start, FVector2D End, bool b
 			const ARealmEntity* Entity = Registry->Find(Id);
 			FVector2D Pixel;
 			if (Entity && Entity->GetOwnerSeat() == Seat && !Entity->IsA<ARealmSoulLamp>()
+				&& !ARealmBridgeVisual::OnOtherLevel(*Entity, bUnder)
 				&& (!Closest || Entity->GetDefinitionId() == Closest->GetDefinitionId())
 				&& ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel) && Bounds.IsInsideOrOn(Pixel))
 			{
@@ -1407,8 +1430,7 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 	const bool bAllAir = !Ids.IsEmpty() && !Ids.ContainsByPredicate([Nav](uint32 Id) { return !Nav->IsAir(Id); });
 	if (const auto* Bay = Nav->Bay(); Bay && !bAllAir)
 	{
-		const bool bLow = Bay->IsOldRoadOpen() && FSlateApplication::IsInitialized()
-			&& FSlateApplication::Get().GetModifierKeys().IsAltDown();
+		const bool bLow = ARealmBridgeVisual::WantsLower(GetWorld());
 		const auto Hit = Bay->TraceLayer(FRay(Origin, Direction), bLow ? 1 : 0);
 		if (!Hit.bHit)
 		{

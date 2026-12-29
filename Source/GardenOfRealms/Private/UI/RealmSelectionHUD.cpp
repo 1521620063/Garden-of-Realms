@@ -1,4 +1,5 @@
 #include "UI/RealmSelectionHUD.h"
+#include "Art/RealmBridgeVisual.h"
 #include "Engine/Canvas.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 
@@ -600,10 +601,11 @@ void ARealmSelectionHUD::DrawHUD()
 		const auto* Production = Player->GetProduction();
 		const auto* Conditions = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr;
 		const bool bBulwark = Production && Production->HasTechnology(Seat, TEXT("ARC_T08"));
+		const bool bUnderBridge = ARealmBridgeVisual::WantsLower(GetWorld());
 		for (const auto& Pair : Fog->Contacts(Seat))
 		{
 			const auto* Entity = Entities->Find(Pair.Key);
-			if (!Entity || Pair.Value.bRemembered)
+			if (!Entity || Pair.Value.bRemembered || ARealmBridgeVisual::OnOtherLevel(*Entity, bUnderBridge))
 			{
 				continue;
 			}
@@ -1150,9 +1152,14 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 		}
 	}
+	const bool bInspectRoad = ARealmBridgeVisual::WantsLower(GetWorld());
 	for (uint32 Id : Selected)
 	{
 		const ARealmEntity* Entity = Registry->Find(Id);
+		if (!Entity || ARealmBridgeVisual::OnOtherLevel(*Entity, bInspectRoad))
+		{
+			continue;
+		}
 		const FVector Center = Entity->GetActorLocation();
 		const double Radius = Entity->GetDefinitionId() == TEXT("EMR_U09") ? 260. : Entity->GetPickRadius() + 35.;
 		FVector2D Origin, AxisX, AxisY;
