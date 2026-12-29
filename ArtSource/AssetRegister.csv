@@ -7,7 +7,7 @@ ARC_U01,ARC_U01_Mesh,/Game/Civilizations/Arcane/ARC_U01_Mesh,Accepted,ArtSource/
 ARC_U02,ARC_U02_Mesh,/Game/Civilizations/Arcane/ARC_U02_Mesh,Accepted,ArtSource/Samples/Familiar/ARC_U02_Mesh.blend,Original Garden of Realms project geometry,First25,星辉使魔,竖耳长尾
 ARC_U06,ARC_U06_Mesh,/Game/Civilizations/Arcane/ARC_U06_Mesh,Accepted,ArtSource/Samples/Golem/ARC_U06_Mesh.blend,Original Garden of Realms project geometry,First25,符文魔像,方拳与分段石肩
 ARC_U08,ARC_U08_Mesh,/Game/Civilizations/Arcane/ARC_U08_Mesh,Accepted,ArtSource/Samples/Pyromancer/ARC_U08_Mesh.blend,Original Garden of Realms project geometry,First25,陨火法师,宽台和高火核
-TAI_U01,TAI_U01_Mesh,,Planned,,,First25,采灵傀儡,方背篓与竹臂
+TAI_U01,TAI_U01_Mesh,/Game/Civilizations/Taixu/TAI_U01_Mesh,Accepted,ArtSource/Samples/Puppet/TAI_U01_Mesh.blend,Original Garden of Realms project geometry,First25,采灵傀儡,方背篓与竹臂
 TAI_U02,TAI_U02_Mesh,,Planned,,,First25,御风弟子,短披肩和高束发
 TAI_U06,TAI_U06_Mesh,,Planned,,,First25,金丹剑修,扇形剑屏与重肩
 TAI_U08,TAI_U08_Mesh,,Planned,,,First25,玄天剑炮,长匣扇形剑列

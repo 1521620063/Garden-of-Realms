@@ -7,6 +7,7 @@
 #include "Art/RealmTrackedVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
+#include "Art/RealmPuppetVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
@@ -170,6 +171,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				Visual->Present(Item.bHeavyLine, Item.bPowered, Item.AbilityCooldown, View.Technologies.Contains(TEXT("FED_T11")), Item.Jobs);
 			}
 		}
+		if (Item.Definition == TEXT("TAI_U01"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmPuppetVisual>())
+			{
+				Visual->Present(Item.Health, Item.CarriedCrystals, Item.bFullAtLoading, Item.HaulProgress);
+			}
+		}
 		if (Item.Definition == TEXT("ARC_U01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmCollectorVisual>())
@@ -215,6 +223,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Familiar = Actor->FindComponentByClass<URealmFamiliarVisual>())
 					{
 						Familiar->Wreck();
+					}
+					if (auto* Puppet = Actor->FindComponentByClass<URealmPuppetVisual>())
+					{
+						Puppet->Wreck();
 					}
 					if (auto* Collector = Actor->FindComponentByClass<URealmCollectorVisual>())
 					{

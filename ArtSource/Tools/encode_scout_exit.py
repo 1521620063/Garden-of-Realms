@@ -14,6 +14,7 @@ def encode(prefix, log, output):
     station = 'Station phase' in report
     sanctum = 'Sanctum phase' in report
     collector = 'Collector phase' in report
+    puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
@@ -37,6 +38,11 @@ def encode(prefix, log, output):
         events = ['待机    ·    星瞳巡视', '四足短跃    ·    长尾平衡', '张耳照明    /    45 米',
                   '张耳照明    /    100 米', '张耳照明    /    180 米', '星辉照明    ·    反隐 12 米',
                   '照明结束', '受击    ·    耳翼折下', '蜷身    ·    星屑散去']
+    elif puppet:
+        title, label, test = '采灵傀儡', 'Puppet', 'PuppetViewport'
+        events = ['待机    ·    竹臂与篓扣', '交替提膝    ·    双手捧晶', '满载    /    45 米',
+                  '满载    /    100 米', '满载    /    180 米', '返程    ·    俯身解扣', '交付 100 庭晶',
+                  '受击    ·    背篓偏摆', '榫缝松开    ·    折腿坐落']
     elif collector:
         title, label, test = '浮游采晶仪', 'Collector', 'CollectorViewport'
         events = ['空载    ·    星盘转动', '抬环牵引晶块', '满载    /    45 米', '满载    /    100 米',
@@ -68,7 +74,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -109,6 +115,8 @@ def encode(prefix, log, output):
                 center, half, detail = 325, 120, '魔像细节'
             if familiar:
                 center, half, detail = 339, 110, '使魔细节'
+            if puppet:
+                center, half, detail = 335, 112, '竹臂与背篓'
             if collector:
                 center, half, detail = 339, 107, '采晶仪细节'
             if station:

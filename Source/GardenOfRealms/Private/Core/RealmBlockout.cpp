@@ -1,6 +1,7 @@
 #include "Core/RealmBlockout.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
+#include "Art/RealmPuppetVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
@@ -258,6 +259,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("ARC_U02") && URealmFamiliarVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("TAI_U01") && URealmPuppetVisual::Attach(Entity, Color))
 		{
 			return;
 		}

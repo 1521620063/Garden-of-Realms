@@ -56,6 +56,9 @@ restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
+puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
+if puppet_test:
+    guest_civ = "TAI"
 if station_test:
     guest_civ = "FED"
 if restoration_test:
@@ -153,7 +156,61 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if collector_test:
+    if puppet_test:
+        workers = [u for u in units if u.actor_has_tag("TAI_U01_Mesh")]
+        if len(workers) != 2:
+            return False
+        worker = min(workers, key=lambda u: u.get_actor_location().x) if phase == 5 else next(
+            u for u in workers if u.get_name() == soldier_name)
+        if phase == 5:
+            soldier_name = worker.get_name()
+            home = worker.get_actor_location()
+            select(home)
+            server_workers = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                              if u.actor_has_tag("TAI_U01_Mesh")]
+            original = next(u for u in server_workers if (u.get_actor_location() - home).length() < 1)
+            mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
+            mine = min(mines, key=lambda m: (m.get_actor_location() - home).length())
+            guest.command_at(screen(mine.get_actor_location()), False, False)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        else:
+            def pose(unit):
+                meshes = unit.get_components_by_class(ue.StaticMeshComponent)
+                cargo, = [m for m in meshes if m.component_has_tag("PuppetCargo")]
+                body, = [m for m in meshes if m.component_has_tag("PuppetBody")]
+                basket, = [m for m in meshes if m.component_has_tag("PuppetBasket")]
+                arms = [m for m in meshes if m.component_has_tag("PuppetArm")]
+                assert len(arms) == 2
+                return (cargo.is_visible(), body.get_editor_property("relative_rotation").pitch,
+                        basket.get_editor_property("relative_rotation").pitch,
+                        min(m.get_editor_property("relative_rotation").pitch for m in arms))
+
+            remote, lean, tip, raised = pose(original)
+            assert not remote and abs(lean) < 1 and abs(tip) < 1 and raised < 35, pose(original)
+            visible, lean, tip, raised = pose(worker)
+            card = ability_bar(guest)
+            age = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            assert age < 24, (phase, age, card, pose(worker))
+            if phase == 6:
+                if raised < 60 or not visible:
+                    return False
+                assert "本趟 0 庭晶" in card, card
+            elif phase == 7:
+                if "本趟 100 庭晶" not in card:
+                    return False
+                assert visible and lean < -12 and abs(tip) < 1
+            elif phase == 8:
+                if tip < 60:
+                    return False
+                assert visible and "本趟 100 庭晶" in card and lean < -25, card
+            elif phase == 9:
+                if visible or "本趟 0 庭晶" not in card:
+                    return False
+                assert abs(tip) < 1 and abs(lean) < 1
+                ue.log("GARDEN PIE passed, guest puppet delivery and host privacy")
+                return True
+            ue.log(f"GARDEN puppet phase {phase} age={age:.2f} lean={lean:.1f} basket={tip:.1f} arms={raised:.1f}")
+    elif collector_test:
         workers = [u for u in units if u.actor_has_tag("ARC_U01_Mesh")]
         if len(workers) != 2:
             return False

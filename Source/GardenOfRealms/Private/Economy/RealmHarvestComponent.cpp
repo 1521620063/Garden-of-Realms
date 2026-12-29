@@ -1,6 +1,7 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
+#include "Art/RealmPuppetVisual.h"
 #include "Commands/RealmPlayerController.h"
 
 #include "Buildings/RealmBuilding.h"
@@ -379,7 +380,8 @@ void URealmHarvestComponent::AdvanceOneStep()
 			{
 				AdvanceWorker(Worker, *Fleet);
 				auto* Actor = Cast<ARealmUnit>(Registry->Find(Worker));
-				if (Actor && (Fleet->Civilization == TEXT("FED") || Fleet->Civilization == TEXT("ARC")))
+				if (Actor && (Fleet->Civilization == TEXT("FED") || Fleet->Civilization == TEXT("ARC")
+					|| Fleet->Civilization == TEXT("TAI")))
 				{
 					const auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
 					const bool bOwn = Local ? Local->GetSeatId() == Seat : Seat == 0;
@@ -388,6 +390,10 @@ void URealmHarvestComponent::AdvanceOneStep()
 					if (auto* Visual = Actor->FindComponentByClass<URealmHaulerVisual>())
 					{
 						Visual->UpdateHaul(Amount, Amount && FullLoad(Worker), Amount ? 0 : Progress, Amount ? Progress : 0);
+					}
+					else if (auto* Puppet = Actor->FindComponentByClass<URealmPuppetVisual>())
+					{
+						Puppet->Present(Actor->GetHealth(), Amount, Amount && FullLoad(Worker), Progress);
 					}
 					else if (auto* Collector = Actor->FindComponentByClass<URealmCollectorVisual>())
 					{
