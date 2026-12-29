@@ -76,6 +76,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = Match)
 	uint8 BattleSeat() const { return Seat; }
 	TArray<uint32> GetSelectedIds() const { return Selection.GetLiveIds(); }
+	void FocusSelectionType(FName Type);
+	void CommandSelection(ERealmOrderKind Kind);
 	TOptional<FBox2D> GetDragRect() const;
 	UFUNCTION(BlueprintCallable, Category = Selection)
 	void SelectScreen(FVector2D Start, FVector2D End, bool bToggle, bool bSameType);

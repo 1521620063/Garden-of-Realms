@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
+#include "UI/RealmHUDViewModel.h"
 #include "RealmPracticeBar.generated.h"
 
 UCLASS()
@@ -21,6 +22,11 @@ private:
 	TObjectPtr<class URealmHUDViewModel> HUD;
 	FTimerHandle RefreshTimer;
 	void RefreshHUD();
+	void UpdateGroups();
+	TSharedRef<SWidget> GroupPanel();
+	TWeakPtr<class SScrollBox> GroupStrip;
+	TArray<FRealmSelectionGroup> Rows;
+	bool bHasUnits = false;
 	TSharedRef<SWidget> BattleSummary();
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 };

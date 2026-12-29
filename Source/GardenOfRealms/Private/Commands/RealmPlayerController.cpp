@@ -358,6 +358,48 @@ void ARealmPlayerController::FlushPressedKeys()
 	Super::FlushPressedKeys();
 }
 
+void ARealmPlayerController::FocusSelectionType(FName Type)
+{
+	if (bEliminated || !BlueprintId.IsNone())
+	{
+		return;
+	}
+	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	auto Matches = GetSelectedIds();
+	Matches.RemoveAll([&](uint32 Id)
+	{
+		const auto* Member = Registry->Find(Id);
+		return !Member || Member->GetDefinitionId() != Type;
+	});
+	if (!Matches.IsEmpty())
+	{
+		Selection.Replace(Seat, Matches);
+		Press.Reset();
+		bAttackPending = false;
+		GroupMessage.Reset();
+		Rejection.Reset();
+		LastGroupTime = -1.;
+	}
+}
+
+void ARealmPlayerController::CommandSelection(ERealmOrderKind Kind)
+{
+	if (bEliminated || GetSelectionCount() == 0)
+	{
+		return;
+	}
+	Press.Reset();
+	bAttackPending = Kind == ERealmOrderKind::AttackMove;
+	if (bAttackPending)
+	{
+		GroupMessage = TEXT("点选攻击移动位置");
+	}
+	else if (Kind == ERealmOrderKind::Stop || Kind == ERealmOrderKind::Guard)
+	{
+		Issue(Kind, FVector::ZeroVector, 0, false);
+	}
+}
+
 bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	const bool bHandled = Super::InputKey(Params);
@@ -409,16 +451,8 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (bDown && (Params.Key == EKeys::A || Params.Key == EKeys::S || Params.Key == EKeys::H)
 		&& GetSelectionCount() > 0)
 	{
-		bAttackPending = Params.Key == EKeys::A;
-		if (bAttackPending)
-		{
-			GroupMessage = TEXT("点选攻击移动位置");
-		}
-		else
-		{
-			Issue(Params.Key == EKeys::S ? ERealmOrderKind::Stop : ERealmOrderKind::Guard,
-				FVector::ZeroVector, 0, false);
-		}
+		CommandSelection(Params.Key == EKeys::A ? ERealmOrderKind::AttackMove :
+			Params.Key == EKeys::S ? ERealmOrderKind::Stop : ERealmOrderKind::Guard);
 		return true;
 	}
 	if (Params.Key == EKeys::LeftMouseButton)
@@ -1062,7 +1096,7 @@ FString ARealmPlayerController::GetSelectionMessage() const
 	{
 		return TEXT("左键点选或框选　·　双击同类　·　Shift 增减");
 	}
-	return FString::Printf(TEXT("%s　已选 %d　·　Ctrl + 数字编组　·　双按数字定位"), *GroupMessage, Count);
+	return FString::Printf(TEXT("%s　已选 %d　·　Ctrl + 数字编组　·　双按定位"), *GroupMessage, Count);
 }
 
 ERealmOrderResult ARealmPlayerController::UseAbility(FName Ability, uint32 Target, bool bRepair, FVector Point)

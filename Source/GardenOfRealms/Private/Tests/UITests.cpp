@@ -16,6 +16,33 @@
 #include "UI/RealmCodex.h"
 #include "UI/RealmMatchSetup.h"
 #include "UnrealClient.h"
+#include "Tests/RealmWidgetTest.h"
+#include "HAL/IConsoleManager.h"
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+void CheckGroupInPIE(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	TArray<UUserWidget*> Widgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, URealmPracticeBar::StaticClass(), true);
+	if (Widgets.Num() == 1 && Widgets[0]->GetCachedWidget()
+		&& ClickRosterButton(Widgets[0]->GetCachedWidget().ToSharedRef(), FName(*Args[0])))
+	{
+		UE_LOG(LogTemp, Display, TEXT("Clicked selection group %s"), *Args[0]);
+		return;
+	}
+	UE_LOG(LogTemp, Error, TEXT("Missing selection group %s"), *Args[0]);
+}
+
+FAutoConsoleCommandWithWorldAndArgs GroupChoice(TEXT("Realm.TestGroupChoice"), TEXT("Click a selection group in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CheckGroupInPIE));
+}
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMatchFlowTest, "GardenOfRealms.UI.MatchFlow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -127,10 +154,26 @@ bool FRealmMatchFlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Empty selection"), HUD->Selection({}).Contains(TEXT("未选择")));
 	TestTrue(TEXT("Mixed own types"), HUD->Selection({5,7}).Contains(TEXT("混选")));
 	TestTrue(TEXT("Other seats excluded"), HUD->Selection({5,9}) == HUD->Selection({5}) && HUD->Selection({9}) == HUD->Selection({}));
+	AddContact(11, 1, TEXT("FED_U01"));
+	View.Entities[1].Health = 123;
+	View.Entities[1].MaxHealth = 340;
+	View.Entities[2].Health = 70;
+	View.Entities[2].MaxHealth = 125;
+	View.Entities.Last().Health = 340;
+	View.Entities.Last().MaxHealth = 340;
+	HUD->Refresh(View);
+	const auto Mixed = HUD->Groups({7,11,9,5,5,42});
+	TestTrue(TEXT("Stable mixed groups exclude enemies, missing and duplicate ids"), Mixed.Num() == 2
+		&& Mixed[0].Definition == TEXT("FED_U01") && Mixed[0].Count == 2
+		&& Mixed[0].Health == 463 && Mixed[0].MaxHealth == 680
+		&& Mixed[1].Definition == TEXT("FED_U02") && Mixed[1].Count == 1
+		&& Mixed[1].Health == 70 && Mixed[1].MaxHealth == 125);
+	TestTrue(TEXT("Empty groups"), HUD->Groups({}).IsEmpty());
 	View.bNeedsStation = true;
 	View.Entities[2].bRemembered = true;
 	View.Entities[3].bPowered = true;
 	HUD->Refresh(View);
+	TestTrue(TEXT("Remembered and enemy contacts excluded from groups"), HUD->Groups({7,9}).IsEmpty());
 	TestTrue(TEXT("No remembered selection or enemy power"), HUD->Selection({5,7}) == HUD->Selection({5})
 		&& HUD->Special.Contains(TEXT("供电 0")));
 	TestTrue(TEXT("Station loss retains balance"), HUD->Resources.Contains(TEXT("重建处理站")) && HUD->Resources.Contains(TEXT("230")));
@@ -176,6 +219,7 @@ bool FRealmMatchFlowTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Five themes, seat color fixed"), Accents.Num() == 5 && Titles.Num() == 5 && SeatColors.Num() == Index + 1);
 	}
 	HUD->Refresh(FRealmSeatView());
+	TestTrue(TEXT("No stale group after defeat"), HUD->Groups({5,11}).IsEmpty());
 	TestTrue(TEXT("Clear on defeat"), HUD->Resources.IsEmpty() && HUD->Special.IsEmpty() && HUD->Nation.IsEmpty()
 		&& HUD->Selection({5}).IsEmpty());
 	TestNotNull(TEXT("Battle widget"), LoadClass<URealmPracticeBar>(nullptr, TEXT("/Game/UI/WBP_BattleHUD.WBP_BattleHUD_C"), nullptr, LOAD_NoWarn));

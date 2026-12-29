@@ -13,6 +13,8 @@ last = 0
 
 origins = []
 detour = "-RealmDetourPIE" in ue.SystemLibrary.get_command_line()
+groups = "-RealmGroupPIE" in ue.SystemLibrary.get_command_line()
+selection_time = None
 scouts = []
 sites = []
 clearance = [float("inf"), float("inf")]
@@ -27,7 +29,7 @@ def move_scout(player, scout, destination):
 
 
 def check():
-    global phase, last, origins
+    global phase, last, origins, selection_time
     if phase < 12 and frames - last < 20:
         return False
     if phase < 5:
@@ -64,6 +66,24 @@ def check():
     host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
+    if groups:
+        if selection_time is None:
+            for player in (host, guest):
+                player.select_screen(ue.Vector2D(0, 0), ue.Vector2D(1920, 1080), False, False)
+                assert player.get_selection_count() == 5, player.get_selection_message()
+                player.use_group(2, True, 1.0)
+            selection_time = time.monotonic()
+            return False
+        if time.monotonic() - selection_time < 0.5:
+            return False
+        for player, nation in ((host, "FED"), (guest, "ARC")):
+            ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestGroupChoice " + nation + "_U01", player)
+            assert player.get_selection_count() == 2, player.get_selection_message()
+            player.use_group(2, False, 3.0)
+            assert player.get_selection_count() == 5, player.get_selection_message()
+            ue.log(f"GARDEN {nation} workers 2 of 5, saved group recalled")
+        ue.log("GARDEN PIE passed, host and guest filtered their own workers")
+        return True
     if phase == 5:
         for player, seat, nation in ((host, 0, "FED"), (guest, 1, "ARC")):
             bars = [bar for bar in ue.ObjectIterator(ue.RealmPracticeBar)

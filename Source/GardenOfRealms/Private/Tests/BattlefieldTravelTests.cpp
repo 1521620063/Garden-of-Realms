@@ -262,6 +262,39 @@ bool FCheckSidebar::Update()
 		Test->TestTrue(TEXT("Return to base"), Click(TEXT("TabBase")));
 		break;
 	case 11:
+	{
+		int32 Width, Height;
+		Player->GetViewportSize(Width, Height);
+		Player->SelectScreen({0,0}, FVector2D(Width, Height), false, false);
+		Test->TestEqual(TEXT("Five starting entities"), Player->GetSelectionCount(), 5);
+		Player->UseGroup(2, true, 1.);
+		break;
+	}
+	case 12:
+		Shot(TEXT("mixed"));
+		break;
+	case 13:
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Bars, URealmPracticeBar::StaticClass(), true);
+		Test->TestTrue(TEXT("Filter workers"), Bars.Num() == 1 && Click(TEXT("EMR_U01")));
+		Test->TestEqual(TEXT("Two workers selected"), Player->GetSelectionCount(), 2);
+		break;
+	case 14:
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Bars, URealmPracticeBar::StaticClass(), true);
+		Test->TestTrue(TEXT("Filtered commands"), Bars.Num() == 1 && !Click(TEXT("EMR_U02"))
+			&& Click(TEXT("GroupGuard")) && Click(TEXT("GroupStop")) && Click(TEXT("GroupAttack"))
+			&& Player->GetSelectionMessage().Contains(TEXT("点选攻击移动位置")));
+		Shot(TEXT("workers"));
+		break;
+	case 15:
+		Player->UseGroup(2, false, 3.);
+		Test->TestEqual(TEXT("Stored group preserved"), Player->GetSelectionCount(), 5);
+		break;
+	case 16:
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Bars, URealmPracticeBar::StaticClass(), true);
+		Test->TestTrue(TEXT("Pick core from mixed group"), Bars.Num() == 1 && Click(TEXT("EMR_B01"))
+			&& Player->GetSelectedIds() == TArray<uint32>{Core});
+		break;
+	case 17:
 		Test->TestTrue(TEXT("Choose building"), Click(TEXT("EMR_B03")) && Player->BlueprintId == TEXT("EMR_B03"));
 		break;
 	}
@@ -301,7 +334,7 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 		}
 		if (Count == 5)
 		{
-			for (int32 I = 0; I < 12; ++I)
+			for (int32 I = 0; I < 18; ++I)
 			{
 				ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.3f));
 				ADD_LATENT_AUTOMATION_COMMAND(FCheckSidebar(this, I));

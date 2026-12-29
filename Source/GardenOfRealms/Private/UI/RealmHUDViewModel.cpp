@@ -41,7 +41,7 @@ void URealmHUDViewModel::Refresh(const FRealmSeatView& View)
 		{
 			continue;
 		}
-		Owned.Add(Item.Id, Item.Definition);
+		Owned.Add(Item.Id, FMember{Item.Definition, Item.Health, Item.MaxHealth});
 		Powered += Item.bPowered;
 		Repairing += Item.bPowerRepair;
 		Retreats += Item.RetreatSteps > 0;
@@ -91,6 +91,30 @@ void URealmHUDViewModel::Refresh(const FRealmSeatView& View)
 	}
 }
 
+TArray<FRealmSelectionGroup> URealmHUDViewModel::Groups(const TArray<uint32>& Ids) const
+{
+	TSet<uint32> Seen;
+	TMap<FName, FRealmSelectionGroup> Totals;
+	for (uint32 Id : Ids)
+	{
+		const auto* Member = Owned.Find(Id);
+		if (!Member || Seen.Contains(Id))
+		{
+			continue;
+		}
+		Seen.Add(Id);
+		auto& Row = Totals.FindOrAdd(Member->Definition);
+		Row.Definition = Member->Definition;
+		++Row.Count;
+		Row.Health += Member->Health;
+		Row.MaxHealth += Member->MaxHealth;
+	}
+	TArray<FRealmSelectionGroup> Result;
+	Totals.GenerateValueArray(Result);
+	Result.Sort([](const auto& A, const auto& B) { return A.Definition.LexicalLess(B.Definition); });
+	return Result;
+}
+
 FString URealmHUDViewModel::Selection(const TArray<uint32>& Ids) const
 {
 	if (Seat == MAX_uint8)
@@ -102,11 +126,11 @@ FString URealmHUDViewModel::Selection(const TArray<uint32>& Ids) const
 	{
 		if (const auto* Type = Owned.Find(Id))
 		{
-			if (!First.IsNone() && First != *Type)
+			if (!First.IsNone() && First != Type->Definition)
 			{
-				return TEXT("混选　·　单选查看专属指令");
+				return TEXT("混选 · 点选分组");
 			}
-			First = *Type;
+			First = Type->Definition;
 		}
 	}
 	return First.IsNone() ? TEXT("未选择") : FString();

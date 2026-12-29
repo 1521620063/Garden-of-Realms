@@ -17,7 +17,10 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
-#include "UI/RealmHUDViewModel.h"
+#include "Buildings/RealmPlacement.h"
+#include "Core/RealmCatalogAsset.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "TimerManager.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -131,6 +134,7 @@ void URealmPracticeBar::NativeConstruct()
 	Super::NativeConstruct();
 	if (HUD)
 	{
+		Rows.Reset();
 		RefreshHUD();
 		GetWorld()->GetTimerManager().SetTimer(RefreshTimer, this, &URealmPracticeBar::RefreshHUD, .2f, true);
 	}
@@ -152,23 +156,151 @@ void URealmPracticeBar::RefreshHUD()
 	if (!Player || Player->IsEliminated() || (State && State->IsFinished()))
 	{
 		HUD->Refresh({});
-		return;
 	}
-	if (GetWorld()->GetNetMode() == NM_Standalone)
+	else if (GetWorld()->GetNetMode() == NM_Standalone)
 	{
 		const auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>();
 		HUD->Refresh(Mode ? Mode->BuildSeatView(Player->GetSeatId()) : FRealmSeatView());
-		return;
 	}
-	const auto& View = Player->BattleView();
-	if (View.Seat == Player->GetSeatId())
+	else if (Player->BattleView().Seat == Player->GetSeatId())
 	{
-		HUD->Refresh(View);
+		HUD->Refresh(Player->BattleView());
 	}
 	else
 	{
 		HUD->Refresh({});
 	}
+	UpdateGroups();
+}
+
+void URealmPracticeBar::UpdateGroups()
+{
+	const auto Strip = GroupStrip.Pin();
+	if (!Strip || !HUD)
+	{
+		return;
+	}
+	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto Ids = Player && Data && !Player->IsEliminated() && Player->BlueprintId.IsNone()
+		? Player->GetSelectedIds() : TArray<uint32>();
+	auto Next = Ids.Num() > 1 ? HUD->Groups(Ids) : TArray<FRealmSelectionGroup>();
+	bool bSameTypes = Next.Num() == Rows.Num();
+	for (int32 I = 0; bSameTypes && I < Next.Num(); ++I)
+	{
+		bSameTypes = Next[I].Definition == Rows[I].Definition;
+	}
+	Rows = MoveTemp(Next);
+	if (bSameTypes)
+	{
+		return;
+	}
+	Strip->ClearChildren();
+	Strip->ScrollToStart();
+	bHasUnits = false;
+	for (int32 I = 0; I < Rows.Num(); ++I)
+	{
+		const auto Type = Rows[I].Definition;
+		const auto* Unit = Data->GetCatalog().FindUnit(Type);
+		const auto* Building = Data->GetCatalog().FindBuilding(Type);
+		if (!Unit && !Building)
+		{
+			continue;
+		}
+		bHasUnits |= Unit != nullptr;
+		const FString Name = Unit ? Unit->NameZh : Building->NameZh;
+		Strip->AddSlot().Padding(2,0)
+		[
+			SNew(SButton).Tag(Type).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.IsFocusable(false).ContentPadding(0)
+			.ToolTipText(FText::FromString(TEXT("仅选择编队中的") + Name))
+			.OnClicked_Lambda([this, Type]()
+			{
+				if (auto* Owner = Cast<ARealmPlayerController>(GetOwningPlayer()))
+				{
+					Owner->FocusSelectionType(Type);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(FLinearColor(.028f,.084f,.093f)).Padding(FMargin(12,5))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+						.ColorAndOpacity_Lambda([this]() { return FSlateColor(HUD->Accent); })
+						.Text_Lambda([this, I, Name]()
+						{
+							return Rows.IsValidIndex(I) ? FText::FromString(FString::Printf(TEXT("%s × %d"), *Name, Rows[I].Count)) : FText::GetEmpty();
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+						.Text_Lambda([this, I]()
+						{
+							return Rows.IsValidIndex(I) ? FText::FromString(FString::Printf(TEXT("生命 %d / %d"), Rows[I].Health, Rows[I].MaxHealth)) : FText::GetEmpty();
+						})
+					]
+				]
+			]
+		];
+	}
+}
+
+TSharedRef<SWidget> URealmPracticeBar::GroupPanel()
+{
+	if (!HUD)
+	{
+		return SNullWidget::NullWidget;
+	}
+	const auto Strip = SNew(SScrollBox).Orientation(Orient_Horizontal).ConsumeMouseWheel(EConsumeMouseWheel::Always);
+	GroupStrip = Strip;
+	const auto Commands = SNew(SHorizontalBox);
+	auto Add = [&](FName Tag, const TCHAR* Caption, ERealmOrderKind Kind)
+	{
+		Commands->AddSlot().AutoWidth().Padding(3,0)
+		[
+			SNew(SButton).Tag(Tag).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
+			.ContentPadding(FMargin(12,5))
+			.OnClicked_Lambda([this, Kind]()
+			{
+				auto* Owner = Cast<ARealmPlayerController>(GetOwningPlayer());
+				if (Owner && Owner->BlueprintId.IsNone() && Owner->GetSelectionCount() > 1)
+				{
+					Owner->CommandSelection(Kind);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+				.Text(FText::FromString(Caption)).ColorAndOpacity(FLinearColor(.96f,.84f,.58f))
+			]
+		];
+	};
+	Add(TEXT("GroupAttack"), TEXT("攻击移动  A"), ERealmOrderKind::AttackMove);
+	Add(TEXT("GroupStop"), TEXT("停止  S"), ERealmOrderKind::Stop);
+	Add(TEXT("GroupGuard"), TEXT("警戒  H"), ERealmOrderKind::Guard);
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.Visibility_Lambda([this]()
+		{
+			const auto* Owner = Cast<ARealmPlayerController>(GetOwningPlayer());
+			return !Rows.IsEmpty() && Owner && !Owner->IsEliminated() && Owner->BlueprintId.IsNone() && Owner->GetSelectionCount() > 1
+				? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.BorderBackgroundColor(FLinearColor(.007f,.022f,.03f,.97f)).Padding(7)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[Strip]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SNew(SBox).Visibility_Lambda([this]() { return bHasUnits ? EVisibility::Visible : EVisibility::Collapsed; })
+				[Commands]
+			]
+		];
 }
 
 TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
@@ -243,6 +375,8 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 			const auto* State = GetWorld() ? GetWorld()->GetGameState<ARealmGameState>() : nullptr;
 			return State && State->IsFinished() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
 		})
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(304,0,366,94)
+		[GroupPanel()]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 24)
 		[
 			SNew(SBorder)
