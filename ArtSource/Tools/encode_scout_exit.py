@@ -15,7 +15,13 @@ def encode(prefix, log, output):
     collector = 'Collector phase' in report
     familiar = 'Familiar phase' in report
     golem = 'Golem phase' in report
-    if golem:
+    pyromancer = 'Pyromancer phase' in report
+    if pyromancer:
+        title, label, test = '陨火法师', 'Pyromancer', 'PyromancerViewport'
+        events = ['待机    ·    浮台托火', '贴地滑行    ·    袍边滞后', '高火核    /    45 米',
+                  '高火核    /    100 米', '高火核    /    180 米', '陨火    ·    双手上举后下压',
+                  '攻城    ·    火核高抛', '受击    ·    剩余 216 生命', '火核熄灭    ·    石台分离']
+    elif golem:
         title, label, test = '符文魔像', 'Golem', 'GolemViewport'
         events = ['待机    ·    石肩错位', '双足交替承重', '胸印点亮    /    45 米', '胸印点亮    /    100 米',
                   '胸印点亮    /    180 米', '首击扣甲    ·    剩余 533 生命', '减伤 20%    ·    合拳发射石楔',
@@ -56,7 +62,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or collector or familiar or golem:
+    if tank or siege or station or collector or familiar or golem or pyromancer:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -91,6 +97,8 @@ def encode(prefix, log, output):
                 center = 308
             left, side = 816, 420
             x, detail = 640, '车身细节'
+            if pyromancer:
+                center, half, detail = 304, 146, '法台与火核'
             if golem:
                 center, half, detail = 325, 120, '魔像细节'
             if familiar:

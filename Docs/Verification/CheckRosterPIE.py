@@ -27,7 +27,8 @@ scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
 cloak_test = "-RealmOpticalCloakPIE" in ue.SystemLibrary.get_command_line()
 ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 golem_test = "-RealmGolemPIE" in ue.SystemLibrary.get_command_line()
-rune_test = golem_test or "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
+pyromancer_test = "-RealmPyromancerPIE" in ue.SystemLibrary.get_command_line()
+rune_test = golem_test or pyromancer_test or "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
 health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
@@ -69,7 +70,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    if frames - last < (2 if (factory_art and phase >= 17) or (station_test and phase >= 7) else 20):
+    if frames - last < (2 if (factory_art and phase >= 17) or (station_test and phase >= 7) or (pyromancer_test and phase >= 15) else 20):
         return False
     if phase < 5:
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
@@ -1527,11 +1528,47 @@ def check():
             click("ARC_B07")
             assert guest.confirm_building(screen(school_site("B07")))
         elif phase == 11:
-            if len(buildings) < 6 or guest.observed_balance() < 445:
+            if len(buildings) < 6 or guest.observed_balance() < (645 if pyromancer_test else 445):
                 return False
             select(school_site("B07"))
         elif phase == 12:
-            click("ARC_U06")
+            click("ARC_U08" if pyromancer_test else "ARC_U06")
+        elif pyromancer_test:
+            mage = next((u for u in units if u.actor_has_tag("ARC_U08_Mesh")), None)
+            if not mage:
+                return False
+            meshes = mage.get_components_by_class(ue.StaticMeshComponent)
+            core = next(m for m in meshes if m.component_has_tag("PyreCore"))
+            sleeves = [m.get_editor_property("relative_rotation").pitch for m in meshes if m.component_has_tag("PyreSleeve")]
+            assert len(sleeves) == 2 and sum(m.component_has_tag("PyreDais") for m in meshes) == 2
+            height = core.get_editor_property("relative_location").z
+            other = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                         if u.actor_has_tag("ARC_U08_Mesh") and (u.get_actor_location() - mage.get_actor_location()).length() < 1)
+            assert other.get_editor_property("hidden")
+            if phase == 13:
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                select(mage.get_actor_location())
+                assert "陨火" in guest.get_selection_message(), guest.get_selection_message()
+            elif phase == 14:
+                assert 380 < height < 410
+                assert guest.cast_element_at(screen(mage.get_actor_location() + ue.Vector(600, 0, 0)))
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            else:
+                elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                assert elapsed < 3, (phase, elapsed, height, sleeves, guest.get_selection_message())
+                if phase == 15 and not (min(sleeves) > 12 and height > 414):
+                    return False
+                if phase == 16 and not (max(sleeves) < -12 and height > 550):
+                    return False
+                if phase == 17 and elapsed < 1.2:
+                    return False
+                ue.log(f"GARDEN pyromancer {phase} height {height:.1f} pitch {sleeves[0]:.1f} host hidden")
+                if phase == 17:
+                    assert 380 < height < 410 and max(map(abs, sleeves)) < 1
+                    assert abs(core.get_editor_property("relative_location").x - 99) < .1
+                    assert "冷却" in guest.get_selection_message(), guest.get_selection_message()
+                    ue.log("GARDEN PIE passed, guest ARC_U08 casts and recovers under fog")
+                    return True
         elif phase == 13:
             golem = next((u for u in units if u.actor_has_tag("ARC_U06_Mesh")), None)
             if not golem:

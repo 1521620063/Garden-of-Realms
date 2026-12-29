@@ -8,6 +8,7 @@
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmGolemVisual.h"
+#include "Art/RealmPyromancerVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
 #include "Core/RealmTypes.h"
@@ -195,6 +196,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			{
 				if (View.DestroyedVehicles.Contains(Id))
 				{
+				if (auto* Mage = Actor->FindComponentByClass<URealmPyromancerVisual>())
+				{
+					Mage->Wreck();
+				}
 					if (auto* Golem = Actor->FindComponentByClass<URealmGolemVisual>())
 					{
 						Golem->Wreck();

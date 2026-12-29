@@ -1861,6 +1861,240 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCollectorView, "GardenOfRealms.Art.Collec
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPyromancerView, "GardenOfRealms.Art.PyromancerViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FPyromancerRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FString Prefix;
+	uint32 Target = 0;
+	bool bTrail = false;
+	bool bLift = false;
+	bool bShot = false;
+	bool bFall = false;
+	bool bHit = false;
+	double Yaw = 0.;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObservePyromancer, FAutomationTestBase*, Test, TSharedPtr<FPyromancerRun>, Run);
+
+bool FObservePyromancer::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Pyromancer timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Pyromancer catalog"), Data))
+		{
+			return true;
+		}
+		auto* Pyromancer = World->SpawnActor<ARealmUnit>(Center - FVector(1400.,0.,0.), FRotator::ZeroRotator);
+		Run->Id = Pyromancer->Initialize(0, TEXT("ARC_U08"));
+		Pyromancer->SetMaxHealth(266);
+		FRealmBlockout::Dress(Pyromancer, Data);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmPyromancerFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Pyromancer->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Pyromancer phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 8)
+	{
+		Test->TestTrue(TEXT("Loss removes unit and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("PyromancerRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			for (auto* Part : It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PyreDais")))
+			{
+				auto* Mesh = CastChecked<UStaticMeshComponent>(Part);
+				Run->bFall |= FMath::Abs(Mesh->GetRelativeLocation().Y) > 170. && !It->GetActorEnableCollision()
+					&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+					&& FMath::IsNearlyEqual(Mesh->GetAttachParent()->GetRelativeRotation().Yaw, Run->Yaw, .1);
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Dais splits and clears without collision"), Run->bFall && !Remnants);
+			Run->Timing.Report(Test, TEXT("ARC_U08"));
+			Next();
+			Camera->SetActorTickEnabled(true);
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live mage"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Part = [Unit](FName Tag)
+	{
+		auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	const auto* Core = Part(TEXT("PyreCore"));
+	const auto* Sleeve = Part(TEXT("PyreSleeve"));
+	const auto* Hem = Part(TEXT("PyreHem"));
+	if (!Test->TestTrue(TEXT("Live rig"), Core && Sleeve && Hem))
+	{
+		return true;
+	}
+	const double Height = Core->GetRelativeLocation().Z;
+	const auto& Elements = Router->Civilization->Elements;
+	if (Run->Phase == 0 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Idle then glide"), Height > 380. && Pick()
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bTrail |= Hem->GetRelativeRotation().Pitch < -15.;
+		if (Age >= 100)
+		{
+			Test->TestTrue(TEXT("Robe trails and settles"), Run->bTrail && FVector::Dist2D(Point, Center) < 120.
+				&& FMath::Abs(Hem->GetRelativeRotation().Pitch) < 1.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("High focus and selectable dais"), Pick() && Height > 380.
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			FRealmOrder Order;
+			Order.Sequence = Router->LastConsumed(0) + 1;
+			Order.UnitIds = {Run->Id};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = TEXT("ARC_A08");
+			Order.Destination = Center + FVector(900.,0.,0.);
+			Test->TestTrue(TEXT("Cast fire on visible ground"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bLift |= Height > 414. && Sleeve->GetRelativeRotation().Pitch > 12.;
+		Run->bShot |= Height > 550. && Sleeve->GetRelativeRotation().Pitch < -12.;
+		if (Age >= 32)
+		{
+			Test->TestTrue(TEXT("Lift, launch and recover on active fire"), Run->bLift && Run->bShot && Height < 410.
+				&& FMath::IsNearlyEqual(Core->GetRelativeLocation().X, 99., .1)
+				&& Elements.Cooldown(Run->Id) > 0 && Elements.Zones().ContainsByPredicate([](const auto& Zone)
+				{
+					return Zone.Effect == TEXT("ARC_A08") && Zone.Radius == 500.;
+				}));
+			TArray<FString> Errors;
+			auto* Victim = World->SpawnActor<ARealmBuilding>(Center + FVector(-850.,850.,0.), FRotator::ZeroRotator);
+			Run->Target = Victim->Initialize(1, TEXT("FED_B03"));
+			Victim->SetMaxHealth(3000);
+			FRealmBlockout::Dress(Victim, URealmCatalogAsset::LoadValidated(Errors));
+			Run->bShot = false;
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bShot |= Height > 550.;
+		if (Age >= 44)
+		{
+			const auto* Victim = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Siege salvo during cooldown"), Run->bShot && Victim && Victim->GetHealth() < 3000);
+			Test->TestTrue(TEXT("Hit mage"), Combat->ScheduleImpact(1, Run->Id, 50, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= Core->GetRelativeScale3D().X < .85;
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("Flame shrinks then recovers"), Run->bHit && Unit->GetHealth() == 216 && Core->GetRelativeScale3D().X > .99);
+			Run->Yaw = Core->GetAttachParent()->GetRelativeRotation().Yaw;
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1, Run->Id, 216, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmPyromancerView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObservePyromancer(this, MakeShared<FPyromancerRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmGolemView, "GardenOfRealms.Art.GolemViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

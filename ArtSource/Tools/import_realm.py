@@ -111,7 +111,7 @@ def import_sample(entry):
     return mesh
 
 
-assembly = next((name for name in ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem')
+assembly = next((name for name in ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer')
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
 if assembly:
     base = base / assembly
