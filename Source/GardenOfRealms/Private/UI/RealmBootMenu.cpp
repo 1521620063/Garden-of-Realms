@@ -3,6 +3,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "UI/RealmMatchSetup.h"
 #include "UI/RealmCodex.h"
+#include "UI/RealmOptions.h"
 #include "Network/RealmLobbyController.h"
 #include "GameFramework/PlayerController.h"
 #include "Core/RealmMatchTravel.h"
@@ -193,6 +194,19 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 			OpenCodex();
 			return FReply::Handled();
 		}))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("设置"), FOnClicked::CreateLambda([this]()
+		{
+			if (!bInSetup)
+			{
+				auto* Type = LoadClass<URealmOptions>(nullptr, TEXT("/Game/UI/WBP_Options.WBP_Options_C"));
+				if (auto* Panel = CreateWidget<URealmOptions>(GetOwningPlayer(), Type ? Type : URealmOptions::StaticClass()))
+				{
+					bInSetup = true;
+					Panel->Open(this);
+				}
+			}
+			return FReply::Handled();
+		}), TEXT("Options"))];
 #if !UE_BUILD_SHIPPING
 		Main->AddSlot().AutoHeight()[Action(TEXT("王庭迁营训练"), FOnClicked::CreateLambda([this]()
 		{

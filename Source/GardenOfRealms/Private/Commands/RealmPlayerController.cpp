@@ -1,4 +1,5 @@
 #include "Commands/RealmPlayerController.h"
+#include "UI/RealmUserSettings.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -448,11 +449,11 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		bAttackPending = false;
 		return true;
 	}
-	if (bDown && (Params.Key == EKeys::A || Params.Key == EKeys::S || Params.Key == EKeys::H)
-		&& GetSelectionCount() > 0)
+	const auto& Keys = URealmUserSettings::For(GetWorld());
+	if (bDown && Keys.IsCommand(Params.Key) && GetSelectionCount() > 0)
 	{
-		CommandSelection(Params.Key == EKeys::A ? ERealmOrderKind::AttackMove :
-			Params.Key == EKeys::S ? ERealmOrderKind::Stop : ERealmOrderKind::Guard);
+		CommandSelection(Params.Key == Keys.AttackMove ? ERealmOrderKind::AttackMove :
+			Params.Key == Keys.Stop ? ERealmOrderKind::Stop : ERealmOrderKind::Guard);
 		return true;
 	}
 	if (Params.Key == EKeys::LeftMouseButton)

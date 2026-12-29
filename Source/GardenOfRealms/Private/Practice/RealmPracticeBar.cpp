@@ -23,6 +23,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "TimerManager.h"
 #include "UI/RealmInsignia.h"
+#include "UI/RealmUserSettings.h"
 
 
 void URealmPracticeBar::Open(ARealmPlayerController* Player, bool bBattle)
@@ -184,13 +185,20 @@ TSharedRef<SWidget> URealmPracticeBar::GroupPanel()
 			})
 			[
 				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
-				.Text(FText::FromString(Caption)).ColorAndOpacity(FLinearColor(.96f,.84f,.58f))
+				.Text_Lambda([this, Caption, Kind]()
+				{
+					const auto& Keys = URealmUserSettings::For(GetWorld());
+					const auto& Key = Kind == ERealmOrderKind::AttackMove ? Keys.AttackMove :
+						Kind == ERealmOrderKind::Stop ? Keys.Stop : Keys.Guard;
+					return FText::FromString(FString(Caption) + TEXT("  ") + Key.ToString());
+				})
+				.ColorAndOpacity(FLinearColor(.96f,.84f,.58f))
 			]
 		];
 	};
-	Add(TEXT("GroupAttack"), TEXT("攻击移动  A"), ERealmOrderKind::AttackMove);
-	Add(TEXT("GroupStop"), TEXT("停止  S"), ERealmOrderKind::Stop);
-	Add(TEXT("GroupGuard"), TEXT("警戒  H"), ERealmOrderKind::Guard);
+	Add(TEXT("GroupAttack"), TEXT("攻击移动"), ERealmOrderKind::AttackMove);
+	Add(TEXT("GroupStop"), TEXT("停止"), ERealmOrderKind::Stop);
+	Add(TEXT("GroupGuard"), TEXT("警戒"), ERealmOrderKind::Guard);
 	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 		.Visibility_Lambda([this]()
 		{

@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputMappingContext.h"
 #include "UI/RealmMinimap.h"
+#include "UI/RealmUserSettings.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Widgets/SViewport.h"
 
@@ -165,9 +166,10 @@ void ARealmCameraPawn::MoveView(FVector2D Direction)
 	const auto* Player = Cast<ARealmPlayerController>(GetController());
 	if (Player && Player->GetSelectionCount() > 0 && (Direction.X < 0. || Direction.Y < 0.))
 	{
-		// A and S issue orders while selected. The arrow keys remain available.
+		// Keep the arrows available when a camera key also issues a selection command.
+		const FKey Letter = Direction.X < 0. ? EKeys::S : EKeys::A;
 		const FKey Key = Direction.X < 0. ? EKeys::Down : EKeys::Left;
-		if (!Player->IsInputKeyDown(Key))
+		if (URealmUserSettings::For(GetWorld()).IsCommand(Letter) && !Player->IsInputKeyDown(Key))
 		{
 			return;
 		}
@@ -212,7 +214,8 @@ void ARealmCameraPawn::Tick(float DeltaSeconds)
 	float X, Y;
 	// An offscreen viewport can inherit a desktop cursor at its corner.
 	static const bool bOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-	if (!bOffscreen && Player->GetMousePosition(X, Y) && X >= 0 && Y >= 0 && X < W && Y < H
+	const auto& Options = URealmUserSettings::For(GetWorld());
+	if (Options.bEdgeScroll && !bOffscreen && Player->GetMousePosition(X, Y) && X >= 0 && Y >= 0 && X < W && Y < H
 		&& (!Minimap || !Minimap->IsHovered()))
 	{
 		const float Edge = FMath::Clamp(H * .01f, 5.f, 20.f);
@@ -221,6 +224,7 @@ void ARealmCameraPawn::Tick(float DeltaSeconds)
 	}
 	if (Direction.Normalize())
 	{
-		FocusGround(GetActorLocation() + FVector(Direction, 0.) * (Camera->OrthoWidth * DeltaSeconds * .65));
+		const double Speed = Camera->OrthoWidth * .65 * Options.CameraPercent / 100.;
+		FocusGround(GetActorLocation() + FVector(Direction, 0.) * (Speed * DeltaSeconds));
 	}
 }

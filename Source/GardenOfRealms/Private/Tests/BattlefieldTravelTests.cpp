@@ -24,6 +24,7 @@
 #include "Practice/RealmPracticeBar.h"
 #include "UI/RealmHUDViewModel.h"
 #include "UI/RealmMatchSetup.h"
+#include "UI/RealmUserSettings.h"
 #include "UnrealClient.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBattlefieldTravelTest, "GardenOfRealms.Map.BattlefieldTravel",
@@ -443,11 +444,12 @@ bool FInspectRealmTheme::Update()
 			Player->InputKey(Event);
 			return bHandled;
 		};
-		for (const FKey& Key : {EKeys::S, EKeys::H})
+		const auto& Keys = URealmUserSettings::For(World);
+		for (const FKey& Key : {Keys.Stop, Keys.Guard})
 		{
-			Test->TestTrue(TEXT("A starts attack move"), Tap(EKeys::A)
+			Test->TestTrue(TEXT("Bound key starts attack move"), Tap(Keys.AttackMove)
 				&& Player->GetSelectionMessage().Contains(TEXT("点选攻击移动位置")));
-			const TCHAR* Expected = Key == EKeys::S ? TEXT("停止") : TEXT("原地警戒");
+			const TCHAR* Expected = Key == Keys.Stop ? TEXT("停止") : TEXT("原地警戒");
 			Test->TestTrue(TEXT("Stop and guard have distinct confirmations"), Tap(Key)
 				&& Player->GetSelectionMessage().Contains(Expected));
 		}
