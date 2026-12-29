@@ -5,6 +5,7 @@
 #include "RealmAbilityResolver.generated.h"
 
 class ARealmBuilding;
+struct FRealmMatchConfig;
 class URealmProductionComponent;
 class URealmCombatComponent;
 
@@ -149,6 +150,8 @@ struct GARDENOFREALMS_API FRealmAbilityResolver
 	ERealmOrderResult Launch(const FRealmOrder& Order, const ARealmBuilding& Source);
 	void Advance(URealmCombatComponent& Combat, int64 Step);
 	void AppendCues(uint8 Seat, TArray<FRealmAreaCue>& Out) const;
+	bool CaptureAbilities(const FRealmMatchConfig& Config, TArray<uint8>& Out) const;
+	bool RestoreAbilities(const FRealmMatchConfig& Config, int64 Step, const TArray<uint8>& Bytes);
 	bool Protected(uint32 Id) const { return Wards.Contains(Id); }
 
 private:
@@ -211,4 +214,5 @@ private:
 	TArray<FCast> Casts;
 	TSet<uint32> Wards;
 	int64 Clock = 0;
+	bool TransferAbilities(FArchive& Ar, const FRealmMatchConfig& Config, int64 Step);
 };
