@@ -66,6 +66,8 @@ public:
 	bool StartVolley(ARealmUnit& Source, uint32 Target);
 	bool Surrender(uint8 Seat);
 	void ResolveStep(int64 Step);
+	bool CaptureCombat(TArray<uint8>& Out) const;
+	bool RestoreCombat(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	const TArray<FRealmShot>& RecentShots() const { return Shots; }
 
 private:

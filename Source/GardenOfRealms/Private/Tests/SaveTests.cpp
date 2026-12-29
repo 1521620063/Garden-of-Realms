@@ -861,4 +861,109 @@ bool FRealmSaveVision::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveCombat, "GardenOfRealms.Save.Combat",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveCombat::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("FED"), TEXT("ARC"), TEXT("EMR"));
+	FRealmOfflineSnapshot Save, Read;
+	Save.Match = URealmMatchTravel::Skirmish(TEXT("BAY"), 3, TEXT("FED"), 0, 73);
+	const uint32 Home = Live.Harvest->GetCore(0);
+	const uint32 Tree = Live.Harvest->GetCore(1);
+	const uint32 Tower = Live.Harvest->GetCore(2);
+	const uint32 Worker = Live.Harvest->GetWorkers(1)[0];
+	auto* Rifle = Live.World->SpawnActor<ARealmUnit>(FVector(14000,-900,0), FRotator::ZeroRotator);
+	Rifle->Initialize(0, TEXT("FED_U03"));
+	Rifle->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("FED_U03")).Health);
+	Live.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	if (!TestTrue(TEXT("Schedule staggered hits and simultaneous core losses"),
+		Live.Combat->ScheduleImpact(0, Tower, 10000, 1) && Live.Combat->ScheduleImpact(0, Worker, 10000, 5)
+		&& Live.Combat->ScheduleImpact(0, Tree, 10000, 23) && Live.Combat->ScheduleImpact(1, Home, 10000, 23)))
+	{
+		return false;
+	}
+	Live.Combat->ResolveStep(1);
+	Live.Combat->ResolveStep(2);
+	Save.Step = Live.State->Step();
+	auto* Target = CastChecked<ARealmBuilding>(Live.Registry->Find(Tree));
+	if (!TestTrue(TEXT("Rifle cooling down after first shot and third seat out"),
+		Target->GetHealth() == 6495 && Live.State->Eliminated(2) && Live.State->TimePlayed(2) == 1))
+	{
+		return false;
+	}
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+	FText Error;
+	TArray<uint8> Entities;
+	if (!TestTrue(TEXT("Capture survivors"), FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Save.Match, Entities))
+		|| !TestTrue(TEXT("Write pending hits and battle history"), Live.Combat->CaptureCombat(Save.Simulation)
+			&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+	{
+		return false;
+	}
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* State = World->SpawnActor<ARealmGameState>();
+	auto* Harvest = NewObject<URealmHarvestComponent>(State);
+	auto* Lines = NewObject<URealmProductionComponent>(State);
+	auto* Combat = NewObject<URealmCombatComponent>(State);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	World->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, false);
+	World->GetSubsystem<URealmOrderRouter>()->Start(3, 32000.);
+	if (!TestTrue(TEXT("Rebuild survivors"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Read.Match, Entities)))
+	{
+		return false;
+	}
+	World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 32000.);
+	Lines->Configure(Data, Harvest);
+	Combat->Configure(Data, Harvest, Lines, State);
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Configure(Data, 3);
+	Fog->Advance();
+	auto Broken = Read.Simulation;
+	Broken.Pop();
+	TestTrue(TEXT("Reject wrong step and truncation before changing match state"),
+		!Combat->RestoreCombat(Read.Step + 1, Read.Simulation) && !Combat->RestoreCombat(Read.Step, Broken)
+		&& State->Step() == 0 && !State->Eliminated(2) && Combat->RecentShots().IsEmpty());
+	TArray<uint8> Again;
+	if (!TestTrue(TEXT("Load twice without duplicating pending hits"),
+		Combat->RestoreCombat(Read.Step, Read.Simulation) && Combat->RestoreCombat(Read.Step, Read.Simulation)
+		&& State->TimePlayed(2) == 1 && State->Eliminated(2) && State->AliveCount() == 2
+		&& Combat->CaptureCombat(Again) && Again == Read.Simulation && !Combat->Report(0)))
+	{
+		return false;
+	}
+	auto* LoadedTree = CastChecked<ARealmBuilding>(Registry->Find(Tree));
+	for (int64 Step = 3; Step <= 23; ++Step)
+	{
+		Live.Combat->ResolveStep(Step);
+		Combat->ResolveStep(Step);
+		if (Step < 23)
+		{
+			TArray<uint8> Control;
+			if (!TestTrue(TEXT("Same firing step, worker death and pending queue as uninterrupted play"),
+				LoadedTree->GetHealth() == (Step < 21 ? 6495 : 6490) && LoadedTree->GetHealth() == Target->GetHealth()
+				&& !!Registry->Find(Worker) == (Step < 5) && Live.Combat->CaptureCombat(Control)
+				&& Combat->CaptureCombat(Again) && Control == Again))
+			{
+				return false;
+			}
+		}
+	}
+	const auto* Report = Combat->Report(0);
+	const auto* Lost = Combat->Report(2);
+	TestTrue(TEXT("Only last two draw, preserving kill credit before and after loading"),
+		State->IsDraw() && State->Drew(0) && State->Drew(1) && !State->Drew(2) && State->TimePlayed(2) == 1
+		&& Report && Report->BuildingsDestroyed == 2 && Report->UnitsDestroyed == 1 && Report->BuildingsLost == 1
+		&& Lost && Lost->BuildingsLost == 1 && !Combat->CaptureCombat(Again));
+	return true;
+}
+
 #endif
