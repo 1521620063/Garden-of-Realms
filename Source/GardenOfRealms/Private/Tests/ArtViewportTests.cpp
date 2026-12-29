@@ -972,6 +972,237 @@ bool FRealmBridgeView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSanctumView, "GardenOfRealms.Art.SanctumViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSanctumRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	double Since = 0.;
+	uint32 Core = 0;
+	uint32 Familiar = 0;
+	bool bOpened = false;
+	bool bSlid = false;
+	bool bStaggered = false;
+	double FirstYaw = 0.;
+	double FirstScribe = 0.;
+	int32 Phase = 0;
+	int32 Last = -1;
+	FString Prefix;
+	TWeakObjectPtr<AActor> Remnant;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSanctum, FAutomationTestBase*, Test, TSharedPtr<FSanctumRun>, Run);
+
+bool FObserveSanctum::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Sanctum timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Player->GetProduction() || (!Run->Core && !Harvest->GetCore(0)))
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	const double Now = World->GetTimeSeconds();
+	const int32 Frame = FMath::FloorToInt(Now * 20.);
+	if (Run->Last == Frame)
+	{
+		return false;
+	}
+	Run->Last = Frame;
+	const FVector Center(-100,-11400,0);
+	const int32 Widths[] = {45,100,180};
+	if (!Run->Core)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Sanctum catalog"), Data))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSanctumFrames="), Run->Prefix);
+		Run->Core = Harvest->GetCore(0);
+		auto* Core = Registry->Find(Run->Core);
+		Core->SetActorLocation(Center);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(100.,-120.,0.));
+		Run->Timing.Start();
+		Run->Since = Now;
+		return false;
+	}
+	auto* Core = Cast<ARealmBuilding>(Registry->Find(Run->Core));
+	if (Run->Phase < 6 && !Test->TestNotNull(TEXT("Live sanctum"), Core))
+	{
+		return true;
+	}
+	const double Age = Now - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Sanctum phase %d step %d"), Run->Phase, Frame));
+		++Run->Phase;
+		Run->Since = Now;
+	};
+	auto Part = [](AActor* Site, FName Tag)
+	{
+		auto Pieces = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	auto Pick = [&](AActor* Subject, uint32 Id)
+	{
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Subject || !Player->ProjectWorldLocationToScreen(Subject->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		const bool bPicked = Player->GetSelectedIds().Contains(Id);
+		Player->SelectScreen({-100,-100}, {-100,-100}, false, false);
+		return bPicked;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > .25))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06d.png"), *Run->Prefix, Run->Phase, Frame), false, false);
+	}
+	if (Run->Phase < 2)
+	{
+		auto* Door = Part(Core, TEXT("SanctumDoor"));
+		auto* Pet = Part(Core, TEXT("SanctumFamiliar"));
+		auto* Ring = Part(Core, TEXT("SanctumRing"));
+		auto* Scribe = Part(Core, TEXT("SanctumScribe"));
+		if (!Test->TestTrue(TEXT("Launch assembly"), Door && Pet && Ring && Scribe))
+		{
+			return true;
+		}
+		if (Run->Phase == 0)
+		{
+			if (Age < .25)
+			{
+				Run->FirstYaw = Ring->GetRelativeRotation().Yaw;
+				Run->FirstScribe = Scribe->GetRelativeRotation().Yaw;
+			}
+			if (Age >= 1.3)
+			{
+				Test->TestTrue(TEXT("Orbiting ring and moving scribe"), FMath::Abs(Run->FirstScribe - Scribe->GetRelativeRotation().Yaw) > 1.
+					&& FMath::Abs(Run->FirstYaw - Ring->GetRelativeRotation().Yaw) > 1.);
+				if (!Test->TestTrue(TEXT("Train familiar"), Player->GetProduction()->Queue(0, Run->Core, TEXT("ARC_U02")) != 0))
+				{
+					return true;
+				}
+				Next();
+			}
+			return false;
+		}
+		int32 Lit = 0;
+		for (auto* Light : Core->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SanctumStep")))
+		{
+			Lit += CastChecked<UStaticMeshComponent>(Light)->IsVisible();
+		}
+		Run->bStaggered |= Lit > 0 && Lit < 6 && !Pet->IsVisible();
+		const bool bClear = FMath::Abs(Door->GetRelativeLocation().Y) > 170. && Lit == 6;
+		Run->bOpened |= bClear && Pet->IsVisible();
+		Run->bSlid |= bClear && Pet->IsVisible() && Pet->GetRelativeLocation().X > 500.;
+		if (Age > 8.9)
+		{
+			for (uint32 Id : Registry->OwnedIds(0))
+			{
+				auto* Actor = Registry->Find(Id);
+				if (Actor && Actor->GetDefinitionId() == TEXT("ARC_U02")
+					&& Actor->GetActorLocation().Equals(Center - FVector(0.,850.,0.), 1.))
+				{
+					Run->Familiar = Id;
+				}
+			}
+			Test->TestTrue(TEXT("Gate opens, familiar slides out and gate closes"), Run->bOpened && Run->bSlid
+				&& !Pet->IsVisible() && FMath::Abs(Door->GetRelativeLocation().Y) < 60.
+				&& Run->bStaggered && !Lit && Run->Familiar);
+			Next();
+		}
+	}
+	else if (Run->Phase <= 4 && Age > .85)
+	{
+		Test->TestTrue(TEXT("Core and familiar independently selectable"), Pick(Core, Run->Core)
+			&& Pick(Registry->Find(Run->Familiar), Run->Familiar));
+		Test->TestTrue(TEXT("Width"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			Test->TestTrue(TEXT("Damage"), Combat->ScheduleImpact(1, Run->Core, 4500, State->Step() + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 5 && Age > 1.2)
+	{
+		const auto* Beacon = Part(Core, TEXT("SanctumBeacon"));
+		const auto* Crack = Part(Core, TEXT("SanctumCrack"));
+		Test->TestTrue(TEXT("Dome cracks while beacon stays lit"), Core->GetHealth() == 2000
+			&& Crack && Crack->IsVisible() && Beacon && Beacon->IsVisible());
+		Test->TestTrue(TEXT("Destroy core"), Combat->ScheduleImpact(1, Run->Core, 2000, State->Step() + 1));
+		Next();
+	}
+	else if (Run->Phase == 6 && !Core)
+	{
+		Test->TestTrue(TEXT("Eliminated"), State->Eliminated(0));
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SanctumRemnant")))
+			{
+				Run->Remnant = *It;
+			}
+		}
+		if (!Test->TestTrue(TEXT("Cosmetic remains"), Run->Remnant.IsValid() && !Run->Remnant->GetActorEnableCollision()))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 7 && Age > 2.)
+	{
+		auto* Prop = Run->Remnant.Get();
+		const auto* Beacon = Prop ? Part(Prop, TEXT("SanctumBeacon")) : nullptr;
+		const auto* Ring = Prop ? Part(Prop, TEXT("SanctumRing")) : nullptr;
+		const auto* Dome = Prop ? Part(Prop, TEXT("SanctumDome")) : nullptr;
+		Test->TestTrue(TEXT("Dark beacon and sunken dome"), Beacon && !Beacon->IsVisible()
+			&& Dome && Dome->GetRelativeLocation().Z < 120. && Ring && Ring->GetRelativeLocation().Z < 145.);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age > .95)
+	{
+		Test->TestFalse(TEXT("Cleared"), Run->Remnant.IsValid());
+		Camera->SetActorTickEnabled(true);
+		Run->Timing.Report(Test, TEXT("ARC_B01"));
+		Next();
+		return true;
+	}
+	return false;
+}
+
+bool FRealmSanctumView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 3));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, MakeShared<FSanctumRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmStationView, "GardenOfRealms.Art.StationViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

@@ -2,6 +2,7 @@
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmStationVisual.h"
+#include "Art/RealmSanctumVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
 #include "Art/RealmHaulerVisual.h"
@@ -141,6 +142,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			FRealmBlockout::Dress(Actor, Data);
 		}
 		Actor->SetActorLocation(Item.Location);
+		if (Item.Definition == TEXT("ARC_B01"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmSanctumVisual>())
+			{
+				Visual->Present(Item.Health, Item.MaxHealth, Item.Jobs);
+			}
+		}
 		if (Item.Definition == TEXT("FED_B01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmStationVisual>())
@@ -229,6 +237,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Council = Actor->FindComponentByClass<URealmCouncilVisual>())
 					{
 						Council->Extinguish();
+					}
+					if (auto* Sanctum = Actor->FindComponentByClass<URealmSanctumVisual>())
+					{
+						Sanctum->Extinguish();
 					}
 					if (auto* Station = Actor->FindComponentByClass<URealmStationVisual>())
 					{

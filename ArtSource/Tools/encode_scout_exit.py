@@ -12,11 +12,17 @@ def encode(prefix, log, output):
     tank = 'Rail tank phase' in report
     siege = 'Siege gun phase' in report
     station = 'Station phase' in report
+    sanctum = 'Sanctum phase' in report
     collector = 'Collector phase' in report
     familiar = 'Familiar phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
-    if pyromancer:
+    if sanctum:
+        title, label, test = '律典圣殿', 'Sanctum', 'SanctumViewport'
+        events = ['待机    ·    斜星仪与抄写员', '悬阶依次点亮    ·    放行使魔', '圣殿与使魔    /    45 米',
+                  '圣殿与使魔    /    100 米', '圣殿与使魔    /    180 米', '穹顶开裂    ·    剩余 2000 生命',
+                  '核心被毁', '星仪倾落    ·    熄冠', '残骸清理']
+    elif pyromancer:
         title, label, test = '陨火法师', 'Pyromancer', 'PyromancerViewport'
         events = ['待机    ·    浮台托火', '贴地滑行    ·    袍边滞后', '高火核    /    45 米',
                   '高火核    /    100 米', '高火核    /    180 米', '陨火    ·    双手上举后下压',
@@ -62,7 +68,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or collector or familiar or golem or pyromancer:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -112,7 +118,13 @@ def encode(prefix, log, output):
                 else:
                     x, center, half, detail = 685, 330, 92 if phase <= 4 else 148, '指挥横舱'
             draw = ImageDraw.Draw(board)
-            if not station or phase < 8:
+            if sanctum:
+                left, side = 890, 360
+                if phase in (1, 2):
+                    x, center, half, detail = 513, 338, 151, '悬阶与使魔'
+                else:
+                    x, center, half, detail = 684, 317, 101 if phase in (3, 4) else 165, '穹顶与星仪'
+            if not (station or sanctum) or phase < 8:
                 board.paste(scene.crop((x-half, center-half, x+half, center+half)).resize((side, side)), (left, 71))
                 draw.rectangle((left-1, 70, left+side, 71+side), outline='#e6bc7e', width=2)
                 draw.rectangle((left, 72+side, left+side-1, 115+side), fill='#122833')
@@ -120,7 +132,7 @@ def encode(prefix, log, output):
             event = events[phase]
             draw.text((28, 740), '白鹭湾    /    ' + title, font=font, fill='#e6bc7e')
             draw.text((402, 745), event, font=small, fill='#e2eeef')
-            stamp = f'{(step-min(frames))/20:.2f} 秒' if station else f'模拟步 {source}'
+            stamp = f'{(step-min(frames))/20:.2f} 秒' if station or sanctum else f'模拟步 {source}'
             draw.text((1248, 757), stamp, font=small, fill='#b5d8d7', anchor='rm')
             video.send(board.tobytes())
     finally:

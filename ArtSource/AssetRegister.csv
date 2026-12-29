@@ -20,7 +20,7 @@ NGT_U02,NGT_U02_Mesh,,Planned,,,First25,幽魂斥候,低浮兜帽与提灯
 NGT_U06,NGT_U06_Mesh,,Planned,,,First25,黑甲骑士,棺形大盾与厚马铠
 NGT_U08,NGT_U08_Mesh,,Planned,,,First25,腐蚀投石车,罐筐与长抛杆
 FED_B01,FED_B01_Mesh,/Game/Civilizations/Federation/FED_B01_Mesh,Accepted,ArtSource/Samples/Station/FED_B01_Mesh.blend,Original Garden of Realms project geometry,First25,联邦指挥站,分层双轨横舱与核心冠标
-ARC_B01,ARC_B01_Mesh,,Planned,,,First25,律典圣殿,大穹顶与斜星仪
+ARC_B01,ARC_B01_Mesh,/Game/Civilizations/Arcane/ARC_B01_Mesh,Accepted,ArtSource/Samples/Sanctum/ARC_B01_Mesh.blend,Original Garden of Realms project geometry,First25,律典圣殿,大穹顶与斜星仪
 TAI_B01,TAI_B01_Mesh,,Planned,,,First25,太虚山门,双层翘檐与空庭
 EMR_B01,EMR_B01_Mesh,/Game/Civilizations/Emerald/EMR_B01_Mesh,Accepted,ArtSource/Samples/EMR_B01_Mesh.blend,Original Garden of Realms project geometry,First25,古树议厅,不等大林冠、扎地根和固定环席
 NGT_B01,NGT_B01_Mesh,,Planned,,,First25,永夜皇庭,三尖拱与核心冠标
