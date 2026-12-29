@@ -38,6 +38,8 @@ struct GARDENOFREALMS_API FRealmPlacement
 	ERealmPlacementResult Begin(uint8 Seat, FName Id, FIntPoint Cell);
 	bool Cancel(uint8 Seat);
 	bool ToggleRepair(uint8 Seat, uint32 Id);
+	bool CaptureConstruction(TArray<uint8>& Out) const;
+	bool RestoreConstruction(const TArray<uint8>& Bytes);
 	void AdvanceOneStep();
 	const FRealmConstruction* Current(uint8 Seat) const { return Pending.Find(Seat); }
 	TWeakObjectPtr<class URealmCivilizationComponent> Civilization;

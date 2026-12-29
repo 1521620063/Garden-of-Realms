@@ -966,4 +966,82 @@ bool FRealmSaveCombat::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveConstruction, "GardenOfRealms.Save.Construction",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveConstruction::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	FResearchMatch Loaded(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	const auto Match = URealmMatchTravel::Duel(false, 0, 372);
+	auto& Build = Live.World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	auto& Restore = Loaded.World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	const uint32 Id = Live.Harvest->GetCore(0);
+	auto* Core = CastChecked<ARealmBuilding>(Live.Registry->Find(Id));
+	auto* Copy = CastChecked<ARealmBuilding>(Loaded.Registry->Find(Id));
+	const FIntPoint Cell(6, -6);
+	const int32 Start = Live.Wallet->GetBalance();
+	Core->ApplyDamagePoints(25);
+	Copy->ApplyDamagePoints(25);
+	if (!TestTrue(TEXT("Begin barracks and repair"),
+		Build.Begin(0, TEXT("FED_B03"), Cell) == ERealmPlacementResult::Allowed && Build.ToggleRepair(0, Id)))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < 117; ++I)
+	{
+		Build.AdvanceOneStep();
+		Copy->AdvanceRepairLock();
+	}
+	TArray<uint8> Ledger, Bytes, Again;
+	if (!TestTrue(TEXT("Partly paid and two steps from repair"),
+		Build.Current(0) && Build.Current(0)->Paid == 117 && Core->GetHealth() == 6475
+		&& FRealmProductionSnapshot::Capture(*Live.Lines, Match, Ledger)
+		&& FRealmProductionSnapshot::Restore(*Loaded.Lines, Match, Ledger))
+		|| !TestTrue(TEXT("Save construction and repair progress"), Build.CaptureConstruction(Bytes)))
+	{
+		return false;
+	}
+	auto Broken = Bytes;
+	Broken.Pop();
+	if (!TestTrue(TEXT("Reject truncation, then restore twice without payment"),
+		!Restore.RestoreConstruction(Broken) && !Restore.Current(0) && Restore.RestoreConstruction(Bytes)
+		&& Restore.RestoreConstruction(Bytes) && Restore.CaptureConstruction(Again) && Again == Bytes
+		&& Loaded.Wallet->GetBalance() == Start - 117))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Refund paid amount once"), Restore.Cancel(0) && !Restore.Cancel(0)
+		&& Loaded.Wallet->GetBalance() == Start);
+	if (!TestTrue(TEXT("Rewind ledger and construction for continuation"),
+		FRealmProductionSnapshot::Restore(*Loaded.Lines, Match, Ledger) && Restore.RestoreConstruction(Bytes)))
+	{
+		return false;
+	}
+	int32 Built = 0;
+	Restore.OnBuilt.AddLambda([&Built](ARealmBuilding*) { ++Built; });
+	for (int32 Step = 118; Step <= 321; ++Step)
+	{
+		Build.AdvanceOneStep();
+		Restore.AdvanceOneStep();
+		if (!TestTrue(TEXT("Same payments, repair cadence and completion"),
+			Live.Wallet->GetBalance() == Loaded.Wallet->GetBalance() && Core->GetHealth() == Copy->GetHealth()
+			&& (Step != 118 || Copy->GetHealth() == 6475) && (Step != 119 || Copy->GetHealth() == 6485)
+			&& Built == (Step >= 320 ? 1 : 0)))
+		{
+			return false;
+		}
+	}
+	TestTrue(TEXT("One completed barracks and three repairs"), !Restore.Current(0)
+		&& Restore.Check(0, TEXT("FED_B03"), Cell) == ERealmPlacementResult::Occupied
+		&& Copy->GetHealth() == 6500 && Loaded.Wallet->GetBalance() == Start - 323);
+	return true;
+}
+
 #endif
