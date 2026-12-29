@@ -135,3 +135,118 @@ int32 SRealmInsignia::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSl
 	}
 	return Layer;
 }
+
+void SRealmCivilizationFrame::Construct(const FArguments& Args)
+{
+	Civilization = Args._Civilization;
+	SetVisibility(EVisibility::HitTestInvisible);
+}
+
+int32 SRealmCivilizationFrame::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&,
+	FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
+{
+	const FName Nation = Civilization.Get();
+	const float W = Geo.GetLocalSize().X;
+	const float H = Geo.GetLocalSize().Y;
+	if (Nation.IsNone() || W < 120.f || H < 40.f)
+	{
+		return Layer;
+	}
+
+	const auto Accent = SRealmInsignia::FactionTint(Nation);
+	const auto Gold = FLinearColor::FromSRGBColor({222,184,112});
+	const float Mid = H * .5f;
+	auto Plate = [&](FColor Color)
+	{
+		FSlateDrawElement::MakeBox(Out, Layer, Geo.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"),
+			ESlateDrawEffect::None, FLinearColor::FromSRGBColor(Color));
+		++Layer;
+	};
+	auto Stroke = [&](TArray<FVector2f> Points, FLinearColor Color, float Width = 1.5f)
+	{
+		FSlateDrawElement::MakeLines(Out, Layer, Geo.ToPaintGeometry(), MoveTemp(Points),
+			ESlateDrawEffect::None, Color, true, Width);
+	};
+	auto Arc = [&](FVector2f Center, float Radius, float Start, float Span, FLinearColor Color)
+	{
+		TArray<FVector2f> Points;
+		Points.Reserve(25);
+		for (int32 I = 0; I <= 24; ++I)
+		{
+			const float A = Start + Span * I / 24.f;
+			Points.Add(Center + FVector2f(FMath::Cos(A), FMath::Sin(A)) * Radius);
+		}
+		Stroke(MoveTemp(Points), Color);
+	};
+
+	if (Nation == TEXT("FED"))
+	{
+		Plate({19,37,51});
+		Stroke({{2,Mid},{2,14},{14,2},{W-14,2},{W-2,14},{W-2,H-14},{W-14,H-2},{14,H-2},{2,H-14},{2,Mid}}, Accent);
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const float X = W-53 + I * 8;
+			Stroke({{X,H-9},{X-4,H-3}}, I == 4 ? FLinearColor::FromSRGBColor({255,135,64}) : Accent, 3.f);
+		}
+		Stroke({{7,18},{7,H-18}}, Accent, 3.f);
+	}
+	else if (Nation == TEXT("ARC"))
+	{
+		Plate({39,25,60});
+		Stroke({{Mid,2},{W-Mid,2}}, Gold);
+		Stroke({{Mid,H-2},{W-Mid,H-2}}, Gold);
+		Arc({Mid,Mid}, Mid-2, PI*.5f, PI, Gold);
+		Arc({W-Mid,Mid}, Mid-2, -PI*.5f, PI, Gold);
+		Arc({95,Mid}, 26, 0, 2.f*PI, Gold);
+		for (float X : {9.f,W-9})
+		{
+			Stroke({{X,Mid-8},{X+4,Mid},{X,Mid+8},{X-4,Mid},{X,Mid-8}}, Accent, 2.f);
+		}
+	}
+	else if (Nation == TEXT("TAI"))
+	{
+		Plate({13,52,50});
+		Stroke({{16,2},{W-16,2}}, Gold);
+		Stroke({{16,H-2},{W-16,H-2}}, Gold);
+		for (float X : {11.f,W-11})
+		{
+			Arc({X,Mid-8}, 8, PI*.25f, PI*1.75f, Accent);
+			Arc({X,Mid+6}, 7, PI*1.25f, PI*1.7f, Gold);
+		}
+	}
+	else if (Nation == TEXT("EMR"))
+	{
+		Plate({53,37,24});
+		Stroke({{3,H-5},{3,5},{W-3,5},{W-3,H-5},{3,H-5}}, FLinearColor::FromSRGBColor({143,93,51}), 4.f);
+		for (float X = 12; X < W-12; X += 18)
+		{
+			Stroke({{X,5},{X+7,5}}, Gold);
+			Stroke({{X,H-5},{X+7,H-5}}, Gold);
+		}
+		Stroke({{W-15,9},{W-15,H-9}}, Accent);
+		for (int32 I = 0; I < 7; ++I)
+		{
+			const float Y = Mid + (I-3)*5.f;
+			const float Tip = W-15 + (I%2 ? 7.f : -7.f);
+			Stroke({{W-15,Y+2},{Tip,Y-3},{W-15,Y-1}}, FLinearColor::FromSRGBColor({154,221,136}), 2.f);
+		}
+	}
+	else if (Nation == TEXT("NGT"))
+	{
+		Plate({16,21,32});
+		const auto Bone = FLinearColor::FromSRGBColor({217,216,198});
+		Stroke({{12,2},{W-12,2}}, Bone);
+		Stroke({{12,H-2},{W-12,H-2}}, Bone);
+		for (float Side : {-1.f,1.f})
+		{
+			const float X = Side < 0 ? 3.f : W-3;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const float Y = 6 + I * 12;
+				Stroke({{X-Side*12,Y},{X,Y+5},{X-Side*3,Y+12},{X-Side*9,Y+18}}, Bone, 2.f);
+			}
+			Stroke({{X-Side*14,15},{X-Side*14,H-12}}, Accent);
+		}
+	}
+	return Layer;
+}

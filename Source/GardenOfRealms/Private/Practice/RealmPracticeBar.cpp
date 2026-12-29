@@ -217,7 +217,7 @@ TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
 	{
 		return SNullWidget::NullWidget;
 	}
-	return SNew(SHorizontalBox)
+	auto Summary = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
 			SNew(SRealmInsignia)
@@ -239,7 +239,7 @@ TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
 				.Text(FText::FromString(TEXT("白鹭湾前哨")))
 			]
 		]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,36,0)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
@@ -263,6 +263,15 @@ TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
 				.Text_Lambda([this]() { return FText::FromString(HUD->Special); })
 			]
 		];
+	return SNew(SOverlay)
+		+ SOverlay::Slot().Padding(0,0,16,0)
+		[
+			SNew(SRealmCivilizationFrame)
+			.Tag(TEXT("RealmCivilizationFrame"))
+			.Civilization_Lambda([this]() { return HUD->Civilization; })
+		]
+		+ SOverlay::Slot().Padding(20,5,44,5)
+		[Summary];
 }
 
 TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
@@ -329,7 +338,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 			SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(Ink)
-			.Padding(FMargin(24, 12))
+			.Padding(HUD ? FMargin(6, 7, 24, 7) : FMargin(24, 12))
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[BattleSummary()]

@@ -9,6 +9,7 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Engine/GameInstance.h"
+#include "InputKeyEventArgs.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
@@ -386,6 +387,24 @@ bool FInspectRealmTheme::Update()
 	if (Phase == 0)
 	{
 		Test->TestTrue(TEXT("Same sky blue first seat"), HUD && HUD->Seat == 0 && HUD->SeatColor.ToFColorSRGB() == FColor(87,185,255));
+		TFunction<bool(const TSharedRef<SWidget>&)> HasFrame = [&](const TSharedRef<SWidget>& Widget)
+		{
+			if (Widget->GetTag() == TEXT("RealmCivilizationFrame") && Widget->GetVisibility().IsVisible()
+				&& Widget->GetCachedGeometry().GetLocalSize().X > 100.)
+			{
+				return true;
+			}
+			auto* Children = Widget->GetChildren();
+			for (int32 I = 0; Children && I < Children->Num(); ++I)
+			{
+				if (HasFrame(Children->GetChildAt(I)))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		Test->TestTrue(TEXT("Visible faction frame"), HasFrame(Bar->GetCachedWidget().ToSharedRef()));
 		Test->TestTrue(TEXT("Faction from setup"), HUD && HUD->Civilization == Nation && !HUD->Special.IsEmpty()
 			&& HUD->Nation == URealmMatchSetup::FactionTitle(Nation));
 		int32 Width, Height;
@@ -412,6 +431,29 @@ bool FInspectRealmTheme::Update()
 			&& Player->GetSelectionCount() == 2);
 		Player->UseGroup(1, false, 3.);
 		Test->TestEqual(TEXT("Group retained"), Player->GetSelectionCount(), 5);
+		auto Tap = [Player](FKey Key)
+		{
+			FInputKeyEventArgs Event;
+			Event.Key = Key;
+			Event.Event = IE_Pressed;
+			Event.AmountDepressed = 1.f;
+			const bool bHandled = Player->InputKey(Event);
+			Event.Event = IE_Released;
+			Event.AmountDepressed = 0.f;
+			Player->InputKey(Event);
+			return bHandled;
+		};
+		for (const FKey& Key : {EKeys::S, EKeys::H})
+		{
+			Test->TestTrue(TEXT("A starts attack move"), Tap(EKeys::A)
+				&& Player->GetSelectionMessage().Contains(TEXT("点选攻击移动位置")));
+			const TCHAR* Expected = Key == EKeys::S ? TEXT("停止") : TEXT("原地警戒");
+			Test->TestTrue(TEXT("Stop and guard have distinct confirmations"), Tap(Key)
+				&& Player->GetSelectionMessage().Contains(Expected));
+		}
+		Player->FocusSelectionType(FName(*(Nation.ToString() + TEXT("_U01"))));
+		Test->TestTrue(TEXT("Number recalls the group"), Player->GetSelectionCount() == 2
+			&& Tap(EKeys::One) && Player->GetSelectionCount() == 5);
 		Test->AddInfo(FString::Printf(TEXT("Theme %s checked"), *Nation.ToString()));
 	}
 	return true;

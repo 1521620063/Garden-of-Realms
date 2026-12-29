@@ -24,3 +24,19 @@ private:
 	TAttribute<uint8> Seat;
 	TAttribute<FName> Civilization;
 };
+
+class SRealmCivilizationFrame final : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SRealmCivilizationFrame) {}
+		SLATE_ATTRIBUTE(FName, Civilization)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Args);
+	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D::ZeroVector; }
+	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
+		int32 Layer, const FWidgetStyle&, bool) const override;
+
+private:
+	TAttribute<FName> Civilization;
+};
