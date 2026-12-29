@@ -195,7 +195,7 @@ bool FRealmSaveProduction::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Matching entity id"), Loaded.Building(TEXT("_B03"), Position), Barracks);
 	auto Broken = Read.Simulation;
 	Broken.Pop();
-	TestTrue(TEXT("Truncated last job leaves destination untouched"),
+	TestTrue(TEXT("Truncated snapshot leaves destination untouched"),
 		!Snapshot::Restore(*Loaded.Lines, Read.Match, Broken) && Loaded.Wallet->GetBalance() == Before
 		&& Loaded.Lines->Age(0) == 1 && Loaded.Lines->Reserved(0) == 0);
 	int32 Produced = 0;
@@ -305,6 +305,115 @@ bool FRealmSaveResearch::RunTest(const FString& Parameters)
 			&& Target.Lines->Capacity(0) == 80);
 	}
 	TestEqual(TEXT("All five civilizations"), Completed, 60);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveHaul, "GardenOfRealms.Save.Harvest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveHaul::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using Snapshot = FRealmProductionSnapshot;
+	const auto Match = URealmMatchTravel::Duel(false, 0, 432);
+	FResearchMatch Control(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	const auto Workers = Control.Harvest->GetWorkers(0);
+	auto Start = [&](FResearchMatch& M)
+	{
+		const uint32 Mine = M.Harvest->AddDeposit(FVector(0,3800,0), 145, 0);
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		FRealmOrder Gather;
+		Gather.Sequence = 1;
+		Gather.Kind = ERealmOrderKind::Interact;
+		Gather.UnitIds = M.Harvest->GetWorkers(0);
+		Gather.TargetEntityId = Mine;
+		TestTrue(TEXT("Gather at a visible deposit"), M.Router->Submit(0, Gather) == ERealmOrderResult::Accepted);
+		return Mine;
+	};
+	const uint32 Mine = Start(Control);
+	const int32 Initial = Control.Wallet->GetBalance();
+	auto Step = [&](FResearchMatch& M, int32 Tick)
+	{
+		// Hold actors at the exact docks to isolate loading, waiting and unloading from movement.
+		for (int32 Index = 0; Index < Workers.Num(); ++Index)
+		{
+			// The second truck changes bays on the tick after the first truck releases it.
+			const FVector Dock = Tick <= 120 + Index ? FVector(Tick == 121 ? -300 : (Index - 1) * 300, 3250, 0)
+				: FVector(0, 1850 + (Index == 1 && Tick <= 160 ? 300 : 0), 0);
+			M.Registry->Find(Workers[Index])->SetActorLocation(Dock);
+		}
+		M.Harvest->AdvanceOneStep();
+	};
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		UGameplayStatics::DeleteGameInSlot(Slot, 0);
+		UGameplayStatics::DeleteGameInSlot(Slot + TEXT("_Previous"), 0);
+	};
+	int32 Current = 0;
+	for (int32 At : {60, 120, 121, 140, 159, 160, 199})
+	{
+		while (Current < At)
+		{
+			Step(Control, ++Current);
+		}
+		FRealmOfflineSnapshot Save, Read;
+		Save.Match = Match;
+		Save.Step = At;
+		FText Error;
+		if (!TestTrue(TEXT("Save convoy to independent slot"), Snapshot::Capture(*Control.Lines, Match, Save.Simulation)
+			&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+		{
+			return false;
+		}
+		FResearchMatch Loaded(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+		TestEqual(TEXT("Restore same deposit"), Start(Loaded), Mine);
+		const int32 Before = Loaded.Wallet->GetBalance();
+		auto Short = Read.Simulation;
+		Short.Pop();
+		TestTrue(TEXT("Broken convoy keeps the destination intact"), !Snapshot::Restore(*Loaded.Lines, Match, Short)
+			&& Loaded.Wallet->GetBalance() == Before && Loaded.Harvest->Stock(Mine) == 145);
+		if (At == 140)
+		{
+			// Both workers share the one unloading line at this point.
+			auto Duplicate = Read.Simulation;
+			FMemory::Memcpy(Duplicate.GetData() + Duplicate.Num() - sizeof(uint32), &Workers[0], sizeof(uint32));
+			TestTrue(TEXT("Duplicate berth rejected before restoring funds or stock"),
+				!Snapshot::Restore(*Loaded.Lines, Match, Duplicate) && Loaded.Wallet->GetBalance() == Before
+				&& Loaded.Harvest->Stock(Mine) == 145 && !Loaded.Harvest->Cargo(Workers[0]));
+		}
+		if (!TestTrue(TEXT("Restore both trucks twice"), Snapshot::Restore(*Loaded.Lines, Match, Read.Simulation)
+			&& Snapshot::Restore(*Loaded.Lines, Match, Read.Simulation)
+			&& Loaded.Harvest->Stock(Mine) == Control.Harvest->Stock(Mine)
+			&& Loaded.Harvest->Cargo(Workers[0]) == Control.Harvest->Cargo(Workers[0])
+			&& Loaded.Harvest->Cargo(Workers[1]) == Control.Harvest->Cargo(Workers[1])))
+		{
+			return false;
+		}
+		TArray<uint8> Resaved;
+		TestTrue(TEXT("Exact convoy state"), Snapshot::Capture(*Loaded.Lines, Match, Resaved) && Resaved == Read.Simulation);
+		for (int32 Tick = At + 1; Tick <= 201; ++Tick)
+		{
+			Step(Loaded, Tick);
+			const int32 Credit = (Tick >= 160 ? 100 : 0) + (Tick >= 200 ? 45 : 0);
+			if (!TestTrue(*FString::Printf(TEXT("Save %d, tick %d"), At, Tick),
+				Loaded.Wallet->GetBalance() == Initial + Credit + (Tick / 20) * 2
+				&& Loaded.Harvest->Stock(Mine) == (Tick < 120 ? 145 : Tick == 120 ? 45 : 0)
+				&& Loaded.Harvest->Cargo(Workers[0]) == (Tick >= 120 && Tick < 160 ? 100 : 0)
+				&& Loaded.Harvest->Cargo(Workers[1]) == (Tick >= 121 && Tick < 200 ? 45 : 0)
+				&& Loaded.Harvest->FullLoad(Workers[0]) == (Tick >= 120 && Tick < 160)
+				&& !Loaded.Harvest->FullLoad(Workers[1])))
+			{
+				return false;
+			}
+		}
+		TestTrue(TEXT("Reject both old delivery IDs"), !Loaded.Wallet->Deliver(1, 100) && !Loaded.Wallet->Deliver(2, 45));
+	}
 	return true;
 }
 

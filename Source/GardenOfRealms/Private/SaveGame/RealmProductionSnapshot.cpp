@@ -1,5 +1,7 @@
 #include "SaveGame/RealmProductionSnapshot.h"
 
+#include "Algo/BinarySearch.h"
+#include "Units/RealmUnit.h"
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -13,7 +15,138 @@
 
 namespace
 {
-constexpr uint32 ProductionVersion = 1;
+constexpr uint32 ProductionVersion = 2;
+
+// Fleet order determines which worker reaches a free bay first. Preserve it separately
+// from the queues at each dock, including partially loaded and stranded workers.
+struct FHarvestState
+{
+	TArray<uint32> Deposits;
+	TMap<uint32, int32> Remaining;
+	TMap<uint32, FRealmHaul> Jobs;
+	TMap<uint32, TArray<uint32>> Lines;
+	TArray<uint32> Workers[MaxRealmSeats];
+	TArray<uint32> Stations[MaxRealmSeats];
+
+	static bool Ids(FArchive& Ar, TArray<uint32>& Values, int32 Limit)
+	{
+		int32 Count = Values.Num();
+		Ar << Count;
+		if (Ar.IsError() || Count < 0 || Count > Limit)
+		{
+			return false;
+		}
+		if (Ar.IsLoading())
+		{
+			Values.SetNumZeroed(Count);
+		}
+		TSet<uint32> Seen;
+		for (auto& Id : Values)
+		{
+			Ar << Id;
+			if (Ar.IsError() || !Id || Seen.Contains(Id))
+			{
+				return false;
+			}
+			Seen.Add(Id);
+		}
+		return true;
+	}
+
+	bool Transfer(FArchive& Ar, const FRealmMatchConfig& Config, const URealmEntityRegistry& Registry)
+	{
+		if (!Ids(Ar, Deposits, 4096))
+		{
+			return false;
+		}
+		for (uint32 Id : Deposits)
+		{
+			auto* Mine = Cast<ARealmDeposit>(Registry.Find(Id));
+			if (!Mine)
+			{
+				return false;
+			}
+			int32 Stock = Mine->Remaining;
+			Ar << Stock;
+			if (Ar.IsError() || Stock < 0)
+			{
+				return false;
+			}
+			Remaining.Add(Id, Stock);
+		}
+		TSet<uint32> Active;
+		for (const auto& Seat : Config.Seats)
+		{
+			const uint8 Index = Seat.SeatId;
+			if (!Ids(Ar, Stations[Index], 4096) || !Ids(Ar, Workers[Index], 80))
+			{
+				return false;
+			}
+			const FName Station(*(Seat.CivilizationId.ToString() + TEXT("_B02")));
+			const FName Collector(*(Seat.CivilizationId.ToString() + TEXT("_U01")));
+			for (uint32 Id : Stations[Index])
+			{
+				const auto* Actor = Cast<ARealmBuilding>(Registry.Find(Id));
+				if (!Actor || Actor->GetOwnerSeat() != Index || Actor->GetDefinitionId() != Station)
+				{
+					return false;
+				}
+			}
+			for (uint32 Id : Workers[Index])
+			{
+				const auto* Actor = Cast<ARealmUnit>(Registry.Find(Id));
+				if (!Actor || Actor->GetOwnerSeat() != Index || Actor->GetDefinitionId() != Collector)
+				{
+					return false;
+				}
+				auto& Job = Jobs.FindOrAdd(Id);
+				uint8 Full = Job.bFullAtLoading;
+				Ar << Job.Sequence << Job.Trip << Job.Target << Job.LastMine << Job.LastMinePosition.X
+					<< Job.LastMinePosition.Y << Job.LastMinePosition.Z << Job.Amount << Full << Job.Elapsed;
+				Job.bFullAtLoading = Full != 0;
+				if (Ar.IsError() || Full > 1 || Job.LastMinePosition.ContainsNaN()
+					|| (Job.LastMine && !Remaining.Contains(Job.LastMine))
+					|| Job.Amount < 0 || Job.Amount > 130 || (Job.Amount > 0) != (Job.Trip != 0)
+					|| (!Job.Amount && Full) || Job.Elapsed < 0 || (!Job.Target && Job.Elapsed)
+					|| Job.Elapsed >= (Job.Amount ? 40 : 120))
+				{
+					return false;
+				}
+				if (Job.Target)
+				{
+					if (!Job.Sequence || (Job.Amount ? !Stations[Index].Contains(Job.Target) : !Remaining.Contains(Job.Target)))
+					{
+						return false;
+					}
+					Active.Add(Id);
+				}
+			}
+		}
+		TArray<uint32> Targets;
+		Lines.GenerateKeyArray(Targets);
+		Targets.Sort();
+		if (!Ids(Ar, Targets, Active.Num()))
+		{
+			return false;
+		}
+		for (uint32 Target : Targets)
+		{
+			auto& Queue = Lines.FindOrAdd(Target);
+			if (!Ids(Ar, Queue, Active.Num()) || Queue.IsEmpty())
+			{
+				return false;
+			}
+			for (uint32 Worker : Queue)
+			{
+				if (!Active.Remove(Worker) || Jobs.FindChecked(Worker).Target != Target)
+				{
+					return false;
+				}
+			}
+		}
+		return Active.IsEmpty() && !Ar.IsError();
+	}
+};
 
 struct FSeatLedger
 {
@@ -199,7 +332,41 @@ bool FRealmProductionSnapshot::Capture(const URealmProductionComponent& Source, 
 			}
 		}
 	}
-	if (Writer.IsError())
+	const auto* Registry = Source.GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const auto& Harvest = *Source.Harvest;
+	FHarvestState State;
+	State.Deposits = Harvest.Deposits;
+	for (const auto& Seat : Config.Seats)
+	{
+		const uint8 Id = Seat.SeatId;
+		const auto& Fleet = Harvest.Fleets.FindChecked(Id);
+		State.Stations[Id] = Fleet.Stations;
+		State.Workers[Id] = Fleet.Workers;
+		// Destruction can happen after this step's harvest phase.
+		State.Stations[Id].RemoveAll([Registry](uint32 Site) { return !Registry->Find(Site); });
+		State.Workers[Id].RemoveAll([Registry](uint32 Worker) { return !Registry->Find(Worker); });
+		for (uint32 Worker : State.Workers[Id])
+		{
+			auto& Job = State.Jobs.Add(Worker, Harvest.Jobs.FindRef(Worker));
+			if (Job.Target && !Registry->Find(Job.Target))
+			{
+				Job.Target = 0;
+				Job.Elapsed = 0;
+			}
+		}
+	}
+	for (const auto& Pair : Harvest.Lines)
+	{
+		for (uint32 Worker : Pair.Value)
+		{
+			const auto* Job = State.Jobs.Find(Worker);
+			if (Job && Job->Target == Pair.Key)
+			{
+				State.Lines.FindOrAdd(Pair.Key).Add(Worker);
+			}
+		}
+	}
+	if (!State.Transfer(Writer, Config, *Registry))
 	{
 		return false;
 	}
@@ -329,12 +496,40 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 			Line.Add(Job);
 		}
 	}
-	if (Reader.IsError() || !Reader.AtEnd())
+	FHarvestState State;
+	if (!State.Transfer(Reader, Config, *Registry) || !Reader.AtEnd()
+		|| State.Deposits.Num() != Target.Harvest->Deposits.Num())
 	{
 		return false;
 	}
 	for (const auto& Seat : Config.Seats)
 	{
+		const uint8 Id = Seat.SeatId;
+		const auto& Ledger = Ledgers[Id];
+		TSet<uint32> InTransit;
+		for (uint32 Entity : Registry->OwnedIds(Id))
+		{
+			const auto* Actor = Registry->Find(Entity);
+			if ((URealmHarvestComponent::CanHarvest(Actor->GetDefinitionId()) && !State.Workers[Id].Contains(Entity))
+				|| (Actor->GetDefinitionId().ToString().EndsWith(TEXT("_B02")) && !State.Stations[Id].Contains(Entity)))
+			{
+				return false;
+			}
+		}
+		for (uint32 Worker : State.Workers[Id])
+		{
+			const auto& Job = State.Jobs.FindChecked(Worker);
+			if (Job.Trip && (Job.Trip >= Ledger.NextTrip || InTransit.Contains(Job.Trip)
+				|| Algo::BinarySearch(Ledger.Delivered, Job.Trip) != INDEX_NONE
+				|| Job.Amount > Studies.FindChecked(Id).CargoLimit()))
+			{
+				return false;
+			}
+			if (Job.Trip)
+			{
+				InTransit.Add(Job.Trip);
+			}
+		}
 		if (Target.Population(Seat.SeatId) + Reserved[Seat.SeatId] > Studies.FindChecked(Seat.SeatId).Capacity())
 		{
 			return false;
@@ -344,6 +539,13 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 	Target.NextId = NextId;
 	Target.Lines = MoveTemp(Lines);
 	Target.Research = MoveTemp(Studies);
+	Target.Harvest->Jobs = MoveTemp(State.Jobs);
+	Target.Harvest->Lines = MoveTemp(State.Lines);
+	Target.Harvest->Deposits = MoveTemp(State.Deposits);
+	for (const auto& Pair : State.Remaining)
+	{
+		CastChecked<ARealmDeposit>(Registry->Find(Pair.Key))->Remaining = Pair.Value;
+	}
 	auto& Rules = Target.GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	for (const auto& Seat : Config.Seats)
 	{
@@ -355,7 +557,10 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 		Wallet->IncomeSteps = Ledger.IncomeSteps;
 		Wallet->Delivered.Reset();
 		Wallet->Delivered.Append(Ledger.Delivered);
-		Target.Harvest->Fleets.FindChecked(Id).NextTrip = Ledger.NextTrip;
+		auto& Fleet = Target.Harvest->Fleets.FindChecked(Id);
+		Fleet.NextTrip = Ledger.NextTrip;
+		Fleet.Stations = MoveTemp(State.Stations[Id]);
+		Fleet.Workers = MoveTemp(State.Workers[Id]);
 		Rules.SetTier(Id, Target.Age(Id));
 	}
 	return true;
