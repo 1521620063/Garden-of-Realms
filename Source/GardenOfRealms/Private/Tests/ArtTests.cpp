@@ -1,6 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Serialization/Csv/CsvParser.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Materials/MaterialInterface.h"
@@ -14,6 +18,175 @@
 #include "Tests/HaulerContact.h"
 #include "Network/RealmSeatView.h"
 #include "Art/RealmHaulerVisual.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReleaseCoverage, "GardenOfRealms.Art.ReleaseCoverage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Validated catalog"), Data))
+	{
+		return false;
+	}
+	TMap<FName, FName> Owners;
+	TSet<FName> Meshes;
+	auto Require = [&](FName Id, FName Key, bool bMesh)
+	{
+		TestTrue(TEXT("Distinct art key"), !Key.IsNone() && !Owners.Contains(Key));
+		Owners.Add(Key, Id);
+		if (bMesh)
+		{
+			Meshes.Add(Key);
+		}
+	};
+	auto AddSubjects = [&](const auto& Subjects)
+	{
+		for (const auto& Pair : Subjects)
+		{
+			Require(Pair.Key, Pair.Value.MeshKey, true);
+			Require(Pair.Key, Pair.Value.IconKey, false);
+		}
+	};
+	AddSubjects(Data->GetCatalog().GetUnits());
+	AddSubjects(Data->GetCatalog().GetBuildings());
+	for (const auto& Pair : Data->GetCatalog().GetTechnologies())
+	{
+		Require(Pair.Key, Pair.Value.IconKey, false);
+	}
+	TestTrue(TEXT("Catalog scope"), Meshes.Num() == 135 && Owners.Num() == 330);
+	FString Manifest;
+	TSet<FString> Cooked;
+	const bool bAuditPackage = FParse::Value(FCommandLine::Get(), TEXT("RealmArtManifest="), Manifest);
+	if (bAuditPackage)
+	{
+		FString Text;
+		if (!TestTrue(TEXT("UnrealPak CSV"), FFileHelper::LoadFileToString(Text, *Manifest)))
+		{
+			return false;
+		}
+		const FCsvParser Csv(MoveTemp(Text));
+		for (const auto& Row : Csv.GetRows())
+		{
+			FString Path;
+			if (Row.Num() >= 5 && FString(Row[4]).TrimStartAndEnd() == TEXT("false")
+				&& FString(Row[0]).Split(TEXT("GardenOfRealms/Content/"), nullptr, &Path))
+			{
+				if (Path.EndsWith(TEXT(".uasset")) || Path.EndsWith(TEXT(".umap")))
+				{
+					Cooked.Add(TEXT("/Game/") + FPaths::GetBaseFilename(Path, false));
+				}
+			}
+		}
+		TestTrue(TEXT("Manifest includes the boot map"), Cooked.Contains(TEXT("/Game/Maps/L_Boot")));
+	}
+	TArray<FString> Omitted;
+	auto CheckPackage = [&](const FString& Path)
+	{
+		if (bAuditPackage && !Cooked.Contains(Path))
+		{
+			Omitted.Add(Path);
+		}
+	};
+	for (const FString Path : {TEXT("/Game/Maps/L_BAY"), TEXT("/Game/Environment/Bay/Span/BAY_Span_Deck"),
+		TEXT("/Game/Environment/Bay/Span/BAY_Span_Arch"), TEXT("/Game/Environment/Bay/Span/BAY_Span_Lower"),
+		TEXT("/Game/Environment/Bay/Span/BAY_Span_Signal")})
+	{
+		TestTrue(*Path, FPackageName::DoesPackageExist(Path));
+		CheckPackage(Path);
+	}
+	TArray<FString> Missing, Temporary, Unlicensed, Unloadable;
+	int32 Models = 0;
+	int32 BaseIcons = 0;
+	int32 FirstBatch = 0;
+	FString Register;
+	if (FFileHelper::LoadFileToString(Register, *(FPaths::ProjectDir() / TEXT("ArtSource/AssetRegister.csv"))))
+	{
+		const FCsvParser Csv(MoveTemp(Register));
+		const auto& Rows = Csv.GetRows();
+		TSet<FName> Seen;
+		for (int32 I = 1; I < Rows.Num(); ++I)
+		{
+			const auto& Row = Rows[I];
+			if (!TestEqual(TEXT("Register columns"), Row.Num(), 9))
+			{
+				continue;
+			}
+			const FName Id(Row[0]), Key(Row[1]);
+			if (!TestTrue(TEXT("Registered owner and unique key"), Owners.Contains(Key) && Owners.FindRef(Key) == Id && !Seen.Contains(Key)))
+			{
+				continue;
+			}
+			Seen.Add(Key);
+			const FString Role = Id.ToString().Right(3);
+			const bool bMesh = Meshes.Contains(Key);
+			const bool bFirst = bMesh && (Role == TEXT("U01") || Role == TEXT("U02") || Role == TEXT("U06")
+				|| Role == TEXT("U08") || Role == TEXT("B01"));
+			TestEqual(*Key.ToString(), FString(Row[6]), FString(!bMesh ? TEXT("Icons") :
+				bFirst ? TEXT("First25") : TEXT("Remaining110")));
+			const FString Path(Row[2]), Status(Row[3]), Source(Row[4]), License(Row[5]);
+			if (Status == TEXT("Planned"))
+			{
+				continue;
+			}
+			Owners.Remove(Key);
+			if (Status != TEXT("Accepted") || Path.StartsWith(TEXT("/Game/Practice/")))
+			{
+				Temporary.Add(Key.ToString());
+			}
+			if (License.TrimStartAndEnd().IsEmpty() || Source.IsEmpty() || !FPaths::FileExists(FPaths::ProjectDir() / Source))
+			{
+				Unlicensed.Add(Key.ToString());
+			}
+			if (!Path.StartsWith(TEXT("/Game/")) || FPaths::GetCleanFilename(Path) != Key.ToString()
+				|| !FPackageName::DoesPackageExist(Path))
+			{
+				Missing.Add(Key.ToString());
+				continue;
+			}
+			CheckPackage(Path);
+			const auto* Asset = LoadObject<UObject>(nullptr, *(Path + TEXT(".") + Key.ToString()));
+			if (!Asset || !(bMesh ? Asset->IsA<UStaticMesh>() || Asset->IsA<USkeletalMesh>() : Asset->IsA<UTexture2D>()))
+			{
+				Unloadable.Add(Key.ToString());
+				continue;
+			}
+			Models += bMesh;
+			BaseIcons += !bMesh;
+			FirstBatch += bFirst;
+		}
+		TestEqual(TEXT("Every catalog key tracked"), Seen.Num(), 330);
+	}
+	for (const auto& Pair : Owners)
+	{
+		Missing.Add(Pair.Key.ToString());
+	}
+	auto Report = [&](const TCHAR* Label, TArray<FString>& Items)
+	{
+		Items.Sort();
+		AddInfo(FString::Printf(TEXT("Art %s %d"), Label, Items.Num()));
+		for (const auto& Item : Items)
+		{
+			AddInfo(FString::Printf(TEXT("%s %s"), Label, *Item));
+		}
+	};
+	Report(TEXT("Missing"), Missing);
+	Report(TEXT("Temporary"), Temporary);
+	Report(TEXT("Unlicensed"), Unlicensed);
+	Report(TEXT("Unloadable"), Unloadable);
+	Report(TEXT("Omitted"), Omitted);
+	AddInfo(FString::Printf(TEXT("Art models %d/135 icons %d/195 first %d/25 package %s"), Models, BaseIcons,
+		FirstBatch, bAuditPackage ? TEXT("checked") : TEXT("unchecked")));
+	TestTrue(TEXT("Registered art intact"), Models >= 4 && FirstBatch >= 2 && Unlicensed.IsEmpty()
+		&& Unloadable.IsEmpty() && Missing.Num() == Owners.Num());
+	if (bAuditPackage || FParse::Param(FCommandLine::Get(), TEXT("RealmRequireReleaseArt")))
+	{
+		TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing.IsEmpty() && FirstBatch == 25
+			&& Temporary.IsEmpty() && bAuditPackage && Omitted.IsEmpty());
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerArtTest, "GardenOfRealms.Art.Hauler",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

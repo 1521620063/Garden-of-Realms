@@ -175,8 +175,8 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **批量顺序**　先按[剪影图](../../Art/SilhouetteStudy.svg)为五方各做 U01、U02、U06、U08 和 B01，合计 25 个主体，复用 M06 的 FED_U01 和 EMR_B01。按[首轮评图](../specs/2026-12-27-faction-art-direction.md#首轮评图)用实机远景图分别检查功能和文明。余下 110 个主体含 M06 的 FED_B07 和 EMR_U09，按骨架分批并对照[同功能建筑](../specs/2026-12-27-faction-art-direction.md#同功能建筑对照)。九拱桥单跨归入环境模块。换上正式 EMR_B03 复测迁营，随后补白鹭湾地表、地标、界潮过渡和图标。使用[环境美术表](../specs/2026-12-26-art-production.md#白鹭湾环境美术)分区比对常态和开路状态。
 
-- [ ] 1. 设置测试场景。完整目录、白鹭湾、打包后资产清单和缺失样本。关键断言为 `TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例已注册，在实现前复现风险。有数据却无可见资产，打包遗漏软引用或遗留调试几何体。
+- [x] 1. 设置测试场景。[完整目录、白鹭湾、打包后资产清单和缺失样本](../../Verification/M07.md#目录和缺失样本)。关键断言为 `TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例已注册，在实现前复现风险。有数据却无可见资产，打包遗漏软引用或遗留调试几何体。
 - [ ] 3. 对照 135 行[动作表](../../Data/AnimationBriefs.csv)登记主体、骨架或机构、动作、挂点、伤损与退场。完成 195 个基础及研究图标、主动技能图和地标。每项登记源文件、许可、导出配置与对应 ID。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Art.ReleaseCoverage`，确认用例通过并核对以下结果。全量加载无遗漏，按[识别测试](../specs/2026-12-26-animation-vfx.md#给验收人员的检查场景)核对 20 个样本、核心与工坊，检查正式迁营、图标缩放和白鹭湾地标。替换后 M04 与 M05 仍通过。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Complete final faction and map asset coverage`。
