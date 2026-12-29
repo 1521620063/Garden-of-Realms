@@ -19,6 +19,7 @@ public:
 	int64 GetIncome() const { return Income; }
 
 private:
+	friend struct FRealmProductionSnapshot;
 	friend class URealmHarvestComponent;
 	bool DeliverCargo(uint32 TripId, int32 Amount, const FRealmResearch& Research);
 	int32 Balance = 2000;

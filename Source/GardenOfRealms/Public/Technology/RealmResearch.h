@@ -21,6 +21,7 @@ struct GARDENOFREALMS_API FRealmResearch
 	bool Restore(const FRealmCatalog& Catalog, FName Civilization, int32 SavedAge, const TArray<FName>& Technologies);
 
 private:
+	friend struct FRealmProductionSnapshot;
 	int32 Age = 1;
 	TSet<FName> Completed;
 };

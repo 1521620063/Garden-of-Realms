@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "SaveGame/RealmSaveGame.h"
+#include "SaveGame/RealmProductionSnapshot.h"
+#include "Tests/RealmResearchMatch.h"
 #include "Core/RealmMatchTravel.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/Crc.h"
@@ -134,6 +136,175 @@ bool FRealmSaveRoundTrip::RunTest(const FString& Parameters)
 	TestTrue(TEXT("New write keeps a readable backup even after corruption"),
 		FRealmSaveGame::Write(Slot, Input, Error) && FRealmSaveGame::Read(Slot, Previous, Error, true)
 		&& Previous.Step == 3604 && FRealmSaveGame::Read(Slot, Loaded, Error) && Loaded.Step == 3605);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveProduction, "GardenOfRealms.Save.Production",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveProduction::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using Snapshot = FRealmProductionSnapshot;
+	FRealmOfflineSnapshot Save;
+	Save.Match = URealmMatchTravel::Duel(false, 0, 432);
+	FResearchMatch Original(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	const FVector Position(-4700, -4300, 0);
+	const uint32 Barracks = Original.Building(TEXT("_B03"), Position);
+	Original.Queue(TEXT("FED_T01"));
+	Original.Queue(TEXT("Age2"));
+	Original.Work(1600);
+	const auto Study = Original.Queue(TEXT("FED_T02"));
+	const auto Rifle = Original.Lines->Queue(0, Barracks, TEXT("FED_U03"));
+	const auto Waiting = Original.Lines->Queue(0, Barracks, TEXT("FED_U04"));
+	Original.Work(60);
+	Original.Lines->SetPaused(0, Original.Lab, true);
+	const auto Cancelled = Original.Lines->Queue(0, Barracks, TEXT("FED_U05"));
+	if (!TestTrue(TEXT("Half paid, second unpaid, research paused"), Study && Rifle && Waiting
+		&& Original.Lines->Cancel(Cancelled) && Original.Lines->Reserved(0) == 1
+		&& Original.Lines->GetJobs(Barracks).Num() == 2 && Original.Lines->GetJobs(Barracks)[0].Paid == 50
+		&& Original.Lines->GetJobs(Barracks)[1].Paid == 0 && Original.Lines->GetJobs(Original.Lab)[0].bPaused))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < 19; ++I)
+	{
+		Original.Wallet->AdvanceOneStep(true);
+	}
+	Original.Harvest->GetEconomy(1)->Spend(731);
+	const int32 Balance = Original.Wallet->GetBalance();
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+	FText Error;
+	FRealmOfflineSnapshot Read;
+	if (!TestTrue(TEXT("Save real orders and research"), Snapshot::Capture(*Original.Lines, Save.Match, Save.Simulation)
+		&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+	{
+		return false;
+	}
+	FResearchMatch Loaded(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	const int32 Before = Loaded.Wallet->GetBalance();
+	TestTrue(TEXT("Missing building aborts before changing any seat"),
+		!Snapshot::Restore(*Loaded.Lines, Read.Match, Read.Simulation) && Loaded.Wallet->GetBalance() == Before
+		&& Loaded.Lines->Age(0) == 1 && Loaded.Lines->GetJobs(Loaded.Lab).IsEmpty());
+	TestEqual(TEXT("Matching entity id"), Loaded.Building(TEXT("_B03"), Position), Barracks);
+	auto Broken = Read.Simulation;
+	Broken.Pop();
+	TestTrue(TEXT("Truncated last job leaves destination untouched"),
+		!Snapshot::Restore(*Loaded.Lines, Read.Match, Broken) && Loaded.Wallet->GetBalance() == Before
+		&& Loaded.Lines->Age(0) == 1 && Loaded.Lines->Reserved(0) == 0);
+	int32 Produced = 0;
+	Loaded.Lines->OnProduced.AddLambda([&](ARealmUnit*) { ++Produced; });
+	TArray<uint8> RoundTrip;
+	if (!TestTrue(TEXT("Repeat restore has no side effects"), Snapshot::Restore(*Loaded.Lines, Read.Match, Read.Simulation)
+		&& Snapshot::Restore(*Loaded.Lines, Read.Match, Read.Simulation)
+		&& Snapshot::Capture(*Loaded.Lines, Read.Match, RoundTrip) && RoundTrip == Save.Simulation
+		&& Loaded.Lines->Age(0) == 2 && Loaded.Lines->HasTechnology(0, TEXT("FED_T01"))
+		&& Loaded.Lines->Reserved(0) == 1 && Loaded.Wallet->GetBalance() == Balance && Produced == 0
+		&& Loaded.Harvest->GetEconomy(1)->GetBalance() == Original.Harvest->GetEconomy(1)->GetBalance()))
+	{
+		return false;
+	}
+	Loaded.Wallet->AdvanceOneStep(true);
+	Loaded.Work(1);
+	TestTrue(TEXT("Twentieth income tick, no repeat charge"), Loaded.Wallet->GetBalance() == Balance + 2
+		&& Loaded.Wallet->GetIncome() == 2 && Loaded.Lines->GetJobs(Barracks)[0].Steps == 61
+		&& Loaded.Lines->GetJobs(Loaded.Lab)[0].Steps == 60);
+	Loaded.Work(59);
+	TestTrue(TEXT("Exactly one recruit, unpaid tail"), Produced == 1 && Loaded.Lines->Reserved(0) == 0
+		&& Loaded.Wallet->GetBalance() == Balance + 2 - 50 && Loaded.Lines->GetJobs(Barracks).Num() == 1
+		&& Loaded.Lines->GetJobs(Barracks)[0].Id == Waiting && Loaded.Lines->GetJobs(Barracks)[0].Paid == 0);
+	TestTrue(TEXT("Do not recycle cancelled IDs"), Loaded.Lines->Queue(0, Barracks, TEXT("FED_U05")) == Cancelled + 1);
+	Loaded.Lines->SetPaused(0, Loaded.Lab, false);
+	Loaded.Work(640);
+	TestTrue(TEXT("Finish research once"), Loaded.Lines->Studies(0) == 2
+		&& Loaded.Lines->ResearchFor(0)->CargoLimit() == 120 && Loaded.Lines->GetJobs(Loaded.Lab).IsEmpty());
+	Original.Wallet->Spend(Balance);
+	Original.Work(2);
+	TArray<uint8> Stalled;
+	FResearchMatch Starved(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	Starved.Building(TEXT("_B03"), Position);
+	if (!TestTrue(TEXT("Insufficient funds keeps reservation"), Snapshot::Capture(*Original.Lines, Save.Match, Stalled)
+		&& Snapshot::Restore(*Starved.Lines, Save.Match, Stalled) && Starved.Lines->GetJobs(Barracks).Num() == 2
+		&& Starved.Lines->GetJobs(Barracks)[0].bNeedsFunds && Starved.Lines->Reserved(0) == 1))
+	{
+		return false;
+	}
+	Starved.Work(5);
+	TestTrue(TEXT("Refund only actual installments once"), Starved.Wallet->GetBalance() == 0
+		&& Starved.Lines->Cancel(Rifle) && !Starved.Lines->Cancel(Rifle) && Starved.Lines->Cancel(Waiting)
+		&& Starved.Wallet->GetBalance() == 50 && Starved.Lines->Reserved(0) == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveResearch, "GardenOfRealms.Save.Research",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveResearch::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using Snapshot = FRealmProductionSnapshot;
+	int32 Completed = 0;
+	for (const TCHAR* Code : {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")})
+	{
+		const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, FName(Code), 0, 123);
+		const FString Rival = Config.Seats[1].CivilizationId.ToString();
+		FResearchMatch Source(Data, Code, NAME_None, *Rival);
+		FResearchMatch Target(Data, Code, NAME_None, *Rival);
+		TArray<uint8> Bytes;
+		for (int32 Tier = 1; Tier <= 3; ++Tier)
+		{
+			if (Tier > 1)
+			{
+				Source.Queue(Tier == 2 ? TEXT("Age2") : TEXT("Age3"));
+				Source.Work(Tier == 2 ? 1199 : 1799);
+				if (!TestTrue(TEXT("Restore on last age step"), Snapshot::Capture(*Source.Lines, Config, Bytes)
+					&& Snapshot::Restore(*Target.Lines, Config, Bytes) && Target.Lines->Age(0) == Tier - 1))
+				{
+					return false;
+				}
+				Source.Work(1);
+				Target.Work(1);
+				TestTrue(TEXT("Pay final age installment once"), Target.Lines->Age(0) == Tier
+					&& Target.Wallet->GetBalance() == Source.Wallet->GetBalance());
+			}
+			for (int32 Branch = 0; Branch < 4; ++Branch)
+			{
+				const auto Tech = Source.Type(*FString::Printf(TEXT("_T%02d"), Branch * 3 + Tier));
+				if (!TestTrue(TEXT("Queue technology"), Source.Queue(Tech) != 0))
+				{
+					return false;
+				}
+				Source.Work(Data->GetCatalog().GetTechnologies().FindChecked(Tech).Seconds * 20 - 1);
+				if (!TestTrue(*Tech.ToString(), Snapshot::Capture(*Source.Lines, Config, Bytes)
+					&& Snapshot::Restore(*Target.Lines, Config, Bytes) && !Target.Lines->HasTechnology(0, Tech)))
+				{
+					return false;
+				}
+				Source.Work(1);
+				Target.Work(1);
+				TArray<uint8> Control, Resumed;
+				Completed += TestTrue(TEXT("Resume equals uninterrupted research"),
+					Target.Lines->HasTechnology(0, Tech) && !Target.Queue(Tech)
+					&& Snapshot::Capture(*Source.Lines, Config, Control)
+					&& Snapshot::Capture(*Target.Lines, Config, Resumed) && Resumed == Control);
+			}
+		}
+		TestTrue(TEXT("Reopen full technology tree"), Snapshot::Capture(*Source.Lines, Config, Bytes)
+			&& Snapshot::Restore(*Target.Lines, Config, Bytes) && Target.Lines->Studies(0) == 12
+			&& Target.Lines->Capacity(0) == 80);
+	}
+	TestEqual(TEXT("All five civilizations"), Completed, 60);
 	return true;
 }
 

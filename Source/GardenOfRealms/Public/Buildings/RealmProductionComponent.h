@@ -73,6 +73,7 @@ public:
 	FProduced OnProduced;
 
 private:
+	friend struct FRealmProductionSnapshot;
 	friend struct FRealmSoulLedger;
 	bool QueueSoul(uint32 Tower, uint32 DeathId, uint8 Seat, FName Definition, bool bAccelerated);
 	UPROPERTY()
