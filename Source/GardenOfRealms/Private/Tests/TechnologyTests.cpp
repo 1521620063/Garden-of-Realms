@@ -340,6 +340,7 @@ bool FRealmResearchEconomy::RunTest(const FString& Parameters)
 			M.Harvest->AdvanceOneStep();
 		}
 		TestEqual(TEXT("Tier three core income"), M.Wallet->GetBalance() - Money, bTai ? 3 : 2);
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *M.Type(TEXT("_A01")).ToString()));
 	}
 	return true;
 }
@@ -824,6 +825,7 @@ bool FRealmCourtDefenses::RunTest(const FString& Parameters)
 	Step(118);
 	Hit();
 	TestTrue(TEXT("Still rooted and protected on step 120"), Guard->GetActorLocation().Equals(Start) && Guard->GetHealth() == 105);
+	AddInfo(TEXT("AbilityEffect: EMR_A04"));
 	Hit();
 	TestTrue(TEXT("Mobile and unprotected on step 121"), !Guard->GetActorLocation().Equals(Start) && Guard->GetHealth() == 85);
 	Step(278);
@@ -1183,6 +1185,7 @@ bool FRealmNightMilitary::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Incoming hit"), M.Combat->ScheduleImpact(1, SoldierId, 20, M.State->Step() + Steps));
 		Advance(Steps);
 		TestEqual(TEXT("Shield wall mitigation"), HP - Soldier->GetHealth(), Received);
+		AddInfo(TEXT("AbilityEffect: NGT_A03"));
 		TestEqual(TEXT("Only the central soldier is in range"), EnemyHP - Truck->GetHealth(), Dealt);
 	};
 	Volley(1, 18, 13);
@@ -1233,6 +1236,7 @@ bool FRealmNightMilitary::RunTest(const FString& Parameters)
 	Scout->SetActorLocation(FVector(14000,0,0));
 	TestFalse(TEXT("No immediate recast"), Guard(Id));
 	TestEqual(TEXT("Initial shield"), Knight->GetShield(), 160);
+	AddInfo(TEXT("AbilityEffect: NGT_A06"));
 	Study(TEXT("Age2"), 1200);
 	Study(TEXT("NGT_T05"), 700);
 	TestEqual(TEXT("No retroactive refill"), Knight->GetShield(), 160);
@@ -1322,6 +1326,7 @@ bool FRealmArcaneMilitary::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Schedule strike"), M.Combat->ScheduleImpact(1, Golem->GetEntityId(), 25, M.State->Step() + Steps));
 		Step(Steps);
 		TestEqual(TEXT("Rune mitigation"), Before - Golem->GetHealth(), Damage);
+		AddInfo(TEXT("AbilityEffect: ARC_A06"));
 	};
 	TestFalse(TEXT("Cannot arm a point"), CastSpell(Golem, TEXT("ARC_A06"), Camp));
 	TestTrue(TEXT("Arm runes"), CastSpell(Golem, TEXT("ARC_A06")));
@@ -1371,6 +1376,7 @@ bool FRealmArcaneMilitary::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Movement queued"), M.Router->Submit(1, Walk) == ERealmOrderResult::Accepted);
 	Step(40);
 	TestTrue(TEXT("Immobile for all 40 steps"), Edge->GetActorLocation().Equals(Start));
+	AddInfo(TEXT("AbilityEffect: ARC_A13"));
 	Step(1);
 	TestTrue(TEXT("Resumes original route"), Edge->GetActorLocation().X > Start.X);
 	Study(TEXT("Age3"), 1800);
@@ -1463,6 +1469,7 @@ bool FRealmTaixuMilitary::RunTest(const FString& Parameters)
 	for (auto* Target : {First, Second, Third})
 	{
 		TestEqual(TEXT("Nearest three"), Target->GetHealth(), 320);
+		AddInfo(TEXT("AbilityEffect: TAI_A03"));
 	}
 	TestEqual(TEXT("Fourth excluded before upgrade"), Edge->GetHealth(), 340);
 	Study(TEXT("TAI_T04"), 400);
@@ -1513,6 +1520,7 @@ bool FRealmTaixuMilitary::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Schedule tank hit"), M.Combat->ScheduleImpact(0, Tank->GetEntityId(), 20, M.State->Step() + Count));
 		Advance(Count);
 		TestEqual(TEXT("Damage at duration boundary"), Before - Tank->GetHealth(), Expected);
+		AddInfo(TEXT("AbilityEffect: TAI_A04"));
 	};
 	Strike(1, 23);
 	Study(TEXT("Age2"), 1200);
@@ -1614,6 +1622,7 @@ bool FRealmEmeraldMilitary::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Charge speed"), M.Civ->MovementRate(*Rider), 1.3);
 	Step(1);
 	TestEqual(TEXT("One bonus strike"), Cart->GetHealth(), 281);
+	AddInfo(TEXT("AbilityEffect: EMR_A07"));
 	Step(15);
 	TestEqual(TEXT("Ordinary second strike"), Cart->GetHealth(), 257);
 	TestEqual(TEXT("Speed persists after first attack"), M.Civ->MovementRate(*Rider), 1.3);
@@ -1688,6 +1697,7 @@ bool FRealmEmeraldMilitary::RunTest(const FString& Parameters)
 	Step(19);
 	TestTrue(TEXT("March suspended"), Before.Equals(Walker->GetActorLocation()));
 	TestEqual(TEXT("No retaliation for 20 steps"), Mammoth->GetHealth(), Mammoth->GetMaxHealth());
+	AddInfo(TEXT("AbilityEffect: EMR_A14"));
 	TestTrue(TEXT("Can arm runes after stun"), Cast(Mage, TEXT("ARC_A06")));
 	Step(1);
 	TestTrue(TEXT("Resumes queued march"), Walker->GetActorLocation().X < Before.X);

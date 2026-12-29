@@ -352,6 +352,7 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Owner-only energy"), Own.Elements == 30 && Own.ElementCapacity == 30
 		&& Other.Elements == 0 && Other.ElementCapacity == 0);
 	TestEqual(TEXT("Full tower"), Field.Energy(0), 30);
+	AddInfo(TEXT("AbilityEffect: ARC_A16"));
 	TestFalse(TEXT("Wrong caster"), CastSpell(Frost, TEXT("ARC_A03")));
 	TestFalse(TEXT("Wrong layer"), CastSpell(Rain, TEXT("ARC_A03"), nullptr, FVector::ZeroVector, 1));
 	TestFalse(TEXT("Fogged ground"), CastSpell(Rain, TEXT("ARC_A03"), nullptr, FVector(10000,9000,0)));
@@ -367,6 +368,7 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	const auto* Caster = RainView.Own(TEXT("ARC_U03"));
 	TestTrue(TEXT("Surface and private cooldown"), RainView.Surfaces.Num() == 1 && RainView.Surfaces[0].Radius == 800
 		&& Caster && Caster->AbilityCooldown == 300);
+	AddInfo(TEXT("AbilityEffect: ARC_A03"));
 	TestTrue(TEXT("Visible weather, private caster"), EnemyView.Surfaces.Num() == 1 && EnemyView.Elements == 0
 		&& !EnemyView.Entities.ContainsByPredicate([](const auto& Item) { return Item.AbilityCooldown > 0; }));
 	TestFalse(TEXT("Cooldown"), CastSpell(Rain, TEXT("ARC_A03")));
@@ -381,6 +383,7 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	const int32 ExtraHits = Targets.FilterByPredicate([](auto* Victim) { return Victim->GetHealth() == 307; }).Num();
 	const int32 CrossLayerHits = 340 - Below->GetHealth();
 	TestTrue(TEXT("Chain"), ExtraHits == 3 && CrossLayerHits == 0);
+	AddInfo(TEXT("AbilityEffect: ARC_A05"));
 	TestTrue(TEXT("No hidden branch or fourth hit"), Hidden->GetHealth() == 340 && Targets[4]->GetHealth() == 340);
 	TestTrue(TEXT("Dry frost"), CastSpell(Frost, TEXT("ARC_A04")));
 	TestEqual(TEXT("Dry speed"), Civ->MovementRate(*Targets[0]), .85);
@@ -395,6 +398,7 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Convert rain"), CastSpell(Frost, TEXT("ARC_A04")));
 	Step(119);
 	TestEqual(TEXT("Wet speed"), Civ->MovementRate(*Targets[0]), .65);
+	AddInfo(TEXT("AbilityEffect: ARC_A04"));
 	TestTrue(TEXT("Only ground enemies on this layer"), Civ->MovementRate(*Below) == 1.
 		&& Civ->MovementRate(*Rain) == 1. && Civ->MovementRate(*Air) == 1.);
 	Step(1);
@@ -407,6 +411,7 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No burn below"), Below->GetHealth(), 340);
 	Step(380);
 	TestEqual(TEXT("Six burns"), Targets[0]->GetHealth(), 60);
+	AddInfo(TEXT("AbilityEffect: ARC_A08"));
 	TestTrue(TEXT("Rain before fire"), CastSpell(Rain, TEXT("ARC_A03")));
 	Step(120);
 	TestTrue(TEXT("Fire cancels rain"), CastSpell(Fire, TEXT("ARC_A08")));
@@ -445,6 +450,7 @@ bool FRealmWetChainTest::RunTest(const FString& Parameters)
 	Router->Submit(0, Walk);
 	TestTrue(TEXT("Blink 12 m"), CastSpell(Mage, TEXT("ARC_A12"), nullptr, FVector(0,-2800,0)));
 	TestTrue(TEXT("Exact landing"), Mage->GetActorLocation().Equals(FVector(0,-2800,0)));
+	AddInfo(TEXT("AbilityEffect: ARC_A12"));
 	TestTrue(TEXT("Blink cancels previous path"), Router->GetQueue(Mage->GetEntityId()).IsEmpty());
 	const int32 Initial = Field.Energy(0);
 	Step(50);

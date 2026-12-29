@@ -79,9 +79,10 @@ FString AbilityTarget(const FRealmAbilityDefinition& Skill, FName& Direct)
 	{
 		return TEXT("Ctrl + 右键敌军");
 	}
-	if (const auto* Burst = FRealmAbilityResolver::BurstFor(Skill.OwnerId); Burst && Burst->IsSalvo())
+	const auto* Burst = FRealmAbilityResolver::BurstFor(Skill.OwnerId);
+	if (Id == TEXT("TAI_A03") || (Burst && Burst->Directed()))
 	{
-		return Burst->Shape == FRealmGroundBurst::EShape::BombRun ? TEXT("Ctrl + 右键指定方向") : TEXT("Ctrl + 右键指定落区");
+		return Burst && Burst->Shape == FRealmGroundBurst::EShape::Rain ? TEXT("Ctrl + 右键指定落区") : TEXT("Ctrl + 右键指定方向");
 	}
 	if (FRealmAbilityResolver::DashFor(Skill.OwnerId) || Id == TEXT("ARC_A12"))
 	{

@@ -155,6 +155,7 @@ bool FRealmFieldSupportTest::RunTest(const FString& Parameters)
 		if (bPill)
 		{
 			TestEqual(TEXT("Instant medicine"), Patient->GetHealth(), Wounded + 160);
+			AddInfo(TEXT("AbilityEffect: TAI_A09"));
 			const auto Own = FRealmSeatView::Build(0, *Harvest, *Lines);
 			const auto Other = FRealmSeatView::Build(1, *Harvest, *Lines);
 			const auto* Caster = Own.Own(TEXT("TAI_U09"));
@@ -185,6 +186,7 @@ bool FRealmFieldSupportTest::RunTest(const FString& Parameters)
 			const int32 Pulse = bDrone ? 15 : 18;
 			TestEqual(TEXT("One second of work"), Patient->GetHealth(), Wounded + Pulse);
 			TestEqual(TEXT("Service cost"), Wallet->GetBalance(), Cash - (bDrone ? 2 : 0));
+			AddInfo(FString::Printf(TEXT("AbilityEffect: %s_A09"), *Code));
 			Patient->SetActorLocation(FVector(Range + 1.,0,0));
 			Step(1);
 			Patient->SetActorLocation(FVector(Range,0,0));
@@ -309,6 +311,7 @@ bool FRealmLifeSpringTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No early pulse"), Patient->GetHealth(), 40);
 		Step(1);
 		TestEqual(TEXT("Ten meters and overlap heals once"), Patient->GetHealth(), 46);
+		AddInfo(TEXT("AbilityEffect: EMR_A16"));
 		TestTrue(TEXT("No structures or enemies"), Enemy->GetHealth() == 40 && Springs[0]->GetHealth() == BuildingHealth);
 		Patient->SetActorLocation(FVector(2801,0,0));
 		Step(20);

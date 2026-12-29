@@ -113,6 +113,15 @@ def check():
         guest.select_screen(pixel, pixel, False, False)
         assert guest.get_selection_count() == 1
 
+    def school_site(kind):
+        # Keep the flying unit test clear of the salt flats quay and the unloading lane.
+        if direction_test:
+            offsets = {"B04": (1400, 1200), "B03": (-1400, 1200), "B06": (1400, 2400), "B08": (-1400, 2400)}
+        else:
+            offsets = {"B04": (1400, -1400), "B03": (-1400, -1400), "B06": (-1800, 1000), "B08": (0, -2600)}
+        x, y = offsets[kind]
+        return home + ue.Vector(x, y, 0)
+
     def ability_bar(player):
         bars = [bar for bar in ue.ObjectIterator(ue.RealmAbilityBar)
                 if bar.get_world() == player.get_world() and bar.is_in_viewport()]
@@ -302,6 +311,7 @@ def check():
         if len(buildings) != 2 or len(units) != 3:
             return False
         home = min((b.get_actor_location() for b in buildings), key=lambda p: p.y)
+        ue.log(f"GARDEN roster home {home}")
         original = {u.get_name() for u in units}
         # Only accelerate the PIE simulation. Construction, age costs and unit
         # production use the ordinary wallet, work queues and server step.
@@ -318,24 +328,26 @@ def check():
                     ue.log("GARDEN initial " + card)
                 guest.command_at(screen(mine.get_actor_location()), False, False)
         click(guest_civ + "_B04")
-        assert guest.confirm_building(screen(home + ue.Vector(1400, -1400, 0)))
+        assert guest.confirm_building(screen(school_site("B04")))
     elif phase == 6:
         if len(buildings) < 3:
+            if direction_test and frames - last == 20:
+                ue.log("GARDEN tower response " + guest.get_selection_message())
             return False
         click(guest_civ + "_B03")
-        assert guest.confirm_building(screen(home + ue.Vector(-1400, -1400, 0)))
+        assert guest.confirm_building(screen(school_site("B03")))
     elif phase == 7:
         if len(buildings) < 4:
             return False
         click(guest_civ + "_B06")
-        assert guest.confirm_building(screen(home + ue.Vector(-1800, 1000, 0)))
+        assert guest.confirm_building(screen(school_site("B06")))
     elif phase == 8:
         if len(buildings) < 5:
             return False
         if volley_test or health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test or weapon_skills_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
-            select(home + ue.Vector(-1900, 900, 0))
+            select(school_site("B06") + ue.Vector(-100, -100, 0))
     elif harvest_test:
         assert host.observed_studies() == 0
         if phase == 9:
@@ -941,11 +953,11 @@ def check():
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 950:
                 return False
             click(guest_civ + "_B08")
-            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+            assert guest.confirm_building(screen(school_site("B08")))
         elif phase == 11:
             if len(buildings) < 6 or guest.observed_balance() < (685 if direction_test else 720):
                 return False
-            select(home + ue.Vector(0, -2600, 0))
+            select(school_site("B08"))
         elif phase == 12:
             click(unit_tag)
         elif phase == 13:
@@ -959,6 +971,10 @@ def check():
             point = flyer.get_actor_location()
             if direction_test:
                 assert "10 米90° 扇形" in message and "120 伤害" in message and "Ctrl" in message, message
+                card = ability_bar(guest)
+                assert "龙息" in card and "指定方向" in card, card
+                assert "龙息" not in ability_bar(host)
+                ue.log("GARDEN direction " + card.replace("\n", " "))
                 assert guest.cast_element_at(screen(ue.Vector(point.x + 450, point.y, 0)))
             else:
                 assert "5 米" in message and "130 伤害" in message and "右键自身" in message, message
@@ -976,6 +992,7 @@ def check():
             flyer = next(u for u in units if u.actor_has_tag(unit_tag + "_Mesh"))
             point = flyer.get_actor_location()
             if direction_test:
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Direction", guest)
                 assert guest.cast_element_at(screen(ue.Vector(point.x, point.y + 450, 0)))
             else:
                 guest.command_at(screen(point), False, False)

@@ -112,6 +112,7 @@ bool FRealmTaixuRetreatTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Sword formation casts storm"), Router->Submit(0, Storm) == ERealmOrderResult::Accepted);
 	Nav->Step();
 	TestTrue(TEXT("Storm damages nearby enemy"), Enemy->GetHealth() < BeforeStorm);
+	AddInfo(TEXT("AbilityEffect: TAI_A13"));
 	TestEqual(TEXT("Fifty second storm cooldown"), Civ->Cultivation.Cooldown(Master->GetEntityId()), 999);
 	Storm.Sequence = 3;
 	TestFalse(TEXT("Storm cooldown"), Router->Submit(0, Storm) == ERealmOrderResult::Accepted);
@@ -273,6 +274,7 @@ bool FRealmTaixuTrainingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Unspent before 20 seconds"), Rules.Points(Id), 123);
 	Advance(1);
 	TestEqual(TEXT("Rank one"), Rules.Rank(Id), 1);
+	AddInfo(TEXT("AbilityEffect: TAI_A16"));
 	TestEqual(TEXT("Exact payment"), Rules.Points(Id), 23);
 	TestEqual(TEXT("New health"), First->GetHealth(), 171);
 	TestTrue(TEXT("Exit clears blocked doorway"), First->GetActorLocation().Y >= 405.

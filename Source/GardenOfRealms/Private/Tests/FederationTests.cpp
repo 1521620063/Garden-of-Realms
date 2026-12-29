@@ -78,6 +78,7 @@ bool FRealmPowerTest::RunTest(const FString& Parameters)
 	Step(20);
 	TestTrue(TEXT("Retarget tower"), Grid.Assign(Station, Tower));
 	TestEqual(TEXT("Faster defense"), Grid.ShotInterval(Tower, 20), 16);
+	AddInfo(TEXT("AbilityEffect: FED_A16"));
 	TestEqual(TEXT("Factory loses grid bonus"), Grid.Rate(Factory), 1.f);
 	auto* Combat = NewObject<URealmCombatComponent>(Owner);
 	Combat->Configure(Data, Harvest, Production, Owner);
@@ -127,6 +128,7 @@ bool FRealmPowerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Switch holds payment"), Wallet->GetBalance(), Paid);
 	TestEqual(TEXT("Switch holds progress"), Progress(), Before);
 	TestTrue(TEXT("Heavy line"), Grid.IsHeavy(Factory));
+	AddInfo(TEXT("AbilityEffect: FED_A18"));
 	Step(20);
 	TestEqual(TEXT("Unmatched resumes at base rate"), Progress(), Before + 20);
 	Step(400);

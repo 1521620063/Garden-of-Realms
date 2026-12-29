@@ -131,6 +131,7 @@ bool FRealmCampTest::RunTest(const FString& Parameters)
 	Step(120);
 	TestTrue(TEXT("Single original workshop"), Registry->Find(Workshop) == Shop
 		&& Shop->GetActorLocation().Equals(FRealmPlacement::FootprintCenter(Cell, {4,3})));
+	AddInfo(TEXT("AbilityEffect: EMR_A09"));
 	TestEqual(TEXT("Payment still held"), Wallet->GetBalance(), Before);
 	Step(60);
 	TestEqual(TEXT("One recruit"), Lines->Population(0), 5);
@@ -215,6 +216,7 @@ bool FRealmWoodlandTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Not concealed early"), Fog->CanObserve(1, Id));
 	Nav->Step();
 	TestFalse(TEXT("Hidden after three seconds"), Fog->CanObserve(1, Id));
+	AddInfo(TEXT("AbilityEffect: EMR_A12"));
 	const auto* Contact = Fog->Contacts(0).Find(Id);
 	TestTrue(TEXT("Hunter owner sees woodland camouflage"), Contact && Contact->bConcealed);
 	TestFalse(TEXT("No marker for undetected hunter"), Fog->Contacts(1).Contains(Id));

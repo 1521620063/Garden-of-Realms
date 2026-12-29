@@ -136,6 +136,7 @@ bool FRealmNightOnce::RunTest(const FString& Parameters)
 	B.Tick(39);
 	TestEqual(TEXT("Two towers collect only once"), B.View().Count(TEXT("SoulLamp")), 1);
 	TestTrue(TEXT("First reform accepted"), B.CastOrder(Tower, TEXT("NGT_A16"), Infantry) == R::Accepted);
+	AddInfo(TEXT("AbilityEffect: NGT_A16"));
 	TestTrue(TEXT("No duplicate at second tower"), B.CastOrder(Other, TEXT("NGT_A16"), Infantry) != R::Accepted);
 	auto* Wallet = B.Harvest->GetEconomy(0);
 	const int32 Balance = Wallet->GetBalance();
@@ -216,6 +217,7 @@ bool FRealmNightLampLifecycle::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Cargo not yet stored"), Carrier && Carrier->bCarryingSoul && Carrying.Souls.IsEmpty() && !Carrying.Own(TEXT("SoulLamp")));
 	B.Tick(140);
 	TestEqual(TEXT("Delivered to tower"), B.View().Souls.Num(), 1);
+	AddInfo(TEXT("AbilityEffect: NGT_A09"));
 	TestTrue(TEXT("Tower reforms delivered record"), B.CastOrder(Tower, TEXT("NGT_A16"), Victim) == R::Accepted);
 	B.Tick(160);
 	TestEqual(TEXT("Automatic return clears exit for recruit"), B.View().Count(TEXT("NGT_U04")), 1);
@@ -415,6 +417,7 @@ bool FRealmNightReturn::RunTest(const FString& Parameters)
 		TestTrue(TEXT("FIFO recovered, full cost, half duration"), Jobs[I].DeathId == Casualties[5 - I]
 			&& Jobs[I].bAccelerated && Jobs[I].Duration == 50 && Jobs[I].Cost == 54);
 	}
+	AddInfo(TEXT("AbilityEffect: NGT_A17"));
 	TestTrue(TEXT("Only first reserves and stalls"), Jobs[0].bNeedsFunds && Jobs[0].Steps == 0
 		&& B.Lines->Reserved(0) == 1 && B.View().Souls.Num() == 1);
 	const uint32 Cancelled = Jobs[0].Id;

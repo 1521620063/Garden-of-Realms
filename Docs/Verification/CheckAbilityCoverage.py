@@ -57,7 +57,46 @@ def verify(catalog, index, labels, log):
         raise ValueError(f"Missing results for {sorted(required - results.keys())}")
     if re.findall(r"TEST COMPLETE\. EXIT CODE:\s*(-?\d+)", log) != ["0"] or "LogAutomationController: Error:" in log:
         raise ValueError("Expected a single completed automation run without controller errors")
+    verify_events(index, log)
     return len(required) - 1
+
+
+def verify_events(index, log):
+    """Attribute each runtime observation to its own Unreal test, including shared tests."""
+    effects = set()
+    orders = set()
+    active = None
+    events = re.compile(r"LogAutomationController: (BeginEvents|EndEvents|AbilityEffect|AbilityOrder): (\S+)\s*$")
+    for line in log.splitlines():
+        match = events.search(line)
+        if not match:
+            continue
+        event, value = match.groups()
+        if event == "BeginEvents":
+            if active is not None:
+                raise ValueError(f"Unclosed events for {active}")
+            active = value
+        elif event == "EndEvents":
+            if active != value:
+                raise ValueError(f"Unexpected events ending for {value}")
+            active = None
+        elif value not in index:
+            raise ValueError(f"Unexpected ability {value}")
+        elif event == "AbilityOrder":
+            if active != ORDER_TEST or value in orders:
+                raise ValueError(f"Duplicate or misplaced order check for {value}")
+            orders.add(value)
+        else:
+            if active != index[value]["TestPath"]:
+                raise ValueError(f"Misplaced effect check for {value} in {active}")
+            # Repeated casts and research variants can cover the same ability.
+            effects.add(value)
+    if active is not None:
+        raise ValueError(f"Unclosed events for {active}")
+    for name, observed in (("effect", effects), ("order", orders)):
+        missing = sorted(index.keys() - observed)
+        if missing:
+            raise ValueError(f"Missing {name} observations for {missing}")
 
 
 if __name__ == "__main__":
@@ -69,4 +108,4 @@ if __name__ == "__main__":
                        source_labels(), args.log.read_text(encoding="utf-8-sig"))
     except (KeyError, OSError, ValueError, csv.Error) as error:
         parser.error(str(error))
-    print(f"86 ability references checked. {count} effect tests and OrderCoverage passed in the supplied log.")
+    print(f"86 abilities observed in {count} effect tests and OrderCoverage. All referenced tests passed.")

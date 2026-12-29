@@ -451,10 +451,10 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	const bool bDash = Args[0] == TEXT("Ready") || Args[0] == TEXT("Far") || Args[0] == TEXT("Cooling") || Args[0] == TEXT("Occupied");
-	const bool bSalvo = Args[0] == TEXT("Salvo") || Args[0] == TEXT("Retreat");
+	const bool bAim = Args[0] == TEXT("Salvo") || Args[0] == TEXT("Retreat") || Args[0] == TEXT("Direction");
 	const bool bOptical = Args[0] == TEXT("Cloak") || Args[0] == TEXT("Fired");
 	const bool bTerrain = Args[0] == TEXT("Fog") || Args[0] == TEXT("Terrain") || Args[0] == TEXT("Cleared");
-	if (bTerrain || bOptical || bDash || bSalvo || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
+	if (bTerrain || bOptical || bDash || bAim || Args[0] == TEXT("Camp") || Args[0] == TEXT("Meteor") || Args[0] == TEXT("Shield")
 		|| Args[0] == TEXT("Ward") || Args[0] == TEXT("Expired") || Args[0] == TEXT("Load")
 		|| Args[0] == TEXT("Scan") || Args[0] == TEXT("ScanEnd")
 		|| Args[0] == TEXT("Factory") || Args[0] == TEXT("Power"))
@@ -472,7 +472,7 @@ void AbilityScreenshot(const TArray<FString>& Args, UWorld* World)
 				Color.A = 255;
 			}
 			const FString Role = World->GetNetMode() == NM_Client ? TEXT("Guest") : TEXT("Host");
-			const FString Prefix = bSalvo ? TEXT("Aim") : bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
+			const FString Prefix = bAim ? TEXT("Aim") : bDash ? TEXT("Dash") : Args[0] == TEXT("Meteor") ? TEXT("Stars") : Args[0] == TEXT("Camp") ? TEXT("Workshop")
 				: Args[0] == TEXT("Load") ? TEXT("Harvest")
 				: bOptical ? TEXT("Optical")
 				: bTerrain && FParse::Param(FCommandLine::Get(), TEXT("RealmBlockedExitPIE")) ? TEXT("BlockedExit")
@@ -1206,6 +1206,7 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				CheckWard(1, Scout, false);
 				Advance(Duration - 19);
 				TestEqual(TEXT("Heal pulses and last protected step"), Edge->GetHealth(), 1800 + Duration * 3 - 80);
+				AddInfo(TEXT("AbilityEffect: EMR_A17"));
 				TestEqual(TEXT("Outside restoration"), Outside->GetHealth(), 1800);
 				TestEqual(TEXT("No building healing"), Core->GetHealth(), 6300);
 				TestTrue(TEXT("After restoration"), M.Combat->ScheduleImpact(1, Edge->GetEntityId(), 100, M.State->Step() + 1));
@@ -1241,6 +1242,10 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Beyond radius"), Outside->GetHealth(), 3000);
 			TestEqual(TEXT("No tracking"), Escaping->GetHealth(), 3000);
 			TestEqual(TEXT("Lightning also hits air"), Air->GetHealth(), bOrbit || bStars ? 3000 : 1480);
+			if (!bStars)
+			{
+				AddInfo(FString::Printf(TEXT("AbilityEffect: %s_A17"), Code));
+			}
 			if (bStars && bStudy)
 			{
 				Advance(Charge - 160 - Batches * 20);
@@ -1249,6 +1254,7 @@ bool FRealmCoreDamageCap::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Second cast"), Launch(Center));
 				Advance(260);
 				TestEqual(TEXT("Next cast has an independent budget"), Core->GetHealth(), 3250);
+				AddInfo(TEXT("AbilityEffect: ARC_A17"));
 			}
 		}
 	}
@@ -1367,6 +1373,7 @@ bool FRealmDetectionTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Cooldown penultimate step"), Scan());
 		Step(1);
 		TestTrue(TEXT("Ready on exact step"), Scan());
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *M.Type(TEXT("_A02")).ToString()));
 	}
 	return true;
 }
@@ -1467,6 +1474,7 @@ bool FRealmCloakTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Revealed after attack"), Fog->CanObserve(1, Id));
 		TestTrue(TEXT("Firing clears cloak cue"), Cue(0).IsEmpty() && Cue(1).IsEmpty());
 		TestFalse(TEXT("Firing does not refund cooldown"), Hide());
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *M.Type(TEXT("_A12")).ToString()));
 	}
 	return true;
 }
@@ -1567,6 +1575,7 @@ bool FRealmMobileDefenses::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Expired shield"), Actor->GetShieldCapacity(), 0);
 		const int32 After = Ability == TEXT("TAI_A10") ? HP - 70 : HP;
 		TestEqual(TEXT("Last step still protected"), Actor->GetHealth(), After);
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Ability.ToString()));
 		TestTrue(TEXT("Unprotected hit"), M.Combat->ScheduleImpact(1, Id, 100, Spec.Duration + 1));
 		Step(1);
 		TestEqual(TEXT("Normal damage after end"), Actor->GetHealth(), After - 100);
@@ -1656,6 +1665,7 @@ bool FRealmAttackTempo::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(TEXT("Ready on cooldown boundary"), CastSkill());
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 	}
 	return true;
 }
@@ -1779,6 +1789,7 @@ bool FRealmAirControl::RunTest(const FString& Parameters)
 			Advance(1);
 			TestEqual(TEXT("Passive triggers again"), M.Civ->MovementRate(*Plane), .85);
 		}
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Skill.ToString()));
 	}
 	return true;
 }
@@ -1849,6 +1860,7 @@ bool FRealmShatterArmor::RunTest(const FString& Parameters)
 		return Before - Tank->GetHealth();
 	};
 	TestEqual(TEXT("Piercing on marked target"), Advance(1), 99);
+	AddInfo(TEXT("AbilityEffect: NGT_A04"));
 	TestTrue(TEXT("Nonweapon damage"), M.Combat->ScheduleImpact(0, Tank->GetEntityId(), 100, 2));
 	TestEqual(TEXT("Fixed damage unchanged"), Advance(1), 100);
 	Spawn(0, TEXT("NGT_U03"), 400,-8000);
@@ -2001,6 +2013,7 @@ bool FRealmWeaponSkills::RunTest(const FString& Parameters)
 			Advance(Interval);
 			TestEqual(TEXT("Normal siege damage"), Site->GetHealth(), 29309);
 		}
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Spec->AbilityId.ToString()));
 	}
 	return true;
 }
@@ -2137,6 +2150,7 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		TestFalse(TEXT("One step early"), Activate(Source));
 		Advance(1);
 		TestTrue(TEXT("Ready at boundary"), Activate(Source));
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Data->GetCatalog().FindUnit(Type)->AbilityId.ToString()));
 	}
 	return true;
 }
@@ -2227,6 +2241,7 @@ bool FRealmPeriodicSkills::RunTest(const FString& Parameters)
 			HoldFire();
 			Advance(36);
 			TestEqual(TEXT("Sixth tick"), Site->GetHealth(), 2258);
+			AddInfo(TEXT("AbilityEffect: NGT_A08"));
 			Advance(20);
 			TestEqual(TEXT("No seventh tick"), Site->GetHealth(), 2258);
 
@@ -2291,6 +2306,7 @@ bool FRealmPeriodicSkills::RunTest(const FString& Parameters)
 		Advance(20);
 		TestEqual(TEXT("No eleventh pulse"), Edge->GetHealth(), 9500 + 10 * Delta);
 		TestEqual(TEXT("No extra controllable entities"), M.Registry->OwnedIds(0).Num(), Roster);
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Data->GetCatalog().FindUnit(Type)->AbilityId.ToString()));
 	}
 	return true;
 }
@@ -2382,6 +2398,7 @@ bool FRealmGroundBursts::RunTest(const FString& Parameters)
 		TestFalse(TEXT("One step early"), Submit());
 		Advance(Cooldown);
 		TestTrue(TEXT("Ready at deadline"), Submit());
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 	}
 	return true;
 }
@@ -2466,6 +2483,7 @@ bool FRealmDirectionalSkills::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Fixed reach independent of click distance"), Tip->GetHealth(), Health);
 		TestEqual(TEXT("Included angular or lateral edge"), Edge->GetHealth(), Health);
 		TestEqual(TEXT("Building takes one hit"), Building->GetHealth(), Health);
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 		for (auto* Safe : {Far, Behind, Friendly, Air, Outside, Side})
 		{
 			TestEqual(TEXT("No collateral damage"), Safe->GetHealth(), 2000);
@@ -2603,6 +2621,7 @@ bool FRealmGroundSalvos::RunTest(const FString& Parameters)
 		Outside->SetActorLocation(Last);
 		Advance(21);
 		TestEqual(TEXT("Late entrant receives final hit"), Outside->GetHealth(), 2000 - Damage);
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 		TestTrue(TEXT("No stale marker"), FRealmSeatView::Build(0, *M.Harvest, *M.Lines).Areas.IsEmpty());
 		Advance(40);
 		TestEqual(TEXT("No fourth hit"), Site->GetHealth(), bBombs ? 1940 : 1835);
@@ -2729,6 +2748,7 @@ bool FRealmDragonBreath::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Ash clears at deadline"), FRealmSeatView::Build(1, *M.Harvest, *M.Lines).Areas.IsEmpty());
 		Advance(120);
 		TestEqual(TEXT("Exactly five ground ticks"), Tip->GetHealth(), bAsh ? 1715 : Hit);
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 		TestEqual(TEXT("Structure remains inside"), Site->GetHealth(), bAsh ? 1715 : Hit);
 		TestEqual(TEXT("Four ticks after late entry"), Out->GetHealth(), bAsh ? 1920 : 2000);
 		TestEqual(TEXT("Leaver not burned"), Edge->GetHealth(), Hit);
@@ -2831,6 +2851,7 @@ bool FRealmSiegeDeploy::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Can focus fire when braced"), Send(K::Attack, Site->GetEntityId()));
 	Advance(61);
 	TestTrue(TEXT("Fire at forty metres"), Site->GetHealth() < 3000);
+	AddInfo(TEXT("AbilityEffect: FED_A08"));
 	const int32 AfterShot = Site->GetHealth();
 	Advance(99);
 	TestFalse(TEXT("Cannot release early"), Send(K::Ability));
@@ -3006,6 +3027,7 @@ bool FRealmDashSkills::RunTest(const FString& Parameters)
 		{
 			TestEqual(TEXT("No second collision"), FirstShot, 0);
 		}
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 		Advance(Cooldown - 1);
 		TestFalse(TEXT("One step early"), CastAt(Base));
 		Advance(Cooldown);
@@ -3103,6 +3125,7 @@ bool FRealmTargetedVolleys::RunTest(const FString& Parameters)
 			Advance(48);
 			TestEqual(TEXT("No extra round"), Main->GetHealth(), 9935);
 		}
+		AddInfo(FString::Printf(TEXT("AbilityEffect: %s"), *Order.DefinitionId.ToString()));
 		Advance(Cooldown - 1);
 		TestFalse(TEXT("One step early"), CastAt(Main));
 		Advance(Cooldown);
@@ -3206,6 +3229,7 @@ bool FRealmNightfallTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Immediate fog update at 6 m boundary"), Fog->CanObserve(1, Contact));
 	TestTrue(TEXT("Retain explored terrain"), Fog->Explored(1, Marker->GetActorLocation(), 0));
 	TestTrue(TEXT("Exactly 70 percent sight"), Fog->Visible(1, Center + FVector(1370,0,0), 0));
+	AddInfo(TEXT("AbilityEffect: NGT_A11"));
 	TestFalse(TEXT("One centimetre farther is hidden"), Fog->Visible(1, Center + FVector(1371,0,0), 0));
 	const auto Initial = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
 	const auto* Affected = Initial.Entities.FindByPredicate([Observer](const auto& Item) { return Item.Id == Observer->GetEntityId(); });
@@ -3687,6 +3711,25 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 					TestTrue(TEXT("Retreat cancellation retains progress"), Card.Detail.Contains(TEXT("中断闭关保留修为")));
 				}
 				TestTrue(Label + TEXT(" action shown in title"), !Card.Action.IsEmpty() && Card.Title.Contains(Card.Action));
+				static const TMap<FName, FString> Targets = {
+					{TEXT("FED_A04"), TEXT("敌军")}, {TEXT("FED_A09"), TEXT("己方机械或建筑")},
+					{TEXT("FED_A11"), TEXT("指定方向")}, {TEXT("FED_A16"), TEXT("供电")}, {TEXT("FED_A17"), TEXT("可见地面")},
+					{TEXT("FED_A18"), TEXT("本厂产线")}, {TEXT("ARC_A03"), TEXT("可见地面")}, {TEXT("ARC_A04"), TEXT("可见地面")},
+					{TEXT("ARC_A05"), TEXT("敌军")}, {TEXT("ARC_A07"), TEXT("同层落点")}, {TEXT("ARC_A08"), TEXT("可见地面")},
+					{TEXT("ARC_A09"), TEXT("己方受伤单位")}, {TEXT("ARC_A11"), TEXT("指定方向")}, {TEXT("ARC_A12"), TEXT("同层落点")},
+					{TEXT("ARC_A13"), TEXT("可见地面")}, {TEXT("ARC_A17"), TEXT("可见地面")},
+					{TEXT("TAI_A03"), TEXT("指定方向")}, {TEXT("TAI_A04"), TEXT("敌方重甲")}, {TEXT("TAI_A05"), TEXT("敌方空军")},
+					{TEXT("TAI_A07"), TEXT("同层落点")}, {TEXT("TAI_A08"), TEXT("指定落区")}, {TEXT("TAI_A09"), TEXT("己方受伤单位")},
+					{TEXT("TAI_A11"), TEXT("指定方向")}, {TEXT("TAI_A13"), TEXT("剑阵内")}, {TEXT("TAI_A15"), TEXT("指定方向")},
+					{TEXT("TAI_A16"), TEXT("阵眼")}, {TEXT("TAI_A17"), TEXT("可见地面")}, {TEXT("EMR_A03"), TEXT("敌军")},
+					{TEXT("EMR_A09"), TEXT("工坊装载")}, {TEXT("EMR_A17"), TEXT("可见地面")},
+					{TEXT("NGT_A04"), TEXT("敌方重甲")}, {TEXT("NGT_A05"), TEXT("敌方空军")}, {TEXT("NGT_A07"), TEXT("同层落点")},
+					{TEXT("NGT_A09"), TEXT("己方魂灯")}, {TEXT("NGT_A11"), TEXT("可见地面")}, {TEXT("NGT_A15"), TEXT("指定方向")},
+					{TEXT("NGT_A16"), TEXT("入库魂灯")}, {TEXT("NGT_A17"), TEXT("生产栏")}
+				};
+				const auto* Target = Targets.Find(Skill);
+				TestTrue(Label + TEXT(" shows intended target"), Target ? Card.Action.Contains(*Target)
+					: Card.Action.Contains(TEXT("自身")) && Card.Direct == Skill);
 				TestEqual(Label + TEXT(" public warning seconds"), double(Pair.Value.TelegraphS), bWarning ? 8. : 0.);
 			}
 			if (Skill == TEXT("ARC_A05"))
@@ -3804,6 +3847,7 @@ bool FRealmAbilityOrders::RunTest(const FString& Parameters)
 			}
 			TestFalse(Label + TEXT(" duplicate faction binding"), Checked.Contains(Skill));
 			Checked.Add(Skill);
+			AddInfo(FString::Printf(TEXT("AbilityOrder: %s"), *Label));
 		}
 		TestEqual(Code + TEXT(" no extra or duplicate order ids"), Profile->Orders.Num(), Registered);
 	}
