@@ -28,5 +28,6 @@ private:
 	TArray<FRealmSelectionGroup> Rows;
 	bool bHasUnits = false;
 	TSharedRef<SWidget> BattleSummary();
+	TSharedRef<SWidget> BattleTips();
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 };

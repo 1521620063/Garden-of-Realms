@@ -157,6 +157,10 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	{
 		return FText::FromString(Draft->Options.bEdgeScroll ? TEXT("开启") : TEXT("关闭"));
 	}), [this]() { Draft->Options.bEdgeScroll = !Draft->Options.bEdgeScroll; }));
+	Row(TEXT("会战操作提示"), Button(TEXT("ShowTips"), TAttribute<FText>::CreateLambda([this]()
+	{
+		return FText::FromString(Draft->Options.bShowTips ? TEXT("开启") : TEXT("关闭"));
+	}), [this]() { Draft->Options.bShowTips = !Draft->Options.bShowTips; }));
 	List->AddSlot().AutoHeight().Padding(0,14,0,16)
 	[
 		SNew(SBox).HeightOverride(36)

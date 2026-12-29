@@ -7,6 +7,8 @@
 #include "InputActionValue.h"
 #include "UI/RealmPause.h"
 #include "Widgets/SViewport.h"
+#include "Widgets/Text/STextBlock.h"
+#include "UI/RealmOptions.h"
 #include "AI/RealmAIStrategyComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameMode.h"
@@ -484,6 +486,141 @@ bool FRealmCameraInputTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmCameraInput(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBattleTipsTest, "GardenOfRealms.Settings.BattleTips",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckRealmTips, FAutomationTestBase*, Test, int32, Phase);
+
+bool FCheckRealmTips::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	TArray<UUserWidget*> Panels;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmPracticeBar::StaticClass(), true);
+	if (!Test->TestEqual(TEXT("One active battle HUD"), Panels.Num(), 1))
+	{
+		return true;
+	}
+	const auto Root = Panels[0]->GetCachedWidget().ToSharedRef();
+	const auto& Options = URealmUserSettings::For(World);
+	const bool bIsolated = FPaths::GetCleanFilename(URealmUserSettings::LocalPath()).StartsWith(TEXT("OptionsTest-"));
+	const bool bRestart = FParse::Param(FCommandLine::Get(), TEXT("RealmReadTips"));
+	auto Commands = [&](auto&& Self, const TSharedRef<SWidget>& Widget) -> FString
+	{
+		if (!Widget->GetVisibility().IsVisible())
+		{
+			return {};
+		}
+		if (Widget->GetTag() == TEXT("TipCommands") && Widget->GetType() == TEXT("STextBlock"))
+		{
+			return StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString();
+		}
+		auto* Children = Widget->GetChildren();
+		for (int32 I = 0; Children && I < Children->Num(); ++I)
+		{
+			const auto Value = Self(Self, Children->GetChildAt(I));
+			if (!Value.IsEmpty())
+			{
+				return Value;
+			}
+		}
+		return {};
+	};
+	auto Click = [&](UClass* Type, FName Tag)
+	{
+		TArray<UUserWidget*> All;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, All, Type, true);
+		Test->TestTrue(Tag.ToString(), All.Num() == 1 && ClickRosterButton(All[0]->GetCachedWidget().ToSharedRef(), Tag));
+	};
+	if (Phase == 0)
+	{
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmTipsShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-tips.png"), true, false);
+		}
+		Test->TestTrue(TEXT("Visibility matches local setting"), Commands(Commands, Root).IsEmpty() != Options.bShowTips);
+		if (bIsolated && bRestart)
+		{
+			Test->TestFalse(TEXT("Restart remembers dismissal"), Options.bShowTips);
+		}
+	}
+	else if (!bIsolated)
+	{
+		return true;
+	}
+	else if (Phase == 1 && !bRestart)
+	{
+		Test->TestTrue(TEXT("Hints enabled on first launch"), Options.bShowTips);
+		Test->TestTrue(TEXT("Initial hints use defaults"), Commands(Commands, Root).Contains(TEXT("A 攻击移动")));
+		Test->TestTrue(TEXT("Dismiss tips from live HUD"), ClickRosterButton(Root, TEXT("DismissTips")));
+		Test->TestFalse(TEXT("Dismissal changes preference"), Options.bShowTips);
+	}
+	else if (Phase == 2 || Phase == 1)
+	{
+		Test->TestTrue(TEXT("Tips stay hidden"), Commands(Commands, Root).IsEmpty());
+		Test->TestFalse(TEXT("Hidden tips do not receive clicks"), ClickRosterButton(Root, TEXT("DismissTips")));
+		if (Phase == 2 && bRestart)
+		{
+			CastChecked<ARealmPlayerController>(World->GetFirstPlayerController())->OpenBattleMenu();
+		}
+	}
+	else if (Phase == 3)
+	{
+		Click(URealmPause::StaticClass(), TEXT("BattleOptions"));
+	}
+	else if (Phase == 4)
+	{
+		Click(URealmOptions::StaticClass(), TEXT("ShowTips"));
+		Click(URealmOptions::StaticClass(), TEXT("AttackMove"));
+		TArray<UUserWidget*> All;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, All, URealmOptions::StaticClass(), true);
+		if (All.Num() == 1)
+		{
+			CastChecked<URealmOptions>(All[0])->HandleKey(EKeys::R);
+		}
+		Click(URealmOptions::StaticClass(), TEXT("Apply"));
+	}
+	else if (Phase == 5)
+	{
+		Click(URealmPause::StaticClass(), TEXT("Resume"));
+	}
+	else
+	{
+		Test->TestTrue(TEXT("Reenabled hints use new binding"), Options.bShowTips
+			&& Commands(Commands, Root).Contains(TEXT("R 攻击移动")));
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmTipsShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-rebound.png"), true, false);
+		}
+	}
+	return true;
+}
+
+bool FRealmBattleTipsTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FOpenBattlefield(this, TEXT("BAY"), 5));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
+	const int32 Steps = FParse::Param(FCommandLine::Get(), TEXT("RealmReadTips")) ? 7 : 3;
+	for (int32 Phase = 0; Phase < Steps; ++Phase)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmTips(this, Phase));
+	}
+	// Give Slate a frame to capture the HUD before travel tears it down.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
 	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;

@@ -24,6 +24,7 @@
 #include "TimerManager.h"
 #include "UI/RealmInsignia.h"
 #include "UI/RealmUserSettings.h"
+#include "Engine/GameInstance.h"
 
 
 void URealmPracticeBar::Open(ARealmPlayerController* Player, bool bBattle)
@@ -282,6 +283,73 @@ TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
 		[Summary];
 }
 
+TSharedRef<SWidget> URealmPracticeBar::BattleTips()
+{
+	if (!HUD)
+	{
+		return SNullWidget::NullWidget;
+	}
+	const FLinearColor Gold = FLinearColor::FromSRGBColor({247,208,142});
+	const auto TextFont = FCoreStyle::GetDefaultFontStyle("Regular", 15);
+	return SNew(SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor(FLinearColor(.006f,.021f,.035f,.93f))
+		.Padding(FMargin(16,12))
+		.Visibility_Lambda([this]()
+		{
+			const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+			return Player && !Player->IsEliminated() && URealmUserSettings::For(GetWorld()).bShowTips
+				? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+		})
+		[
+			SNew(SVerticalBox).Visibility(EVisibility::SelfHitTestInvisible)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox).Visibility(EVisibility::SelfHitTestInvisible)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 17))
+					.Text(FText::FromString(TEXT("会战操作"))).ColorAndOpacity(Gold)
+					.Visibility(EVisibility::HitTestInvisible)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton).Tag(TEXT("DismissTips")).IsFocusable(false)
+					.ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(FMargin(8,5))
+					.ToolTipText(FText::FromString(TEXT("关闭后可在设置中重新开启")))
+					.OnClicked_Lambda([this]()
+					{
+						auto* Local = GetGameInstance()->GetSubsystem<URealmUserSettings>();
+						Local->Options.bShowTips = false;
+						if (!Local->SaveOptions(URealmUserSettings::LocalPath()))
+						{
+							UE_LOG(LogTemp, Warning, TEXT("Could not save battle tip preference"));
+						}
+						return FReply::Handled();
+					})
+					[SNew(STextBlock).Font(TextFont).Text(FText::FromString(TEXT("关闭"))).ColorAndOpacity(Gold)]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)
+			[
+				SNew(STextBlock).Font(TextFont).LineHeightPercentage(1.25f)
+				.Visibility(EVisibility::HitTestInvisible)
+				.Text(FText::FromString(TEXT("左键框选，右键移动或攻击\n选中采集者，右键点击晶矿\nCtrl + 数字编队，双按数字定位")))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,7,0,0)
+			[
+				SNew(STextBlock).Tag(TEXT("TipCommands")).Font(TextFont).ColorAndOpacity(Gold)
+				.Visibility(EVisibility::HitTestInvisible)
+				.Text_Lambda([this]()
+				{
+					const auto& Keys = URealmUserSettings::For(GetWorld());
+					return FText::FromString(FString::Printf(TEXT("%s 攻击移动　%s 停止　%s 警戒"),
+						*Keys.AttackMove.ToString(), *Keys.Stop.ToString(), *Keys.Guard.ToString()));
+				})
+			]
+		];
+}
+
 TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 {
 	const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
@@ -304,6 +372,8 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 			const auto* State = GetWorld() ? GetWorld()->GetGameState<ARealmGameState>() : nullptr;
 			return State && State->IsFinished() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
 		})
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24,112,0,0)
+		[BattleTips()]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(304,0,366,94)
 		[GroupPanel()]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 24)
