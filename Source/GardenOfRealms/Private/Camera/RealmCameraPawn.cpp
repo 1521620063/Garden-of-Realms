@@ -84,6 +84,15 @@ void ARealmCameraPawn::PawnClientRestart()
 		return;
 	}
 	InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(Player->GetLocalPlayer());
+	ClearCameraInput();
+	if (FSlateApplication::IsInitialized())
+	{
+		auto& Activation = FSlateApplication::Get().OnApplicationActivationStateChanged();
+		if (!Activation.IsBoundToObject(this))
+		{
+			Activation.AddUObject(this, &ARealmCameraPawn::OnActivationChanged);
+		}
+	}
 	if (InputSubsystem.IsValid() && Controls)
 	{
 		InputSubsystem->AddMappingContext(Controls, 0);
@@ -108,6 +117,10 @@ void ARealmCameraPawn::PawnClientRestart()
 
 void ARealmCameraPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
+	}
 	if (InputSubsystem.IsValid() && Controls)
 	{
 		InputSubsystem->RemoveMappingContext(Controls);
@@ -156,13 +169,32 @@ bool ARealmCameraPawn::HasViewportFocus() const
 	{
 		return false;
 	}
+	// Slate applies the UI focus change after the input event which opened the menu.
+	const auto* Player = Cast<ARealmPlayerController>(GetController());
+	if (Player && (Player->IsBattleMenuOpen() || Player->HasResult()))
+	{
+		return false;
+	}
 	const UGameViewportClient* Client = GetWorld()->GetGameViewport();
 	return Client && Client->GetGameViewportWidget().IsValid()
 		&& Client->GetGameViewportWidget()->HasKeyboardFocus();
 }
 
+void ARealmCameraPawn::OnActivationChanged(bool bActive)
+{
+	if (!bActive)
+	{
+		ClearCameraInput();
+	}
+}
+
 void ARealmCameraPawn::MoveView(FVector2D Direction)
 {
+	if (!HasViewportFocus())
+	{
+		ClearCameraInput();
+		return;
+	}
 	const auto* Player = Cast<ARealmPlayerController>(GetController());
 	if (Player && Player->GetSelectionCount() > 0 && (Direction.X < 0. || Direction.Y < 0.))
 	{
@@ -188,8 +220,8 @@ void ARealmCameraPawn::Zoom(const FInputActionValue& Value)
 void ARealmCameraPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	FVector2D Direction = Keyboard;
-	Keyboard = FVector2D::ZeroVector;
+	const FVector2D Direction = Keyboard;
+	ClearCameraInput();
 	APlayerController* Player = Cast<APlayerController>(GetController());
 	if (!Player || !Player->IsLocalController())
 	{
@@ -214,13 +246,23 @@ void ARealmCameraPawn::Tick(float DeltaSeconds)
 	float X, Y;
 	// An offscreen viewport can inherit a desktop cursor at its corner.
 	static const bool bOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-	const auto& Options = URealmUserSettings::For(GetWorld());
-	if (Options.bEdgeScroll && !bOffscreen && Player->GetMousePosition(X, Y) && X >= 0 && Y >= 0 && X < W && Y < H
-		&& (!Minimap || !Minimap->IsHovered()))
+	TOptional<FVector2D> Cursor;
+	if (!bOffscreen && Player->GetMousePosition(X, Y))
 	{
-		const float Edge = FMath::Clamp(H * .01f, 5.f, 20.f);
-		Direction.X += (Y < Edge) - (Y >= H - Edge);
-		Direction.Y += (X >= W - Edge) - (X < Edge);
+		Cursor = FVector2D(X, Y);
+	}
+	PanView(Direction, {W,H}, Cursor, Minimap && Minimap->IsHovered(), DeltaSeconds);
+}
+
+void ARealmCameraPawn::PanView(FVector2D Direction, FIntPoint Size, TOptional<FVector2D> Cursor, bool bOverMap, float DeltaSeconds)
+{
+	const auto& Options = URealmUserSettings::For(GetWorld());
+	if (Options.bEdgeScroll && !bOverMap && Cursor && Cursor->X >= 0 && Cursor->Y >= 0
+		&& Cursor->X < Size.X && Cursor->Y < Size.Y)
+	{
+		const float Edge = FMath::Clamp(Size.Y * .01f, 5.f, 20.f);
+		Direction.X += (Cursor->Y < Edge) - (Cursor->Y >= Size.Y - Edge);
+		Direction.Y += (Cursor->X >= Size.X - Edge) - (Cursor->X < Edge);
 	}
 	if (Direction.Normalize())
 	{

@@ -94,9 +94,14 @@ void ARealmPlayerController::ServerSurrender_Implementation()
 	Surrender();
 }
 
+bool ARealmPlayerController::IsBattleMenuOpen() const
+{
+	return BattleMenu.IsValid() && BattleMenu->IsInViewport();
+}
+
 void ARealmPlayerController::OpenBattleMenu()
 {
-	if (!IsLocalController() || bHasResult || (BattleMenu.IsValid() && BattleMenu->IsInViewport()))
+	if (!IsLocalController() || bHasResult || IsBattleMenuOpen())
 	{
 		return;
 	}
@@ -371,6 +376,10 @@ void ARealmPlayerController::AssignSeat(uint8 InSeat)
 
 void ARealmPlayerController::FlushPressedKeys()
 {
+	if (auto* Camera = Cast<ARealmCameraPawn>(GetPawn()))
+	{
+		Camera->ClearCameraInput();
+	}
 	Press.Reset();
 	bAttackPending = false;
 	BlueprintId = NAME_None;
@@ -424,7 +433,7 @@ void ARealmPlayerController::CommandSelection(ERealmOrderKind Kind)
 
 bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-	if (BattleMenu.IsValid() && BattleMenu->IsInViewport())
+	if (IsBattleMenuOpen())
 	{
 		return true;
 	}

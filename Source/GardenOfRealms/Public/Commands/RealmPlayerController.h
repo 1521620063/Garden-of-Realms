@@ -61,6 +61,7 @@ public:
 	void RequestExit();
 	UFUNCTION(BlueprintCallable, Category = Match)
 	void OpenBattleMenu();
+	bool IsBattleMenuOpen() const;
 	FString ExitLabel() const;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;

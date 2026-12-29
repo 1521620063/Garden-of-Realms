@@ -25,15 +25,19 @@ public:
 	FVector2D GetViewExtent() const;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PawnClientRestart() override;
+	void ClearCameraInput() { Keyboard = FVector2D::ZeroVector; }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 protected:
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 private:
+	friend class FCheckRealmCameraInput;
 	void MoveView(FVector2D Direction);
 	void Zoom(const FInputActionValue& Value);
 	bool HasViewportFocus() const;
+	void OnActivationChanged(bool bActive);
+	void PanView(FVector2D Direction, FIntPoint Size, TOptional<FVector2D> Cursor, bool bOverMap, float DeltaSeconds);
 
 	// Layout half extent in centimeters, centered on the origin.
 	double HalfMap = 26000.;

@@ -1,6 +1,12 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Buildings/RealmPlacement.h"
+#include "Camera/RealmCameraPawn.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "InputActionValue.h"
+#include "UI/RealmPause.h"
+#include "Widgets/SViewport.h"
 #include "AI/RealmAIStrategyComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameMode.h"
@@ -346,6 +352,140 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCameraInputTest, "GardenOfRealms.Settings.CameraFocus",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCheckRealmCameraInput, FAutomationTestBase*, Test);
+
+bool FCheckRealmCameraInput::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Pawn = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	if (!Test->TestNotNull(TEXT("Local battle camera"), Pawn))
+	{
+		return true;
+	}
+	auto& Slate = FSlateApplication::Get();
+	const auto Viewport = World->GetGameViewport()->GetGameViewportWidget();
+	auto Focus = [&]()
+	{
+		Slate.SetKeyboardFocus(Viewport, EFocusCause::SetDirectly);
+		Test->TestTrue(TEXT("Battle viewport has focus"), Pawn->HasViewportFocus());
+	};
+	Focus();
+	auto* Settings = World->GetGameInstance()->GetSubsystem<URealmUserSettings>();
+	const auto Original = Settings->Options;
+	auto& Local = Settings->Options;
+	Local = FRealmLocalOptions();
+	Local.bEdgeScroll = false;
+	int32 Width, Height;
+	Player->GetViewportSize(Width, Height);
+	Player->SelectScreen({0,0}, FVector2D(Width, Height), false, false);
+	Test->TestTrue(TEXT("Selection active"), Player->GetSelectionCount() > 0);
+	Pawn->SetViewWidth(100.f);
+	Pawn->FocusGround(FVector::ZeroVector);
+	auto Pan = [&](FVector2D Direction)
+	{
+		const FVector Before = Pawn->GetActorLocation();
+		Pawn->MoveView(Direction);
+		Pawn->Tick(.1f);
+		return Pawn->GetActorLocation() - Before;
+	};
+	for (int32 Speed : {50, 100, 200})
+	{
+		Local.CameraPercent = Speed;
+		const FVector Delta = Pan({1., 0.});
+		Test->TestTrue(TEXT("Speed scales camera travel"), Delta.Equals(FVector(6.5 * Speed,0,0), .01));
+		Test->AddInfo(FString::Printf(TEXT("Camera %d percent %.2f cm"), Speed, Delta.X));
+	}
+	Local.CameraPercent = 100;
+	Test->TestTrue(TEXT("A and S reserved for orders"), Pan({0.,-1.}).IsNearlyZero() && Pan({-1.,0.}).IsNearlyZero());
+	Settings->TryBind(TEXT("AttackMove"), EKeys::R);
+	Settings->TryBind(TEXT("Stop"), EKeys::F);
+	Test->TestTrue(TEXT("Freed A and S pan"), Pan({0.,-1.}).Equals(FVector(0,-650,0), .01)
+		&& Pan({-1.,0.}).Equals(FVector(-650,0,0), .01));
+	const auto Center = Pawn->GetActorLocation();
+	const auto Extent = Pawn->GetViewExtent();
+	Slate.ClearKeyboardFocus();
+	Test->TestFalse(TEXT("Focus lost"), Pawn->HasViewportFocus());
+	Pawn->Zoom(FInputActionValue(1.f));
+	Test->TestTrue(TEXT("No scroll or zoom while unfocused"), Pan({1.,0.}).IsNearlyZero() && Pawn->GetViewExtent().Equals(Extent));
+	Pawn->MoveView({1.,0.});
+	Focus();
+	Pawn->Tick(.1f);
+	Test->TestTrue(TEXT("Ignore input delivered before refocus"), Pawn->GetActorLocation().Equals(Center, .01));
+	Pawn->FocusGround(Center);
+	Pawn->MoveView({0.,1.});
+	Player->FlushPressedKeys();
+	Pawn->Tick(.1f);
+	Test->TestTrue(TEXT("Flush discards buffered pan"), Pawn->GetActorLocation().Equals(Center, .01));
+	Pawn->FocusGround(Center);
+	Pawn->MoveView({1.,0.});
+	Player->OpenBattleMenu();
+	TArray<UUserWidget*> Menus;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, URealmPause::StaticClass(), true);
+	if (Test->TestEqual(TEXT("One pause menu"), Menus.Num(), 1))
+	{
+		Test->TestFalse(TEXT("Pause takes focus"), Pawn->HasViewportFocus());
+		Pawn->MoveView({0.,1.});
+		Pawn->Zoom(FInputActionValue(1.f));
+		CastChecked<URealmPause>(Menus[0])->Resume();
+		Pawn->Tick(.1f);
+		Test->TestTrue(TEXT("Resume without drift"), Pawn->HasViewportFocus() && Pawn->GetActorLocation().Equals(Center, .01)
+			&& Pawn->GetViewExtent().Equals(Extent));
+		Test->TestTrue(TEXT("Fresh input works"), Pan({1.,0.}).Equals(FVector(650,0,0), .01));
+	}
+	auto EdgePan = [&](FVector2D Cursor, bool bOverMap = false)
+	{
+		const auto Before = Pawn->GetActorLocation();
+		Pawn->PanView(FVector2D::ZeroVector, {Width, Height}, Cursor, bOverMap, .1f);
+		return Pawn->GetActorLocation() - Before;
+	};
+	const FVector2D Left(0., Height * .5);
+	Test->TestTrue(TEXT("Disabled edges stay still"), EdgePan(Left).IsNearlyZero());
+	Local.bEdgeScroll = true;
+	Test->TestTrue(TEXT("Left edge pans west"), EdgePan(Left).Equals(FVector(0,-650,0), .01));
+	Test->TestTrue(TEXT("Map and outside do not scroll"), EdgePan(Left, true).IsNearlyZero()
+		&& EdgePan({-1., 1.}).IsNearlyZero() && EdgePan({double(Width),1.}).IsNearlyZero());
+	Test->TestTrue(TEXT("Corner speed normalized"), FMath::IsNearlyEqual(EdgePan({1.,1.}).Size(), 650., .01));
+	Local.bEdgeScroll = false;
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && Slate.IsActive())
+	{
+		const auto Before = Pawn->GetActorLocation();
+		Pawn->MoveView({1.,0.});
+		Slate.OnApplicationActivationChanged(false);
+		Test->TestFalse(TEXT("Application deactivated"), Pawn->HasViewportFocus());
+		Pawn->Zoom(FInputActionValue(1.f));
+		Slate.OnApplicationActivationChanged(true);
+		Focus();
+		Pawn->Tick(.1f);
+		Test->TestTrue(TEXT("No pending motion across app activation"), Pawn->GetActorLocation().Equals(Before, .01)
+			&& Pawn->GetViewExtent().Equals(Extent));
+		Test->AddInfo(TEXT("Slate activation cycle checked"));
+	}
+	Local = Original;
+	return true;
+}
+
+bool FRealmCameraInputTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FOpenBattlefield(this, TEXT("BAY"), 5));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmCameraInput(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;
 }
 
