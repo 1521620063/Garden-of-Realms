@@ -9,7 +9,7 @@ class URealmOptions : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void Open(class URealmBootMenu* Menu);
+	void Open(class URealmBootMenu* Menu, class URealmPause* Battle = nullptr);
 	bool HandleKey(FKey Key);
 
 protected:
@@ -20,6 +20,7 @@ private:
 	void Close();
 	void Apply();
 	TWeakObjectPtr<class URealmBootMenu> Parent;
+	TWeakObjectPtr<class URealmPause> PauseMenu;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class URealmUserSettings> Draft;

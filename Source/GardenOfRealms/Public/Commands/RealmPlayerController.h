@@ -59,6 +59,8 @@ public:
 	void LoseCommand();
 	bool IsEliminated() const { return bEliminated; }
 	void RequestExit();
+	UFUNCTION(BlueprintCallable, Category = Match)
+	void OpenBattleMenu();
 	FString ExitLabel() const;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
@@ -114,6 +116,7 @@ public:
 	TOptional<FIntPoint> BuildCellAt(FVector2D Pixel) const;
 
 private:
+	TWeakObjectPtr<class URealmPause> BattleMenu;
 	ERealmOrderResult TargetedSkillOrder(FVector2D Pixel);
 	ERealmOrderResult SubmitFacilityOrder(ERealmOrderKind Kind, uint32 Facility, FName Definition, FVector Point = FVector::ZeroVector);
 	uint32 CoreId() const;

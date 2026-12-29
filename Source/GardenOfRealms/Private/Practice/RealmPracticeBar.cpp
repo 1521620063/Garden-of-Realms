@@ -454,21 +454,24 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				]
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
-					SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.OnClicked_Lambda([this]()
+					SNew(SButton).Tag(TEXT("BattleMenu")).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+					.OnClicked_Lambda([this, bBay]()
 					{
 						if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 						{
-							Player->RequestExit();
+							if (bBay)
+							{
+								Player->OpenBattleMenu();
+							}
+							else
+							{
+								Player->RequestExit();
+							}
 						}
 						return FReply::Handled();
 					})
 					[
-						SNew(STextBlock).Font(Font).Text_Lambda([this]()
-						{
-							const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
-							return Player ? FText::FromString(Player->ExitLabel()) : FText::GetEmpty();
-						})
+						SNew(STextBlock).Font(Font).Text(FText::FromString(bBay ? TEXT("菜单  Esc") : TEXT("返回")))
 					]
 				]
 			]

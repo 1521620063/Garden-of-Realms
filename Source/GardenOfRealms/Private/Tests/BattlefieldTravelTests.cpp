@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Buildings/RealmPlacement.h"
+#include "AI/RealmAIStrategyComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameMode.h"
 #include "Core/RealmGameState.h"
@@ -345,6 +346,155 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPauseTest, "GardenOfRealms.Settings.PauseBattle",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+struct FRealmPauseSample
+{
+	int64 Step = 0;
+	int32 Cooldown = 0;
+	uint32 Orders = 0;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FCheckRealmPause, FAutomationTestBase*, Test, int32, Phase, TSharedPtr<FRealmPauseSample>, Frozen);
+
+bool FCheckRealmPause::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	if (!Player || !Nav || !Nav->Bay())
+	{
+		if (Phase <= 1)
+		{
+			Test->AddError(TEXT("Esc must keep the offline match open"));
+		}
+		return true;
+	}
+	auto FindPanel = [World](const TCHAR* Class) -> UUserWidget*
+	{
+		TArray<UUserWidget*> All;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, All, UUserWidget::StaticClass(), true);
+		for (auto* Panel : All)
+		{
+			if (Panel->GetClass()->GetName() == Class)
+			{
+				return Panel;
+			}
+		}
+		return nullptr;
+	};
+	auto Click = [&](UUserWidget* Panel, FName Tag)
+	{
+		Test->TestTrue(Tag.ToString(), Panel && Panel->GetCachedWidget()
+			&& ClickRosterButton(Panel->GetCachedWidget().ToSharedRef(), Tag));
+	};
+	auto* Menu = FindPanel(TEXT("WBP_Pause_C"));
+	auto* Settings = FindPanel(TEXT("WBP_Options_C"));
+	auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
+	if (!Test->TestNotNull(TEXT("Battle mode"), Mode))
+	{
+		return true;
+	}
+	auto Sample = [&]()
+	{
+		FRealmPauseSample Result;
+		Result.Step = Nav->SimulationStep();
+		const auto View = Mode->BuildSeatView(0);
+		const auto* Scout = View.Own(TEXT("EMR_U02"));
+		Result.Cooldown = Scout ? Scout->AbilityCooldown : 0;
+		TInlineComponentArray<URealmAIStrategyComponent*> Rivals(Mode);
+		Test->TestEqual(TEXT("Four active AI seats"), Rivals.Num(), 4);
+		for (auto* AI : Rivals)
+		{
+			Result.Orders += AI->OrdersIssued();
+		}
+		return Result;
+	};
+	if (Phase == 0)
+	{
+		int32 Width, Height;
+		Player->GetViewportSize(Width, Height);
+		Player->SelectScreen({0,0}, FVector2D(Width,Height), false, false);
+		Player->FocusSelectionType(TEXT("EMR_U02"));
+		Test->TestTrue(TEXT("Start a real scan cooldown"), Player->GetSelectionCount() == 1
+			&& Player->UseAbility(TEXT("EMR_A02")) == ERealmOrderResult::Accepted);
+		Test->TestTrue(TEXT("Running at entry"), Nav->SimulationStep() > 0 && !UGameplayStatics::IsGamePaused(World));
+		FInputKeyEventArgs Escape;
+		Escape.Key = EKeys::Escape;
+		Escape.Event = IE_Pressed;
+		Player->InputKey(Escape);
+		Escape.Event = IE_Released;
+		Player->InputKey(Escape);
+	}
+	else if (Phase == 1)
+	{
+		Test->TestTrue(TEXT("Esc pauses offline"), Menu && UGameplayStatics::IsGamePaused(World));
+		*Frozen = Sample();
+		Test->TestTrue(TEXT("Scan and AI active before pause"), Frozen->Cooldown > 0 && Frozen->Orders > 0);
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmPauseShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-pause.png"), true, false);
+		}
+	}
+	else if (Phase == 2)
+	{
+		Click(Menu, TEXT("BattleOptions"));
+	}
+	else if (Phase == 3)
+	{
+		Test->TestTrue(TEXT("Settings keep world paused"), Settings && UGameplayStatics::IsGamePaused(World));
+		Click(Settings, TEXT("Cancel"));
+	}
+	else if (Phase == 4)
+	{
+		Test->TestTrue(TEXT("Back to paused match"), Menu && !Settings && UGameplayStatics::IsGamePaused(World));
+		const auto During = Sample();
+		Test->TestEqual(TEXT("Simulation frozen through settings"), During.Step, Frozen->Step);
+		Test->TestEqual(TEXT("AI stopped"), During.Orders, Frozen->Orders);
+		Test->TestEqual(TEXT("Cooldown stopped"), During.Cooldown, Frozen->Cooldown);
+		Click(Menu, TEXT("Resume"));
+	}
+	else if (Phase == 5)
+	{
+		const auto After = Sample();
+		Test->TestTrue(TEXT("Simulation resumes"), !Menu && !UGameplayStatics::IsGamePaused(World) && After.Step > Frozen->Step);
+		Test->TestTrue(TEXT("Cooldown resumes"), After.Cooldown > 0 && After.Cooldown < Frozen->Cooldown);
+		Test->AddInfo(FString::Printf(TEXT("Pause step %lld -> %lld cooldown %d -> %d AI orders %u -> %u"),
+			Frozen->Step, After.Step, Frozen->Cooldown, After.Cooldown, Frozen->Orders, After.Orders));
+		Click(FindPanel(TEXT("WBP_BattleHUD_C")), TEXT("BattleMenu"));
+	}
+	else
+	{
+		Test->TestTrue(TEXT("Button also pauses"), Menu && UGameplayStatics::IsGamePaused(World));
+		Click(Menu, TEXT("Resume"));
+	}
+	return true;
+}
+
+bool FRealmPauseTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FOpenBattlefield(this, TEXT("BAY"), 5));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
+	auto Frozen = MakeShared<FRealmPauseSample>();
+	for (int32 Phase = 0; Phase <= 6; ++Phase)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(Phase == 0 ? 1.5f : .5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmPause(this, Phase, Frozen));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	return true;
 }
 

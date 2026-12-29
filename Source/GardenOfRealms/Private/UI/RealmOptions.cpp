@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Styling/CoreStyle.h"
 #include "UI/RealmBootMenu.h"
+#include "UI/RealmPause.h"
 #include "UI/RealmUserSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -12,13 +13,14 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
-void URealmOptions::Open(URealmBootMenu* Menu)
+void URealmOptions::Open(URealmBootMenu* Menu, URealmPause* Battle)
 {
 	Parent = Menu;
+	PauseMenu = Battle;
 	Draft = NewObject<URealmUserSettings>(GetGameInstance());
 	Draft->Options = URealmUserSettings::For(GetWorld());
 	SetIsFocusable(true);
-	AddToViewport(5);
+	AddToViewport(Battle ? 7 : 5);
 	GetOwningPlayer()->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(TakeWidget()));
 }
 
@@ -28,6 +30,10 @@ void URealmOptions::Close()
 	if (Parent.IsValid())
 	{
 		Parent->CloseSetup();
+	}
+	else if (PauseMenu.IsValid())
+	{
+		PauseMenu->ReturnFromOptions();
 	}
 }
 

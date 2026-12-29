@@ -14,6 +14,7 @@ last = 0
 origins = []
 detour = "-RealmDetourPIE" in ue.SystemLibrary.get_command_line()
 groups = "-RealmGroupPIE" in ue.SystemLibrary.get_command_line()
+pause = "-RealmPausePIE" in ue.SystemLibrary.get_command_line()
 selection_time = None
 scouts = []
 sites = []
@@ -65,6 +66,43 @@ def check():
         return False
     host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
+        return False
+    if pause:
+        # In each direction the other human must still be able to move a scout.
+        turn = (phase - 5) // 2
+        owner, peer = ((host, guest), (guest, host))[turn]
+        if phase in (5, 7):
+            owner.open_battle_menu()
+            owner.open_battle_menu()
+            panels = [p for p in ue.ObjectIterator(ue.RealmPause)
+                      if p.get_world() == owner.get_world() and p.is_in_viewport()]
+            assert len(panels) == 1 and panels[0].get_class().get_name() == "WBP_Pause_C"
+            assert not ue.GameplayStatics.is_game_paused(host.get_world())
+            assert not ue.GameplayStatics.is_game_paused(guest.get_world())
+            assert not any(p.get_world() == peer.get_world() and p.is_in_viewport()
+                           for p in ue.ObjectIterator(ue.RealmPause))
+            origin = ue.GameplayStatics.get_player_pawn(peer.get_world(), 0).get_actor_location()
+            scout = next(u for u in ue.GameplayStatics.get_all_actors_of_class(peer.get_world(), ue.RealmUnit)
+                         if abs(u.get_actor_location().x - origin.x - 1050) < 60
+                         and abs(u.get_actor_location().y - origin.y) < 60)
+            scouts.append(scout)
+            origins.append(scout.get_actor_location())
+            move_scout(peer, scout, origins[-1] + ue.Vector(0, 900, 0))
+        else:
+            travel = (scouts[-1].get_actor_location() - origins[-1]).length()
+            if travel < 200:
+                return False
+            panel = next(p for p in ue.ObjectIterator(ue.RealmPause)
+                         if p.get_world() == owner.get_world() and p.is_in_viewport())
+            assert not ue.GameplayStatics.is_game_paused(host.get_world())
+            panel.resume()
+            assert not panel.is_in_viewport()
+            ue.log(f"GARDEN menu seat={owner.battle_seat()} peer moved {travel:.1f} cm")
+            if phase == 8:
+                ue.log("GARDEN PIE passed, each local menu allowed movement on the other peer")
+                return True
+        phase += 1
+        last = frames
         return False
     if groups:
         if selection_time is None:

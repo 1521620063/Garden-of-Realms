@@ -1,5 +1,6 @@
 #include "Commands/RealmPlayerController.h"
 #include "UI/RealmUserSettings.h"
+#include "UI/RealmPause.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -44,6 +45,11 @@ void ARealmPlayerController::ShowResult()
 	}
 	if (!bHasResult && ResultClass && IsLocalController())
 	{
+		if (BattleMenu.IsValid())
+		{
+			BattleMenu->Dismiss();
+			BattleMenu.Reset();
+		}
 		FlushPressedKeys();
 		bHasResult = true;
 		auto* Panel = CreateWidget<URealmResult>(this, ResultClass);
@@ -88,17 +94,32 @@ void ARealmPlayerController::ServerSurrender_Implementation()
 	Surrender();
 }
 
+void ARealmPlayerController::OpenBattleMenu()
+{
+	if (!IsLocalController() || bHasResult || (BattleMenu.IsValid() && BattleMenu->IsInViewport()))
+	{
+		return;
+	}
+	ConfirmExitUntil = 0.;
+	auto* Type = LoadClass<URealmPause>(nullptr, TEXT("/Game/UI/WBP_Pause.WBP_Pause_C"));
+	if (auto* Panel = CreateWidget<URealmPause>(this, Type ? Type : URealmPause::StaticClass()))
+	{
+		BattleMenu = Panel;
+		Panel->Open();
+	}
+}
+
 FString ARealmPlayerController::ExitLabel() const
 {
 	if (GetNetMode() == NM_Standalone)
 	{
-		return TEXT("返回  Esc");
+		return TEXT("返回主菜单");
 	}
 	if (ConfirmExitUntil > FPlatformTime::Seconds())
 	{
-		return HasAuthority() ? TEXT("确认中止全局？  Esc") : bEliminated ? TEXT("确认离开？  Esc") : TEXT("确认交给 AI？  Esc");
+		return HasAuthority() ? TEXT("确认中止全局？") : bEliminated ? TEXT("确认离开？") : TEXT("确认交给电脑？");
 	}
-	return HasAuthority() ? TEXT("中止会战  Esc") : TEXT("离开  Esc");
+	return HasAuthority() ? TEXT("中止会战") : TEXT("离开会战");
 }
 
 void ARealmPlayerController::RequestExit()
@@ -403,6 +424,10 @@ void ARealmPlayerController::CommandSelection(ERealmOrderKind Kind)
 
 bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (BattleMenu.IsValid() && BattleMenu->IsInViewport())
+	{
+		return true;
+	}
 	const bool bHandled = Super::InputKey(Params);
 	if (Seat >= MaxRealmSeats || !IsLocalController() || !FSlateApplication::IsInitialized())
 	{
@@ -413,7 +438,7 @@ bool ARealmPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	const bool bDown = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
 	if (bDown && Params.Key == EKeys::Escape && GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay())
 	{
-		RequestExit();
+		OpenBattleMenu();
 		return true;
 	}
 	if (bEliminated)
