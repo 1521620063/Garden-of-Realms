@@ -42,6 +42,8 @@ public:
 	bool Active() const { return !Views.IsEmpty(); }
 	void Advance();
 	void RefreshCurrent();
+	bool CaptureVision(TArray<uint8>& Out) const;
+	bool RestoreVision(const TArray<uint8>& Bytes);
 	void ApplyView(const struct FRealmSeatView& View, const URealmCatalogAsset* Data);
 	void SetConcealed(uint32 Id, bool bHidden);
 	void Refresh(int64 Step, const TMap<uint32, uint8>& Layers);

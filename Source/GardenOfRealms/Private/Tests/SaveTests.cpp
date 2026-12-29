@@ -749,4 +749,116 @@ bool FRealmSaveEntities::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveVision, "GardenOfRealms.Save.Vision",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveVision::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FRealmOfflineSnapshot Save, Read;
+	Save.Match = URealmMatchTravel::Duel(false, 0, 42);
+	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	auto* Fog = Live.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto ScoutId = Live.Harvest->GetWorkers(0)[0];
+	auto* Scout = Live.Registry->Find(ScoutId);
+	const FVector Last(7000,8000,0);
+	const FVector Origin = Scout->GetActorLocation();
+	auto* Site = Live.World->SpawnActor<ARealmBuilding>(Last, FRotator::ZeroRotator);
+	const uint32 SiteId = Site->Initialize(1, TEXT("EMR_B03"));
+	auto* Shadow = Live.World->SpawnActor<ARealmUnit>(FVector(-1700,0,0), FRotator::ZeroRotator);
+	const uint32 HiddenId = Shadow->Initialize(1, TEXT("EMR_U12"));
+	Shadow->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("EMR_U12")).Health);
+	Fog->SetConcealed(HiddenId, true);
+	Scout->SetActorLocation(Last);
+	Fog->Refresh(2, {});
+	if (!TestTrue(TEXT("Initial contact"), Fog->CanObserve(0, SiteId) && !Fog->CanObserve(0, HiddenId)))
+	{
+		return false;
+	}
+	Scout->SetActorLocation(FVector(-8000,7000,0));
+	Fog->Refresh(3, {{ScoutId, 1}});
+	Scout->SetActorLocation(Origin);
+	Site->Destroy();
+	Fog->Refresh(4, {});
+	Save.Step = 3;
+	const FVector Under(-8000,7000,0);
+	const auto* Original = Fog->Contacts(0).Find(SiteId);
+	if (!TestTrue(TEXT("Hidden death retained"), Original && Original->bRemembered && Original->Step == 2
+		&& Fog->Explored(0, Under, 1) && !Fog->Explored(0, Under, 0) && !Fog->Explored(1, Under, 1)))
+	{
+		return false;
+	}
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+	TArray<uint8> Entities;
+	FText Error;
+	if (!TestTrue(TEXT("Write explored terrain and remembered buildings"),
+		FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Save.Match, Entities)
+		&& Fog->CaptureVision(Save.Simulation) && FRealmSaveGame::Write(Slot, Save, Error)
+		&& FRealmSaveGame::Read(Slot, Read, Error)))
+	{
+		return false;
+	}
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* State = World->SpawnActor<ARealmGameState>();
+	auto* Harvest = NewObject<URealmHarvestComponent>(State);
+	auto* Loaded = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	Router->Start(2, 26000.);
+	World->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, false);
+	if (!TestTrue(TEXT("Restore surviving entities"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Read.Match, Entities)))
+	{
+		return false;
+	}
+	Loaded->Configure(Data, 2);
+	Loaded->Advance();
+	TArray<uint8> Before, After;
+	auto Broken = Read.Simulation;
+	Broken.Pop();
+	TestTrue(TEXT("Reject truncation without leaking contact or changing history"),
+		Loaded->CaptureVision(Before) && !Loaded->RestoreVision(Broken)
+		&& Loaded->CaptureVision(After) && Before == After && Loaded->CanObserve(0, HiddenId)
+		&& !Loaded->Explored(0, Under, 1));
+	if (!TestTrue(TEXT("Restore exact private views twice"), Loaded->RestoreVision(Read.Simulation)
+		&& Loaded->RestoreVision(Read.Simulation) && Loaded->CaptureVision(After) && After == Read.Simulation))
+	{
+		return false;
+	}
+	const auto* Memory = Loaded->Contacts(0).Find(SiteId);
+	TestTrue(TEXT("No live owner, sound or visual cue for remembered building"),
+		Memory && Memory->bRemembered && Memory->Owner == MAX_uint8 && Memory->Step == 2
+		&& Memory->Position == Last && !Loaded->CanObserve(0, SiteId) && !Loaded->CuePosition(0, SiteId)
+		&& !Loaded->Contacts(1).Contains(SiteId) && !Registry->Find(SiteId));
+	TestTrue(TEXT("Exploration survives separately on each road layer and seat"),
+		Loaded->Explored(0, Under, 1) && !Loaded->Explored(0, Under, 0) && !Loaded->Explored(1, Under, 1)
+		&& Loaded->Explored(0, Last, 0) && !Loaded->Visible(0, Last, 0));
+	TestTrue(TEXT("Own hidden unit stays private"), Loaded->CanObserve(1, HiddenId)
+		&& !Loaded->CanObserve(0, HiddenId) && !Loaded->CuePosition(0, HiddenId)
+		&& !Registry->Find(HiddenId)->IsVisibleTo(0));
+	FRealmOrder Attack;
+	Attack.Kind = ERealmOrderKind::Attack;
+	Attack.Sequence = 1;
+	Attack.UnitIds = {ScoutId};
+	Attack.TargetEntityId = HiddenId;
+	TestTrue(TEXT("Concealment blocks a command"), Router->Submit(0, Attack) == ERealmOrderResult::InvalidTarget);
+	Attack.Sequence++;
+	Attack.TargetEntityId = SiteId;
+	TestTrue(TEXT("Memory cannot be targeted"), Router->Submit(0, Attack) == ERealmOrderResult::InvalidTarget);
+	Registry->Find(ScoutId)->SetActorLocation(Last);
+	Registry->Find(HiddenId)->SetActorLocation(FVector(1050,100,0));
+	Loaded->Advance();
+	const auto* Contact = Loaded->Contacts(0).Find(HiddenId);
+	TestTrue(TEXT("Next observation clears memory and detects nearby unit"),
+		!Loaded->Contacts(0).Contains(SiteId) && Contact && Contact->bConcealed && Contact->Step == 5
+		&& Loaded->CanObserve(0, HiddenId) && Loaded->CuePosition(0, HiddenId).IsSet());
+	return true;
+}
+
 #endif
