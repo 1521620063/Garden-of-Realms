@@ -1978,4 +1978,140 @@ bool FRealmSaveStrategy::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveSupport, "GardenOfRealms.Save.Support",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveSupport::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (const FString Code : {TEXT("FED"), TEXT("ARC"), TEXT("TAI")})
+	{
+		const bool bDrone = Code == TEXT("FED");
+		const bool bPill = Code == TEXT("TAI");
+		FResearchMatch Live(Data, *Code, NAME_None, TEXT("EMR"));
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+		{
+			auto* Unit = Live.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			return Unit;
+		};
+		const uint32 Id = Spawn(0, Live.Type(TEXT("_U09")), {0,1600,0})->GetEntityId();
+		auto* Patient = Spawn(0, Live.Type(TEXT("_U06")), {400,1600,0});
+		Patient->ApplyDamagePoints(210);
+		const int32 Wounded = Patient->GetHealth();
+		auto* Spring = Live.World->SpawnActor<ARealmBuilding>(FVector(14300,3800,0), FRotator::ZeroRotator);
+		Spring->Initialize(1, TEXT("EMR_B04"));
+		Spring->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("EMR_B04")).Health);
+		Live.Civ->Support.RegisterSpring(Spring);
+		auto* Elf = Spawn(1, TEXT("EMR_U03"), {13700,3800,0});
+		Elf->ApplyDamagePoints(90);
+		const int32 Injured = Elf->GetHealth();
+		Live.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = Live.Type(TEXT("_A09"));
+		Order.UnitIds = {Id};
+		Order.TargetEntityId = Patient->GetEntityId();
+		if (!TestTrue(TEXT("Begin support"), Live.Router->Submit(0, Order) == ERealmOrderResult::Accepted))
+		{
+			return false;
+		}
+		Live.Wallet->Spend(Live.Wallet->GetBalance() - 1);
+		const int32 Tick = bDrone ? 20 : 19;
+		for (int32 I = 0; I < Tick; ++I)
+		{
+			Live.Nav->Step();
+		}
+		FRealmOfflineSnapshot Save, Read;
+		Save.Match = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, FName(*Code), 0, 572);
+		Save.Match.Seats[1].CivilizationId = TEXT("EMR");
+		Save.Step = Live.Nav->SimulationStep();
+		const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+		FText Error;
+		TArray<uint8> Entities, Production, Movement;
+		if (!TestTrue(TEXT("Capture units and support orders"),
+			FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Save.Match, Entities)
+			&& FRealmProductionSnapshot::Capture(*Live.Lines, Save.Match, Production)
+			&& FRealmMovementSnapshot::Capture(*Live.Nav, Save.Match, Movement))
+			|| !TestTrue(TEXT("Save support timers"), Live.Civ->Support.CaptureSupport(Save.Simulation)
+				&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+		{
+			return false;
+		}
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(State);
+		auto* Lines = NewObject<URealmProductionComponent>(State);
+		auto* Civ = NewObject<URealmCivilizationComponent>(State);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Nav->Configure(Data, false);
+		Router->Start(2, 26000.);
+		if (!TestTrue(TEXT("Restore patients"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Read.Match, Entities)))
+		{
+			return false;
+		}
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Civ->Configure(Harvest, Lines);
+		auto& Loaded = Civ->Support;
+		auto Broken = Read.Simulation;
+		Broken.Pop();
+		auto Extra = Read.Simulation;
+		Extra.Add(1);
+		TArray<uint8> Again;
+		if (!TestTrue(TEXT("Require matching commands and preserve timers on invalid reads"),
+			!Loaded.RestoreSupport(Read.Simulation) && FRealmProductionSnapshot::Restore(*Lines, Read.Match, Production)
+			&& FRealmMovementSnapshot::Restore(*Nav, Read.Match, Read.Step, Movement)
+			&& Loaded.RestoreSupport(Read.Simulation) && Loaded.RestoreSupport(Read.Simulation)
+			&& !Loaded.RestoreSupport(Broken) && !Loaded.RestoreSupport(Extra)
+			&& Loaded.CaptureSupport(Again) && Again == Read.Simulation))
+		{
+			return false;
+		}
+		auto* Wallet = Harvest->GetEconomy(0);
+		auto* Other = CastChecked<ARealmUnit>(Registry->Find(Order.TargetEntityId));
+		auto* InRange = CastChecked<ARealmUnit>(Registry->Find(Elf->GetEntityId()));
+		TestTrue(TEXT("No heal or charge on read"), Wallet->GetBalance() == 1
+			&& Other->GetHealth() == Wounded + (bPill ? 160 : 0) && InRange->GetHealth() == Injured + (bDrone ? 6 : 0));
+		if (bDrone)
+		{
+			TestTrue(TEXT("Full unpaid pulse"), Loaded.State(Id) == ERealmSupportState::NeedsFunds);
+			Wallet->Refund(1);
+			Live.Wallet->Refund(1);
+		}
+		for (int32 Step = Tick + 1; Step <= 240; ++Step)
+		{
+			Live.Civ->Support.AdvanceOneStep();
+			Loaded.AdvanceOneStep();
+			const int32 Gain = bPill ? 160 : bDrone ? 15 : (Step / 20) * 18;
+			if (!TestTrue(TEXT("No repeated payments, double spring pulses or restarted cooldown"),
+				Other->GetHealth() == Patient->GetHealth() && Other->GetHealth() == Wounded + FMath::Min(210, Gain)
+				&& InRange->GetHealth() == Elf->GetHealth() && InRange->GetHealth() == Injured + 6 * (Step / 20)
+				&& Loaded.Cooldown(Id) == (bPill ? 240 - Step : 0)
+				&& Wallet->GetBalance() == (bDrone ? 0 : 1) && Live.Wallet->GetBalance() == Wallet->GetBalance()))
+			{
+				AddError(FString::Printf(TEXT("%s support mismatch at %d"), *Code, Step));
+				return false;
+			}
+		}
+		if (!bPill)
+		{
+			Router->Retire(Id);
+			TestFalse(TEXT("A canceled channel cannot be revived"), Loaded.RestoreSupport(Read.Simulation));
+		}
+	}
+	return true;
+}
+
 #endif
