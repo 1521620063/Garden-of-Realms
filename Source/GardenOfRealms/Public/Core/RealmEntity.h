@@ -27,6 +27,7 @@ protected:
 	double PickRadius = 0.;
 
 private:
+	friend struct FRealmEntitySnapshot;
 	friend class URealmEntityRegistry;
 	uint32 EntityId = 0;
 	uint8 OwnerSeat = MAX_uint8;
@@ -46,6 +47,7 @@ public:
 	void ApplyView(const struct FRealmSeatView& View, const class URealmCatalogAsset* Data);
 
 private:
+	friend struct FRealmEntitySnapshot;
 	friend class ARealmEntity;
 	friend class URealmFogOfWarSubsystem;
 	friend class URealmProductionComponent;

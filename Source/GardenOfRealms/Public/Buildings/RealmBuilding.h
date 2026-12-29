@@ -24,6 +24,7 @@ public:
 	void AdvanceCanopy() { CanopySteps = FMath::Max(int32(CanopySteps) - 1, 0); }
 
 private:
+	friend struct FRealmEntitySnapshot;
 	int32 BaseHealth = 0;
 	int32 MaxHealth = 0;
 	int32 Health = 0;

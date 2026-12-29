@@ -64,6 +64,7 @@ public:
 	virtual bool IsTickable() const override { return Catalog != nullptr; }
 
 private:
+	friend struct FRealmEntitySnapshot;
 	friend struct FRealmMovementSnapshot;
 	friend struct FRealmSoulLedger;
 	friend class URealmTideSubsystem;

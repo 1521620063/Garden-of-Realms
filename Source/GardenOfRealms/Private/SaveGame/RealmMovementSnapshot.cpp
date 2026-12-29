@@ -331,6 +331,15 @@ bool FRealmMovementSnapshot::Restore(URealmNavigationSubsystem& Nav, const FReal
 	Nav.Elapsed = 0.;
 	Nav.Graph.SetOldRoad(Data.bOpen);
 	Nav.Marches = MoveTemp(Data.Marches);
+	// The entity pass restores bridge layers for lamps, which do not issue movement orders.
+	for (const auto& Pair : Nav.Layers)
+	{
+		const auto* Entity = Registry->Find(Pair.Key);
+		if (Entity && Entity->GetDefinitionId() == TEXT("SoulLamp"))
+		{
+			Data.Layers.Add(Pair.Key, Pair.Value);
+		}
+	}
 	Nav.Layers = MoveTemp(Data.Layers);
 	Nav.Corridors = MoveTemp(Data.Corridors);
 	Nav.OldRoadDirections = MoveTemp(Data.Directions);

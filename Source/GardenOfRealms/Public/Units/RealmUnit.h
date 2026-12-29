@@ -78,6 +78,7 @@ public:
 	void RestoreHealth(int32 Amount);
 
 private:
+	friend struct FRealmEntitySnapshot;
 	friend class URealmCombatComponent;
 	FVector LockOrigin = FVector::ZeroVector;
 	uint32 LockTarget = 0;

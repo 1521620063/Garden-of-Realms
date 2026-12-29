@@ -62,6 +62,7 @@ public:
 	static bool CanHarvest(FName Definition);
 
 private:
+	friend struct FRealmEntitySnapshot;
 	friend struct FRealmProductionSnapshot;
 	UPROPERTY(Transient)
 	TMap<uint8, TObjectPtr<URealmEconomyComponent>> Wallets;

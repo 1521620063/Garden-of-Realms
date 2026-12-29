@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "SaveGame/RealmSaveGame.h"
+#include "SaveGame/RealmEntitySnapshot.h"
 #include "SaveGame/RealmMovementSnapshot.h"
 #include "SaveGame/RealmProductionSnapshot.h"
 #include "Tests/RealmResearchMatch.h"
@@ -602,6 +603,149 @@ bool FRealmSaveGate::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Evacuate to the original destination bank"),
 		Nav->GetLayer(Car) == 0 && Registry->Find(Car)->GetActorLocation().Y >= 3150. - .01);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveEntities, "GardenOfRealms.Save.Entities",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveEntities::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using Snapshot = FRealmEntitySnapshot;
+	const auto Config = URealmMatchTravel::Duel(false, 0, 73);
+	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+	const auto& Catalog = Data->GetCatalog();
+	const uint32 Mine = Live.Harvest->AddDeposit(FVector(0,3800,0), 145, 0);
+	auto SpawnRifle = [&]()
+	{
+		auto* Unit = Live.World->SpawnActor<ARealmUnit>(FVector(-3000,4500,0), FRotator::ZeroRotator);
+		Unit->Initialize(0, TEXT("FED_U03"));
+		return Unit;
+	};
+	auto* Dead = SpawnRifle();
+	const uint32 Gap = Dead->GetEntityId();
+	Dead->Destroy();
+	auto* Soldier = SpawnRifle();
+	const uint32 Rifle = Soldier->GetEntityId();
+	const uint32 Barracks = Live.Building(TEXT("_B03"), FVector(-4700,-4300,0));
+	auto* Tail = SpawnRifle();
+	const uint32 Last = Tail->GetEntityId();
+	Tail->Destroy();
+	for (uint8 Seat : {0, 1})
+	{
+		for (uint32 Id : Live.Registry->OwnedIds(Seat))
+		{
+			auto* Entity = Live.Registry->Find(Id);
+			if (auto* Unit = Cast<ARealmUnit>(Entity))
+			{
+				Unit->SetMaxHealth(Catalog.GetUnits().FindChecked(Unit->GetDefinitionId()).Health);
+			}
+			else if (auto* Site = Cast<ARealmBuilding>(Entity))
+			{
+				Site->SetMaxHealth(Catalog.GetBuildings().FindChecked(Site->GetDefinitionId()).Health);
+			}
+		}
+	}
+	Live.Queue(TEXT("FED_T07"));
+	Live.Work(400);
+	Soldier->ApplyDamagePoints(39);
+	Soldier->Stun(13);
+	Soldier->BreakArmor(true);
+	Soldier->StartCombatCooldown(85);
+	auto* Site = CastChecked<ARealmBuilding>(Live.Registry->Find(Barracks));
+	Site->ApplyDamagePoints(103);
+	Site->AdvanceRepairLock();
+	Live.Lines->Queue(0, Barracks, TEXT("FED_U03"));
+	Live.Work(60);
+	Live.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	Live.Nav->AfterMovement.AddUObject(Live.Harvest, &URealmHarvestComponent::AdvanceOneStep);
+	FRealmOrder Gather;
+	Gather.Sequence = 1;
+	Gather.Kind = ERealmOrderKind::Interact;
+	Gather.UnitIds = Live.Harvest->GetWorkers(0);
+	Gather.TargetEntityId = Mine;
+	if (!TestTrue(TEXT("Gather before saving"), Live.Router->Submit(0, Gather) == ERealmOrderResult::Accepted))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < 8; ++I)
+	{
+		Live.Nav->Step();
+	}
+	TArray<uint8> Entities, Work, Motion;
+	if (!TestTrue(TEXT("Capture sparse roster"), Snapshot::Capture(*Live.Harvest, *Data, Config, Entities)
+		&& FRealmProductionSnapshot::Capture(*Live.Lines, Config, Work)
+		&& FRealmMovementSnapshot::Capture(*Live.Nav, Config, Motion)))
+	{
+		return false;
+	}
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* State = World->SpawnActor<ARealmGameState>();
+	auto* Harvest = NewObject<URealmHarvestComponent>(State);
+	auto* Lines = NewObject<URealmProductionComponent>(State);
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	Nav->Configure(Data, false);
+	World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+	auto Broken = Entities;
+	Broken.Pop();
+	TestTrue(TEXT("Reject incomplete roster before registering actors"), !Snapshot::Restore(*Harvest, *Data, Config, Broken)
+		&& !Harvest->GetEconomy(0) && Registry->OwnedIds(0).IsEmpty() && !Registry->Find(Mine));
+	auto Wrong = URealmMatchTravel::Duel(true, 0, 73);
+	TestTrue(TEXT("Reject swapped faction ownership"), !Snapshot::Restore(*Harvest, *Data, Wrong, Entities)
+		&& Registry->OwnedIds(0).IsEmpty() && !Harvest->GetEconomy(1));
+	if (!TestTrue(TEXT("Rebuild without opening default seats"), Snapshot::Restore(*Harvest, *Data, Config, Entities)
+		&& !Snapshot::Restore(*Harvest, *Data, Config, Entities) && !Registry->Find(Gap) && !Registry->Find(Last)
+		&& Harvest->GetCore(0) == Live.Harvest->GetCore(0) && Harvest->Stock(Mine) == 145))
+	{
+		return false;
+	}
+	World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+	Lines->Configure(Data, Harvest);
+	Nav->AfterMovement.AddUObject(Harvest, &URealmHarvestComponent::AdvanceOneStep);
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Rifle));
+	auto* Building = Cast<ARealmBuilding>(Registry->Find(Barracks));
+	TArray<uint8> Resaved;
+	if (!TestTrue(TEXT("Reconnect roster, jobs and active routes"), Unit && Building
+		&& FRealmProductionSnapshot::Restore(*Lines, Config, Work)
+		&& FRealmMovementSnapshot::Restore(*Nav, Config, 8, Motion)
+		&& Snapshot::Capture(*Harvest, *Data, Config, Resaved) && Entities == Resaved))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Recover wounded veteran and timers"), Unit->GetHealth() == Soldier->GetHealth()
+		&& Unit->GetMaxHealth() == 149 && Unit->StunSteps() == Soldier->StunSteps()
+		&& Unit->ArmorBreakSteps() == Soldier->ArmorBreakSteps() && Unit->CombatSkillCooldown() == Soldier->CombatSkillCooldown()
+		&& Building->GetHealth() == Site->GetHealth() && Building->RepairLocked());
+	for (int32 I = 0; I < 99; ++I)
+	{
+		Unit->FinishEffectStep();
+		Soldier->FinishEffectStep();
+		Building->AdvanceRepairLock();
+		Site->AdvanceRepairLock();
+	}
+	TestTrue(TEXT("Expire at the same step"), !Building->RepairLocked() && !Site->RepairLocked()
+		&& Unit->StunSteps() == 0 && Unit->ArmorBreakSteps() == Soldier->ArmorBreakSteps());
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->Configure(Data, 2);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	for (int32 I = 0; I < 310; ++I)
+	{
+		Live.Nav->Step();
+		Nav->Step();
+	}
+	const auto* NewUnit = Cast<ARealmUnit>(Registry->Find(Last + 1));
+	TestTrue(TEXT("No recycled ID, duplicate training, lost cargo or health stacking"),
+		NewUnit && NewUnit->GetDefinitionId() == TEXT("FED_U03") && NewUnit->GetMaxHealth() == 149
+		&& !Registry->Find(Last) && !Registry->Find(Last + 2) && Harvest->Stock(Mine) == 0
+		&& Harvest->GetEconomy(0)->GetBalance() == Live.Wallet->GetBalance()
+		&& Lines->GetJobs(Barracks).IsEmpty() && Lines->Reserved(0) == 0);
 	return true;
 }
 
