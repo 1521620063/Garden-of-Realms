@@ -13,6 +13,8 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -329,6 +331,10 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			})
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(FLinearColor(.009f,.026f,.031f,.95f))
-			.Padding(FMargin(14, 16))[List]
+			.Padding(FMargin(14, 16))
+			[
+				SNew(SBox).MaxDesiredWidth(338.f).MaxDesiredHeight(580.f)
+				[SNew(SScrollBox) + SScrollBox::Slot()[List]]
+			]
 		];
 }

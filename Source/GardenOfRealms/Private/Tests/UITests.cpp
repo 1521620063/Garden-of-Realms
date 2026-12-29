@@ -10,6 +10,7 @@
 #include "Network/RealmSeatView.h"
 #include "Practice/RealmPracticeBar.h"
 #include "UI/RealmHUDViewModel.h"
+#include "UI/RealmSidebar.h"
 #include "Tests/AutomationCommon.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmCodex.h"
@@ -178,6 +179,73 @@ bool FRealmMatchFlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Clear on defeat"), HUD->Resources.IsEmpty() && HUD->Special.IsEmpty() && HUD->Nation.IsEmpty()
 		&& HUD->Selection({5}).IsEmpty());
 	TestNotNull(TEXT("Battle widget"), LoadClass<URealmPracticeBar>(nullptr, TEXT("/Game/UI/WBP_BattleHUD.WBP_BattleHUD_C"), nullptr, LOAD_NoWarn));
+	TArray<FString> Errors;
+	const auto* Asset = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Sidebar catalog"), Asset))
+	{
+		return false;
+	}
+	using P = ERealmPanel;
+	for (FName Nation : {FName(TEXT("FED")), FName(TEXT("ARC")), FName(TEXT("TAI")), FName(TEXT("EMR")), FName(TEXT("NGT"))})
+	{
+		const auto Entries = FRealmSidebar::Items(*Asset, Nation);
+		TSet<ERealmPanel> Tabs;
+		TSet<FName> Choices;
+		for (const auto& Item : Entries)
+		{
+			Tabs.Add(Item.Panel);
+			Choices.Add(Item.Id);
+			if (const auto* Unit = Asset->GetCatalog().FindUnit(Item.Id))
+			{
+				TestTrue(TEXT("Correct facility and movement"), Unit->CivilizationId == Nation
+					&& Unit->ProducerId == Item.Source && Item.Panel == (Unit->Movement == TEXT("空") ? P::Air : P::Ground));
+			}
+		}
+		TestEqual(TEXT("Six permanent tabs"), Tabs.Num(), 6);
+		TestTrue(TEXT("Unique actions including both ages and building skills"),
+			Choices.Num() == Entries.Num() && Choices.Num() == (Nation == TEXT("FED") ? 43 : 42));
+		for (const auto& Pair : Asset->GetCatalog().GetUnits())
+		{
+			if (Pair.Value.CivilizationId == Nation)
+			{
+				TestTrue(*Pair.Value.NameZh, Choices.Contains(Pair.Key));
+			}
+		}
+		for (const auto& Pair : Asset->GetCatalog().GetTechnologies())
+		{
+			if (Pair.Value.CivilizationId == Nation)
+			{
+				TestTrue(*Pair.Value.NameZh, Choices.Contains(Pair.Key));
+			}
+		}
+		if (Nation != TEXT("FED") || Entries.IsEmpty())
+		{
+			continue;
+		}
+		FRealmSidebar State;
+		auto Reason = [&](FName Id)
+		{
+			const auto* Item = Entries.FindByPredicate([Id](const auto& Entry) { return Entry.Id == Id; });
+			return Item ? State.Requirement(*Asset, *Item) : FString(TEXT("Missing"));
+		};
+		TestTrue(TEXT("Needs barracks"), Reason(TEXT("FED_U03")).Contains(TEXT("联邦兵营")));
+		State.Sources.Add(TEXT("FED_B03"), 7);
+		State.Owned.Add(TEXT("FED_B03"), 1);
+		TestTrue(TEXT("Production without selection"), Reason(TEXT("FED_U03")).IsEmpty());
+		TestTrue(TEXT("Missing second prerequisite"), Reason(TEXT("FED_B06")).Contains(TEXT("聚变供能站")));
+		TestTrue(TEXT("Age locked"), Reason(TEXT("FED_U09")).Contains(TEXT("时代")));
+		State.Age = 3;
+		State.Sources.Add(TEXT("FED_B11"), 9);
+		TestTrue(TEXT("Ultimate needs relay"), Reason(TEXT("FED_U15")).Contains(TEXT("轨道中继器")));
+		State.Owned.Add(TEXT("FED_B12"), 1);
+		TestTrue(TEXT("Unlocked ultimate"), Reason(TEXT("FED_U15")).IsEmpty());
+		State.Queued.Add(TEXT("FED_U15"));
+		TestFalse(TEXT("Queued limit"), Reason(TEXT("FED_U15")).IsEmpty());
+		State.Sources.Add(TEXT("FED_B06"), 10);
+		TestTrue(TEXT("Prior study required"), Reason(TEXT("FED_T02")).Contains(Asset->GetCatalog().GetTechnologies().FindChecked(TEXT("FED_T01")).NameZh));
+		State.Researched.Add(TEXT("FED_T01"));
+		TestTrue(TEXT("Research chain opens"), Reason(TEXT("FED_T02")).IsEmpty() && !Reason(TEXT("FED_T01")).IsEmpty());
+	}
 	return true;
 }
 

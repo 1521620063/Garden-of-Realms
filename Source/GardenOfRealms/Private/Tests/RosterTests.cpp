@@ -21,34 +21,12 @@
 #include "UI/RealmProductionBar.h"
 #include "UI/RealmAbilityBar.h"
 #include "Units/RealmUnit.h"
-#include "Widgets/Input/SButton.h"
+#include "Tests/RealmWidgetTest.h"
 
 #if !UE_BUILD_SHIPPING
 namespace
 {
-bool ClickRosterButton(const TSharedRef<SWidget>& Widget, FName Tag)
-{
-	if (!Widget->GetVisibility().IsVisible() || !Widget->IsEnabled())
-	{
-		return false;
-	}
-	if (Widget->GetType() == TEXT("SButton") && Widget->GetTag() == Tag)
-	{
-		StaticCastSharedRef<SButton>(Widget)->SimulateClick();
-		return true;
-	}
-	auto* Children = Widget->GetChildren();
-	for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
-	{
-		if (ClickRosterButton(Children->GetChildAt(Index), Tag))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-void ClickRosterChoice(const TArray<FString>& Args, UWorld* World)
+void ClickPanelChoice(const TArray<FString>& Args, UWorld* World, bool bSidebar)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
 	{
@@ -56,6 +34,10 @@ void ClickRosterChoice(const TArray<FString>& Args, UWorld* World)
 	}
 	for (auto* Panel : {URealmBuildPreview::StaticClass(), URealmProductionBar::StaticClass(), URealmAbilityBar::StaticClass()})
 	{
+		if (bSidebar && Panel != URealmBuildPreview::StaticClass())
+		{
+			continue;
+		}
 		TArray<UUserWidget*> Widgets;
 		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, Panel, true);
 		for (const auto* Widget : Widgets)
@@ -72,7 +54,9 @@ void ClickRosterChoice(const TArray<FString>& Args, UWorld* World)
 }
 
 FAutoConsoleCommandWithWorldAndArgs RosterChoice(TEXT("Realm.TestRosterChoice"), TEXT("Click a visible roster button in PIE"),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ClickRosterChoice));
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ClickPanelChoice, false));
+FAutoConsoleCommandWithWorldAndArgs SidebarChoice(TEXT("Realm.TestSidebarChoice"), TEXT("Click a visible sidebar button in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ClickPanelChoice, true));
 }
 #endif
 

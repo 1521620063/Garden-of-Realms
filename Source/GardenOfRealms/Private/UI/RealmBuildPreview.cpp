@@ -6,6 +6,11 @@
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmEntity.h"
+#include "Core/RealmGameMode.h"
+#include "Core/RealmGameState.h"
+#include "TimerManager.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -16,6 +21,8 @@
 void URealmBuildPreview::Open(const URealmCatalogAsset* Data)
 {
 	Catalog = Data;
+	const auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>();
+	bBattle = GetWorld()->GetNetMode() != NM_Standalone || (Mode && Mode->IsDuel());
 	AddToViewport(2);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 }
@@ -87,6 +94,10 @@ FString URealmBuildPreview::Status() const
 
 TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 {
+	if (bBattle && Catalog && GetOwningPlayer())
+	{
+		return BattlePanel();
+	}
 	const auto List = SNew(SVerticalBox);
 	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 17);
 	const FLinearColor Gold(.97f,.74f,.35f);
@@ -128,5 +139,249 @@ TSharedRef<SWidget> URealmBuildPreview::RebuildWidget()
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(FLinearColor(.009f,.026f,.031f,.95f))
 			.Padding(FMargin(14, 16))[List]
+		];
+}
+
+void URealmBuildPreview::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (bBattle)
+	{
+		UpdateState();
+		GetWorld()->GetTimerManager().SetTimer(StateTimer, this, &URealmBuildPreview::UpdateState, .15f, true);
+	}
+}
+
+void URealmBuildPreview::NativeDestruct()
+{
+	if (auto* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(StateTimer);
+	}
+	Super::NativeDestruct();
+}
+
+void URealmBuildPreview::UpdateState()
+{
+	if (const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
+	{
+		Sidebar.Refresh(*Player);
+	}
+}
+
+void URealmBuildPreview::Activate(const FRealmSidebarItem& Item)
+{
+	auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	if (!Player || Player->IsEliminated() || !Catalog)
+	{
+		return;
+	}
+	UpdateState();
+	if (!Sidebar.Requirement(*Catalog, Item).IsEmpty())
+	{
+		return;
+	}
+	if (Item.Source.IsNone())
+	{
+		Player->ChooseBuilding(Item.Id);
+		return;
+	}
+	const uint32 Facility = Sidebar.Sources.FindRef(Item.Source);
+	if (Item.Panel == ERealmPanel::Special)
+	{
+		Player->SelectFacility(Facility);
+	}
+	else if (Player->OrderProductionAt(Facility, Item.Id))
+	{
+		LastFacility = Facility;
+		UpdateState();
+	}
+}
+
+FString URealmBuildPreview::Explanation(const FRealmSidebarItem& Item) const
+{
+	const FString Reason = Sidebar.Requirement(*Catalog, Item);
+	if (!Reason.IsEmpty())
+	{
+		return Reason;
+	}
+	if (Item.Source.IsNone())
+	{
+		const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+		return Player && Player->BlueprintId == Item.Id ? TEXT("正在选址") : Item.Detail;
+	}
+	const auto* Spec = Catalog->GetCatalog().FindBuilding(Item.Source);
+	if (Item.Panel == ERealmPanel::Special)
+	{
+		return Spec ? TEXT("选中") + Spec->NameZh : TEXT("设施不可用");
+	}
+	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	const auto* Lines = Player ? Player->GetProduction() : nullptr;
+	const uint32 Source = Sidebar.Sources.FindRef(Item.Source);
+	const int32 Count = Lines ? Lines->GetJobs(Source).Num() : 0;
+	return Spec ? FString::Printf(TEXT("%s · 队列 %d"), *Spec->NameZh, Count) : TEXT("设施不可用");
+}
+
+TSharedRef<SWidget> URealmBuildPreview::Choice(const FRealmSidebarItem& Item)
+{
+	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 15);
+	return SNew(SOverlay)
+		.Visibility_Lambda([this, Tab = Item.Panel]() { return Current == Tab ? EVisibility::Visible : EVisibility::Collapsed; })
+		.ToolTipText(FText::FromString(Item.Detail))
+		+ SOverlay::Slot()
+		[
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor_Lambda([this, Id = Item.Id]()
+			{
+				const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+				return FSlateColor(Player && Player->BlueprintId == Id ? FLinearColor(.025f,.18f,.17f) : FLinearColor(.021f,.053f,.064f));
+			})
+			.Padding(FMargin(10,6))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(STextBlock).Font(Font).Text(FText::FromString(Item.Label))
+					.ColorAndOpacity_Lambda([this, Item]()
+					{
+						return FSlateColor(Sidebar.Requirement(*Catalog, Item).IsEmpty()
+							? FLinearColor(.98f,.91f,.76f) : FLinearColor(.54f,.62f,.65f));
+					}).WrapTextAt(275.f)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)
+				[
+					SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+					.ColorAndOpacity_Lambda([this, Item]()
+					{
+						return FSlateColor(Sidebar.Requirement(*Catalog, Item).IsEmpty()
+							? FLinearColor(.42f,.88f,.76f) : FLinearColor(1.f,.69f,.42f));
+					})
+					.Text_Lambda([this, Item]() { return FText::FromString(Explanation(Item)); }).WrapTextAt(275.f)
+				]
+			]
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SButton).Tag(Item.Id).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ContentPadding(0).IsFocusable(false)
+			.IsEnabled_Lambda([this, Item]() { return Sidebar.Requirement(*Catalog, Item).IsEmpty(); })
+			.OnClicked_Lambda([this, Item]()
+			{
+				Activate(Item);
+				return FReply::Handled();
+			})
+		];
+}
+
+TSharedRef<SWidget> URealmBuildPreview::BattlePanel()
+{
+	const auto* Player = CastChecked<ARealmPlayerController>(GetOwningPlayer());
+	const auto List = SNew(SVerticalBox);
+	const auto Scroll = SNew(SScrollBox).ConsumeMouseWheel(EConsumeMouseWheel::Always);
+	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 15);
+	const FLinearColor Gold(.97f,.74f,.35f);
+	const FLinearColor Ink(.007f,.021f,.03f,.97f);
+	const auto* Brush = FCoreStyle::Get().GetBrush("WhiteBrush");
+	const TCHAR* Titles[] = {TEXT("基地建设"), TEXT("防御"), TEXT("陆军"), TEXT("空军"), TEXT("科技"), TEXT("特殊能力")};
+	const TCHAR* Tags[] = {TEXT("TabBase"), TEXT("TabDefense"), TEXT("TabGround"), TEXT("TabAir"), TEXT("TabResearch"), TEXT("TabSpecial")};
+	for (int32 Row = 0; Row < 2; ++Row)
+	{
+		const auto Tabs = SNew(SHorizontalBox);
+		List->AddSlot().AutoHeight()[Tabs];
+		for (int32 Col = 0; Col < 3; ++Col)
+		{
+			const int32 Index = 3 * Row + Col;
+			const auto Tab = static_cast<ERealmPanel>(Index);
+			Tabs->AddSlot().FillWidth(1).Padding(1)
+			[
+				SNew(SButton).Tag(FName(Tags[Index])).IsFocusable(false)
+				.ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(0)
+				.OnClicked_Lambda([this, Tab, Scroll]()
+				{
+					Current = Tab;
+					UpdateState();
+					Scroll->ScrollToStart();
+					return FReply::Handled();
+				})
+				[
+					SNew(SBorder).BorderImage(Brush).HAlign(HAlign_Center).Padding(FMargin(2,8))
+					.BorderBackgroundColor_Lambda([this, Tab, Gold]()
+					{
+						return FSlateColor(Current == Tab ? Gold : FLinearColor(.04f,.084f,.10f));
+					})
+					[
+						SNew(STextBlock).Font(Font).Text(FText::FromString(Titles[Index]))
+						.ColorAndOpacity_Lambda([this, Tab, Ink]()
+						{
+							return FSlateColor(Current == Tab ? Ink : FLinearColor::White);
+						})
+					]
+				]
+			];
+		}
+	}
+	for (const auto& Item : FRealmSidebar::Items(*Catalog, FName(*Player->CivilizationCode())))
+	{
+		Scroll->AddSlot().Padding(0,1)[Choice(Item)];
+	}
+	List->AddSlot().FillHeight(1).Padding(0,8)[Scroll];
+	List->AddSlot().AutoHeight().Padding(6,4)
+	[
+		SNew(STextBlock).Font(Font).ColorAndOpacity(Gold).WrapTextAt(288.f)
+		.Text_Lambda([this]()
+		{
+			if (Current == ERealmPanel::Base || Current == ERealmPanel::Defense || Sidebar.bBuilding)
+			{
+				return FText::FromString(Status());
+			}
+			if (Current == ERealmPanel::Special)
+			{
+				return FText::FromString(TEXT("点选设施查看能力与操作方式"));
+			}
+			return FText::FromString(TEXT("选中同类设施可指定生产队列"));
+		})
+	];
+	List->AddSlot().AutoHeight()
+	[
+		SNew(SVerticalBox).Visibility_Lambda([this]()
+		{
+			return Current == ERealmPanel::Base || Current == ERealmPanel::Defense ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		+ SVerticalBox::Slot().AutoHeight()[Button(TEXT("取消在建项目"), TEXT("Cancel"))]
+		+ SVerticalBox::Slot().AutoHeight()[Button(TEXT("切换所选建筑维修"), TEXT("Repair"))]
+	];
+	List->AddSlot().AutoHeight()
+	[
+		SNew(SButton).Tag(TEXT("LastQueue")).IsFocusable(false).ButtonStyle(FCoreStyle::Get(), "NoBorder")
+		.ContentPadding(FMargin(6,8))
+		.Visibility_Lambda([this]()
+		{
+			const auto* Owner = Cast<ARealmPlayerController>(GetOwningPlayer());
+			const auto* Lines = Owner ? Owner->GetProduction() : nullptr;
+			return LastFacility && Lines && !Lines->GetJobs(LastFacility).IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.OnClicked_Lambda([this]()
+		{
+			if (auto* Owner = Cast<ARealmPlayerController>(GetOwningPlayer()))
+			{
+				Owner->SelectFacility(LastFacility);
+			}
+			return FReply::Handled();
+		})
+		[SNew(STextBlock).Font(Font).ColorAndOpacity(Gold).Text(FText::FromString(TEXT("查看最近队列与退款")))]
+	];
+	return SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(0,112,18,120)
+		[
+			SNew(SBox).WidthOverride(338.f).MaxDesiredHeight(810.f)
+			.Visibility_Lambda([this]()
+			{
+				const auto* Owner = Cast<ARealmPlayerController>(GetOwningPlayer());
+				const auto* State = GetWorld()->GetGameState<ARealmGameState>();
+				return Owner && !Owner->IsEliminated() && State && !State->IsFinished() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				SNew(SBorder).BorderImage(Brush).BorderBackgroundColor(Ink).Padding(12)[List]
+			]
 		];
 }

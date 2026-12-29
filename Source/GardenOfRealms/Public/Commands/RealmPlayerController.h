@@ -100,6 +100,8 @@ public:
 	bool OrderProduction(FName Id);
 	UFUNCTION(BlueprintCallable, Category = Production)
 	bool CancelProduction();
+	bool OrderProductionAt(uint32 FacilityId, FName Id);
+	bool SelectFacility(uint32 FacilityId);
 	class ARealmBuilding* SelectedFacility() const;
 	FString CivilizationCode() const;
 	UFUNCTION(BlueprintCallable, Category = Commands)

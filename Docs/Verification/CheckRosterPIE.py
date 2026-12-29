@@ -40,7 +40,8 @@ cargo_test = camp_test or "-RealmCargoPIE" in ue.SystemLibrary.get_command_line(
 beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
-grid_test = "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
+sidebar_test = "-RealmSidebarPIE" in ue.SystemLibrary.get_command_line()
+grid_test = sidebar_test or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
 harvest_test = "-RealmHarvestCardsPIE" in ue.SystemLibrary.get_command_line()
 guest_civ = "EMR" if burst_test or field_test or weapon_skills_test or wind_test or root_test or cargo_test or beast_test else "FED" if facility_test or volley_test or siege_test or salvo_test or weapons_test else "NGT" if nightfall_test or dragon_test or periodic_test or health_test or night_test or harvest_test or shatter_test else "ARC"
@@ -55,10 +56,13 @@ phase = 0
 last = 0
 home = original = plane_name = soldier_name = dash_goal = None
 start_age = 0
+last_sites = 0
+returning_to_base = False
 
 
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
+    global last_sites, returning_to_base
     if frames - last < 20:
         return False
     if phase < 5:
@@ -101,12 +105,18 @@ def check():
     assert host.observed_elements() == 0
     buildings = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmBuilding)
     units = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmUnit)
+    # Allow Slate to repaint prerequisites after the client receives a completed site.
+    if len(buildings) != last_sites and phase in (6, 7, 8):
+        last_sites = len(buildings)
+        last = frames
+        return False
 
     def screen(point):
         return ue.GameplayStatics.project_world_to_screen(guest, point, False)
 
     def click(tag):
-        ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestRosterChoice " + tag, guest)
+        command = "Realm.TestSidebarChoice " if sidebar_test and tag != "FED_A18" else "Realm.TestRosterChoice "
+        ue.SystemLibrary.execute_console_command(guest.get_world(), command + tag, guest)
 
     def select(point):
         pixel = screen(point)
@@ -344,6 +354,8 @@ def check():
     elif phase == 8:
         if len(buildings) < 5:
             return False
+        if sidebar_test:
+            click("TabResearch")
         if volley_test or health_test or barrier_test or wind_test or root_test or tempo_test or air_control_test or shatter_test or weapon_skills_test:
             select(home + ue.Vector(-1400, -1400, 0))
         else:
@@ -626,6 +638,10 @@ def check():
                 click("FED_T10")
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 10 and returning_to_base:
+            returning_to_base = False
+            click(guest_civ + "_B07")
+            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 10:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (83 if grid_test else 63):
                 return False
@@ -634,6 +650,11 @@ def check():
             if grid_test:
                 assert guest.observed_studies() == 1
                 click("FED_T11")
+            if sidebar_test:
+                click("TabBase")
+                last = frames
+                returning_to_base = True
+                return False
             click(guest_civ + "_B07")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
@@ -651,13 +672,18 @@ def check():
                 ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
                 start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
                 click("FED_A18")
+                if sidebar_test:
+                    click("TabSpecial")
                 ue.log("GARDEN facility switch requested")
             elif phase == 13:
                 if "停产剩余" not in ability_bar(guest):
                     return False
                 ue.log("GARDEN ability bar " + ability_bar(guest).replace("\n", " "))
                 assert "转入重装线" in ability_bar(guest)
-                select(home + ue.Vector(1400, -1400, 0))
+                if sidebar_test:
+                    click("FED_A16")
+                else:
+                    select(home + ue.Vector(1400, -1400, 0))
             elif phase == 14:
                 card = ability_bar(guest)
                 assert "电力调度" in card and "射击间隔缩短 20%" in card, card
@@ -671,6 +697,8 @@ def check():
                 ue.log("GARDEN ability bar " + ability_bar(guest).replace("\n", " "))
                 if grid_test:
                     ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Power", guest)
+                if sidebar_test:
+                    click("TabGround")
                 select(home + ue.Vector(0, -2600, 0))
             elif phase == 16:
                 if "停产剩余" in ability_bar(guest):

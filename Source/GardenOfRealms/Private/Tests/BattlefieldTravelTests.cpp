@@ -14,6 +14,10 @@
 #include "Misc/AutomationTest.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Tests/AutomationCommon.h"
+#include "Tests/RealmWidgetTest.h"
+#include "Commands/RealmPlayerController.h"
+#include "UI/RealmBuildPreview.h"
+#include "UI/RealmProductionBar.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "UI/RealmBootMenu.h"
 #include "Practice/RealmPracticeBar.h"
@@ -185,6 +189,85 @@ bool FCheckBattlefield::Update()
 	return true;
 }
 
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckSidebar, FAutomationTestBase*, Test, int32, Phase);
+
+bool FCheckSidebar::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	TArray<UUserWidget*> Bars;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Bars, URealmBuildPreview::StaticClass(), true);
+	if (!Test->TestTrue(TEXT("Sidebar in battle"), Player && Bars.Num() == 1 && Player->GetProduction()))
+	{
+		return true;
+	}
+	auto Click = [&](FName Tag)
+	{
+		return ClickRosterButton(Bars[0]->GetCachedWidget().ToSharedRef(), Tag);
+	};
+	const auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
+	const uint32 Core = Mode->FindComponentByClass<URealmHarvestComponent>()->GetCore(0);
+	const auto& Jobs = Player->GetProduction()->GetJobs(Core);
+	FString Prefix;
+	auto Shot = [&](const TCHAR* Name)
+	{
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmStartShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + Name + TEXT(".png"), true, false);
+		}
+	};
+	switch (Phase)
+	{
+	case 0:
+		Test->TestFalse(TEXT("Research locked by missing workshop and spring"), Click(TEXT("EMR_B06")));
+		Test->TestTrue(TEXT("Defense page"), Click(TEXT("TabDefense")));
+		break;
+	case 1:
+		Test->TestFalse(TEXT("Tower requires workshop"), Click(TEXT("EMR_B05")));
+		Test->TestTrue(TEXT("Air page"), Click(TEXT("TabAir")));
+		break;
+	case 2:
+		Test->TestFalse(TEXT("Age one cannot train aircraft"), Click(TEXT("EMR_U10")));
+		Test->TestTrue(TEXT("Research page"), Click(TEXT("TabResearch")));
+		break;
+	case 3:
+		Test->TestFalse(TEXT("Missing laboratory"), Click(TEXT("Age2")));
+		Shot(TEXT("research"));
+		break;
+	case 4:
+		Test->TestTrue(TEXT("Special page"), Click(TEXT("TabSpecial")));
+		break;
+	case 5:
+		Test->TestFalse(TEXT("Missing ultimate site"), Click(TEXT("EMR_A17")));
+		Test->TestTrue(TEXT("Ground page"), Click(TEXT("TabGround")));
+		break;
+	case 6:
+		Test->TestFalse(TEXT("Other tabs hidden"), Click(TEXT("EMR_B03")));
+		Test->TestTrue(TEXT("Train scout without selecting core"), Jobs.IsEmpty() && Click(TEXT("EMR_U02")));
+		break;
+	case 7:
+		Test->TestTrue(TEXT("Correct queue and unchanged selection"), Jobs.Num() == 1 && Jobs[0].Definition == TEXT("EMR_U02")
+			&& Player->GetSelectedIds().IsEmpty());
+		Shot(TEXT("ground"));
+		break;
+	case 8:
+		Test->TestTrue(TEXT("Inspect producer"), Click(TEXT("LastQueue")) && Player->GetSelectedIds() == TArray<uint32>{Core});
+		break;
+	case 9:
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Bars, URealmProductionBar::StaticClass(), true);
+		Test->TestTrue(TEXT("Cancel from producer"), Bars.Num() == 1 && Click(NAME_None));
+		break;
+	case 10:
+		Test->TestTrue(TEXT("No stale queue"), Jobs.IsEmpty() && !Click(TEXT("LastQueue")));
+		Test->TestTrue(TEXT("Return to base"), Click(TEXT("TabBase")));
+		break;
+	case 11:
+		Test->TestTrue(TEXT("Choose building"), Click(TEXT("EMR_B03")) && Player->BlueprintId == TEXT("EMR_B03"));
+		break;
+	}
+	return true;
+}
+
 DEFINE_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield);
 
 bool FLeaveBattlefield::Update()
@@ -215,6 +298,14 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 		if (FParse::Value(FCommandLine::Get(), TEXT("RealmStartShot="), ShotPrefix))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
+		}
+		if (Count == 5)
+		{
+			for (int32 I = 0; I < 12; ++I)
+			{
+				ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.3f));
+				ADD_LATENT_AUTOMATION_COMMAND(FCheckSidebar(this, I));
+			}
 		}
 		ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));

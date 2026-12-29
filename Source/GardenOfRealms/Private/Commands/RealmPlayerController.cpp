@@ -167,7 +167,26 @@ ERealmOrderResult ARealmPlayerController::SubmitFacilityOrder(ERealmOrderKind Ki
 bool ARealmPlayerController::OrderProduction(FName Id)
 {
 	const auto* Facility = SelectedFacility();
-	const auto Result = Facility ? SubmitFacilityOrder(ERealmOrderKind::Produce, Facility->GetEntityId(), Id)
+	return OrderProductionAt(Facility ? Facility->GetEntityId() : 0, Id);
+}
+
+bool ARealmPlayerController::SelectFacility(uint32 FacilityId)
+{
+	const auto* Site = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(FacilityId);
+	if (bEliminated || !Site || !Site->IsA<ARealmBuilding>() || Site->GetOwnerSeat() != Seat || !Site->IsVisibleTo(Seat))
+	{
+		return false;
+	}
+	BlueprintId = NAME_None;
+	bAttackPending = false;
+	Press.Reset();
+	Selection.Replace(Seat, {FacilityId});
+	return true;
+}
+
+bool ARealmPlayerController::OrderProductionAt(uint32 FacilityId, FName Id)
+{
+	const auto Result = FacilityId ? SubmitFacilityOrder(ERealmOrderKind::Produce, FacilityId, Id)
 		: ERealmOrderResult::InvalidSource;
 	if (Result == ERealmOrderResult::Pending)
 	{
