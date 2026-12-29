@@ -4,7 +4,7 @@ FED_U02,FED_U02_Mesh,/Game/Civilizations/Federation/FED_U02_Mesh,Accepted,ArtSou
 FED_U06,FED_U06_Mesh,/Game/Civilizations/Federation/FED_U06_Mesh,Accepted,ArtSource/Samples/RailTank/FED_U06_Mesh.blend,Original Garden of Realms project geometry,First25,磁轨战车,低宽履带与平行双轨
 FED_U08,FED_U08_Mesh,/Game/Civilizations/Federation/FED_U08_Mesh,Accepted,ArtSource/Samples/SiegeGun/FED_U08_Mesh.blend,Original Garden of Realms project geometry,First25,攻城炮车,单根长炮与外展四脚
 ARC_U01,ARC_U01_Mesh,/Game/Civilizations/Arcane/ARC_U01_Mesh,Accepted,ArtSource/Samples/Collector/ARC_U01_Mesh.blend,Original Garden of Realms project geometry,First25,浮游采晶仪,空心环托晶匣
-ARC_U02,ARC_U02_Mesh,,Planned,,,First25,星辉使魔,竖耳长尾
+ARC_U02,ARC_U02_Mesh,/Game/Civilizations/Arcane/ARC_U02_Mesh,Accepted,ArtSource/Samples/Familiar/ARC_U02_Mesh.blend,Original Garden of Realms project geometry,First25,星辉使魔,竖耳长尾
 ARC_U06,ARC_U06_Mesh,,Planned,,,First25,符文魔像,方拳与分段石肩
 ARC_U08,ARC_U08_Mesh,,Planned,,,First25,陨火法师,宽台和高火核
 TAI_U01,TAI_U01_Mesh,,Planned,,,First25,采灵傀儡,方背篓与竹臂

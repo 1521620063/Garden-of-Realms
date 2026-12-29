@@ -1401,6 +1401,9 @@ bool FRealmDetectionTest::RunTest(const FString& Parameters)
 		const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
 		const auto* Seen = Enemy.Entities.FindByPredicate([Scout](const auto& Row) { return Row.Id == Scout->Id; });
 		TestTrue(TEXT("Observer cannot inspect scan"), Seen && !Seen->ScanRadius && !Seen->ReconSteps && !Seen->AbilityCooldown);
+		const bool bFamiliar = M.Type(TEXT("_U02")) == TEXT("ARC_U02");
+		TestTrue(TEXT("Only the visible familiar broadcasts its ear posture"),
+			Pulse && Seen && Pulse->bIlluminating == bFamiliar && Seen->bIlluminating == bFamiliar);
 		if (!Pulse)
 		{
 			return false;

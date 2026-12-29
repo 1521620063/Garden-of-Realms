@@ -420,6 +420,15 @@ def check():
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
             elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if "-RealmFamiliarPIE" in ue.SystemLibrary.get_command_line() and (1 < elapsed < 4 or elapsed >= 8.1):
+                for player in (host, guest):
+                    ears = [abs(part.get_editor_property("relative_rotation").roll)
+                            for actor in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                            if actor.actor_has_tag("ARC_U02_Mesh")
+                            for part in actor.get_components_by_class(ue.StaticMeshComponent)
+                            if part.component_has_tag("FamiliarEar")]
+                    assert len(ears) == 2 and (min(ears) > 40 if elapsed < 4 else max(ears) < 6), (elapsed, ears)
+                ue.log(f"GARDEN familiar both seats elapsed={elapsed:.2f} ears={ears}")
             if "-RealmScoutModelPIE" in ue.SystemLibrary.get_command_line() and (1 < elapsed < 4 or elapsed >= 8.1):
                 parts = [part for actor in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
                          if actor.actor_has_tag("FED_U02_Mesh")

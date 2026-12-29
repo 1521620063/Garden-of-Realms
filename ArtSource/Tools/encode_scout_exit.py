@@ -13,7 +13,13 @@ def encode(prefix, log, output):
     siege = 'Siege gun phase' in report
     station = 'Station phase' in report
     collector = 'Collector phase' in report
-    if collector:
+    familiar = 'Familiar phase' in report
+    if familiar:
+        title, label, test = '星辉使魔', 'Familiar', 'FamiliarViewport'
+        events = ['待机    ·    星瞳巡视', '四足短跃    ·    长尾平衡', '张耳照明    /    45 米',
+                  '张耳照明    /    100 米', '张耳照明    /    180 米', '星辉照明    ·    反隐 12 米',
+                  '照明结束', '受击    ·    耳翼折下', '蜷身    ·    星屑散去']
+    elif collector:
         title, label, test = '浮游采晶仪', 'Collector', 'CollectorViewport'
         events = ['空载    ·    星盘转动', '抬环牵引晶块', '满载    /    45 米', '满载    /    100 米',
                   '满载    /    180 米', '返程    ·    晶匣旋开', '交付 100 庭晶', '受击    ·    外环偏摆', '落地    ·    石环散开']
@@ -44,7 +50,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or collector:
+    if tank or siege or station or collector or familiar:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -79,6 +85,8 @@ def encode(prefix, log, output):
                 center = 308
             left, side = 816, 420
             x, detail = 640, '车身细节'
+            if familiar:
+                center, half, detail = 339, 110, '使魔细节'
             if collector:
                 center, half, detail = 339, 107, '采晶仪细节'
             if station:

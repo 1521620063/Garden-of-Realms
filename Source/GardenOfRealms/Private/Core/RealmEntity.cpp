@@ -6,6 +6,7 @@
 #include "Art/RealmTrackedVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
+#include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
 #include "Core/RealmTypes.h"
@@ -193,6 +194,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			{
 				if (View.DestroyedVehicles.Contains(Id))
 				{
+					if (auto* Familiar = Actor->FindComponentByClass<URealmFamiliarVisual>())
+					{
+						Familiar->Wreck();
+					}
 					if (auto* Collector = Actor->FindComponentByClass<URealmCollectorVisual>())
 					{
 						Collector->Wreck();
