@@ -26,7 +26,8 @@ mobile_test = air_control_test or "-RealmMobilePIE" in ue.SystemLibrary.get_comm
 scout_test = "-RealmScoutPIE" in ue.SystemLibrary.get_command_line()
 cloak_test = "-RealmOpticalCloakPIE" in ue.SystemLibrary.get_command_line()
 ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
-rune_test = "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
+golem_test = "-RealmGolemPIE" in ue.SystemLibrary.get_command_line()
+rune_test = golem_test or "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
 night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
 health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
@@ -129,6 +130,11 @@ def check():
         assert guest.get_selection_count() == 1
 
     def school_site(kind):
+        if rune_test:
+            # Snap once so half-cell starting positions cannot shift the academy onto the flank road.
+            x, y = {"B04": (1000, 1200), "B03": (-1400, 1200), "B06": (1400, 2400),
+                    "B07": (-1400, 2400), "B11": (2000, 1200)}[kind]
+            return ue.Vector((home.x + 100) // 200 * 200 + x, (home.y + 100) // 200 * 200 + y, 0)
         # At the east spawn the southern sites overlap the protected quay.
         if direction_test or siege_test:
             offsets = {"B04": (1400, 1200), "B03": (-1400, 1200), "B06": (1400, 2400), "B08": (-1400, 2400)}
@@ -1496,6 +1502,21 @@ def check():
             ue.log("GARDEN PIE passed, public warning cleared after meteor batches")
             return True
     elif rune_test:
+        def inspect_golem(actor, lit, closed):
+            if not golem_test:
+                return
+            meshes = actor.get_components_by_class(ue.StaticMeshComponent)
+            plates = sorted(m.get_editor_property("relative_location").y for m in meshes if m.component_has_tag("GolemPlate"))
+            assert len(plates) == 2 and abs(plates[1] - plates[0] - (108 if closed else 166)) < 1, plates
+            assert [m.is_visible() for m in meshes if m.component_has_tag("GolemSeal")] == [lit]
+            assert sum(m.component_has_tag("GolemFist") for m in meshes) == 2
+            other = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                         if u.actor_has_tag("ARC_U06_Mesh") and (u.get_actor_location() - actor.get_actor_location()).length() < 1)
+            assert other.get_editor_property("hidden")
+            assert not any(m.is_visible() for m in other.get_components_by_class(ue.StaticMeshComponent)
+                           if m.component_has_tag("GolemSeal"))
+            ue.log(f"GARDEN golem guest lit {lit} plates {plates}, host hidden")
+
         if phase == 9:
             click("ARC_T04")
             click("Age2")
@@ -1504,11 +1525,11 @@ def check():
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 83 or guest.observed_balance() < 800:
                 return False
             click("ARC_B07")
-            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+            assert guest.confirm_building(screen(school_site("B07")))
         elif phase == 11:
             if len(buildings) < 6 or guest.observed_balance() < 445:
                 return False
-            select(home + ue.Vector(0, -2600, 0))
+            select(school_site("B07"))
         elif phase == 12:
             click("ARC_U06")
         elif phase == 13:
@@ -1516,10 +1537,11 @@ def check():
             if not golem:
                 return False
             soldier_name = golem.get_name()
+            inspect_golem(golem, False, False)
             select(golem.get_actor_location())
             assert "受击后减伤 5 秒" in guest.get_selection_message(), guest.get_selection_message()
             assert "首次受击后 5 秒内减伤 20%" in ability_bar(guest), ability_bar(guest)
-            select(home + ue.Vector(-1900, 900, 0))
+            select(school_site("B06"))
         elif phase == 14:
             if guest.observed_balance() < 550:
                 return False
@@ -1536,18 +1558,21 @@ def check():
             guest.command_at(screen(golem.get_actor_location()), False, False)
         elif phase == 16:
             assert "等待首次受击" in guest.get_selection_message(), guest.get_selection_message()
+            inspect_golem(next(u for u in units if u.get_name() == soldier_name), True, False)
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestRuneArmor", host)
         elif phase == 17:
             message = guest.get_selection_message()
             assert "513/558" in message and "减伤 20%" in message, message
+            inspect_golem(next(u for u in units if u.get_name() == soldier_name), True, True)
             ue.log("GARDEN rune " + message)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 18:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 7.2:
                 return False
+            inspect_golem(next(u for u in units if u.get_name() == soldier_name), False, False)
             assert "冷却" in guest.get_selection_message(), guest.get_selection_message()
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
-            select(home + ue.Vector(-1900, 900, 0))
+            select(school_site("B06"))
         elif phase == 19:
             if guest.observed_balance() < 1800:
                 return False
@@ -1561,11 +1586,11 @@ def check():
             if guest.observed_studies() != 3 or guest.observed_balance() < 1600:
                 return False
             click("ARC_B11")
-            assert guest.confirm_building(screen(home + ue.Vector(1800, 1400, 0)))
+            assert guest.confirm_building(screen(school_site("B11")))
         elif phase == 22:
             if len(buildings) < 7 or guest.observed_balance() < 705:
                 return False
-            select(home + ue.Vector(1800, 1400, 0))
+            select(school_site("B11"))
         elif phase == 23:
             click("ARC_U13")
         elif phase == 24:

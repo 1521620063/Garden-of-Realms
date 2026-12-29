@@ -14,7 +14,13 @@ def encode(prefix, log, output):
     station = 'Station phase' in report
     collector = 'Collector phase' in report
     familiar = 'Familiar phase' in report
-    if familiar:
+    golem = 'Golem phase' in report
+    if golem:
+        title, label, test = '符文魔像', 'Golem', 'GolemViewport'
+        events = ['待机    ·    石肩错位', '双足交替承重', '胸印点亮    /    45 米', '胸印点亮    /    100 米',
+                  '胸印点亮    /    180 米', '首击扣甲    ·    剩余 533 生命', '减伤 20%    ·    合拳发射石楔',
+                  '符文熄灭    ·    甲片复位', '石块内落    ·    单位已注销']
+    elif familiar:
         title, label, test = '星辉使魔', 'Familiar', 'FamiliarViewport'
         events = ['待机    ·    星瞳巡视', '四足短跃    ·    长尾平衡', '张耳照明    /    45 米',
                   '张耳照明    /    100 米', '张耳照明    /    180 米', '星辉照明    ·    反隐 12 米',
@@ -50,7 +56,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or collector or familiar:
+    if tank or siege or station or collector or familiar or golem:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -85,6 +91,8 @@ def encode(prefix, log, output):
                 center = 308
             left, side = 816, 420
             x, detail = 640, '车身细节'
+            if golem:
+                center, half, detail = 325, 120, '魔像细节'
             if familiar:
                 center, half, detail = 339, 110, '使魔细节'
             if collector:

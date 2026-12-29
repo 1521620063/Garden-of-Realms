@@ -1861,6 +1861,238 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCollectorView, "GardenOfRealms.Art.Collec
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmGolemView, "GardenOfRealms.Art.GolemViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FGolemRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FString Prefix;
+	uint32 Target = 0;
+	bool bLeft = false;
+	bool bRight = false;
+	bool bCrack = false;
+	bool bShot = false;
+	bool bFallen = false;
+	double Yaw = 0.;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveGolem, FAutomationTestBase*, Test, TSharedPtr<FGolemRun>, Run);
+
+bool FObserveGolem::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Golem timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Golem catalog"), Data))
+		{
+			return true;
+		}
+		auto* Golem = World->SpawnActor<ARealmUnit>(Center - FVector(1400.,0.,0.), FRotator::ZeroRotator);
+		Run->Id = Golem->Initialize(0, TEXT("ARC_U06"));
+		Golem->SetMaxHealth(558);
+		FRealmBlockout::Dress(Golem, Data);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmGolemFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Golem->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Golem phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 8)
+	{
+		Test->TestTrue(TEXT("Loss removes unit and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("GolemRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			for (auto* Part : It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("GolemBody")))
+			{
+				auto* Mesh = CastChecked<UStaticMeshComponent>(Part);
+				Run->bFallen |= Mesh->GetRelativeRotation().Pitch < -65. && !It->GetActorEnableCollision()
+					&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+					&& FMath::IsNearlyEqual(Mesh->GetAttachParent()->GetRelativeRotation().Yaw, Run->Yaw, .1);
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Wreck keeps heading, folds and clears"), Run->bFallen && !Remnants);
+			Run->Timing.Report(Test, TEXT("ARC_U06"));
+			Next();
+			Camera->SetActorTickEnabled(true);
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live golem"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Part = [Unit](FName Tag)
+	{
+		auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	const auto* Seal = Part(TEXT("GolemSeal"));
+	const auto* Plate = Part(TEXT("GolemPlate"));
+	const auto* Crack = Part(TEXT("GolemCrack"));
+	const auto* Fist = Part(TEXT("GolemFist"));
+	const auto* Ring = Part(TEXT("GolemRing"));
+	const auto* Wedge = Part(TEXT("GolemWedge"));
+	const auto Feet = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("GolemFoot"));
+	if (!Test->TestTrue(TEXT("Live rig"), Seal && Plate && Crack && Fist && Ring && Wedge && Feet.Num() == 2))
+	{
+		return true;
+	}
+	const bool bClosed = FMath::Abs(Plate->GetRelativeLocation().Y) < 60.;
+	if (Run->Phase == 0 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Idle then move"), !bClosed && !Seal->IsVisible() && Pick()
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		const double Delta = CastChecked<UStaticMeshComponent>(Feet[0])->GetComponentLocation().Z
+			- CastChecked<UStaticMeshComponent>(Feet[1])->GetComponentLocation().Z;
+		Run->bLeft |= Delta > 15.;
+		Run->bRight |= Delta < -15.;
+		if (Age >= 72)
+		{
+			Test->TestTrue(TEXT("Alternating stride to destination"), Run->bLeft && Run->bRight && FVector::Dist2D(Point, Center) < 120.);
+			FRealmOrder Order;
+			Order.Sequence = Router->LastConsumed(0) + 1;
+			Order.UnitIds = {Run->Id};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = TEXT("ARC_A06");
+			Test->TestTrue(TEXT("Arm runes"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Armed golem selectable"), Pick() && !bClosed && Seal->IsVisible()
+			&& Unit->RunesArmed() && !Unit->RuneSteps()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			Test->TestTrue(TEXT("First impact"), Combat->ScheduleImpact(1, Run->Id, 25, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bCrack |= Crack->IsVisible();
+		if (Age >= 14)
+		{
+			Test->TestTrue(TEXT("First hit seats plates without discount"), Unit->GetHealth() == 533 && Run->bCrack
+				&& bClosed && Seal->IsVisible() && !Unit->RunesArmed() && Unit->RuneSteps() > 0);
+			Test->TestTrue(TEXT("Second impact"), Combat->ScheduleImpact(1, Run->Id, 25, Step + 1));
+			TArray<FString> Errors;
+			auto* Victim = World->SpawnActor<ARealmBuilding>(Center + FVector(900.,800.,0.), FRotator::ZeroRotator);
+			Run->Target = Victim->Initialize(1, TEXT("FED_B03"));
+			Victim->SetMaxHealth(3000);
+			FRealmBlockout::Dress(Victim, URealmCatalogAsset::LoadValidated(Errors));
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bShot |= Ring->IsVisible() && Wedge->IsVisible() && FMath::Abs(Fist->GetRelativeLocation().Y) < 75.;
+		if (!Unit->RuneSteps())
+		{
+			const auto* Victim = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Five second armor with 20 percent reduction"), Unit->GetHealth() == 513 && Age >= 86 && Age <= 92);
+			Test->TestTrue(TEXT("Stone wedge hits target"), Run->bShot && Victim && Victim->GetHealth() < 3000);
+			Next();
+		}
+	}
+	else if (Run->Phase == 7 && Age >= 17 && !Ring->IsVisible())
+	{
+		Test->TestTrue(TEXT("Plates and fists reset"), !bClosed && !Seal->IsVisible() && !Wedge->IsVisible()
+			&& FMath::Abs(Fist->GetRelativeLocation().Y) > 150.);
+		Run->Yaw = Fist->GetAttachParent()->GetRelativeRotation().Yaw;
+		Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, 513, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmGolemView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveGolem(this, MakeShared<FGolemRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFamiliarView, "GardenOfRealms.Art.FamiliarViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

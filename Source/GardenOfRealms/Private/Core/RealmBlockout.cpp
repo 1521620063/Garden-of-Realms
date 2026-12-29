@@ -2,6 +2,7 @@
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmFamiliarVisual.h"
+#include "Art/RealmGolemVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmRailTankVisual.h"
 #include "Art/RealmSiegeGunVisual.h"
@@ -239,6 +240,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("FED_U02") && URealmScoutVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("ARC_U06") && URealmGolemVisual::Attach(Entity, Color))
 		{
 			return;
 		}

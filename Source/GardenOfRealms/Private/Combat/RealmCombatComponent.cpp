@@ -2,6 +2,7 @@
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmFamiliarVisual.h"
+#include "Art/RealmGolemVisual.h"
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
@@ -928,7 +929,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		{
 			const FName Definition = Entity->GetDefinitionId();
 			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06")
-				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")))
+				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
+				|| Definition == TEXT("ARC_U06")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 				{
@@ -937,6 +939,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					{
 						Player->RecordVehicleLoss(Id);
 					}
+				}
+				if (auto* Golem = Entity->FindComponentByClass<URealmGolemVisual>())
+				{
+					Golem->Wreck();
 				}
 				if (auto* Familiar = Entity->FindComponentByClass<URealmFamiliarVisual>())
 				{
