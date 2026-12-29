@@ -22,6 +22,8 @@ struct FRealmPath
 struct FRealmMarch
 {
 	FRealmPath Path;
+	// Temporary ground corners in reverse order, separate from bridge waypoints.
+	TArray<FVector> Detour;
 	int32 Next = 0;
 	uint32 Sequence = 0;
 	double Speed = 0.;

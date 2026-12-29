@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
@@ -274,6 +275,68 @@ bool FRealmBayLayoutTest::RunTest(const FString& Parameters)
 				FRay(ScoutStart + FVector(0,0,2500), -FVector::UpVector), 0).bHit);
 			TestTrue(TEXT("Opening base has room for construction"), FMath::Abs(Layout->Starts[I].Y) >= 6500.);
 			TestTrue(TEXT("Near mine distance"), FMath::IsNearlyEqual(FVector::Dist(Layout->Starts[I], Layout->NearMines[I]), 3800., 1.));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBuildingDetourTest, "GardenOfRealms.Map.BuildingDetour",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBuildingDetourTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	const auto& Grid = Catalog->GetCatalog().GetBuildings().FindChecked(TEXT("FED_B03")).Grid;
+	for (int32 Seats = 2; Seats <= 5; ++Seats)
+	{
+		for (FName Type : {FName(TEXT("FED_U02")), FName(TEXT("FED_U06")), FName(TEXT("FED_U09"))})
+		{
+			UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+			auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			Nav->Configure(Catalog, false);
+			Nav->ConfigureBay(Seats);
+			Router->Start(Seats, Nav->Bay()->MapHalfExtent());
+			const bool bAir = Type == TEXT("FED_U09");
+			const FVector Site = FRealmPlacement::FootprintCenter({0, Seats % 2 ? -50 : 50}, Grid);
+			const FVector Start = Site + FVector(-2400., 0., bAir ? 1200. : 0.);
+			const FVector Goal = Start + FVector(4800., 0., 0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Start, FRotator::ZeroRotator);
+			const uint32 Id = Unit->Initialize(0, Type);
+			FRealmOrder Move;
+			Move.UnitIds = {Id};
+			Move.Sequence = 1;
+			Move.Kind = Seats % 2 ? ERealmOrderKind::AttackMove : ERealmOrderKind::Move;
+			Move.Destination = FVector(Goal.X, Goal.Y, 0.);
+			TestTrue(TEXT("Accepted move"), Router->Submit(0, Move) == ERealmOrderResult::Accepted);
+			for (int32 Step = 0; Step < 10; ++Step)
+			{
+				Nav->Step();
+			}
+			TestTrue(TEXT("Unit underway before construction"), Unit->GetActorLocation().X > Start.X);
+			auto* Barracks = World->SpawnActor<ARealmBuilding>(Site, FRotator::ZeroRotator);
+			Barracks->Initialize(0, TEXT("FED_B03"));
+			double Clearance = BIG_NUMBER;
+			double Lateral = 0.;
+			bool bLevel = true;
+			for (int32 Step = 0; Step < 500 && !Router->GetQueue(Id).IsEmpty(); ++Step)
+			{
+				Nav->Step();
+				const FVector Delta = (Unit->GetActorLocation() - Site).GetAbs();
+				Lateral = FMath::Max(Lateral, Delta.Y);
+				Clearance = FMath::Min(Clearance, FMath::Max(Delta.X - Grid.X * 100., Delta.Y - Grid.Y * 100.));
+				bLevel &= Nav->GetLayer(Id) == 0 && FMath::IsNearlyEqual(Delta.Z, Start.Z, .01);
+			}
+			AddInfo(FString::Printf(TEXT("Bay detour %d %s clearance=%.1f lateral=%.1f"), Seats, *Type.ToString(), Clearance, Lateral));
+			TestTrue(TEXT("Clear building footprint or fly straight above"), bAir ? Lateral < .01 : Clearance >= FRealmPlacement::ExitRadius - .01);
+			TestTrue(TEXT("Finish original order on same layer"), bLevel && Unit->GetActorLocation().Equals(Goal, .01)
+				&& Router->GetQueue(Id).IsEmpty());
+			World->DestroyWorld(false);
 		}
 	}
 	return true;

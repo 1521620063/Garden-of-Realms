@@ -163,6 +163,10 @@ void URealmNavigationSubsystem::AppendRoute(uint32 Id, uint32 Sequence, TArray<F
 	const FRealmMarch* March = Marches.Find(Id);
 	if (March && March->Sequence == Sequence)
 	{
+		for (int32 Index = March->Detour.Num() - 1; Index >= 0; --Index)
+		{
+			Points.Add(March->Detour[Index]);
+		}
 		for (int32 Index = March->Next; Index < March->Path.Points.Num() - 1; ++Index)
 		{
 			Points.Add(March->Path.Points[Index].Location);
@@ -431,6 +435,108 @@ void URealmNavigationSubsystem::AdvanceTide()
 	}
 }
 
+namespace
+{
+// Only the moving seat's visible buildings can contribute corners to its route preview.
+void CollectBuildingBounds(const URealmEntityRegistry& Registry, const FRealmCatalog& Catalog, uint8 Seat,
+	TArray<FBox>& Bounds)
+{
+	TArray<uint32> Visible = Registry.VisibleIds(Seat);
+	Visible.Sort();
+	for (uint32 Id : Visible)
+	{
+		const auto* Entity = Registry.Find(Id);
+		const auto* Site = Catalog.GetBuildings().Find(Entity->GetDefinitionId());
+		if (Site)
+		{
+			const FVector Center = Entity->GetActorLocation();
+			const FVector Half(Site->Grid.X * 100. + FRealmPlacement::ExitRadius,
+				Site->Grid.Y * 100. + FRealmPlacement::ExitRadius, 1.);
+			Bounds.Emplace(Center - Half, Center + Half);
+		}
+	}
+}
+
+bool ClearGroundLeg(FVector A, FVector B, const TArray<FBox>& Bounds)
+{
+	return !Bounds.ContainsByPredicate([&](const FBox& Box)
+	{
+		return FMath::LineBoxIntersection(Box, A, B, B - A);
+	});
+}
+
+// Search visible corners only when a leg becomes obstructed. The bank is a convex
+// half-plane, so two corners on the same bank cannot shortcut across the water.
+bool GroundDetour(FVector From, FVector Goal, double Limit, const TArray<FBox>& Bounds, TArray<FVector>& Turns)
+{
+	Turns.Reset();
+	TArray<FVector> Nodes{From, Goal};
+	const double Side = FMath::Sign(From.Y);
+	for (const FBox& Box : Bounds)
+	{
+		for (double X : {Box.Min.X - 1., Box.Max.X + 1.})
+		{
+			for (double Y : {Box.Min.Y - 1., Box.Max.Y + 1.})
+			{
+				if (FMath::Abs(X) <= Limit && Side * Y >= Bank && FMath::Abs(Y) <= Limit)
+				{
+					Nodes.Emplace(X, Y, 0.);
+				}
+			}
+		}
+	}
+	TArray<int32> Parent;
+	TArray<double> Distance;
+	TBitArray<> Visited(false, Nodes.Num());
+	Parent.Init(INDEX_NONE, Nodes.Num());
+	Distance.Init(BIG_NUMBER, Nodes.Num());
+	Distance[0] = 0.;
+	for (;;)
+	{
+		int32 Best = INDEX_NONE;
+		double Lowest = BIG_NUMBER;
+		for (int32 I = 0; I < Nodes.Num(); ++I)
+		{
+			if (!Visited[I] && Distance[I] < Lowest)
+			{
+				const double Score = Distance[I] + FVector::Dist2D(Nodes[I], Goal);
+				if (Score < Lowest)
+				{
+					Best = I;
+					Lowest = Score;
+				}
+			}
+		}
+		if (Best == INDEX_NONE)
+		{
+			return false;
+		}
+		if (Best == 1)
+		{
+			for (int32 I = Parent[Best]; I > 0; I = Parent[I])
+			{
+				Turns.Add(Nodes[I]);
+			}
+			return true;
+		}
+		Visited[Best] = true;
+		for (int32 I = 1; I < Nodes.Num(); ++I)
+		{
+			if (Visited[I])
+			{
+				continue;
+			}
+			const double Cost = Distance[Best] + FVector::Dist2D(Nodes[Best], Nodes[I]);
+			if (Cost < Distance[I] && ClearGroundLeg(Nodes[Best], Nodes[I], Bounds))
+			{
+				Distance[I] = Cost;
+				Parent[I] = Best;
+			}
+		}
+	}
+}
+}
+
 void URealmNavigationSubsystem::Step()
 {
 	if (!Catalog || bFrozen || GetWorld()->GetNetMode() == NM_Client)
@@ -531,6 +637,7 @@ void URealmNavigationSubsystem::Step()
 	});
 	TMap<int32, double> Tail;
 	TArray<FVector> ShoreObstacles[2];
+	TMap<uint8, TArray<FBox>> Buildings;
 	bool bCollectedShore[2] = {};
 	for (uint32 Id : Moving)
 	{
@@ -554,11 +661,45 @@ void URealmNavigationSubsystem::Step()
 			}
 		}
 		const auto& Target = March.Path.Points[March.Next];
-		const FVector Delta = Target.Location - From;
+		FVector Goal = Target.Location;
+		if (bBay && !March.bEvacuating && !March.Path.bAir && FMath::Abs(From.Y) >= Bank
+			&& Goal.Y * FMath::Sign(From.Y) >= Bank)
+		{
+			const uint8 Seat = Entity->GetOwnerSeat();
+			if (!Buildings.Contains(Seat))
+			{
+				CollectBuildingBounds(*Registry, Catalog->GetCatalog(), Seat, Buildings.Add(Seat));
+			}
+			const auto& Bounds = Buildings.FindChecked(Seat);
+			// Attack orders track the centre of the building. Approach its near face.
+			for (const FBox& Box : Bounds)
+			{
+				if (Box.IsInsideOrOn(Goal))
+				{
+					Goal = Box.GetClosestPointTo(From);
+					Goal += (From - Goal).GetSafeNormal2D();
+					break;
+				}
+			}
+			if (ClearGroundLeg(From, Goal, Bounds))
+			{
+				March.Detour.Reset();
+			}
+			else if ((March.Detour.IsEmpty() || !ClearGroundLeg(From, March.Detour.Last(), Bounds))
+				&& !GroundDetour(From, Goal, Graph.MapHalfExtent(), Bounds, March.Detour))
+			{
+				continue;
+			}
+			if (!March.Detour.IsEmpty())
+			{
+				Goal = March.Detour.Last();
+			}
+		}
+		const FVector Delta = Goal - From;
 		const auto* Civ = Router->Civilization.Get();
 		const double Rate = Civ ? Civ->MovementRate(*Entity) : 1.;
 		FVector Next = From + Delta.GetClampedToMaxSize(March.Speed * Rate * StepSeconds);
-		if (March.Direction != 0 && (March.bEvacuating || March.Next < March.Path.Points.Num() - 1))
+		if (March.Direction != 0 && March.Detour.IsEmpty() && (March.bEvacuating || March.Next < March.Path.Points.Num() - 1))
 		{
 			// Independent crossings at the same Y do not share a traffic queue.
 			const int32 Crossing = bBay && !March.bEvacuating ? FMath::RoundToInt(Target.Location.X / 5000.) : 0;
@@ -601,7 +742,12 @@ void URealmNavigationSubsystem::Step()
 			}
 		}
 		Entity->SetActorLocation(Next);
-		const bool bReached = Next.Equals(Target.Location, .01);
+		const bool bReached = Next.Equals(Goal, .01);
+		if (bReached && !March.Detour.IsEmpty())
+		{
+			March.Detour.Pop();
+			continue;
+		}
 		if (bReached && ++March.Next == March.Path.Points.Num())
 		{
 			const bool bEvacuating = March.bEvacuating;

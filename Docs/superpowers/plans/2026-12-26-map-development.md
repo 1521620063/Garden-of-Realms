@@ -107,9 +107,9 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 - [x] 2. 运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例已注册，在实现前复现风险。最后两方被道路或玩家建筑永久隔开。
 - [x] 3. 对常态、预警、奇偶开放、关闭过渡进行全图遍历。保护出入口和永久宽路。桥面和桥下分层，空军独立。
 - [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.ReachableAllTides`，确认用例通过并核对以下结果。共 600 组有序路线检查通过，临时道路全部关闭仍可到达任何核心。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Protect permanent routes for all armies`。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Protect permanent routes for all armies`。
 
-[永久道路复测](../../Verification/P5.md#四套布局与永久道路)通过 600 组基础路线、80 条备用路线净空和 28 处转角施工检查。沿途增建建筑后实际移动的动态改道仍待验证。
+[永久道路复测](../../Verification/P5.md#四套布局与永久道路)通过 600 组基础路线、80 条备用路线净空和 28 处转角施工检查。[建筑改道](../../Verification/P5.md#m04-沿途增建建筑后的改道)已验证地面单位在行进中绕行、空军直飞和双人施工后的实际移动。
 
 ### M05　资源与地理公平性
 

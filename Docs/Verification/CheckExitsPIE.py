@@ -12,11 +12,23 @@ phase = 0
 last = 0
 
 origins = []
+detour = "-RealmDetourPIE" in ue.SystemLibrary.get_command_line()
+scouts = []
+sites = []
+clearance = [float("inf"), float("inf")]
+crossed = [False, False]
+
+
+def move_scout(player, scout, destination):
+    pixel = ue.GameplayStatics.project_world_to_screen(player, scout.get_actor_location(), False)
+    player.select_screen(pixel, pixel, False, False)
+    assert player.get_selection_count() == 1, player.get_selection_message()
+    player.command_at(ue.GameplayStatics.project_world_to_screen(player, destination, False), False, False)
 
 
 def check():
     global phase, last, origins
-    if frames - last < 20:
+    if phase < 12 and frames - last < 20:
         return False
     if phase < 5:
         pcs = [p for p in ue.ObjectIterator(ue.RealmLobbyController)
@@ -103,14 +115,53 @@ def check():
         assert "开始施工" in guest.get_selection_message(), guest.get_selection_message()
         ue.log(f"GARDEN retry feedback guest={guest.get_selection_message()}")
         ue.GameplayStatics.set_global_time_dilation(host.get_world(), 4.0)
-    else:
+    elif phase == 11:
+        centers = []
         for player, origin in zip((host, guest), origins):
             buildings = ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmBuilding)
             target = origin + retry_offset(origin)
-            if not any(abs(b.get_actor_location().x - target.x) <= 210
-                       and abs(b.get_actor_location().y - target.y) <= 110 for b in buildings):
+            site = next((b.get_actor_location() for b in buildings if abs(b.get_actor_location().x - target.x) <= 210
+                         and abs(b.get_actor_location().y - target.y) <= 110), None)
+            if site is None:
                 return False
-        ue.log("GARDEN PIE passed, both exits and both turns rejected and legal retry built on both peers")
+            centers.append(site)
+        if not detour:
+            ue.log("GARDEN PIE passed, both exits and both turns rejected and legal retry built on both peers")
+            return True
+        ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+        sites.extend(centers)
+        for player, origin, site in zip((host, guest), origins, sites):
+            units = ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+            scout = next(u for u in units if abs(u.get_actor_location().x - origin.x - 1050) < 60
+                         and abs(u.get_actor_location().y - origin.y) < 60)
+            scouts.append(scout)
+            # Cross along Y. The X approach may end inside the starting refinery.
+            move_scout(player, scout, site + ue.Vector(0, 1250, 0))
+        ue.log(f"GARDEN detour start sites={sites}")
+    elif phase == 12:
+        for scout, site in zip(scouts, sites):
+            delta = scout.get_actor_location() - site
+            if abs(delta.x) > 10 or abs(delta.y - 1250) > 10:
+                if frames - last > 1000:
+                    raise AssertionError(f"Staging failed near {site}, offset={delta}")
+                return False
+        for player, scout, site in zip((host, guest), scouts, sites):
+            move_scout(player, scout, site - ue.Vector(0, 1250, 0))
+        ue.log("GARDEN detour both scouts ordered across completed buildings")
+    else:
+        arrived = True
+        for i, (scout, site) in enumerate(zip(scouts, sites)):
+            delta = scout.get_actor_location() - site
+            clearance[i] = min(clearance[i], max(abs(delta.x) - 400, abs(delta.y) - 300))
+            crossed[i] |= abs(delta.y) < 300
+            assert clearance[i] >= 104, (i, delta, clearance)
+            arrived &= abs(delta.x) < 10 and abs(delta.y + 1250) < 10
+            if frames - last > 1000 and not arrived:
+                raise AssertionError(f"Detour failed near {site}, offset={delta}")
+        if not arrived:
+            return False
+        assert all(crossed), crossed
+        ue.log(f"GARDEN PIE passed, both scouts detoured around B03, sampled clearance cm={clearance}")
         return True
     phase += 1
     last = frames
