@@ -1,4 +1,4 @@
-"""Encode one validated BAY recording of the scout or rail tank."""
+"""Encode one validated BAY recording of a Federation vehicle."""
 from pathlib import Path
 import re
 import sys
@@ -10,7 +10,12 @@ from PIL import Image, ImageDraw, ImageFont
 def encode(prefix, log, output):
     report = log.read_text(encoding='utf-8', errors='replace')
     tank = 'Rail tank phase' in report
-    if tank:
+    siege = 'Siege gun phase' in report
+    if siege:
+        title, label, test = '联邦攻城炮车', 'Siege gun', 'SiegeGunViewport'
+        events = ['行军姿态', '四脚展开    ·    架稳后射击', '架稳    /    45 米', '架稳    /    100 米',
+                  '架稳    /    180 米', '收炮    ·    恢复移动', '受击    ·    支架回震', '炮管侧落    ·    单位已注销']
+    elif tank:
         title, label, test = '联邦磁轨战车', 'Rail tank', 'RailTankViewport'
         events = ['启动电容', '履带行进    ·    停车后重新蓄能', '满蓄能    /    45 米', '满蓄能    /    100 米',
                   '满蓄能    /    180 米', '强化射击    ·    侧裙受击', '履带断开    ·    单位已注销']
@@ -28,7 +33,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank:
+    if tank or siege:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -58,11 +63,14 @@ def encode(prefix, log, output):
                 center = 505 if phase == 0 else 330
                 if phase == 1:
                     center += max(0, 175 - (source - ends[0])*6)
-            board.paste(scene.crop((535, center-105, 745, center+105)).resize((420, 420)), (816, 71))
+            half = 152 if siege else 105
+            if siege:
+                center = 308
+            board.paste(scene.crop((640-half, center-half, 640+half, center+half)).resize((420, 420)), (816, 71))
             draw = ImageDraw.Draw(board)
             draw.rectangle((815, 70, 1236, 491), outline='#e6bc7e', width=2)
             draw.rectangle((816, 492, 1235, 535), fill='#122833')
-            draw.text((838, 499), '车身细节    /    2 倍放大', font=small, fill='#dbe8e5')
+            draw.text((838, 499), f'车身细节    /    {210/half:.2f} 倍放大', font=small, fill='#dbe8e5')
             event = events[phase]
             draw.text((28, 740), '白鹭湾    /    ' + title, font=font, fill='#e6bc7e')
             draw.text((402, 745), event, font=small, fill='#e2eeef')

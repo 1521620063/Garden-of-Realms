@@ -21,6 +21,7 @@
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmRailTankVisual.h"
+#include "Art/RealmSiegeGunVisual.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 
@@ -183,13 +184,79 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	Report(TEXT("Omitted"), Omitted);
 	AddInfo(FString::Printf(TEXT("Art models %d/135 icons %d/195 first %d/25 package %s"), Models, BaseIcons,
 		FirstBatch, bAuditPackage ? TEXT("checked") : TEXT("unchecked")));
-	TestTrue(TEXT("Registered art intact"), Models >= 6 && FirstBatch >= 4 && Unlicensed.IsEmpty()
+	TestTrue(TEXT("Registered art intact"), Models >= 7 && FirstBatch >= 5 && Unlicensed.IsEmpty()
 		&& Unloadable.IsEmpty() && Missing.Num() == Owners.Num());
 	if (bAuditPackage || FParse::Param(FCommandLine::Get(), TEXT("RealmRequireReleaseArt")))
 	{
 		TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing.IsEmpty() && FirstBatch == 25
 			&& Temporary.IsEmpty() && bAuditPackage && Omitted.IsEmpty());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSiegeArtTest, "GardenOfRealms.Art.FederationSiegeGun",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSiegeArtTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Data);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto* Gun = Battle.World->SpawnActor<ARealmUnit>(FVector(4200,5200,0), FRotator::ZeroRotator);
+	Gun->Initialize(0, TEXT("FED_U08"));
+	Gun->SetMaxHealth(295);
+	FRealmBlockout::Dress(Gun, Data);
+	const auto Feet = Gun->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SiegeFoot"));
+	const auto Cannons = Gun->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SiegeBarrel"));
+	const auto Tips = Gun->GetComponentsByTag(USceneComponent::StaticClass(), TEXT("Muzzle"));
+	if (!TestTrue(TEXT("Four independent outriggers and a single cannon"), Feet.Num() == 4 && Cannons.Num() == 1 && Tips.Num() == 1))
+	{
+		return false;
+	}
+	auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Federation/FED_U08_Mesh.FED_U08_Mesh"));
+	const auto* Tip = CastChecked<USceneComponent>(Tips[0]);
+	const auto* Muzzle = Mesh ? Mesh->FindSocket(TEXT("Muzzle")) : nullptr;
+	TestTrue(TEXT("Muzzle and both outrigger hinges match source"), Muzzle && Mesh->FindSocket(TEXT("Brace_L"))
+		&& Mesh->FindSocket(TEXT("Brace_R")) && Muzzle->RelativeLocation.X > 440.
+		&& Tip->GetComponentLocation().Equals(Gun->GetActorLocation() + Muzzle->RelativeLocation, .1));
+	for (const auto* Part : TInlineComponentArray<UStaticMeshComponent*>(Gun))
+	{
+		TestTrue(TEXT("Three LODs without collision"), Part->GetStaticMesh() && Part->GetStaticMesh()->GetNumLODs() == 3
+			&& Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	auto* Rig = Gun->FindComponentByClass<URealmSiegeGunVisual>();
+	if (!TestNotNull(TEXT("Siege articulation"), Rig))
+	{
+		return false;
+	}
+	const FVector Home = Tip->GetComponentLocation();
+	const auto* Foot = CastChecked<USceneComponent>(Feet[0]);
+	const FVector Folded = Foot->GetComponentLocation();
+	Rig->Present(.1f, true, 30, 295, FVector::ZeroVector);
+	TestTrue(TEXT("Feet swing out before descending"), Foot->GetComponentLocation().Z > 60.
+		&& FVector::Dist2D(Folded, Foot->GetComponentLocation()) > 100.);
+	Rig->Present(.1f, true, 0, 295, FVector::ZeroVector);
+	const FVector Raised = Tip->GetComponentLocation();
+	TestTrue(TEXT("Barrel elevated"), Raised.Z > Home.Z + 270.);
+	for (auto* Leg : Feet)
+	{
+		const FVector Offset = CastChecked<USceneComponent>(Leg)->GetComponentLocation() - Gun->GetActorLocation();
+		TestTrue(TEXT("Four pads clear tracks and touch ground"), FMath::Abs(Offset.Y) > 260.
+			&& FMath::Abs(Offset.X) > 180. && FMath::IsNearlyEqual(Offset.Z, 9., .1));
+	}
+	Rig->Present(.05f, true, 0, 213, FVector::ForwardVector);
+	TestTrue(TEXT("Recoil"), Tip->GetComponentLocation().X < Raised.X - 40.);
+	Rig->Present(.6f, false, 0, 213, FVector::ZeroVector);
+	TestTrue(TEXT("Travel pose restored"), Tip->GetComponentLocation().Equals(Home, .1)
+		&& Foot->GetComponentLocation().Equals(Folded, .1));
 	return true;
 }
 

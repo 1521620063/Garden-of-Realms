@@ -2,7 +2,7 @@ OwnerId,Key,Package,Status,Source,License,Batch,NameZh,FarCueZh
 FED_U01,FED_U01_Mesh,/Game/Civilizations/Federation/FED_U01_Mesh,Accepted,ArtSource/Samples/FED_U01_Mesh.blend,Original Garden of Realms project geometry,First25,采晶车,宽方斗与载荷刻线
 FED_U02,FED_U02_Mesh,/Game/Civilizations/Federation/FED_U02_Mesh,Accepted,ArtSource/Samples/Scout/FED_U02_Mesh.blend,Original Garden of Realms project geometry,First25,侦察车,短轴车与偏置桅杆
 FED_U06,FED_U06_Mesh,/Game/Civilizations/Federation/FED_U06_Mesh,Accepted,ArtSource/Samples/RailTank/FED_U06_Mesh.blend,Original Garden of Realms project geometry,First25,磁轨战车,低宽履带与平行双轨
-FED_U08,FED_U08_Mesh,,Planned,,,First25,攻城炮车,单根长炮与外展四脚
+FED_U08,FED_U08_Mesh,/Game/Civilizations/Federation/FED_U08_Mesh,Accepted,ArtSource/Samples/SiegeGun/FED_U08_Mesh.blend,Original Garden of Realms project geometry,First25,攻城炮车,单根长炮与外展四脚
 ARC_U01,ARC_U01_Mesh,,Planned,,,First25,浮游采晶仪,空心环托晶匣
 ARC_U02,ARC_U02_Mesh,,Planned,,,First25,星辉使魔,竖耳长尾
 ARC_U06,ARC_U06_Mesh,,Planned,,,First25,符文魔像,方拳与分段石肩

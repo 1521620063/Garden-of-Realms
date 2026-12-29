@@ -125,8 +125,8 @@ def check():
         assert guest.get_selection_count() == 1
 
     def school_site(kind):
-        # Keep the flying unit test clear of the salt flats quay and the unloading lane.
-        if direction_test:
+        # At the east spawn the southern sites overlap the protected quay.
+        if direction_test or siege_test:
             offsets = {"B04": (1400, 1200), "B03": (-1400, 1200), "B06": (1400, 2400), "B08": (-1400, 2400)}
         else:
             offsets = {"B04": (1400, -1400), "B03": (-1400, -1400), "B06": (-1800, 1000), "B08": (0, -2600)}
@@ -393,6 +393,8 @@ def check():
         assert guest.confirm_building(screen(school_site("B04")))
     elif phase == 6:
         if len(buildings) < 3:
+            if siege_test and frames - last == 20:
+                ue.log("GARDEN siege power site " + guest.get_selection_message())
             if direction_test and frames - last == 20:
                 ue.log("GARDEN tower response " + guest.get_selection_message())
             return False
@@ -697,6 +699,18 @@ def check():
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
     elif siege_test or dash_test or facility_test:
+        factory_site = school_site("B08") if siege_test else home + ue.Vector(0, -2600, 0)
+
+        def check_gun_pose(deployed):
+            vehicle = next(u for u in units if u.actor_has_tag("FED_U08_Mesh"))
+            meshes = vehicle.get_components_by_class(ue.StaticMeshComponent)
+            feet = [p.get_editor_property("relative_location").z for p in meshes if p.component_has_tag("SiegeFoot")]
+            barrel = next(p for p in meshes if p.component_has_tag("SiegeBarrel"))
+            pitch = barrel.get_editor_property("relative_rotation").pitch
+            ue.log(f"GARDEN siege pose feet={feet} pitch={pitch:.1f}")
+            assert len(feet) == 4 and all(abs(z + (102 if deployed else 50)) < .1 for z in feet)
+            assert abs(pitch - (32 if deployed else 0)) < .1
+
         if phase == 9:
             if grid_test:
                 click("FED_T10")
@@ -720,14 +734,16 @@ def check():
                 returning_to_base = True
                 return False
             click(guest_civ + "_B07")
-            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+            assert guest.confirm_building(screen(factory_site))
         elif phase == 11:
             cost = {"ARC": 275, "TAI": 320, "NGT": 260}[guest_civ] if dash_test else 680
+            if siege_test and frames - last == 20:
+                ue.log("GARDEN siege factory site " + guest.get_selection_message())
             if len(buildings) < 6 or guest.observed_balance() < cost:
                 return False
             if grid_test and guest.observed_studies() != 2:
                 return False
-            select(home + ue.Vector(0, -2600, 0))
+            select(factory_site)
         elif facility_test:
             if factory_art:
                 plant = next(b for b in buildings if b.actor_has_tag("FED_B07_Mesh"))
@@ -974,6 +990,7 @@ def check():
             select(original)
             message = guest.get_selection_message()
             assert "对地 32 米" in message and "右键自身架炮" in message, message
+            check_gun_pose(False)
             ue.log("GARDEN siege " + message.replace("\n", " "))
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             guest.command_at(screen(original), False, False)
@@ -987,6 +1004,7 @@ def check():
                 return False
             message = guest.get_selection_message()
             assert "已架稳" in message and "对地 40 米" in message and "冷却" in message, message
+            check_gun_pose(True)
             ue.log("GARDEN siege " + message.replace("\n", " "))
         elif phase == 16:
             if "右键自身解除" not in guest.get_selection_message():
@@ -1003,6 +1021,7 @@ def check():
             if ue.MathLibrary.vector_distance(gun.get_actor_location(), original) < 200:
                 assert ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 6, "Gun could not move"
                 return False
+            check_gun_pose(False)
             ue.log("GARDEN PIE passed, guest FED_U08 moved after release")
             return True
     elif salvo_test or nightfall_test:

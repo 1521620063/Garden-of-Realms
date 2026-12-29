@@ -111,7 +111,7 @@ def import_sample(entry):
     return mesh
 
 
-vehicle = next((name for name in ('Scout', 'RailTank')
+vehicle = next((name for name in ('Scout', 'RailTank', 'SiegeGun')
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
 if vehicle:
     base = base / vehicle

@@ -59,6 +59,226 @@ bool FStartBattleView::Update()
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSiegeGunView, "GardenOfRealms.Art.SiegeGunViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSiegeGunRun
+{
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = -1;
+	uint32 Id = 0;
+	int32 Phase = 0;
+	uint32 Target = 0;
+	bool bSwing = false;
+	bool bPulse = false;
+	bool bShock = false;
+	bool bSlumped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSiegeGun, FAutomationTestBase*, Test, TSharedPtr<FSiegeGunRun>, Run);
+
+bool FObserveSiegeGun::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(TEXT("Timed out waiting for siege test"));
+		return true;
+	}
+	if (!Camera || !Combat || !Nav || !Nav->Bay() || !Nav->SimulationStep() || Run->Last == Nav->SimulationStep())
+	{
+		return false;
+	}
+	const int64 Step = Nav->SimulationStep();
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100,-11400,0);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Siege gun catalog"), Data))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSiegeFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
+		Run->Id = Unit->Initialize(0, TEXT("FED_U08"));
+		Unit->SetMaxHealth(295);
+		FRealmBlockout::Dress(Unit, Data);
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Advance = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Siege gun phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 8))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase < 7 && !Test->TestNotNull(TEXT("Gun survives"), Unit))
+	{
+		return true;
+	}
+	auto Part = [](AActor* Owner, FName Name)
+	{
+		auto Parts = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Parts.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Parts[0]);
+	};
+	auto* Orders = World->GetSubsystem<URealmOrderRouter>();
+	auto Toggle = [&]()
+	{
+		FRealmOrder Command;
+		Command.UnitIds = {Run->Id};
+		Command.Sequence = Orders->LastConsumed(0) + 1;
+		Command.Kind = ERealmOrderKind::Ability;
+		Command.DefinitionId = TEXT("FED_A08");
+		return Orders->Submit(0, Command) == ERealmOrderResult::Accepted;
+	};
+	if (!Run->Phase && Age >= 25)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Spotter = World->SpawnActor<ARealmUnit>(Center + FVector(2800,0,0), FRotator::ZeroRotator);
+		Spotter->Initialize(0, TEXT("FED_U01"));
+		Spotter->SetMaxHealth(340);
+		FRealmBlockout::Dress(Spotter, Data);
+		auto* Target = World->SpawnActor<ARealmBuilding>(Center + FVector(3600,0,0), FRotator::ZeroRotator);
+		Run->Target = Target->Initialize(1, TEXT("ARC_B03"));
+		Target->SetMaxHealth(3000);
+		FRealmBlockout::Dress(Target, Data);
+		Test->TestTrue(TEXT("Deploy"), Toggle());
+		Advance();
+	}
+	else if (Run->Phase == 1)
+	{
+		const auto* Foot = Part(Unit, TEXT("SiegeFoot"));
+		const auto* Barrel = Part(Unit, TEXT("SiegeBarrel"));
+		const auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+		if (!Test->TestTrue(TEXT("Assembly intact"), Foot && Barrel && Site))
+		{
+			return true;
+		}
+		const auto FootPosition = Foot->GetComponentLocation() - Center;
+		if (Age >= 25 && Age <= 38)
+		{
+			Run->bSwing |= FMath::Abs(FootPosition.Y) > 260. && FootPosition.Z > 50.;
+		}
+		if (Age >= 10 && Age < 60)
+		{
+			Test->TestTrue(TEXT("Visible structure outside mobile reach"), Unit->DeploySteps() && !Unit->Braced()
+				&& World->GetSubsystem<URealmFogOfWarSubsystem>()->CanObserve(0, Run->Target) && Site->GetHealth() == 3000);
+		}
+		Run->bPulse |= Unit->Braced() && Barrel->GetRelativeLocation().Size() > 25.;
+		if (Age >= 80)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Siege target %d pad Z %.2f pitch %.1f"), Site->GetHealth(), FootPosition.Z,
+				Barrel->GetRelativeRotation().Pitch));
+			Test->TestTrue(TEXT("Swing, lock, fire at 36 m and recover"), Run->bSwing && Run->bPulse
+				&& Site->GetHealth() < 3000 && FMath::Abs(FootPosition.Z - 9.) < .1 && Barrel->GetRelativeRotation().Pitch > 31.);
+			Advance();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 17)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Test->TestTrue(TEXT("Project unselected gun"), !Player->GetSelectedIds().Contains(Run->Id)
+			&& Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel)))
+		{
+			return true;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		Test->TestTrue(TEXT("Select at current width"), Player->GetSelectedIds().Contains(Run->Id));
+		if (Run->Phase < 4)
+		{
+			Player->SelectScreen({190.,180.}, {190.,180.}, false, false);
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Release"), Toggle());
+		}
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Camera->FocusGround(Center);
+		Advance();
+	}
+	else if (Run->Phase == 5 && Age >= 16)
+	{
+		auto* Leg = Part(Unit, TEXT("SiegeFoot"));
+		auto* Gun = Part(Unit, TEXT("SiegeBarrel"));
+		Test->TestTrue(TEXT("Return to mobile pose"), !Unit->SiegeLocked() && Leg && Gun
+			&& Leg->GetComponentLocation().Z > 72. && Gun->GetRelativeRotation().IsNearlyZero());
+		Test->TestTrue(TEXT("Damage"), Combat->ScheduleImpact(1, Run->Id, 82, Step + 1));
+		Advance();
+	}
+	else if (Run->Phase == 6)
+	{
+		auto* Turret = Part(Unit, TEXT("SiegeTurret"));
+		Run->bShock |= Turret && FMath::Abs(Turret->GetRelativeRotation().Roll) > .5;
+		if (Age >= 18)
+		{
+			Test->TestTrue(TEXT("Hit reaction and recovery"), Run->bShock && Unit->GetHealth() == 213
+				&& Turret && Turret->GetRelativeRotation().IsNearlyZero());
+			Test->TestTrue(TEXT("Finish gun"), Combat->ScheduleImpact(1, Run->Id, 213, Step + 1));
+			Advance();
+		}
+	}
+	else if (Run->Phase == 7 && Age > 0)
+	{
+		Test->TestTrue(TEXT("Retired and deselected"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SiegeRemnant")))
+			{
+				++Count;
+				auto* Barrel = Part(*It, TEXT("SiegeBarrel"));
+				Run->bSlumped |= Barrel && Barrel->GetRelativeRotation().Pitch < -9.
+					&& Barrel->GetRelativeRotation().Yaw > 30. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Gun falls sideways"), Run->bSlumped);
+			Test->TestEqual(TEXT("Wreck expires"), Count, 0);
+			Camera->SetActorTickEnabled(true);
+			Advance();
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FRealmSiegeGunView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSiegeGun(this, MakeShared<FSiegeGunRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRailTankView, "GardenOfRealms.Art.RailTankViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

@@ -15,6 +15,24 @@ PIVOTS = dict(Body=(0, 0, 0), Turret=PIVOT, Breech=PIVOT, Track=(0, 1.43, .50),
               Link=(-2., 1.43, .95), Cell=(.69, .41, 2.01))
 
 
+def add_track(m, s, suffix):
+    box, rod = m.box, m.rod
+    m.part = 'Track' + suffix
+    box((0, s*1.43, .51), (4.19, .71, .84), 'graphite', .12)
+    for x in (-2., -1.21, -.41, .41, 1.21, 2.):
+        rod((x, s*1.09, .5), (x, s*1.81, .5), .406, 'steel', n=14)
+        rod((x, s*1.81, .5), (x, s*1.84, .5), .24, 'track', n=8)
+    for i in range(36):
+        m.part = 'Link' if s == 1 and i == 0 else f'Pad{i}{suffix}'
+        d = i*(8 + .9*pi)/36
+        side = 1 if d < 4 + .45*pi else -1
+        d %= 4 + .45*pi
+        angle = max(0, d-4)/.45
+        x = side*(-2 + min(4, d) + .45*sin(angle))
+        box((x, s*1.43, .50+side*.45*cos(angle)), (.268, .86, .1),
+            'graphite', .025, (0, angle, 0))
+
+
 def tank():
     m = Model('FED_U06_Mesh')
     m.sockets = {'Muzzle': (3.83, 0, 1.78), 'Turret': PIVOT}
@@ -36,20 +54,7 @@ def tank():
     box((.14, 0, 2.19), (.39, .56, .08), 'orange')
     for s in (1, -1):
         suffix = '' if s == 1 else 'R'
-        m.part = 'Track' + suffix
-        box((0, s*1.43, .51), (4.19, .71, .84), 'graphite', .12)
-        for x in (-2., -1.21, -.41, .41, 1.21, 2.):
-            rod((x, s*1.09, .5), (x, s*1.81, .5), .406, 'steel', n=14)
-            rod((x, s*1.81, .5), (x, s*1.84, .5), .24, 'track', n=8)
-        for i in range(36):
-            m.part = 'Link' if s == 1 and i == 0 else f'Pad{i}{suffix}'
-            d = i*(8 + .9*pi)/36
-            side = 1 if d < 4 + .45*pi else -1
-            d %= 4 + .45*pi
-            angle = max(0, d-4)/.45
-            x = side*(-2 + min(4, d) + .45*sin(angle))
-            box((x, s*1.43, .50+side*.45*cos(angle)), (.268, .86, .1),
-                'graphite', .025, (0, angle, 0))
+        add_track(m, s, suffix)
         m.part = 'Skirt' + suffix
         box((0, s*1.43, 1.08), (4.92, .94, .22), 'steel', .09)
         for x in (-1.66, 0, 1.66):

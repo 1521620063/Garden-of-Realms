@@ -1,7 +1,7 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmScoutVisual.h"
-#include "Art/RealmRailTankVisual.h"
+#include "Art/RealmTrackedVisual.h"
 #include "Commands/RealmPlayerController.h"
 
 #include "Buildings/RealmBuilding.h"
@@ -919,7 +919,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	{
 		if (auto* Entity = Registry->Find(Id))
 		{
-			if (Lethal.Contains(Id) && (Entity->GetDefinitionId() == TEXT("FED_U02") || Entity->GetDefinitionId() == TEXT("FED_U06")))
+			const FName Definition = Entity->GetDefinitionId();
+			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06") || Definition == TEXT("FED_U08")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 				{
@@ -933,7 +934,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				{
 					Scout->Wreck();
 				}
-				if (auto* Tank = Entity->FindComponentByClass<URealmRailTankVisual>())
+				if (auto* Tank = Entity->FindComponentByClass<URealmTrackedVisual>())
 				{
 					Tank->Wreck();
 				}

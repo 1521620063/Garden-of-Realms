@@ -2,7 +2,7 @@
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmScoutVisual.h"
-#include "Art/RealmRailTankVisual.h"
+#include "Art/RealmTrackedVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
@@ -181,7 +181,7 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					{
 						Scout->Wreck();
 					}
-					if (auto* Tank = Actor->FindComponentByClass<URealmRailTankVisual>())
+					if (auto* Tank = Actor->FindComponentByClass<URealmTrackedVisual>())
 					{
 						Tank->Wreck();
 					}

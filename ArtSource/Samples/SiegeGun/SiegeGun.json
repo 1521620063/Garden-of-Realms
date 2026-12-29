@@ -1,0 +1,100 @@
+{
+  "MeshKey": "FED_U08_Mesh",
+  "Source": "FED_U08_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Muzzle": [
+      5.24,
+      0,
+      2.02
+    ],
+    "Turret": [
+      -0.78,
+      0,
+      2.02
+    ],
+    "Brace_L": [
+      1.32,
+      1.87,
+      1.23
+    ],
+    "Brace_R": [
+      1.32,
+      -1.87,
+      1.23
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.81
+      ],
+      [
+        4.9,
+        3.73,
+        1.58
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    777.0,
+    433.0,
+    252.0
+  ],
+  "Triangles": 10600,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0
+    ],
+    "Turret": [
+      -0.78,
+      0,
+      2.02
+    ],
+    "Barrel": [
+      -0.78,
+      0,
+      2.02
+    ],
+    "Track": [
+      0,
+      1.43,
+      0.5
+    ],
+    "Link": [
+      -2.0,
+      1.43,
+      0.95
+    ],
+    "Arm": [
+      -1.32,
+      1.87,
+      1.23
+    ],
+    "Jack": [
+      -0.32,
+      1.87,
+      1.23
+    ],
+    "Foot": [
+      -0.32,
+      1.87,
+      0.73
+    ]
+  }
+}
