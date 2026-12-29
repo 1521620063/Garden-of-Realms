@@ -22,100 +22,8 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "TimerManager.h"
-#include "Widgets/SLeafWidget.h"
+#include "UI/RealmInsignia.h"
 
-namespace
-{
-class SRealmInsignia final : public SLeafWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SRealmInsignia) {}
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments&, URealmHUDViewModel* Source)
-	{
-		Model = Source;
-	}
-
-	virtual FVector2D ComputeDesiredSize(float) const override { return {100, 48}; }
-
-	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
-		int32 Layer, const FWidgetStyle&, bool) const override
-	{
-		const auto* Data = Model.Get();
-		if (!Data || Data->Seat >= MaxRealmSeats)
-		{
-			return Layer;
-		}
-		auto Stroke = [&](TArray<FVector2f> Points, FLinearColor Tint)
-		{
-			FSlateDrawElement::MakeLines(Out, Layer, Geo.ToPaintGeometry(), MoveTemp(Points), ESlateDrawEffect::None, Tint, true, 2.f);
-		};
-		auto Polygon = [&](FVector2f Center, int32 Sides, float Radius, float Start, FLinearColor Tint, int32 Skip = 0)
-		{
-			TArray<FVector2f> Points;
-			for (int32 I = 0; I <= Sides - Skip; ++I)
-			{
-				const float A = Start + 2.f * PI * I / Sides;
-				Points.Add(Center + Radius * FVector2f(FMath::Cos(A), FMath::Sin(A)));
-			}
-			Stroke(MoveTemp(Points), Tint);
-		};
-		const int32 Sides[] = {32, 4, 3, 4, 5};
-		const bool bTriangle = Data->Seat == 2;
-		Polygon({23, bTriangle ? 26.f : 24.f}, Sides[Data->Seat], bTriangle ? 22.f : 19.f,
-			Data->Seat == 1 ? PI / 4.f : -PI / 2.f, Data->SeatColor);
-		FSlateDrawElement::MakeText(Out, ++Layer, Geo.ToPaintGeometry(FVector2f(16,23), FSlateLayoutTransform(FVector2f(17, bTriangle ? 14 : 12))),
-			FString::FromInt(Data->Seat + 1), FCoreStyle::GetDefaultFontStyle("Bold", 14), ESlateDrawEffect::None, Data->SeatColor);
-
-		const FLinearColor Tint = Data->Accent;
-		const FVector2f Center(75,24);
-		if (Data->Civilization == TEXT("FED"))
-		{
-			Polygon(Center, 6, 21, 0, Tint);
-			Polygon(Center, 24, 12, -.95f, Tint, 5);
-			Stroke({{72,10},{72,36}}, Tint);
-			Stroke({{78,10},{78,36}}, Tint);
-		}
-		else if (Data->Civilization == TEXT("ARC"))
-		{
-			Polygon(Center, 3, 18, PI / 2.f, Tint);
-			Polygon(Center, 3, 18, -PI / 2.f, Tint);
-			Polygon(Center, 32, 20, 0, Tint);
-			Stroke({{57,37},{93,11}}, Tint);
-		}
-		else if (Data->Civilization == TEXT("TAI"))
-		{
-			Polygon({75,20}, 28, 16, PI * .72f, Tint, 6);
-			Stroke({{75,9},{75,33}}, Tint);
-			Stroke({{59,34},{65,34},{71,40},{79,40},{85,34},{91,34}}, Tint);
-		}
-		else if (Data->Civilization == TEXT("EMR"))
-		{
-			Polygon({74,25}, 16, 6, 0, Tint);
-			for (int32 I = 0; I < 7; ++I)
-			{
-				const float Angle = I * 2.f * PI / 7.f - PI / 2.f;
-				const FVector2f Axis(FMath::Cos(Angle), FMath::Sin(Angle));
-				const FVector2f Side(-Axis.Y, Axis.X);
-				Stroke({Center + Axis * 7.f, Center + Axis * 13.f + Side * 4.f, Center + Axis * 21.f,
-					Center + Axis * 13.f - Side * 4.f, Center + Axis * 7.f}, Tint);
-			}
-		}
-		else if (Data->Civilization == TEXT("NGT"))
-		{
-			Stroke({{72,15},{64,15},{60,5},{70,10},{75,4},{80,10},{90,5},{86,15},{78,15}}, Tint);
-			Stroke({{61,24},{87,43}}, Tint);
-			Stroke({{89,24},{63,43}}, Tint);
-			Stroke({{75,17},{70,25},{75,30},{80,25},{75,17}}, Tint);
-		}
-		return Layer;
-	}
-
-private:
-	TWeakObjectPtr<URealmHUDViewModel> Model;
-};
-}
 
 void URealmPracticeBar::Open(ARealmPlayerController* Player, bool bBattle)
 {
@@ -311,7 +219,11 @@ TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
 	}
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(SRealmInsignia, HUD.Get())]
+		[
+			SNew(SRealmInsignia)
+			.Seat_Lambda([this]() { return HUD->Seat; })
+			.Civilization_Lambda([this]() { return HUD->Civilization; })
+		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10,0,28,0)
 		[
 			SNew(SVerticalBox)

@@ -14,6 +14,24 @@
 #include "UI/RealmLobby.h"
 #include "UI/RealmSwapPanel.h"
 #include "UnrealClient.h"
+#include "UI/RealmInsignia.h"
+
+namespace
+{
+void CollectBadges(const TSharedRef<SWidget>& Root, TArray<TSharedRef<SRealmInsignia>>& Badges)
+{
+	if (Root->GetType() == TEXT("SRealmInsignia"))
+	{
+		Badges.Add(StaticCastSharedRef<SRealmInsignia>(Root));
+		return;
+	}
+	auto* Children = Root->GetChildren();
+	for (int32 I = 0; Children && I < Children->Num(); ++I)
+	{
+		CollectBadges(Children->GetChildAt(I), Badges);
+	}
+}
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRoomMenuTest, "GardenOfRealms.Lobby.RoomMenu",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -30,7 +48,7 @@ bool FRealmCheckLobby::Update()
 	}
 	auto* Service = World->GetGameInstance()->GetSubsystem<URealmLanSessionService>();
 	TArray<UUserWidget*> Widgets;
-	if (Phase == 8)
+	if (Phase == 13)
 	{
 		Test->TestTrue(TEXT("Room closed after re-host"), World->GetNetMode() == NM_Standalone
 			&& Service->State() == ERealmSessionAction::Idle && !Service->ShouldReopenBrowser());
@@ -57,7 +75,7 @@ bool FRealmCheckLobby::Update()
 	{
 		FScreenshotRequest::RequestScreenshot(Prefix + (Phase == 1 ? TEXT("-browser.png") : Phase == 3 ? TEXT("-room.png") : TEXT("-swap.png")), true, false);
 	}
-	if (Phase == 7)
+	if (Phase == 12)
 	{
 		Test->TestTrue(TEXT("Recovery browser"), Service->ShouldReopenBrowser()
 			&& Service->Status().Contains(TEXT("地图加载失败")) && Service->State() == ERealmSessionAction::Idle);
@@ -71,12 +89,27 @@ bool FRealmCheckLobby::Update()
 	{
 		Service->Host(5);
 		Test->TestTrue(TEXT("Five seats"), Player->Seat() == 0 && Player->Snapshot().Seats.Num() == 5);
-		Player->Choose(0, TEXT("FED"));
+		const FName Nations[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
+		Player->Choose(0, Nations[0]);
 		for (uint8 Index = 1; Index < 5; ++Index)
 		{
 			Player->ConfigureAI(Index, true);
-			Player->Choose(Index, NAME_None);
+			Player->Choose(Index, Nations[Index]);
 			Player->SetComputerLevel(Index, Index % 3);
+		}
+	}
+	if ((Phase == 3 || (Phase >= 7 && Phase <= 10)) && Widgets.Num() == 1 && Widgets[0]->GetCachedWidget())
+	{
+		TArray<TSharedRef<SRealmInsignia>> Badges;
+		CollectBadges(Widgets[0]->GetCachedWidget().ToSharedRef(), Badges);
+		if (Test->TestEqual(TEXT("Five visible badges"), Badges.Num(), 5))
+		{
+			for (uint8 I = 0; I < 5; ++I)
+			{
+				Test->TestEqual(TEXT("Badge seat stays in place"), Badges[I]->SeatId(), I);
+				Test->TestEqual(TEXT("Badge follows accepted choice"), Badges[I]->Nation(), Player->Choice(I));
+				Test->TestTrue(TEXT("Badge arranged"), Badges[I]->GetCachedGeometry().GetLocalSize().X > 0);
+			}
 		}
 	}
 	if (Phase == 3)
@@ -109,10 +142,36 @@ bool FRealmCheckLobby::Update()
 		}
 		Test->TestTrue(TEXT("Swap blueprint"), bFound);
 	}
-	if (Phase == 6)
+	if (Phase >= 6 && Phase <= 10)
 	{
-		Player->AnswerSwap(Player->PendingSwap(), true);
-		Test->TestTrue(TEXT("AI confirmed"), Player->Choice(1) == TEXT("FED"));
+		const uint8 Next = Phase - 5;
+		if (Next < 5)
+		{
+			if (Next > 1)
+			{
+				Player->AskSwap(0, Next);
+			}
+			Test->TestTrue(TEXT("Host can swap with each computer"), Player->PendingSwap() != 0);
+			Player->AnswerSwap(Player->PendingSwap(), true);
+		}
+		if (Next == 1)
+		{
+			Test->TestTrue(TEXT("AI confirmed"), Player->Choice(1) == TEXT("FED"));
+		}
+		if (Next == 5 && FParse::Value(FCommandLine::Get(), TEXT("RealmLobbyShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-rotated.png"), true, false);
+		}
+		return true;
+	}
+	if (Phase == 11)
+	{
+		const FName Rotated[] = {TEXT("NGT"), TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR")};
+		for (uint8 Seat = 0; Seat < 5; ++Seat)
+		{
+			Test->TestEqual(TEXT("Rotated nation"), Player->Choice(Seat), Rotated[Seat]);
+			Test->TestEqual(TEXT("Seat index preserved"), Player->Snapshot().Seats[Seat].SeatId, Seat);
+		}
 		Player->Ready(true);
 		FRealmMatchConfig Locked;
 		auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
@@ -150,7 +209,7 @@ bool FRealmRoomMenuTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 Phase = 0; Phase <= 8; ++Phase)
+	for (int32 Phase = 0; Phase <= 13; ++Phase)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 		ADD_LATENT_AUTOMATION_COMMAND(FRealmCheckLobby(this, Phase));

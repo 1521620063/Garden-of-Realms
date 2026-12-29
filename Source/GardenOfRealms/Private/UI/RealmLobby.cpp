@@ -5,6 +5,7 @@
 #include "Network/RealmLobbyController.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmMatchSetup.h"
+#include "UI/RealmInsignia.h"
 #include "UI/RealmSwapPanel.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Styling/CoreStyle.h"
@@ -223,11 +224,14 @@ void URealmLobby::ShowRoom()
 		const bool bEmpty = Seat.ControllerKind == Kind::Empty;
 		const bool bAI = Seat.ControllerKind == Kind::AI;
 		const FString Who = Id == 0 ? TEXT("房主") : bAI ? TEXT("电脑") : bEmpty ? TEXT("空席") : TEXT("玩家");
-		const FString Name = FString::Printf(TEXT("0%d     %s%s"), Id + 1, *Who, Id == Self ? TEXT("  ·  你") : TEXT(""));
+		const FString Name = Who + (Id == Self ? TEXT("  ·  你") : TEXT(""));
 		auto Row = SNew(SHorizontalBox);
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(SBox).WidthOverride(160)[Label(Name, 16, Id == Editing ? Gold : Muted)]];
-		Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Label(bEmpty ? TEXT("等待加入") : Title(Seat.CivilizationId))];
+		[SNew(SRealmInsignia).Seat(Id).Civilization(Seat.CivilizationId)];
+		const auto Tint = Seat.CivilizationId.IsNone() ? Muted : SRealmInsignia::FactionTint(Seat.CivilizationId);
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[SNew(SBox).WidthOverride(126)[Label(bEmpty ? TEXT("等待加入") : Title(Seat.CivilizationId), 16, Tint)]];
+		Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Label(Name, 16, Id == Editing ? Gold : Muted)];
 		if (bAI)
 		{
 			const auto Level = URealmMatchSetup::DifficultyTitle(Seat.Difficulty);

@@ -346,4 +346,98 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBattleThemesTest, "GardenOfRealms.UI.BattleThemes",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FOpenRealmTheme, FAutomationTestBase*, Test, FName, Nation);
+
+bool FOpenRealmTheme::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	TArray<UUserWidget*> Panels;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmBootMenu::StaticClass(), true);
+	if (!Test->TestEqual(TEXT("One main menu before each match"), Panels.Num(), 1))
+	{
+		return true;
+	}
+	CastChecked<URealmBootMenu>(Panels[0])->OpenSetup();
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmMatchSetup::StaticClass(), true);
+	if (Test->TestEqual(TEXT("Match setup"), Panels.Num(), 1))
+	{
+		Test->TestTrue(TEXT("Five seats, fixed starting point"), CastChecked<URealmMatchSetup>(Panels[0])->SelectBattle(TEXT("BAY"), 5, Nation, 4));
+	}
+	return true;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FInspectRealmTheme, FAutomationTestBase*, Test, FName, Nation, int32, Phase);
+
+bool FInspectRealmTheme::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	TArray<UUserWidget*> Panels;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmPracticeBar::StaticClass(), true);
+	if (!Test->TestTrue(TEXT("One battle panel"), Player && Panels.Num() == 1))
+	{
+		return true;
+	}
+	const auto* Bar = CastChecked<URealmPracticeBar>(Panels[0]);
+	const auto* HUD = Bar->Model();
+	if (Phase == 0)
+	{
+		Test->TestTrue(TEXT("Same sky blue first seat"), HUD && HUD->Seat == 0 && HUD->SeatColor.ToFColorSRGB() == FColor(87,185,255));
+		Test->TestTrue(TEXT("Faction from setup"), HUD && HUD->Civilization == Nation && !HUD->Special.IsEmpty()
+			&& HUD->Nation == URealmMatchSetup::FactionTitle(Nation));
+		int32 Width, Height;
+		Player->GetViewportSize(Width, Height);
+		Player->SelectScreen({0,0}, FVector2D(Width,Height), false, false);
+		Player->UseGroup(1, true, 1.);
+	}
+	else if (Phase == 1)
+	{
+		Test->TestEqual(TEXT("All five starting pieces"), Player->GetSelectionCount(), 5);
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmThemeShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-") + Nation.ToString() + TEXT(".png"), true, false);
+		}
+	}
+	else
+	{
+		const auto Root = Bar->GetCachedWidget().ToSharedRef();
+		Test->TestTrue(TEXT("Same three commands in each civilization"), ClickRosterButton(Root, TEXT("GroupGuard"))
+			&& ClickRosterButton(Root, TEXT("GroupStop")) && ClickRosterButton(Root, TEXT("GroupAttack"))
+			&& Player->GetSelectionMessage().Contains(TEXT("点选攻击移动位置")));
+		Test->TestTrue(TEXT("Correct worker type"), ClickRosterButton(Root, FName(*(Nation.ToString() + TEXT("_U01"))))
+			&& Player->GetSelectionCount() == 2);
+		Player->UseGroup(1, false, 3.);
+		Test->TestEqual(TEXT("Group retained"), Player->GetSelectionCount(), 5);
+		Test->AddInfo(FString::Printf(TEXT("Theme %s checked"), *Nation.ToString()));
+	}
+	return true;
+}
+
+bool FRealmBattleThemesTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	for (FName Nation : {FName(TEXT("FED")), FName(TEXT("ARC")), FName(TEXT("TAI")), FName(TEXT("EMR")), FName(TEXT("NGT"))})
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.25f));
+		ADD_LATENT_AUTOMATION_COMMAND(FOpenRealmTheme(this, Nation));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.25f));
+		ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
+		for (int32 Phase = 0; Phase < 3; ++Phase)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.55f));
+			ADD_LATENT_AUTOMATION_COMMAND(FInspectRealmTheme(this, Nation, Phase));
+		}
+		ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	}
+	return true;
+}
+
 #endif

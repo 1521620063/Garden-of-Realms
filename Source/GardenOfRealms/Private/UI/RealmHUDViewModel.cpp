@@ -3,14 +3,11 @@
 #include "Civilizations/RealmMobileWorkshop.h"
 #include "Civilizations/RealmPowerGrid.h"
 #include "Core/RealmTypes.h"
+#include "UI/RealmInsignia.h"
 #include "Network/RealmSeatView.h"
 
 void URealmHUDViewModel::Refresh(const FRealmSeatView& View)
 {
-	static const FColor Colors[] = {
-		{87,185,255}, {255,130,122}, {244,212,91}, {101,223,177}, {193,163,255}
-	};
-	static_assert(UE_ARRAY_COUNT(Colors) == MaxRealmSeats);
 	Owned.Reset();
 	Nation.Reset();
 	Resources.Reset();
@@ -24,8 +21,9 @@ void URealmHUDViewModel::Refresh(const FRealmSeatView& View)
 	}
 
 	Seat = View.Seat;
-	SeatColor = FLinearColor::FromSRGBColor(Colors[Seat]);
+	SeatColor = SRealmInsignia::SeatTint(Seat);
 	Civilization = View.Civilization;
+	Accent = SRealmInsignia::FactionTint(Civilization);
 	Resources = FString::Printf(TEXT("庭晶 %d　　在途 %d　　空余人口 %d　　时代 %d"),
 		View.Balance, View.Cargo, View.FreePopulation, View.Age);
 	if (View.bNeedsStation)
@@ -60,25 +58,21 @@ void URealmHUDViewModel::Refresh(const FRealmSeatView& View)
 	if (Civilization == TEXT("FED"))
 	{
 		Nation = TEXT("曙光联邦");
-		Accent = FLinearColor::FromSRGBColor({82,226,255});
 		Special = FString::Printf(TEXT("供电 %d　维修 %d"), Powered, Repairing);
 	}
 	else if (Civilization == TEXT("ARC"))
 	{
 		Nation = TEXT("奥术议会");
-		Accent = FLinearColor::FromSRGBColor({189,151,255});
 		Special = FString::Printf(TEXT("元素 %d / %d"), View.Elements, View.ElementCapacity);
 	}
 	else if (Civilization == TEXT("TAI"))
 	{
 		Nation = TEXT("太虚仙盟");
-		Accent = FLinearColor::FromSRGBColor({133,230,206});
 		Special = FString::Printf(TEXT("闭关中 %d"), Retreats);
 	}
 	else if (Civilization == TEXT("EMR"))
 	{
 		Nation = TEXT("翡翠王庭");
-		Accent = FLinearColor::FromSRGBColor({255,195,109});
 		Special = Packing + Moving + Deploying
 			? FString::Printf(TEXT("装载 %d　在途 %d　展开 %d　迁营停产"), Packing, Moving, Deploying)
 			: TEXT("无工坊迁营");
@@ -86,7 +80,6 @@ void URealmHUDViewModel::Refresh(const FRealmSeatView& View)
 	else if (Civilization == TEXT("NGT"))
 	{
 		Nation = TEXT("永夜帝国");
-		Accent = FLinearColor::FromSRGBColor({99,191,231});
 		Special = FString::Printf(TEXT("魂灯在途 %d　入库 %d　重塑队列 %d"), Carrying, View.Souls.Num(), Reforming);
 	}
 }
