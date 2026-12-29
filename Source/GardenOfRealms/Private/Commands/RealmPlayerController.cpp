@@ -350,6 +350,7 @@ void ARealmPlayerController::AssignSeat(uint8 InSeat)
 		Seat = InSeat;
 		if (GetNetMode() == NM_Standalone)
 		{
+			NextSequence = GetWorld()->GetSubsystem<URealmOrderRouter>()->LastConsumed(Seat) + 1;
 			// Offline matches have no network snapshots. Apply the same filter after each fog update.
 			LocalView = FRealmSeatView();
 			LocalView.Seat = Seat;

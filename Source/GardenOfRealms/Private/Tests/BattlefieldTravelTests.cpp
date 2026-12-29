@@ -6,6 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputActionValue.h"
 #include "UI/RealmPause.h"
+#include "SaveGame/RealmSnapshotService.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
 #include "UI/RealmOptions.h"
@@ -772,6 +773,117 @@ bool FRealmPauseTest::RunTest(const FString& Parameters)
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveMenuTest, "GardenOfRealms.Save.Menu",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FCheckRealmSavedBattle, FAutomationTestBase*, Test, int32, Phase,
+	TSharedPtr<FRealmPauseSample>, Frozen);
+
+bool FCheckRealmSavedBattle::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	if (!Test->TestNotNull(TEXT("Menu world"), World))
+	{
+		return true;
+	}
+	auto Click = [&](UClass* Class, FName Tag)
+	{
+		TArray<UUserWidget*> Panels;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, Class, true);
+		return Test->TestTrue(Tag.ToString(), Panels.Num() == 1 && Panels[0]->GetCachedWidget()
+			&& ClickRosterButton(Panels[0]->GetCachedWidget().ToSharedRef(), Tag));
+	};
+	if (Phase == 0)
+	{
+		if (!Test->TestTrue(TEXT("Use an isolated test slot"), URealmSnapshotService::MenuSlot().StartsWith(TEXT("RealmOffline_"))))
+		{
+			return true;
+		}
+		Click(URealmPause::StaticClass(), TEXT("SaveOffline"));
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmSaveShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-confirmation.png"), true, false);
+		}
+		Test->TestTrue(TEXT("Saving keeps battle frozen"), UGameplayStatics::IsGamePaused(World)
+			&& World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep() == Frozen->Step);
+	}
+	else if (Phase == 1)
+	{
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmSaveShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + TEXT("-saved.png"), true, false);
+		}
+		Click(URealmPause::StaticClass(), TEXT("LeaveBattle"));
+	}
+	else if (Phase == 2)
+	{
+		Click(URealmBootMenu::StaticClass(), TEXT("ContinueOffline"));
+	}
+	else
+	{
+		const auto Slot = URealmSnapshotService::MenuSlot();
+		if (Slot.StartsWith(TEXT("RealmOffline_")))
+		{
+			UGameplayStatics::DeleteGameInSlot(Slot, 0);
+			UGameplayStatics::DeleteGameInSlot(Slot + TEXT("_Previous"), 0);
+		}
+		auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
+		if (!Test->TestTrue(TEXT("Continued battle"), Player && Mode && Mode->GetMatchConfig()
+			&& Mode->GetMatchConfig()->Seats.Num() == 5))
+		{
+			return true;
+		}
+		const int64 Now = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+		const auto View = Mode->BuildSeatView(0);
+		const auto* Scout = View.Own(TEXT("EMR_U02"));
+		TInlineComponentArray<URealmAIStrategyComponent*> Rivals(Mode);
+		uint32 Issued = 0;
+		for (auto* Rival : Rivals)
+		{
+			Issued += Rival->OrdersIssued();
+		}
+		Test->TestTrue(TEXT("Resume existing clock, scan and AI"), Now > Frozen->Step && Scout
+			&& Scout->AbilityCooldown == Frozen->Cooldown - (Now - Frozen->Step)
+			&& Rivals.Num() == 4 && Issued >= Frozen->Orders);
+		int32 Width, Height;
+		Player->GetViewportSize(Width, Height);
+		Player->SelectScreen({0,0}, FVector2D(Width,Height), false, false);
+		Player->FocusSelectionType(TEXT("EMR_U02"));
+		Test->TestTrue(TEXT("First order after loading uses the next sequence"), Player->GetSelectionCount() == 1
+			&& Player->CommandAt({Width * .55,Height * .55}, false, false) == ERealmOrderResult::Accepted);
+		Test->AddInfo(FString::Printf(TEXT("Save menu step %lld -> %lld scan %d -> %d orders %u -> %u"),
+			Frozen->Step, Now, Frozen->Cooldown, Scout ? Scout->AbilityCooldown : -1, Frozen->Orders, Issued));
+	}
+	return true;
+}
+
+bool FRealmSaveMenuTest::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	auto Frozen = MakeShared<FRealmPauseSample>();
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FOpenBattlefield(this, TEXT("BAY"), 5));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.8f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmPause(this, 0, Frozen));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmPause(this, 1, Frozen));
+	for (int32 Phase = 0; Phase < 4; ++Phase)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.9f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmSavedBattle(this, Phase, Frozen));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 	return true;
 }
 

@@ -23,5 +23,6 @@ protected:
 
 private:
 	bool bPausedHere = false;
+	FText SaveNotice;
 	TWeakObjectPtr<class URealmOptions> Options;
 };

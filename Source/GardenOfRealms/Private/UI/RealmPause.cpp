@@ -1,6 +1,9 @@
 #include "UI/RealmPause.h"
 
 #include "Commands/RealmPlayerController.h"
+#include "Core/RealmGameMode.h"
+#include "Engine/GameInstance.h"
+#include "SaveGame/RealmSnapshotService.h"
 #include "Engine/GameViewportClient.h"
 #include "Kismet/GameplayStatics.h"
 #include "Styling/CoreStyle.h"
@@ -116,6 +119,22 @@ TSharedRef<SWidget> URealmPause::RebuildWidget()
 		];
 	};
 	Add(TEXT("Resume"), FText::FromString(TEXT("继续会战　 Esc")), [this]() { Resume(); });
+	const auto* Mode = bPaused ? GetWorld()->GetAuthGameMode<ARealmGameMode>() : nullptr;
+	if (Mode && Mode->IsDuel())
+	{
+		Add(TEXT("SaveOffline"), FText::FromString(TEXT("保存会战")), [this]()
+		{
+			auto* Service = GetGameInstance()->GetSubsystem<URealmSnapshotService>();
+			SaveNotice = FText::FromString(Service->WriteSlot(URealmSnapshotService::MenuSlot())
+				? TEXT("已保存。可从主菜单选择「继续单机」。") : TEXT("保存失败，原存档已保留。"));
+		});
+		List->AddSlot().AutoHeight().Padding(14,0,0,4)
+		[
+			SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
+			.Text_Lambda([this]() { return SaveNotice; })
+			.Visibility_Lambda([this]() { return SaveNotice.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		];
+	}
 	Add(TEXT("BattleOptions"), FText::FromString(TEXT("设置")), [this]() { OpenOptions(); });
 	Add(TEXT("LeaveBattle"), TAttribute<FText>::CreateLambda([this]()
 	{

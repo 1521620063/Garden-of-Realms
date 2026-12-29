@@ -4,6 +4,8 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmLayout.h"
 #include "Core/RealmBlockout.h"
+#include "SaveGame/RealmMatchSnapshot.h"
+#include "SaveGame/RealmSnapshotService.h"
 #include "Buildings/RealmBuilding.h"
 #include "Units/RealmUnit.h"
 #include "Practice/RealmPracticeBar.h"
@@ -477,11 +479,25 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 		return;
 	}
 	const double Boundary = Sites.HalfExtent;
-	GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
 	auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
-	Nav->Configure(Catalog, false);
-	Nav->ConfigureBay(Count);
-	Nav->Bay()->ConfigureLayout(Sites);
+	auto Saved = GetGameInstance()->GetSubsystem<URealmSnapshotService>()->TakePending();
+	if (Saved)
+	{
+		FRealmMatchSnapshot Battle{*Catalog, *GetGameState<ARealmGameState>(), *Harvest, *Production, *Civilization, *Combat, {}};
+		if (!bDuel || GetNetMode() != NM_Standalone || Saved->Match.Seed != Config.Seed
+			|| Saved->Match.LayoutId != Config.LayoutId || !Battle.RestoreFresh(*Saved))
+		{
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+			return;
+		}
+	}
+	else
+	{
+		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
+		Nav->Configure(Catalog, false);
+		Nav->ConfigureBay(Count);
+		Nav->Bay()->ConfigureLayout(Sites);
+	}
 	if (Count == 3)
 	{
 		FRealmBlockout::ShortRing(GetWorld());
@@ -490,8 +506,8 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	for (const FRealmSeat& Seat : Config.Seats)
 	{
 		const FVector& Origin = Sites.Starts[Seat.SpawnIndex];
-		if (!Harvest->OpenSeat(Seat, Origin)
-			|| !Harvest->AddDeposit(Sites.NearMines[Seat.SpawnIndex], 12000, Seat.SeatId))
+		if (!Saved && (!Harvest->OpenSeat(Seat, Origin)
+			|| !Harvest->AddDeposit(Sites.NearMines[Seat.SpawnIndex], 12000, Seat.SeatId)))
 		{
 			UE_LOG(LogGameMode, Error, TEXT("Invalid starting site %s #%d"), *Config.LayoutId.ToString(), Seat.SpawnIndex);
 			UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
@@ -518,35 +534,41 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 		Beast->Initialize(0, TEXT("EMR_U09"));
 	}
 #endif
-	auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
-	Construction->Start(Catalog, Harvest, Boundary);
-	Construction->Rules.ApplyLayout(Config.MapId, Sites);
 	for (const auto& Forest : Sites.Woodlands)
 	{
-		Civilization->AddWoodland(Forest.Center, Forest.Direction);
 		FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
 	}
-	for (const FVector& Location : Sites.Expansions)
+	if (!Saved)
 	{
-		Harvest->AddDeposit(Location, 9000, MAX_uint8);
-	}
-	for (const FVector& Location : Sites.RichMines)
-	{
-		Harvest->AddDeposit(Location, 18000, MAX_uint8);
+		auto* Construction = GetWorld()->GetSubsystem<URealmConstructionSubsystem>();
+		Construction->Start(Catalog, Harvest, Boundary);
+		Construction->Rules.ApplyLayout(Config.MapId, Sites);
+		for (const auto& Forest : Sites.Woodlands)
+		{
+			Civilization->AddWoodland(Forest.Center, Forest.Direction);
+		}
+		for (const FVector& Location : Sites.Expansions)
+		{
+			Harvest->AddDeposit(Location, 9000, MAX_uint8);
+		}
+		for (const FVector& Location : Sites.RichMines)
+		{
+			Harvest->AddDeposit(Location, 18000, MAX_uint8);
+		}
+		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Configure(Catalog, Count);
+		Fog->Advance();
+		Production->Configure(Catalog, Harvest);
+		Civilization->Configure(Harvest, Production);
+		Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
 	}
 	FRealmBlockout::Populate(GetWorld(), Catalog, Production);
-	auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
-	Fog->Configure(Catalog, Count);
-	Fog->Advance();
-	Production->Configure(Catalog, Harvest);
-	Civilization->Configure(Harvest, Production);
-	Combat->Configure(Catalog, Harvest, Production, GetGameState<ARealmGameState>());
 	Nav->CombatPhase.AddUObject(this, &ARealmGameMode::ResolveStep);
 	if (GetNetMode() == NM_ListenServer)
 	{
 		Nav->AfterVision.AddUObject(this, &ARealmGameMode::PublishViews);
 	}
-	if (!bWorkshopPreview)
+	if (!Saved && !bWorkshopPreview)
 	{
 		for (const auto& Seat : Config.Seats)
 		{

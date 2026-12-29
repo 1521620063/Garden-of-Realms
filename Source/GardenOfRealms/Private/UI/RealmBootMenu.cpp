@@ -1,5 +1,7 @@
 #include "UI/RealmBootMenu.h"
 
+#include "SaveGame/RealmSnapshotService.h"
+
 #include "Core/RealmCatalogAsset.h"
 #include "UI/RealmMatchSetup.h"
 #include "UI/RealmCodex.h"
@@ -95,7 +97,13 @@ void URealmBootMenu::ContinueOffline()
 {
 	if (!bInSetup)
 	{
-		Notice = OfflineNotice(TEXT("RealmOffline"));
+		const FString SaveName = URealmSnapshotService::MenuSlot();
+		if (!UGameplayStatics::DoesSaveGameExist(SaveName, 0))
+		{
+			Notice = OfflineNotice(SaveName);
+			return;
+		}
+		bInSetup = GetGameInstance()->GetSubsystem<URealmSnapshotService>()->RestoreSlot(SaveName, Notice);
 	}
 }
 

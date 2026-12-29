@@ -17,6 +17,7 @@ public:
 	void Think(const FRealmSeatView& View, int64 Step);
 	bool CaptureStrategy(TArray<uint8>& Out) const;
 	bool RestoreStrategy(const TArray<uint8>& Bytes);
+	uint8 GetSeatId() const { return SeatId; }
 	uint32 OrdersIssued() const { return Sequence; }
 	uint32 RejectedOrders() const { return Rejected; }
 
