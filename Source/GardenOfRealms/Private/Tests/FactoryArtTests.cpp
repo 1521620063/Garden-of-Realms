@@ -75,6 +75,10 @@ bool FRealmFactoryArtTest::RunTest(const FString& Parameters)
 	const auto Front = Gate->GetComponentLocation() - Plant->GetActorLocation();
 	TestTrue(TEXT("Gate faces the deployment lane"), FMath::Abs(Front.X) < 1. && Front.Y > 360.
 		&& Front.Y < Exit.Y - Plant->GetActorLocation().Y);
+	const auto GateBox = Gate->Bounds.GetBox();
+	TestTrue(TEXT("Barrier is clear of the facade and spans at least four pixels at 180 m"),
+		GateBox.Min.Y > Plant->GetActorLocation().Y + 400. && GateBox.GetSize().Y * 1280. / 18000. >= 4.
+		&& GateBox.Max.Y < Exit.Y);
 	TestTrue(TEXT("Initial standard tooling"), Light->IsVisible() && !Heavy->IsVisible() && !Relay->IsVisible() && !Gate->IsVisible());
 	if (!TestTrue(TEXT("Start boosted drone"), Power.Assign(Substation, Id) && Lines.Queue(0, Id, TEXT("FED_U09"))))
 	{

@@ -63,7 +63,9 @@ bool URealmFactoryVisual::Attach(ARealmEntity* Plant, UMaterialInterface* Color)
 	Root->Crane = Part(Root, TEXT("Crane"));
 	Root->Light = Part(Root->Crane, TEXT("Light"), {0.,0.,30.});
 	Root->Heavy = Part(Root->Crane, TEXT("Heavy"), {0.,0.,30.});
-	Root->Gate = Part(Root, TEXT("Gate"), {475.,0.,130.});
+	// Keep the striped top face clear of the gantry in the 55-degree game camera.
+	Root->Gate = Part(Root, TEXT("Gate"), {558.,0.,130.});
+	Root->Gate->SetRelativeScale3D({3.2,1.,1.});
 	Root->Left = Part(Root, TEXT("HatchL"));
 	Root->Right = Part(Root, TEXT("HatchR"));
 	Root->Relay = Part(Root, TEXT("Relay"));

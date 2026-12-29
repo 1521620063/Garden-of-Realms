@@ -1,6 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Buildings/RealmBuilding.h"
+#include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Core/RealmCatalogAsset.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -46,6 +51,272 @@ bool FStartHaulerView::Update()
 	auto* Setup = Menus.Num() == 1 ? Cast<URealmMatchSetup>(Menus[0]) : nullptr;
 	Test->TestTrue(TEXT("Launch Federation"), Setup && Setup->SelectBattle(TEXT("BAY"), 2, TEXT("FED"), 0)
 		&& Setup->LaunchSelected());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFactoryView, "GardenOfRealms.Art.FactoryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FFactoryRun
+{
+	double Start = FPlatformTime::Seconds();
+	uint32 Factory = 0;
+	uint32 Station = 0;
+	uint32 Blocker = 0;
+	uint32 Worker = 0;
+	int64 Since = 0;
+	int64 Last = -1;
+	int32 Phase = 0;
+	int32 Work = 0;
+	FString Prefix;
+
+	FFactoryRun()
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("RealmFactoryFrames="), Prefix);
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveFactory, FAutomationTestBase*, Test, TSharedPtr<FFactoryRun>, Run);
+
+bool FObserveFactory::Update()
+{
+	UWorld* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 105.)
+	{
+		Test->AddError(FString::Printf(TEXT("Factory timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Harvest || !Lines || !Lines->Civilization.IsValid() || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto& Grid = Lines->Civilization->Power;
+	const auto Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	const FVector Center(0,-11500,0);
+	const int32 Widths[] = {180, 100, 45};
+	if (!Run->Factory)
+	{
+		TArray<FString> Errors;
+		const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Factory catalog"), Catalog))
+		{
+			return true;
+		}
+		// Stage existing pieces in clear space. Only pre-roll the age prerequisite.
+		auto Site = [&](FName Type, FVector Offset)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			FRealmBlockout::Dress(Building, Catalog);
+			return Id;
+		};
+		Run->Factory = Site(TEXT("FED_B07"), FVector::ZeroVector);
+		Run->Station = Site(TEXT("FED_B04"), {1550,1450,0});
+		const uint32 Lab = Site(TEXT("FED_B06"), {-1900,1650,0});
+		Lines->Queue(0, Lab, TEXT("Age2"));
+		for (int32 I = 0; I < 1200; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		if (!Test->TestEqual(TEXT("Factory age"), Lines->Age(0), 2))
+		{
+			return true;
+		}
+		Run->Worker = Harvest->GetWorkers(0)[0];
+		Registry->Find(Run->Worker)->SetActorLocation(Center + FVector(0,-1150,0));
+		const auto* Definition = Catalog->GetCatalog().FindBuilding(TEXT("FED_B07"));
+		const auto Exit = FRealmPlacement::ExitPoint(*Definition, Center, true);
+		auto* Obstacle = World->SpawnActor<ARealmUnit>(Exit, FRotator::ZeroRotator);
+		Run->Blocker = Obstacle->Initialize(0, TEXT("FED_U09"));
+		FRealmBlockout::Dress(Obstacle, Catalog);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(Widths[0]);
+		Camera->FocusGround(Center);
+		Run->Since = Step;
+		return false;
+	}
+	if (Run->Last == Step)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const auto Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Factory phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	auto* Plant = Registry->Find(Run->Factory);
+	if (!Test->TestNotNull(TEXT("Live plant"), Plant))
+	{
+		return true;
+	}
+	if (Run->Phase < 3 || (Run->Phase >= 12 && Run->Phase < 15))
+	{
+		if (Age < 12)
+		{
+			Camera->SetViewWidth(Widths[Run->Phase % 3]);
+			return false;
+		}
+		const int32 Width = Widths[Run->Phase % 3];
+		Test->TestTrue(TEXT("Requested framing"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1));
+		for (uint32 Id : {Run->Worker, Run->Factory})
+		{
+			auto* Actor = Registry->Find(Id);
+			FVector2D Pixel = FVector2D::ZeroVector;
+			if (!Test->TestTrue(TEXT("Project art subjects"), Actor && Player->ProjectWorldLocationToScreen(Actor->GetActorLocation(), Pixel)))
+			{
+				return true;
+			}
+			Player->SelectScreen(Pixel, Pixel, false, false);
+			Test->TestTrue(TEXT("Pick subject at this zoom"), Player->GetSelectedIds().Contains(Id));
+		}
+		Player->SelectScreen(FVector2D(-100,-100), FVector2D(-100,-100), false, false);
+		Test->TestEqual(TEXT("Unobstructed capture"), Player->GetSelectionCount(), 0);
+		if (!Run->Prefix.IsEmpty())
+		{
+			FScreenshotRequest::RequestScreenshot(Run->Prefix + (Run->Phase < 3 ? TEXT("standard-") : TEXT("heavy-")) + FString::FromInt(Width) + TEXT(".png"), false, false);
+		}
+		Next();
+		return false;
+	}
+	const auto& Jobs = Lines->GetJobs(Run->Factory);
+	const auto Part = [Plant](FName Tag)
+	{
+		const auto Matches = Plant->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Matches.Num() == 1 && CastChecked<UStaticMeshComponent>(Matches[0])->IsVisible();
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		const FString Name = FString::Printf(TEXT("%sclip-%d-%06lld.png"), *Run->Prefix, Run->Phase, Step);
+		FScreenshotRequest::RequestScreenshot(Name, false, false);
+	}
+	switch (Run->Phase)
+	{
+	case 3:
+		if (Age >= 15)
+		{
+			Test->TestTrue(TEXT("Power and queue"), Grid.Assign(Run->Station, Run->Factory)
+				&& Lines->Queue(0, Run->Factory, TEXT("FED_U09")));
+			Next();
+		}
+		break;
+	case 4:
+		if (Age >= 20 && !Jobs.IsEmpty())
+		{
+			Run->Work = Jobs[0].Steps;
+			Test->TestTrue(TEXT("Initial powered line"), Part(TEXT("FactoryRelay")) && Part(TEXT("FactoryLight"))
+				&& Grid.Switch(Run->Factory));
+			Next();
+		}
+		break;
+	case 5:
+		if (Grid.Switching(Run->Factory) > 0)
+		{
+			Test->TestTrue(TEXT("Switch preserves order"), !Jobs.IsEmpty() && Jobs[0].Steps == Run->Work);
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Heavy line locked"), Part(TEXT("FactoryHeavy")) && !Part(TEXT("FactoryLight")));
+			Next();
+		}
+		break;
+	case 6:
+		if (Age >= 25 && !Jobs.IsEmpty())
+		{
+			Run->Work = Jobs[0].Steps;
+			if (auto* Station = Registry->Find(Run->Station))
+			{
+				Station->Destroy();
+			}
+			Next();
+		}
+		break;
+	case 7:
+		if (Age >= 22 && !Jobs.IsEmpty())
+		{
+			Test->TestTrue(TEXT("Unpowered production continues"), !Part(TEXT("FactoryRelay"))
+				&& Jobs[0].Steps > Run->Work && !Part(TEXT("FactoryGate")));
+			Next();
+		}
+		break;
+	case 8:
+		if (Part(TEXT("FactoryDrone")))
+		{
+			Next();
+		}
+		break;
+	case 9:
+		if (Part(TEXT("FactoryGate")))
+		{
+			Test->TestTrue(TEXT("Blocked after completion"), !Jobs.IsEmpty() && Jobs[0].Steps == Jobs[0].Duration);
+			Next();
+		}
+		break;
+	case 10:
+		if (Age >= 32)
+		{
+			Test->TestTrue(TEXT("Waiting at hatch"), Part(TEXT("FactoryDrone")) && Part(TEXT("FactoryGate")));
+			if (auto* Blocker = Registry->Find(Run->Blocker))
+			{
+				Blocker->Destroy();
+			}
+			Next();
+		}
+		break;
+	case 11:
+		if (Age >= 35)
+		{
+			int32 Drones = 0;
+			for (uint32 Id : Registry->OwnedIds(0))
+			{
+				Drones += Registry->Find(Id)->GetDefinitionId() == TEXT("FED_U09");
+			}
+			Test->TestTrue(TEXT("Single deployment after clearance"), Drones == 1 && Jobs.IsEmpty()
+				&& !Part(TEXT("FactoryGate")) && !Part(TEXT("FactoryDrone")));
+			Next();
+		}
+		break;
+	case 15:
+		if (Age >= 15)
+		{
+			Test->TestTrue(TEXT("Reverse switch without boost"), !Part(TEXT("FactoryRelay"))
+				&& Part(TEXT("FactoryHeavy")) && Grid.Switch(Run->Factory));
+			Next();
+		}
+		break;
+	case 16:
+		if (Age >= 120)
+		{
+			Test->TestTrue(TEXT("Return to narrow clamps"), !Part(TEXT("FactoryHeavy"))
+				&& Part(TEXT("FactoryLight")) && !Grid.Switching(Run->Factory));
+			Next();
+			return true;
+		}
+		break;
+	}
+	return false;
+}
+
+bool FRealmFactoryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartHaulerView(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveFactory(this, MakeShared<FFactoryRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
 
