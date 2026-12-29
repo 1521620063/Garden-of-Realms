@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "UI/RealmUserSettings.h"
+#include "UI/RealmBattleVisuals.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmOptions.h"
@@ -72,6 +73,24 @@ bool FRealmPersistLocalOptions::RunTest(const FString& Parameters)
 		&& Loaded.bMuted && Loaded.Music == 35 && Loaded.Effects == 55 && Loaded.Voice == 75 && Loaded.Ambience == 15
 		&& Loaded.bColorAssist && Loaded.bReduceMotion && Loaded.bReduceFlashes;
 	TestTrue(TEXT("Options"), bConflictReported && bRestored && bPersisted);
+	const FRealmBattleVisuals Aids{Loaded};
+	const FRealmLocalOptions Standard;
+	const FRealmBattleVisuals DefaultView{Standard};
+	for (const float Scale : {.66f, .72f, 1.f, 1.5f, 2.f})
+	{
+		const float CardTop = FRealmBattleVisuals::WarningCenterMin(Scale) - 16.f;
+		TestTrue(TEXT("Offscreen attack caption clears the tide banner at low and high DPI"),
+			CardTop > 92.f * Scale + FMath::Max(32.8f, 40.f * Scale));
+	}
+	TestTrue(TEXT("Static indicators retain source-to-target order over time"),
+		Aids.LinkPosition(0, 1.) < Aids.LinkPosition(1, 1.) && Aids.LinkPosition(1, 1.) < Aids.LinkPosition(2, 1.)
+		&& Aids.LinkPosition(0, 1.) == Aids.LinkPosition(0, 3.5)
+		&& DefaultView.LinkPosition(0, 1.) != DefaultView.LinkPosition(0, 3.5));
+	TestTrue(TEXT("Dim shots stay visible"), Aids.Shot().A > 0.f && Aids.Shot().A < DefaultView.Shot().A
+		&& Aids.Shot().GetLuminance() < DefaultView.Shot().GetLuminance());
+	TestTrue(TEXT("Assist distinguishes sides and all three gate states"),
+		Aids.Side(true) != Aids.Side(false) && Aids.Gate(true, false) != Aids.Gate(false, false)
+		&& Aids.Gate(false, true) != Aids.Gate(false, false) && Aids.Gate(false, true) != Aids.Gate(true, false));
 	TestTrue(TEXT("Mute silences all groups"), Loaded.Gain(&FRealmLocalOptions::Music) == 0.f
 		&& Loaded.Gain(&FRealmLocalOptions::Effects) == 0.f && Loaded.Gain(&FRealmLocalOptions::Voice) == 0.f
 		&& Loaded.Gain(&FRealmLocalOptions::Ambience) == 0.f);
@@ -116,6 +135,8 @@ bool FRealmCheckOptions::Update()
 			&& Current.Stop == EKeys::F && Current.CameraPercent == 110 && !Current.bEdgeScroll);
 		Test->TestTrue(TEXT("Independent levels survive mute and restart"), Current.bMuted && Current.Music == 90
 			&& Current.Effects == 80 && Current.Voice == 90 && Current.Ambience == 70);
+		Test->TestTrue(TEXT("Saved visual aids survive restart and cancellation"),
+			Current.bColorAssist && Current.bReduceFlashes && Current.bReduceMotion);
 	};
 	if (Phase == 0 || Phase == 3)
 	{
@@ -127,7 +148,7 @@ bool FRealmCheckOptions::Update()
 		}
 		return true;
 	}
-	if (Phase == 8)
+	if (Phase == 10)
 	{
 		Test->TestTrue(TEXT("Return to boot menu"), Panels.IsEmpty());
 		if (bRead || bWrite)
@@ -208,6 +229,28 @@ bool FRealmCheckOptions::Update()
 		}
 		Shot(TEXT("-audio"));
 	}
+	else if (Phase == 7)
+	{
+		Click(TEXT("AccessTab"));
+	}
+	else if (Phase == 8)
+	{
+		if (bWrite)
+		{
+			Click(TEXT("ColorAssist"));
+			Click(TEXT("Defaults"));
+			Click(TEXT("ColorAssist"));
+			Click(TEXT("ReduceFlashes"));
+			Click(TEXT("ReduceMotion"));
+			Test->TestTrue(TEXT("Draft preserves the live presentation"),
+				!Current.bColorAssist && !Current.bReduceFlashes && !Current.bReduceMotion);
+		}
+		else if (bRead)
+		{
+			Click(TEXT("Defaults"));
+		}
+		Shot(TEXT("-access"));
+	}
 	else
 	{
 		Click(bWrite ? TEXT("Apply") : TEXT("Cancel"));
@@ -221,7 +264,7 @@ bool FRealmOptionsMenuTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 I = 0; I <= 8; ++I)
+	for (int32 I = 0; I <= 10; ++I)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 		ADD_LATENT_AUTOMATION_COMMAND(FRealmCheckOptions(this, I));
@@ -238,7 +281,7 @@ bool FCheckRealmDisplay::Update()
 {
 	auto* World = AutomationCommon::GetAnyGameWorld();
 	auto* View = World->GetGameViewport();
-	if (!View || !Test->TestNotNull(TEXT("Client viewport"), View->Viewport))
+	if (!Test->TestNotNull(TEXT("Client viewport owner"), View) || !Test->TestNotNull(TEXT("Client viewport"), View->Viewport))
 	{
 		return true;
 	}

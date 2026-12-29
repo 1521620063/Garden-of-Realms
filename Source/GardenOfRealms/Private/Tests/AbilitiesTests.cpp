@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/RealmResearchMatch.h"
+#include "AI/RealmAIStrategyComponent.h"
 #include "Core/RealmBlockout.h"
 #include "UI/RealmAbilityBar.h"
 #include "UI/RealmSelectionHUD.h"
@@ -679,6 +680,16 @@ void WarningFixture(const TArray<FString>& Args, UWorld* World)
 	const FVector Grove = Home + FVector(0,-1900,0);
 	if (bFive && Args[0] == TEXT("Setup"))
 	{
+		if (bPeerSiege)
+		{
+			// The script commands all five seats. Keep AI from spending the souls during charge.
+			auto* Navigation = World->GetSubsystem<URealmNavigationSubsystem>();
+			TInlineComponentArray<URealmAIStrategyComponent*> Strategies(Mode);
+			for (auto* Strategy : Strategies)
+			{
+				Navigation->AfterVision.RemoveAll(Strategy);
+			}
+		}
 		const FVector Library = Bases[4]->GetActorLocation() + FVector(1800,1200,0);
 		auto* Tower = World->SpawnActor<ARealmBuilding>(Library, FRotator::ZeroRotator);
 		Tower->Initialize(4, TEXT("NGT_B04"));

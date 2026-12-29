@@ -11,6 +11,7 @@
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 #include "UI/RealmUserSettings.h"
+#include "UI/RealmBattleVisuals.h"
 
 namespace
 {
@@ -126,12 +127,12 @@ int32 URealmTideWarning::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
 		return Layer;
 	}
 	// Leave room below the battle toolbar. Keep the lettering legible in small PIE windows.
-	const float Scale = FMath::Max(1.f, .82f / Geometry.GetAccumulatedLayoutTransform().GetScale());
-	const FVector2f Size(348.f, 40.f);
-	const FVector2f Origin((Geometry.GetLocalSize().X - Size.X * Scale) * .5f, 92.f);
+	const float Scale = FMath::Max(1.f, FRealmBattleVisuals::MinTideScale / Geometry.GetAccumulatedLayoutTransform().GetScale());
+	const FVector2f Size(348.f, FRealmBattleVisuals::TideHeight);
+	const FVector2f Origin((Geometry.GetLocalSize().X - Size.X * Scale) * .5f, FRealmBattleVisuals::TideTop);
 	const auto Panel = Geometry.MakeChild(Size, FSlateLayoutTransform(Scale, Origin));
-	const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
-		bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);
+	const FRealmBattleVisuals Visuals{URealmUserSettings::For(GetWorld())};
+	const FLinearColor Signal = Visuals.Gate(bOpen, bWarning);
 	auto Box = [&](FVector2D Offset, FVector2D Extent, FLinearColor Color)
 	{
 		FSlateDrawElement::MakeBox(Elements, ++Layer, Panel.ToPaintGeometry(FVector2f(Extent),
@@ -141,7 +142,7 @@ int32 URealmTideWarning::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
 	Box({}, FVector2D(Size), {.006f,.018f,.035f,.96f});
 	Box({}, {4, Size.Y}, Signal);
 	Box({43, 8}, {1, 22}, {.15f,.25f,.28f});
-	if (bWarning && !bOpen)
+	if (bWarning && !bOpen && !Visuals.Options.bReduceMotion)
 	{
 		Box({4, Size.Y - 2}, {(Size.X - 4.) * Seconds / 30., 2}, Signal);
 	}

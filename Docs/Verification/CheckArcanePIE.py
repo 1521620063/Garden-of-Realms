@@ -37,6 +37,12 @@ def siege_check(host, guest):
             return False
         ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
         assert host.observed_areas() == guest.observed_areas() == 0
+        if "-RealmAccessPIE" in ue.SystemLibrary.get_command_line():
+            # Keep the attacks above the guest viewport regardless of the randomized seat order.
+            origin = ue.GameplayStatics.get_player_pawn(host.get_world(), 0).get_actor_location()
+            camera = ue.GameplayStatics.get_player_pawn(guest.get_world(), 0)
+            camera.focus_ground(origin - ue.Vector(9500, 0, 0))
+            ue.log(f"GARDEN warning camera host={origin} guest={camera.get_actor_location()}")
         warnings("Cast")
         warnings("Observe")
         mark = now
@@ -62,6 +68,9 @@ def siege_check(host, guest):
         assert alive == (5 if phase < 11 else 4), (elapsed, alive)
         ue.log(f"GARDEN mixed siege phase={phase} elapsed={elapsed:.3f} peers={actual} alive={alive}")
         warnings("Observe")
+        if phase == 7 and "-RealmAccessPIE" in ue.SystemLibrary.get_command_line():
+            for player in (host, guest):
+                ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAbilityScreenshot Terrain", player)
         if phase == 8:
             paid = probe(host, "Cast")
             assert paid == 9, paid

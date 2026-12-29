@@ -9,6 +9,7 @@
 #include "Navigation/RealmTideSubsystem.h"
 #include "Styling/CoreStyle.h"
 #include "UI/RealmInsignia.h"
+#include "UI/RealmBattleVisuals.h"
 
 namespace
 {
@@ -36,6 +37,8 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	Box({2,2}, Size - FVector2D(4,4), {.008f, .022f, .026f});
 	Box(Inset, Field, {.045f, .135f, .12f});
 	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
+	const FRealmBattleVisuals Visuals{URealmUserSettings::For(GetWorld())};
+	const bool bAssist = Visuals.Options.bColorAssist;
 	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 	if (Player && Fog->Active())
 	{
@@ -81,7 +84,8 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 		{
 			const auto& Marker = Pair.Value;
 			const bool bActive = !Marker.bRemembered && Marker.Owner < MaxRealmSeats;
-			const auto Color = bActive ? SRealmInsignia::SeatTint(Marker.Owner) : FLinearColor(.42f,.48f,.5f);
+			const auto Color = !bActive ? FLinearColor(.42f,.48f,.5f) :
+				bAssist ? Visuals.Side(Marker.Owner == Seat) : SRealmInsignia::SeatTint(Marker.Owner);
 			if (bActive)
 			{
 				const uint32* Previous = Anchors.Find(Marker.Owner);
@@ -92,8 +96,12 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 				}
 			}
 			const double Radius = Marker.bBuilding ? 3. : 2.;
-			Box(Inset + Camera->GroundToMap(Marker.Position) * Field - FVector2D(Radius, Radius),
-				FVector2D(Radius * 2., Radius * 2.), Color);
+			const auto Point = Inset + Camera->GroundToMap(Marker.Position) * Field;
+			Box(Point - FVector2D(Radius, Radius), FVector2D(Radius * 2., Radius * 2.), Color);
+			if (bAssist && bActive && Marker.Owner != Seat)
+			{
+				Box(Point - FVector2D(1.,1.), {2.,2.}, FLinearColor::Black);
+			}
 		}
 		for (const auto& Anchor : Anchors)
 		{
@@ -101,7 +109,7 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 			const FVector2D Point = Inset + Camera->GroundToMap(Marker.Position) * Field;
 			const FVector2D Offset(Point.X < Size.X * .5 ? 16. : -16., Point.Y < Size.Y * .5 ? 16. : -16.);
 			const FVector2D Center = Point + Offset;
-			const auto Tint = SRealmInsignia::SeatTint(Anchor.Key);
+			const auto Tint = bAssist ? Visuals.Side(Anchor.Key == Seat) : SRealmInsignia::SeatTint(Anchor.Key);
 			FSlateDrawElement::MakeLines(Elements, ++Layer, Geometry.ToPaintGeometry(),
 				{FVector2f(Point), FVector2f(Center)}, ESlateDrawEffect::None, Tint, true, 1.f);
 			Box(Center - FVector2D(12,12), {24,24}, {.008f,.023f,.032f,.92f});
@@ -145,8 +153,7 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 		{
 			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->HasAuthority() ? GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep() : Player->BattleView().Step);
 			const bool bOpen = Bay->IsOldRoadOpen();
-			const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
-				Tide.bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);
+			const FLinearColor Signal = Visuals.Gate(bOpen, Tide.bWarning);
 			for (int32 Side : {-1, 1})
 			{
 				const FVector2D Gate = Camera->GroundToMap(FVector(-920., Side * FRealmRoadGraph::Bank, 0.));
@@ -166,6 +173,7 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 		for (const auto& Area : Player->BattleView().Areas)
 		{
 			const FLinearColor Tint = Area.Ability == TEXT("NGT_A11") ? FLinearColor(.72f,.55f,1.f)
+				: bAssist ? Visuals.Side(Area.Ability == TEXT("EMR_A17"))
 				: Area.Ability == TEXT("EMR_A17") ? FLinearColor(.3f,1.f,.55f) : FLinearColor(1.f,.72f,.1f);
 			FVector2D Prior = Camera->GroundToMap(Area.Outline(0, 24));
 			for (int32 I = 1; I <= 24; ++I)

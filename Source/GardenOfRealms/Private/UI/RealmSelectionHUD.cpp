@@ -1,5 +1,6 @@
 #include "UI/RealmSelectionHUD.h"
 #include "Engine/Canvas.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmEntity.h"
@@ -16,6 +17,7 @@
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmTideSubsystem.h"
+#include "UI/RealmBattleVisuals.h"
 
 FString ARealmSelectionHUD::ReconCaption(const FRealmObservedEntity& Scout, uint8 Seat)
 {
@@ -111,7 +113,9 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 		}
 	}
-	const FLinearColor Mint(.34f, 1.f, .77f);
+	const FRealmBattleVisuals Visuals{URealmUserSettings::For(GetWorld())};
+	const bool bAssist = Visuals.Options.bColorAssist;
+	const FLinearColor Mint = Visuals.Side(true);
 	auto* Mode = GetWorld()->GetAuthGameMode();
 	const auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
 	const auto* Catalog = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
@@ -119,25 +123,53 @@ void ARealmSelectionHUD::DrawHUD()
 	{
 		const uint8 Seat = Player->GetSeatId();
 		const auto* Entities = GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		auto DrawPower = [&](uint32 Source, uint32 Target, bool bRepair)
+		{
+			const auto From = Fog->CuePosition(Seat, Source);
+			const auto To = Fog->CuePosition(Seat, Target);
+			FVector2D A, B;
+			if (!From || !To || !Player->ProjectWorldLocationToScreen(*From + FVector(0,0,420), A)
+				|| !Player->ProjectWorldLocationToScreen(*To + FVector(0,0,420), B))
+			{
+				return;
+			}
+			const FLinearColor Light = bRepair ? Mint : bAssist ? FLinearColor(1.f,.86f,.35f) : FLinearColor(.13f,.85f,1.f);
+			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(.01f,.1f,.16f,.8f), 6.f);
+			DrawLine(A.X, A.Y, B.X, B.Y, Light, 2.f);
+			const FVector2D Direction = (B - A).GetSafeNormal();
+			const FVector2D Normal(-Direction.Y, Direction.X);
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const FVector2D P = FMath::Lerp(A, B, Visuals.LinkPosition(I, GetWorld()->GetTimeSeconds()));
+				if (Visuals.Options.bReduceMotion)
+				{
+					for (double Sign : {-1., 1.})
+					{
+						const FVector2D Tail = P - Direction * 7. + Normal * Sign * 5.;
+						DrawLine(Tail.X, Tail.Y, P.X, P.Y, Light, 2.f);
+					}
+				}
+				else
+				{
+					const float Half = Visuals.Options.bReduceFlashes ? 2.f : 4.f;
+					DrawRect(Light, P.X - Half, P.Y - Half, Half * 2.f, Half * 2.f);
+				}
+			}
+		};
 		if (const auto* Civ = Mode ? Mode->FindComponentByClass<URealmCivilizationComponent>() : nullptr)
 		{
 			for (const auto& Link : Civ->Power.Links())
 			{
-				const auto From = Fog->CuePosition(Seat, Link.Key);
-				const auto To = Fog->CuePosition(Seat, Link.Value);
-				FVector2D A, B;
-				if (From && To && Player->ProjectWorldLocationToScreen(*From + FVector(0,0,420), A)
-					&& Player->ProjectWorldLocationToScreen(*To + FVector(0,0,420), B))
+				DrawPower(Link.Key, Link.Value, Civ->Power.IsRepairing(Link.Value));
+			}
+		}
+		else
+		{
+			for (const auto& Item : Player->BattleView().Entities)
+			{
+				if (Item.PowerTarget && !Item.bRemembered)
 				{
-					const FLinearColor Light = Civ->Power.IsRepairing(Link.Value) ? Mint : FLinearColor(.13f,.85f,1.f);
-					DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(.01f,.1f,.16f,.8f), 6.f);
-					DrawLine(A.X, A.Y, B.X, B.Y, Light, 2.f);
-					for (int32 I = 0; I < 3; ++I)
-					{
-						const double Alpha = FMath::Frac(GetWorld()->GetTimeSeconds() * .72 + I / 3.);
-						const FVector2D P = FMath::Lerp(A, B, Alpha);
-						DrawRect(Light, P.X - 4, P.Y - 4, 8, 8);
-					}
+					DrawPower(Item.Id, Item.PowerTarget, Item.bPowerRepair);
 				}
 			}
 		}
@@ -159,6 +191,8 @@ void ARealmSelectionHUD::DrawHUD()
 			bool bHeal;
 		};
 		constexpr double HalfWidth = 146.;
+		const float Scale = UWidgetLayoutLibrary::GetViewportScale(this);
+		const double TopLimit = FRealmBattleVisuals::WarningCenterMin(Scale);
 		TArray<FAreaLabel, TInlineAllocator<5>> Labels;
 		for (const auto& Area : Player->BattleView().Areas)
 		{
@@ -172,7 +206,8 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bStorm = Area.Ability == TEXT("TAI_A17");
 			const bool bStars = Area.Ability == TEXT("ARC_A17");
 			const bool bNightfall = Area.Ability == TEXT("NGT_A11");
-			const FLinearColor Tint = bNightfall ? FLinearColor(.72f,.55f,1.f) : bHeal ? Mint : bStorm ? FLinearColor(.44f,.85f,1.f)
+			const FLinearColor Tint = bAssist && Skill->TelegraphS > 0 ? Visuals.Side(false)
+				: bNightfall ? FLinearColor(.72f,.55f,1.f) : bHeal ? Mint : bStorm ? FLinearColor(.44f,.85f,1.f)
 				: bStars ? FLinearColor(1.f,.61f,.92f) : FLinearColor(1.f,.48f,.2f);
 			FVector2D Prior = Center;
 			for (int32 I = 0; I <= 64; ++I)
@@ -233,9 +268,11 @@ void ARealmSelectionHUD::DrawHUD()
 				: FString::Printf(TEXT("%s · %s · %.1f 秒 · %d 批"), *Skill->NameZh, *Kind, Seconds, Area.Pulses);
 			const FVector2D Mid(Canvas->SizeX * .5, Canvas->SizeY * .5);
 			const FVector2D Direction = (Center - Mid).GetSafeNormal();
-			const double Left = HalfWidth + 12.;
-			const double Right = FMath::Max(Left, Canvas->SizeX - HalfWidth - (Canvas->SizeX >= 900 ? 202. : 12.));
-			const double Bottom = FMath::Max(90., Canvas->SizeY - 164.);
+			// Reserve both side panels when one warning fits between them.
+			const double Margin = Canvas->SizeX >= 2. * HalfWidth + 704. * Scale ? 352. * Scale : 12.;
+			const double Left = HalfWidth + Margin;
+			const double Right = FMath::Max(Left, Canvas->SizeX - HalfWidth - Margin);
+			const double Bottom = FMath::Max(TopLimit, Canvas->SizeY - FMath::Max(164., 274. * Scale));
 			FVector2D Aim = Mid + Direction * FMath::Min(
 				(Mid.X - HalfWidth) / FMath::Max(.001, FMath::Abs(Direction.X)),
 				(Mid.Y - 70.) / FMath::Max(.001, FMath::Abs(Direction.Y)));
@@ -255,7 +292,7 @@ void ARealmSelectionHUD::DrawHUD()
 					const double Height = Player->ProjectWorldLocationToScreen(Area.Center + FVector(Area.Radius, 0, 0), Top)
 						? FMath::Abs(Top.Y - Center.Y) : Extent;
 					const double Gap = Height + 30.;
-					if (Center.Y - Gap >= 82. && (Center.Y < Mid.Y || Center.Y + Gap > Bottom))
+					if (Center.Y - Gap >= TopLimit && (Center.Y < Mid.Y || Center.Y + Gap > Bottom))
 					{
 						Aim.Y = Center.Y - Gap;
 					}
@@ -269,16 +306,16 @@ void ARealmSelectionHUD::DrawHUD()
 					}
 					else
 					{
-						Aim.Y = Center.Y < Mid.Y ? 82. : Bottom;
+						Aim.Y = Center.Y < Mid.Y ? TopLimit : Bottom;
 					}
 				}
 			}
-			FVector2D Label(FMath::Clamp(Aim.X, Left, Right), FMath::Clamp(Aim.Y, 82., Bottom));
+			FVector2D Label(FMath::Clamp(Aim.X, Left, Right), FMath::Clamp(Aim.Y, TopLimit, Bottom));
 			const double Shift = Label.Y > Mid.Y ? -36. : 36.;
 			for (int32 Attempt = 0; Attempt < 2 * Labels.Num() + 1; ++Attempt)
 			{
 				const double Y = Label.Y + ((Attempt + 1) / 2) * (Attempt % 2 ? Shift : -Shift);
-				if (Y >= 82. && Y <= Bottom && !Labels.ContainsByPredicate([&](const FAreaLabel& Used)
+				if (Y >= TopLimit && Y <= Bottom && !Labels.ContainsByPredicate([&](const FAreaLabel& Used)
 					{ return FMath::Abs(Used.Point.X - Label.X) < 300. && FMath::Abs(Used.Point.Y - Y) < 35.; }))
 				{
 					Label.Y = Y;
@@ -335,8 +372,7 @@ void ARealmSelectionHUD::DrawHUD()
 		{
 			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->BattleView().Step);
 			const bool bOpen = Bay->IsOldRoadOpen();
-			const FLinearColor Signal = bOpen ? FLinearColor(.25f,1.f,.66f) :
-				Tide.bWarning ? FLinearColor(1.f,.78f,.22f) : FLinearColor(1.f,.45f,.34f);
+			const FLinearColor Signal = Visuals.Gate(bOpen, Tide.bWarning);
 			for (int32 Side : {-1, 1})
 			{
 				FVector2D Gate;
@@ -472,7 +508,18 @@ void ARealmSelectionHUD::DrawHUD()
 			if (Start && End && Player->ProjectWorldLocationToScreen(*Start + FVector(0,0,190), A)
 				&& Player->ProjectWorldLocationToScreen(*End + FVector(0,0,140), B))
 			{
-				DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f,.8f,.4f,.83f), 2.f);
+				const auto Color = Visuals.Shot();
+				DrawLine(A.X, A.Y, B.X, B.Y, Color, 2.f);
+				if (Visuals.Options.bReduceFlashes || Visuals.Options.bReduceMotion)
+				{
+					const FVector2D Axis = (B - A).GetSafeNormal();
+					const FVector2D Cross(-Axis.Y, Axis.X);
+					for (double Sign : {-1., 1.})
+					{
+						const FVector2D EndWing = B - Axis * 9. + Cross * Sign * 5.;
+						DrawLine(B.X, B.Y, EndWing.X, EndWing.Y, Color, 2.f);
+					}
+				}
 			}
 		};
 		if (GetNetMode() != NM_Standalone)
@@ -660,8 +707,15 @@ void ARealmSelectionHUD::DrawHUD()
 					Width * (ARealmUnit::LockDuration - Lock) / ARealmUnit::LockDuration, 4.f);
 			}
 			DrawRect(FLinearColor(.01f,.02f,.03f,.94f), P.X - Width * .5f - 2.f, P.Y - 2.f, Width + 4.f, 10.f);
-			DrawRect(Pair.Value.bOwned ? Mint : FLinearColor(1.f,.31f,.19f), P.X - Width * .5f,
+			DrawRect(Visuals.Side(Pair.Value.bOwned), P.X - Width * .5f,
 				P.Y, Width * HP / MaxHP, 6.f);
+			if (bAssist && !Pair.Value.bOwned)
+			{
+				for (int32 I = 1; I < 4; ++I)
+				{
+					DrawRect(FLinearColor::Black, P.X + Width * (I - 2) * .25f - 1.f, P.Y, 2.f, 6.f);
+				}
+			}
 			if (Root)
 			{
 				DrawText(FString::Printf(TEXT("扎根 %.1f 秒"), Root * .05), Mint, P.X - 32.f, P.Y - 25.f);
@@ -1071,8 +1125,13 @@ void ARealmSelectionHUD::DrawHUD()
 		{
 			const bool bLegal = bCampPreview ? Civ->Workshops.CanDeploy(Selected[0], *Picked)
 				: Rules.Check(Player->GetSeatId(), Building, *Picked) == ERealmPlacementResult::Allowed;
-			const FLinearColor Shade = Job && !bCampPreview ? FLinearColor(1.f,.69f,.17f,.6f) :
+			const bool bBuilding = Job && !bCampPreview;
+			FLinearColor Shade = bBuilding ? FLinearColor(1.f,.69f,.17f,.6f) :
 				bLegal ? FLinearColor(.16f,1.f,.61f,.57f) : FLinearColor(.96f,.18f,.11f,.64f);
+			if (bAssist && !bBuilding)
+			{
+				Shade = Visuals.Side(bLegal).CopyWithNewOpacity(.62f);
+			}
 			for (int32 X = 0; X < Spec->Grid.X; ++X)
 			{
 				for (int32 Y = 0; Y < Spec->Grid.Y; ++Y)
@@ -1082,6 +1141,11 @@ void ARealmSelectionHUD::DrawHUD()
 					Player->ProjectWorldLocationToScreen(Point + FVector(96,-96,0), A);
 					Player->ProjectWorldLocationToScreen(Point + FVector(-96,96,0), B);
 					DrawRect(Shade, A.X, A.Y, B.X - A.X, B.Y - A.Y);
+					if (bAssist && !bLegal && !bBuilding)
+					{
+						DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor::Black, 1.5f);
+						DrawLine(B.X, A.Y, A.X, B.Y, FLinearColor::Black, 1.5f);
+					}
 				}
 			}
 		}

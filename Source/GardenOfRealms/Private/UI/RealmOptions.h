@@ -19,7 +19,7 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 private:
-	enum class EPage { Input, Audio, Display };
+	enum class EPage { Input, Audio, Display, Access };
 	EPage Page = EPage::Input;
 	struct FDisplayChoice
 	{

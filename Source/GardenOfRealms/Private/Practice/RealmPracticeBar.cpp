@@ -299,6 +299,7 @@ TSharedRef<SWidget> URealmPracticeBar::BattleTips()
 		{
 			const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 			return Player && !Player->IsEliminated() && URealmUserSettings::For(GetWorld()).bShowTips
+				&& !Player->SelectedFacility()
 				? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		})
 		[

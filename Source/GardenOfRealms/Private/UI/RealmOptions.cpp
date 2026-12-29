@@ -241,6 +241,7 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	Tab(EPage::Input, TEXT("InputTab"), TEXT("指挥与镜头"));
 	Tab(EPage::Audio, TEXT("AudioTab"), TEXT("声音"));
 	Tab(EPage::Display, TEXT("DisplayTab"), TEXT("显示"));
+	Tab(EPage::Access, TEXT("AccessTab"), TEXT("视觉辅助"));
 	auto Section = [&](EPage Target, const TCHAR* Help)
 	{
 		const auto Panel = SNew(SVerticalBox).Visibility_Lambda([this, Target]()
@@ -300,7 +301,14 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 		Row(Name, Button(Tag, TAttribute<FText>::CreateLambda([this, Field]()
 		{
 			return FText::FromString(Draft->Options.*Field ? TEXT("开启") : TEXT("关闭"));
-		}), [this, Field]() { Draft->Options.*Field = !(Draft->Options.*Field); }));
+		}), [this, Field]()
+		{
+			Draft->Options.*Field = !(Draft->Options.*Field);
+			if (Capturing.IsNone())
+			{
+				Message.Reset();
+			}
+		}));
 	};
 	Percent(TEXT("镜头速度"), TEXT("Slower"), TEXT("Faster"), &FRealmLocalOptions::CameraPercent, 50, 200);
 	Toggle(TEXT("边缘滚动"), TEXT("EdgeScroll"), &FRealmLocalOptions::bEdgeScroll);
@@ -341,6 +349,16 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 						: Mode == EWindowMode::WindowedFullscreen ? TEXT("无边框全屏") : TEXT("全屏"));
 				})]);
 	}
+	Rows = Section(EPage::Access, TEXT("各项可单独开启，预警边界、方向和倒数始终保留。"));
+	Toggle(TEXT("色觉辅助"), TEXT("ColorAssist"), &FRealmLocalOptions::bColorAssist);
+	Toggle(TEXT("减弱闪光"), TEXT("ReduceFlashes"), &FRealmLocalOptions::bReduceFlashes);
+	Toggle(TEXT("减少动态效果"), TEXT("ReduceMotion"), &FRealmLocalOptions::bReduceMotion);
+	Rows->AddSlot().AutoHeight().Padding(0,14,0,0)
+	[
+		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15))
+		.LineHeightPercentage(1.35f).ColorAndOpacity(Cream)
+		.Text(FText::FromString(TEXT("蓝色标记己方，橙色标记敌方，敌军血条带刻度。\n减弱射击亮光，或用固定箭头代替供电光点。")))
+	];
 	List->AddSlot().AutoHeight().Padding(0,14,0,16)
 	[
 		SNew(SBox).HeightOverride(36)
@@ -361,6 +379,15 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 		[Button(TEXT("Defaults"), FText::FromString(TEXT("恢复默认")), [this]()
 		{
 			Capturing = NAME_None;
+			if (Page == EPage::Access)
+			{
+				const FRealmLocalOptions Defaults;
+				Draft->Options.bColorAssist = Defaults.bColorAssist;
+				Draft->Options.bReduceFlashes = Defaults.bReduceFlashes;
+				Draft->Options.bReduceMotion = Defaults.bReduceMotion;
+				Message = TEXT("已恢复默认视觉辅助设置，保存后生效。");
+				return;
+			}
 			if (Page == EPage::Display)
 			{
 				const int32 Desktop = Displays.IndexOfByPredicate([](const FDisplayChoice& D)
