@@ -16,6 +16,7 @@ def encode(prefix, log, output):
     collector = 'Collector phase' in report
     puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
+    disciple = 'Disciple phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
     if sanctum:
@@ -33,6 +34,11 @@ def encode(prefix, log, output):
         events = ['待机    ·    石肩错位', '双足交替承重', '胸印点亮    /    45 米', '胸印点亮    /    100 米',
                   '胸印点亮    /    180 米', '首击扣甲    ·    剩余 533 生命', '减伤 20%    ·    合拳发射石楔',
                   '符文熄灭    ·    甲片复位', '石块内落    ·    单位已注销']
+    elif disciple:
+        title, label, test = '御风弟子', 'Disciple', 'DiscipleViewport'
+        events = ['拈叶观风', '疾跑    ·    短披肩翻起', '抬手望气    /    45 米',
+                  '抬手望气    /    100 米', '抬手望气    /    180 米', '望气    ·    反隐 13 米',
+                  '收手拈叶', '抛叶化刃', '偏肩受击    ·    剩余 90 生命', '落步伏地    ·    单位已注销']
     elif familiar:
         title, label, test = '星辉使魔', 'Familiar', 'FamiliarViewport'
         events = ['待机    ·    星瞳巡视', '四足短跃    ·    长尾平衡', '张耳照明    /    45 米',
@@ -74,7 +80,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet or disciple:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -113,6 +119,8 @@ def encode(prefix, log, output):
                 center, half, detail = 304, 146, '法台与火核'
             if golem:
                 center, half, detail = 325, 120, '魔像细节'
+            if disciple:
+                center, half, detail = 335, 82, '束发与披肩'
             if familiar:
                 center, half, detail = 339, 110, '使魔细节'
             if puppet:

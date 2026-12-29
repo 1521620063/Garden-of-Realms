@@ -3,6 +3,7 @@
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmPuppetVisual.h"
 #include "Art/RealmFamiliarVisual.h"
+#include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
 #include "Art/RealmScoutVisual.h"
@@ -255,6 +256,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("ARC_U06") && URealmGolemVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("TAI_U02") && URealmDiscipleVisual::Attach(Entity, Color))
 		{
 			return;
 		}

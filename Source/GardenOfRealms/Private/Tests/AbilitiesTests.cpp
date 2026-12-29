@@ -332,9 +332,10 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 	}
 	if (Args[0] == TEXT("Setup") && World->GetNetMode() == NM_ListenServer)
 	{
+		const FName ScoutId = FParse::Param(FCommandLine::Get(), TEXT("RealmDisciplePIE")) ? TEXT("TAI_U02") : TEXT("ARC_U02");
 		for (TActorIterator<ARealmUnit> It(World); It; ++It)
 		{
-			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_U02"))
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == ScoutId)
 			{
 				// An unarmed test contact cannot break concealment by attacking.
 				auto* Target = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(0,-1100,0), FRotator::ZeroRotator);
@@ -1401,9 +1402,9 @@ bool FRealmDetectionTest::RunTest(const FString& Parameters)
 		const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
 		const auto* Seen = Enemy.Entities.FindByPredicate([Scout](const auto& Row) { return Row.Id == Scout->Id; });
 		TestTrue(TEXT("Observer cannot inspect scan"), Seen && !Seen->ScanRadius && !Seen->ReconSteps && !Seen->AbilityCooldown);
-		const bool bFamiliar = M.Type(TEXT("_U02")) == TEXT("ARC_U02");
-		TestTrue(TEXT("Only the visible familiar broadcasts its ear posture"),
-			Pulse && Seen && Pulse->bIlluminating == bFamiliar && Seen->bIlluminating == bFamiliar);
+		const bool bPose = M.Type(TEXT("_U02")) == TEXT("ARC_U02") || M.Type(TEXT("_U02")) == TEXT("TAI_U02");
+		TestTrue(TEXT("Visible familiar and disciple broadcast only the scanning posture"),
+			Pulse && Seen && Pulse->bIlluminating == bPose && Seen->bIlluminating == bPose);
 		if (!Pulse)
 		{
 			return false;

@@ -57,7 +57,8 @@ station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
-if puppet_test:
+disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
+if puppet_test or disciple_test:
     guest_civ = "TAI"
 if station_test:
     guest_civ = "FED"
@@ -484,6 +485,11 @@ def check():
             ue.log("GARDEN PIE passed, moving cloak detected, attack revealed shooter, immediate recloak rejected")
             return True
     elif scout_test:
+        scout_mesh = guest_civ + "_U02_Mesh"
+        skill, radius, duration, cooldown, summary = (
+            ("望气", 13, 7, 24, "13 米反隐持续 7 秒") if disciple_test
+            else ("星辉照明", 12, 8, 26, "12 米反隐区 8 秒"))
+
         def sample(player, action="Read"):
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestDetection " + action, player)
             return ue.SystemLibrary.get_console_variable_int_value("Realm.TestCloakSample")
@@ -495,15 +501,15 @@ def check():
             return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U02_Mesh"))
 
         if phase == 5:
-            scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
+            scout = next((u for u in units if u.actor_has_tag(scout_mesh)), None)
             if not scout:
                 return False
             select(scout.get_actor_location())
             message = guest.get_selection_message()
-            assert "星辉照明" in message and "反隐 12 米" in message and "持续 8 秒" in message, message
+            assert skill in message and f"反隐 {radius} 米" in message and f"持续 {duration} 秒" in message, message
             card = ability_bar(guest)
-            assert "星辉照明" in card and "无消耗" in card and "冷却 26 秒" in card, card
-            assert "12 米反隐区 8 秒" in card, card
+            assert skill in card and "无消耗" in card and f"冷却 {cooldown} 秒" in card, card
+            assert summary in card, card
             assert not ability_bar(host)
             assert sample(host, "Setup") == 1
         elif phase == 6:
@@ -515,7 +521,7 @@ def check():
             message = guest.get_selection_message()
             if "生效中" not in message:
                 return False
-            assert "星辉照明" not in host.get_selection_message()
+            assert skill not in host.get_selection_message()
             assert (sample(host), sample(guest)) == (1, 101)
             ue.log("GARDEN cloak during scan owner=1 detected=1")
             card = ability_bar(guest)
@@ -528,9 +534,9 @@ def check():
                         host.select_screen(pixel, pixel, False, False)
                         if "光学扫描" in ability_bar(host):
                             break
-            assert "光学扫描" in ability_bar(host) and "星辉照明" in ability_bar(guest)
+            assert "光学扫描" in ability_bar(host) and skill in ability_bar(guest)
             assert "半径 14 米反隐 6 秒" in ability_bar(host), ability_bar(host)
-            assert "12 米反隐区 8 秒" in ability_bar(guest), ability_bar(guest)
+            assert summary in ability_bar(guest), ability_bar(guest)
             if "-RealmScoutModelPIE" in ue.SystemLibrary.get_command_line():
                 meshes = unit.get_components_by_class(ue.StaticMeshComponent)
                 assert len([p for p in meshes if p.component_has_tag("ScoutWheel")]) == 4
@@ -542,11 +548,24 @@ def check():
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
             elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if disciple_test and (1 < elapsed < 4 or elapsed >= 8.1):
+                poses = []
+                for player in (host, guest):
+                    scout, = [actor for actor in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                              if actor.actor_has_tag(scout_mesh)]
+                    parts = scout.get_components_by_class(ue.StaticMeshComponent)
+                    leaf, = [part for part in parts if part.component_has_tag("DiscipleLeaf")]
+                    sleeve = leaf.get_attach_parent().get_attach_parent()
+                    pitch = sleeve.get_editor_property("relative_rotation").pitch
+                    poses.append((leaf.is_visible(), round(pitch, 1)))
+                    assert (not leaf.is_visible() and pitch > 35 if elapsed < 4
+                            else leaf.is_visible() and abs(pitch) < 6), poses
+                ue.log(f"GARDEN disciple both seats elapsed={elapsed:.2f} poses={poses}")
             if "-RealmFamiliarPIE" in ue.SystemLibrary.get_command_line() and (1 < elapsed < 4 or elapsed >= 8.1):
                 for player in (host, guest):
                     ears = [abs(part.get_editor_property("relative_rotation").roll)
                             for actor in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
-                            if actor.actor_has_tag("ARC_U02_Mesh")
+                            if actor.actor_has_tag(scout_mesh)
                             for part in actor.get_components_by_class(ue.StaticMeshComponent)
                             if part.component_has_tag("FamiliarEar")]
                     assert len(ears) == 2 and (min(ears) > 40 if elapsed < 4 else max(ears) < 6), (elapsed, ears)
@@ -571,7 +590,7 @@ def check():
         elif phase == 9:
             if "右键自身" not in guest.get_selection_message():
                 return False
-            scout = next(u for u in units if u.actor_has_tag("ARC_U02_Mesh"))
+            scout = next(u for u in units if u.actor_has_tag(scout_mesh))
             guest.command_at(screen(scout.get_actor_location()), False, False)
         elif phase == 10:
             if "生效中" not in guest.get_selection_message():
