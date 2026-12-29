@@ -2,7 +2,9 @@
 
 #include "Misc/AutomationTest.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "GameFramework/GameUserSettings.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "UI/RealmUserSettings.h"
@@ -223,6 +225,143 @@ bool FRealmOptionsMenuTest::RunTest(const FString& Parameters)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 		ADD_LATENT_AUTOMATION_COMMAND(FRealmCheckOptions(this, I));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDisplayTest, "GardenOfRealms.Settings.Display",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckRealmDisplay, FAutomationTestBase*, Test, int32, Phase);
+
+bool FCheckRealmDisplay::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* View = World->GetGameViewport();
+	if (!View || !Test->TestNotNull(TEXT("Client viewport"), View->Viewport))
+	{
+		return true;
+	}
+	const bool bRestart = FParse::Param(FCommandLine::Get(), TEXT("RealmReadDisplay"));
+	const FIntPoint Original(1024, 768);
+	const FIntPoint Selected(1280, 720);
+	auto Size = [&](FIntPoint Expected)
+	{
+		const auto Actual = View->Viewport->GetSizeXY();
+		Test->AddInfo(FString::Printf(TEXT("Display phase %d actual %s expected %s"), Phase, *Actual.ToString(), *Expected.ToString()));
+		Test->TestEqual(TEXT("Actual rendered viewport"), Actual, Expected);
+	};
+	auto Click = [&](UClass* Type, FName Tag)
+	{
+		TArray<UUserWidget*> Widgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, Type, true);
+		Test->TestTrue(Tag.ToString(), Widgets.Num() == 1 && ClickRosterButton(Widgets[0]->GetCachedWidget().ToSharedRef(), Tag));
+	};
+	auto Option = [&](FName Tag) { Click(URealmOptions::StaticClass(), Tag); };
+	auto Shot = [](const TCHAR* Suffix)
+	{
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmDisplayShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + Suffix + TEXT(".png"), true, false);
+		}
+	};
+	switch (Phase)
+	{
+	case 0:
+		Size(bRestart ? Selected : Original);
+		Click(URealmBootMenu::StaticClass(), TEXT("Options"));
+		break;
+	case 1:
+		Option(TEXT("DisplayTab"));
+		break;
+	case 2:
+		if (bRestart)
+		{
+			Shot(TEXT("-restored"));
+		}
+		else
+		{
+			Option(TEXT("Larger"));
+			Size(Original);
+			Shot(TEXT("-draft"));
+		}
+		break;
+	case 3:
+		if (bRestart)
+		{
+			Option(TEXT("Smaller"));
+		}
+		Option(TEXT("Apply"));
+		break;
+	case 4:
+		Size(bRestart ? Original : Selected);
+		Shot(TEXT("-preview"));
+		break;
+	case 5:
+		if (!bRestart)
+		{
+			TArray<UUserWidget*> Panels;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmOptions::StaticClass(), true);
+			if (Test->TestEqual(TEXT("Preview keeps settings open"), Panels.Num(), 1))
+			{
+				CastChecked<URealmOptions>(Panels[0])->HandleKey(EKeys::Escape);
+			}
+		}
+		break;
+	case 6:
+		Size(bRestart ? Selected : Original);
+		if (bRestart)
+		{
+			Option(TEXT("Cancel"));
+		}
+		else
+		{
+			Option(TEXT("Larger"));
+			Option(TEXT("Apply"));
+		}
+		break;
+	case 7:
+		Size(Selected);
+		if (!bRestart)
+		{
+			Option(TEXT("Apply"));
+		}
+		break;
+	case 8:
+		Size(Selected);
+		Test->TestEqual(TEXT("Only confirmed resolution persists"), UGameUserSettings::GetGameUserSettings()->GetLastConfirmedScreenResolution(), Selected);
+		Click(URealmBootMenu::StaticClass(), TEXT("Options"));
+		break;
+	case 9:
+		Option(TEXT("Cancel"));
+		break;
+	}
+	return true;
+}
+
+bool FRealmDisplayTest::RunTest(const FString& Parameters)
+{
+	const bool bRead = FParse::Param(FCommandLine::Get(), TEXT("RealmReadDisplay"));
+	if (!bRead && !FParse::Param(FCommandLine::Get(), TEXT("RealmWriteDisplay")))
+	{
+		AddInfo(TEXT("Run with RealmWriteDisplay or RealmReadDisplay to resize a standalone window."));
+		return true;
+	}
+	if (!FPaths::GetCleanFilename(URealmUserSettings::LocalPath()).StartsWith(TEXT("OptionsTest-"))
+		|| !FPaths::GeneratedConfigDir().Contains(TEXT("DisplayTest-")))
+	{
+		AddError(FString::Printf(TEXT("Display change requires isolated profiles. Config directory %s"), *FPaths::GeneratedConfigDir()));
+		return false;
+	}
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	for (int32 Phase = 0; Phase <= 9; ++Phase)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(bRead && Phase == 6 ? 13.f : .55f));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckRealmDisplay(this, Phase));
 	}
 	return true;
 }

@@ -130,7 +130,7 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`bool URealmUserSettings::TryBind(FName Action, FKey Key)`、`void ResetInputDefaults()`。
 
-- [ ] 1. 设置测试场景。冲突按键、分辨率切换、静音、镜头速度、失焦、恢复默认和重启。关键断言为 `TestTrue(TEXT("Options"), bConflictReported && bRestored && bPersisted)`。
+- [x] 1. 设置测试场景。冲突按键、分辨率切换、静音、镜头速度、失焦、恢复默认和重启。关键断言为 `TestTrue(TEXT("Options"), bConflictReported && bRestored && bPersisted)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Settings.PersistLocalOptions`，确认用例已注册，在实现前复现风险。修改快捷键后无法退出菜单，切出窗口仍在移动镜头。
 - [ ] 3. 保存图像、分组音量、色觉辅助、减弱闪光、减少动态效果、边缘滚动、镜头速度、提示和改键。按[声音、镜头与界面](../specs/2026-12-26-animation-vfx.md#声音镜头与界面)显示等价静态提示。冲突可取消，保留退出路径。失焦暂停本地镜头输入，联机菜单不暂停服务器。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Settings.PersistLocalOptions`，确认用例通过并核对以下结果。单机暂停后冷却与 AI 同停，联机另一端正常运动，重启后选项未丢失。
@@ -144,6 +144,7 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 - [x] [会战菜单](../../Verification/P6.md#a05-会战菜单)可从 Esc 或顶栏打开。单机暂停模拟、侦察冷却与电脑指令，设置返回后继续会战。双人五席分别验证房主和访客打开菜单时另一端能移动。
 - [x] [会战操作提示](../../Verification/P6.md#a05-会战操作提示)默认显示，关闭后重启保留选择，可在设置中重开并同步新按键。
 - [x] [分组音量和静音](../../Verification/P6.md#a05-分组音量和静音)支持独立调节、重启恢复和取消修改。双人会战验证站钟按各自音效音量播放，静音保留倒数。
+- [x] [窗口分辨率](../../Verification/P6.md#a05-窗口分辨率)支持预览、Esc 还原和超时还原，确认后重启保留尺寸。
 
 ### A06　单机保存与恢复
 

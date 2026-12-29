@@ -1,11 +1,15 @@
 #include "UI/RealmOptions.h"
 
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Styling/CoreStyle.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmPause.h"
 #include "UI/RealmUserSettings.h"
+#include "UnrealClient.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -19,13 +23,79 @@ void URealmOptions::Open(URealmBootMenu* Menu, URealmPause* Battle)
 	PauseMenu = Battle;
 	Draft = NewObject<URealmUserSettings>(GetGameInstance());
 	Draft->Options = URealmUserSettings::For(GetWorld());
+	CollectDisplays();
 	SetIsFocusable(true);
 	AddToViewport(Battle ? 7 : 5);
 	GetOwningPlayer()->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(TakeWidget()));
 }
 
+void URealmOptions::CollectDisplays()
+{
+	Displays.Reset();
+	const auto* View = GetWorld()->GetGameViewport();
+	auto* Video = UGameUserSettings::GetGameUserSettings();
+	if (!Video || !View || !View->Viewport || GetWorld()->WorldType != EWorldType::Game
+		|| FPlatformProperties::HasFixedResolution())
+	{
+		return;
+	}
+	const FDisplayChoice Current{View->Viewport->GetSizeXY(), View->Viewport->GetWindowMode()};
+	const FIntPoint Desktop = Video->GetDesktopResolution();
+	for (FIntPoint Size : {FIntPoint(1024,768), FIntPoint(1280,720), FIntPoint(1366,768),
+		FIntPoint(1600,900), FIntPoint(1920,1080), FIntPoint(2560,1440), FIntPoint(3840,2160)})
+	{
+		if (Size.X <= Desktop.X && Size.Y <= Desktop.Y)
+		{
+			Displays.Add(FDisplayChoice{Size, EWindowMode::Windowed});
+		}
+	}
+	if (Desktop.X > 0 && Desktop.Y > 0)
+	{
+		Displays.Add(FDisplayChoice{Desktop, EWindowMode::WindowedFullscreen});
+	}
+	DisplayIndex = OriginalIndex = Displays.AddUnique(Current);
+}
+
+void URealmOptions::RequestDisplay(int32 Index)
+{
+	const auto& Choice = Displays[Index];
+	UGameUserSettings::RequestResolutionChange(Choice.Size.X, Choice.Size.Y, Choice.Mode, false);
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
+}
+
+void URealmOptions::RestoreDisplay()
+{
+	if (RevertAt > 0)
+	{
+		RevertAt = 0;
+		DisplayIndex = OriginalIndex;
+		RequestDisplay(OriginalIndex);
+		Message = TEXT("已恢复原来的显示设置。");
+	}
+}
+
+void URealmOptions::NativeTick(const FGeometry& Geometry, float DeltaSeconds)
+{
+	Super::NativeTick(Geometry, DeltaSeconds);
+	if (RevertAt > 0 && FPlatformTime::Seconds() >= RevertAt)
+	{
+		RestoreDisplay();
+	}
+}
+
+void URealmOptions::NativeDestruct()
+{
+	RestoreDisplay();
+	Super::NativeDestruct();
+}
+
 void URealmOptions::Close()
 {
+	if (RevertAt > 0)
+	{
+		RestoreDisplay();
+		return;
+	}
 	RemoveFromParent();
 	if (Parent.IsValid())
 	{
@@ -44,10 +114,40 @@ void URealmOptions::Apply()
 		Message = TEXT("请先选择按键，或按 Esc 取消改键。");
 		return;
 	}
+	if (DisplayIndex != OriginalIndex)
+	{
+		if (RevertAt == 0)
+		{
+			Page = EPage::Display;
+			RevertAt = FPlatformTime::Seconds() + 12.;
+			RequestDisplay(DisplayIndex);
+			return;
+		}
+		const auto* View = GetWorld()->GetGameViewport();
+		const auto& Choice = Displays[DisplayIndex];
+		if (FPlatformTime::Seconds() >= RevertAt || !View || !View->Viewport
+			|| View->Viewport->GetSizeXY() != Choice.Size || View->Viewport->GetWindowMode() != Choice.Mode)
+		{
+			RestoreDisplay();
+			Message = TEXT("未能确认所选显示模式，已恢复原设置。");
+			return;
+		}
+	}
 	if (!Draft->SaveOptions(URealmUserSettings::LocalPath()))
 	{
+		RestoreDisplay();
 		Message = TEXT("设置保存失败，请检查本地存储空间。");
 		return;
+	}
+	if (RevertAt > 0)
+	{
+		const auto& Choice = Displays[DisplayIndex];
+		auto* Video = UGameUserSettings::GetGameUserSettings();
+		Video->SetFullscreenMode(Choice.Mode);
+		Video->SetScreenResolution(Choice.Size);
+		Video->ConfirmVideoMode();
+		Video->SaveSettings();
+		RevertAt = 0;
 	}
 	auto* Settings = GetGameInstance()->GetSubsystem<URealmUserSettings>();
 	Settings->Options = Draft->Options;
@@ -119,7 +219,7 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	const auto List = SNew(SVerticalBox);
 	List->AddSlot().AutoHeight().Padding(0,0,0,8)
 	[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 30)).Text(FText::FromString(TEXT("设置"))).ColorAndOpacity(Gold)];
-	const auto Tabs = SNew(SHorizontalBox);
+	const auto Tabs = SNew(SHorizontalBox).IsEnabled_Lambda([this]() { return RevertAt == 0; });
 	List->AddSlot().AutoHeight().Padding(0,0,0,16)[Tabs];
 	auto Tab = [&](EPage Target, FName Tag, const TCHAR* Title)
 	{
@@ -140,6 +240,7 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	};
 	Tab(EPage::Input, TEXT("InputTab"), TEXT("指挥与镜头"));
 	Tab(EPage::Audio, TEXT("AudioTab"), TEXT("声音"));
+	Tab(EPage::Display, TEXT("DisplayTab"), TEXT("显示"));
 	auto Section = [&](EPage Target, const TCHAR* Help)
 	{
 		const auto Panel = SNew(SVerticalBox).Visibility_Lambda([this, Target]()
@@ -210,21 +311,66 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	Percent(TEXT("音效与站钟"), TEXT("EffectsDown"), TEXT("EffectsUp"), &FRealmLocalOptions::Effects);
 	Percent(TEXT("语音"), TEXT("VoiceDown"), TEXT("VoiceUp"), &FRealmLocalOptions::Voice);
 	Percent(TEXT("环境声"), TEXT("AmbienceDown"), TEXT("AmbienceUp"), &FRealmLocalOptions::Ambience);
+	Rows = Section(EPage::Display, Displays.IsEmpty() ? TEXT("请在独立游戏窗口中调整分辨率。")
+		: TEXT("保存时可预览新尺寸，12 秒内未确认将自动恢复。"));
+	if (!Displays.IsEmpty())
+	{
+		auto Step = [this](int32 Delta)
+		{
+			DisplayIndex = (DisplayIndex + Delta + Displays.Num()) % Displays.Num();
+			Message.Reset();
+		};
+		Row(TEXT("分辨率"), SNew(SHorizontalBox).IsEnabled_Lambda([this]() { return RevertAt == 0; })
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Smaller"), FText::FromString(TEXT("‹")), [Step]() { Step(-1); })]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Center)
+			[
+				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+				.Text_Lambda([this]()
+				{
+					const auto Size = Displays[DisplayIndex].Size;
+					return FText::FromString(FString::Printf(TEXT("%d × %d"), Size.X, Size.Y));
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Larger"), FText::FromString(TEXT("›")), [Step]() { Step(1); })]);
+		Row(TEXT("显示模式"), SNew(SBox).HAlign(HAlign_Center).Padding(0,6)
+			[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 17))
+				.Text_Lambda([this]()
+				{
+					const auto Mode = Displays[DisplayIndex].Mode;
+					return FText::FromString(Mode == EWindowMode::Windowed ? TEXT("窗口")
+						: Mode == EWindowMode::WindowedFullscreen ? TEXT("无边框全屏") : TEXT("全屏"));
+				})]);
+	}
 	List->AddSlot().AutoHeight().Padding(0,14,0,16)
 	[
 		SNew(SBox).HeightOverride(36)
 		[
 			SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 15)).ColorAndOpacity(Gold)
-			.Text_Lambda([this]() { return FText::FromString(Message); })
+			.Text_Lambda([this]()
+			{
+				return RevertAt > 0 ? FText::FromString(FString::Printf(TEXT("保留当前画面？%d 秒后恢复原设置。"),
+					FMath::Max(0, FMath::CeilToInt32(RevertAt - FPlatformTime::Seconds())))) : FText::FromString(Message);
+			})
 		]
 	];
 	List->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()
+		[SNew(SBox).IsEnabled_Lambda([this]() { return RevertAt == 0 && (Page != EPage::Display || !Displays.IsEmpty()); })
 		[Button(TEXT("Defaults"), FText::FromString(TEXT("恢复默认")), [this]()
 		{
 			Capturing = NAME_None;
+			if (Page == EPage::Display)
+			{
+				const int32 Desktop = Displays.IndexOfByPredicate([](const FDisplayChoice& D)
+				{
+					return D.Mode == EWindowMode::WindowedFullscreen;
+				});
+				DisplayIndex = Desktop == INDEX_NONE ? OriginalIndex : Desktop;
+				Message = TEXT("已选择默认显示模式，保存后生效。");
+				return;
+			}
 			if (Page == EPage::Audio)
 			{
 				const FRealmLocalOptions Defaults;
@@ -239,12 +385,18 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 			}
 			Draft->ResetInputDefaults();
 			Message = TEXT("已恢复默认按键和镜头设置，保存后生效。");
-		})]
+		})]]
 		+ SHorizontalBox::Slot().FillWidth(1)[SNullWidget::NullWidget]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,12,0)
-		[Button(TEXT("Cancel"), FText::FromString(TEXT("取消  Esc")), [this]() { Close(); })]
+		[Button(TEXT("Cancel"), TAttribute<FText>::CreateLambda([this]()
+		{
+			return FText::FromString(RevertAt > 0 ? TEXT("还原  Esc") : TEXT("取消  Esc"));
+		}), [this]() { Close(); })]
 		+ SHorizontalBox::Slot().AutoWidth()
-		[Button(TEXT("Apply"), FText::FromString(TEXT("保存设置")), [this]() { Apply(); })]
+		[Button(TEXT("Apply"), TAttribute<FText>::CreateLambda([this]()
+		{
+			return FText::FromString(RevertAt > 0 ? TEXT("保留并保存") : TEXT("保存设置"));
+		}), [this]() { Apply(); })]
 	];
 	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 		.BorderBackgroundColor(FLinearColor(.004f,.012f,.021f,.65f)).Padding(30).HAlign(HAlign_Center).VAlign(VAlign_Center)
