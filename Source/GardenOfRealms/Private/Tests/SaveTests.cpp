@@ -1674,4 +1674,166 @@ bool FRealmSavePower::RunTest(const FString& Parameters)
 		&& Wallet->GetBalance() == Start - Data->GetCatalog().GetUnits().FindChecked(Vehicle).Cost - 3);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveElements, "GardenOfRealms.Save.Elements",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveElements::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("ARC"), NAME_None, TEXT("EMR"));
+	auto& Field = Live.Civ->Elements;
+	for (int32 I = 1; I <= 617; ++I)
+	{
+		if (I == 18)
+		{
+			auto* Tower = CastChecked<ARealmBuilding>(Live.Registry->Find(Live.Building(TEXT("_B04"), {-4500,0,0})));
+			Tower->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("ARC_B04")).Health);
+			Field.RegisterTower(Tower);
+		}
+		Field.AdvanceOneStep();
+		Live.Combat->ResolveStep(I);
+	}
+	const FVector Ice(6000,0,0), Wet(6000,3000,0), Fire(6000,6000,0);
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Unit = Live.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		return Id;
+	};
+	const uint32 Chilled = Spawn(1, TEXT("EMR_U01"), Ice);
+	const uint32 Target = Spawn(1, TEXT("EMR_U01"), Wet);
+	const uint32 Chain = Spawn(1, TEXT("EMR_U01"), Wet + FVector(300,0,0));
+	const uint32 Burning = Spawn(1, TEXT("EMR_U01"), Fire);
+	const uint32 Rain = Spawn(0, TEXT("ARC_U03"), Ice);
+	const uint32 Frost = Spawn(0, TEXT("ARC_U04"), Ice);
+	const uint32 Storm = Spawn(0, TEXT("ARC_U03"), Wet);
+	const uint32 Flame = Spawn(0, TEXT("ARC_U08"), Fire);
+	const uint32 Bolt = Spawn(0, TEXT("ARC_U05"), FVector(-6000,0,0));
+	auto* Fog = Live.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->Advance();
+	auto CastAt = [&](uint32 Id, FName Skill, FVector Point)
+	{
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = Skill;
+		Order.Destination = Point;
+		auto* Source = Live.Registry->Find(Id);
+		const bool bAccepted = Field.CastOrder(Order, *Source) == ERealmOrderResult::Accepted;
+		Source->SetActorLocation(FVector(-6000,0,0));
+		return bAccepted;
+	};
+	if (!TestTrue(TEXT("Freeze one rain field and retain another beside a fire"),
+		Field.Energy(0) == 20 && CastAt(Rain, TEXT("ARC_A03"), Ice) && CastAt(Frost, TEXT("ARC_A04"), Ice)
+		&& CastAt(Storm, TEXT("ARC_A03"), Wet) && CastAt(Flame, TEXT("ARC_A08"), Fire)
+		&& Field.Zones().Num() == 3 && Field.Energy(0) == 7))
+	{
+		return false;
+	}
+	Fog->Advance();
+	for (int32 I = 618; I <= 636; ++I)
+	{
+		Field.AdvanceOneStep();
+		Live.Combat->ResolveStep(I);
+	}
+	FRealmOfflineSnapshot Save, Read;
+	Save.Match = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("ARC"), 0, 483);
+	Save.Step = 636;
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+	TArray<uint8> Entities, Battle;
+	FText Error;
+	if (!TestTrue(TEXT("Capture entities and combat before first burn"),
+		FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Save.Match, Entities) && Live.Combat->CaptureCombat(Battle))
+		|| !TestTrue(TEXT("Save active surfaces and tower phases"), Field.CaptureElements(Save.Simulation)
+			&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+	{
+		return false;
+	}
+
+	auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	auto* State = World->SpawnActor<ARealmGameState>();
+	auto* Harvest = NewObject<URealmHarvestComponent>(State);
+	auto* Lines = NewObject<URealmProductionComponent>(State);
+	auto* Civ = NewObject<URealmCivilizationComponent>(State);
+	auto* Combat = NewObject<URealmCombatComponent>(State);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	World->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, false);
+	World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+	if (!TestTrue(TEXT("Restore element owners"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Read.Match, Entities)))
+	{
+		return false;
+	}
+	World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+	Lines->Configure(Data, Harvest);
+	Civ->Configure(Harvest, Lines);
+	Combat->Configure(Data, Harvest, Lines, State);
+	auto* Sight = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Sight->Configure(Data, 2);
+	auto& Copy = Civ->Elements;
+	auto Broken = Read.Simulation;
+	Broken.Pop();
+	TArray<uint8> Again;
+	if (!TestTrue(TEXT("Atomic restore of timed fields with no duplicated energy"),
+		Combat->RestoreCombat(Read.Step, Battle) && !Copy.RestoreElements(Read.Step + 1, Read.Simulation)
+		&& !Copy.RestoreElements(Read.Step, Broken) && Copy.Zones().IsEmpty() && Copy.Energy(0) == 0
+		&& Copy.RestoreElements(Read.Step, Read.Simulation) && Copy.RestoreElements(Read.Step, Read.Simulation)
+		&& Copy.CaptureElements(Again) && Again == Read.Simulation && Copy.Capacity(0) == 60
+		&& Copy.Energy(0) == 7 && Copy.Energy(1) == 0 && Copy.LastElement(0) == TEXT("ARC_A03")
+		&& Copy.Cooldown(Rain) == 281 && Copy.Cooldown(Flame) == 501 && Copy.Zones().Num() == 3
+		&& Copy.MovementRate(*Registry->Find(Chilled)) == .65))
+	{
+		return false;
+	}
+	auto Strike = [&](FRealmElementField& Elements, URealmEntityRegistry* Actors, URealmFogOfWarSubsystem* View)
+	{
+		auto* Source = Actors->Find(Bolt);
+		Source->SetActorLocation(Wet);
+		View->Advance();
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("ARC_A05");
+		Order.TargetEntityId = Target;
+		const bool bAccepted = Elements.CastOrder(Order, *Source) == ERealmOrderResult::Accepted;
+		Source->SetActorLocation(FVector(-6000,0,0));
+		View->Advance();
+		return bAccepted && Elements.Energy(0) == 1 && Elements.Zones().Num() == 2;
+	};
+	if (!TestTrue(TEXT("Consume restored rain once"), Strike(Field, Live.Registry, Fog) && Strike(Copy, Registry, Sight)))
+	{
+		return false;
+	}
+	auto Health = [](URealmEntityRegistry* Actors, uint32 Id)
+	{
+		return CastChecked<ARealmUnit>(Actors->Find(Id))->GetHealth();
+	};
+	const int32 Base = Health(Registry, Burning);
+	for (int32 I = 637; I <= 738; ++I)
+	{
+		Field.AdvanceOneStep();
+		Copy.AdvanceOneStep();
+		Live.Combat->ResolveStep(I);
+		Combat->ResolveStep(I);
+		TArray<uint8> Control;
+		const int32 Energy = 1 + (I - 600) / 60 + (I - 617) / 60;
+		if (!TestTrue(TEXT("Exact chain, burn cadence, ice expiry and independent tower production"),
+			Field.CaptureElements(Control) && Copy.CaptureElements(Again) && Control == Again
+			&& Copy.Energy(0) == Energy && Copy.LastElement(0) == TEXT("ARC_A05")
+			&& Copy.Cooldown(Bolt) == 360 - (I - 636) && Copy.MovementRate(*Registry->Find(Chilled)) == (I < 737 ? .65 : 1.)
+			&& Copy.Zones().Num() == (I < 737 ? 2 : 0) && Health(Registry, Target) == Base - 65
+			&& Health(Registry, Chain) == Base - 33 && Health(Registry, Burning) == Base - 25 * ((I - 617) / 20)
+			&& Health(Registry, Burning) == Health(Live.Registry, Burning)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 #endif

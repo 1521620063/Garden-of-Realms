@@ -37,6 +37,8 @@ struct GARDENOFREALMS_API FRealmElementField
 	void Remove(uint32 Id);
 	void LoseSeat(uint8 Seat);
 	void AdvanceOneStep();
+	bool CaptureElements(TArray<uint8>& Out) const;
+	bool RestoreElements(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	int32 Energy(uint8 Seat) const { return Stored.FindRef(Seat); }
 	int32 Capacity(uint8 Seat) const { return Limits.FindRef(Seat); }
 	static int32 CostOf(FName Id);
@@ -63,5 +65,6 @@ private:
 	TWeakObjectPtr<URealmCombatComponent> Combat;
 	int64 Clock = 0;
 	void Burn();
+	bool TransferElements(FArchive& Ar, int64 ExpectedStep);
 	void Chain(const FRealmElementZone& Wet, const ARealmEntity& Target);
 };
