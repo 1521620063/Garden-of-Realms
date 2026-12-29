@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AI/RealmAIStrategyComponent.h"
 #include "SaveGame/RealmSaveGame.h"
 #include "SaveGame/RealmEntitySnapshot.h"
 #include "SaveGame/RealmMovementSnapshot.h"
@@ -1831,6 +1832,147 @@ bool FRealmSaveElements::RunTest(const FString& Parameters)
 			&& Health(Registry, Burning) == Health(Live.Registry, Burning)))
 		{
 			return false;
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveStrategy, "GardenOfRealms.Save.Strategy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveStrategy::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (auto Difficulty : {ERealmAIDifficulty::Easy, ERealmAIDifficulty::Normal, ERealmAIDifficulty::Hard})
+	{
+		FRealmOfflineSnapshot Save, Read;
+		Save.Match = URealmMatchTravel::Duel(false, 0, 845);
+		Save.Match.Seats[1].Difficulty = Difficulty;
+		FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
+		const FVector Mine(14000,2850,0);
+		const FVector Bank(13500,-6000,0);
+		auto* Beast = Live.World->SpawnActor<ARealmUnit>(Bank, FRotator::ZeroRotator);
+		const uint32 Siege = Beast->Initialize(1, TEXT("EMR_U08"));
+		Beast->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("EMR_U08")).Health);
+		const auto View = FRealmSeatView::Build(1, *Live.Harvest, *Live.Lines);
+		const auto* Scout = View.Own(TEXT("EMR_U02"));
+		if (!TestNotNull(TEXT("Scout"), Scout))
+		{
+			return false;
+		}
+		const uint32 Patrol = Scout->Id;
+		const FVector Origin = Scout->Location;
+		auto* Wallet = Live.Harvest->GetEconomy(1);
+		Wallet->Spend(Wallet->GetBalance());
+		// Hold both units on the home bank without stopping navigation or AI updates.
+		auto Hold = [=](URealmNavigationSubsystem* Nav, URealmEntityRegistry* Registry)
+		{
+			Nav->AfterMovement.AddLambda([=]()
+			{
+				Registry->Find(Patrol)->SetActorLocation(Origin);
+				Registry->Find(Siege)->SetActorLocation(Bank);
+			});
+		};
+		Hold(Live.Nav, Live.Registry);
+		auto* AI = NewObject<URealmAIStrategyComponent>(Live.State);
+		AI->Configure(Save.Match.Seats[1], Mine, Live.Harvest, Live.Lines);
+		for (int32 I = 0; I < 100; ++I)
+		{
+			Live.Nav->Step();
+		}
+		auto Goal = [](const URealmOrderRouter* Router, uint32 Id, FVector Point)
+		{
+			const auto& Orders = Router->GetQueue(Id);
+			return Orders.Num() == 1 && Orders[0].Destination.Equals(Point, 1.);
+		};
+		const FVector Main(0,15800,0), Salt(12500,4200,0);
+		if (!TestTrue(TEXT("Both orders are stalled just before rerouting"),
+			Goal(Live.Router, Patrol, {12500,-8200,0}) && Goal(Live.Router, Siege, Main)
+			&& AI->OrdersIssued() >= 2 && !AI->RejectedOrders()))
+		{
+			return false;
+		}
+		Save.Step = Live.Nav->SimulationStep();
+		TArray<uint8> Entities, Movement, Production, Vision;
+		auto* Fog = Live.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+		ON_SCOPE_EXIT { UGameplayStatics::DeleteGameInSlot(Slot, 0); };
+		FText Error;
+		if (!TestTrue(TEXT("Capture authoritative state before AI"),
+			FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Save.Match, Entities)
+			&& FRealmProductionSnapshot::Capture(*Live.Lines, Save.Match, Production)
+			&& FRealmMovementSnapshot::Capture(*Live.Nav, Save.Match, Movement) && Fog->CaptureVision(Vision))
+			|| !TestTrue(TEXT("Save scout waypoint and stalled column"), AI->CaptureStrategy(Save.Simulation)
+				&& FRealmSaveGame::Write(Slot, Save, Error) && FRealmSaveGame::Read(Slot, Read, Error)))
+		{
+			return false;
+		}
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(State);
+		auto* Lines = NewObject<URealmProductionComponent>(State);
+		auto* Civ = NewObject<URealmCivilizationComponent>(State);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		auto* Sight = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Nav->Configure(Data, false);
+		Router->Start(2, 26000.);
+		if (!TestTrue(TEXT("Restore AI roster"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Read.Match, Entities)))
+		{
+			return false;
+		}
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Civ->Configure(Harvest, Lines);
+		Sight->Configure(Data, 2);
+		auto* Loaded = NewObject<URealmAIStrategyComponent>(State);
+		Loaded->Configure(Read.Match.Seats[1], Mine, Harvest, Lines);
+		auto Broken = Read.Simulation;
+		Broken.Pop();
+		TArray<uint8> Again;
+		if (!TestTrue(TEXT("Bind AI to the correct step, command stream and restored private view"),
+			!Loaded->RestoreStrategy(Read.Simulation)
+			&& FRealmProductionSnapshot::Restore(*Lines, Read.Match, Production)
+			&& FRealmMovementSnapshot::Restore(*Nav, Read.Match, Read.Step, Movement)
+			&& Sight->RestoreVision(Vision) && !Loaded->RestoreStrategy(Broken) && !Loaded->OrdersIssued()
+			&& Loaded->RestoreStrategy(Read.Simulation) && Loaded->RestoreStrategy(Read.Simulation)
+			&& Loaded->CaptureStrategy(Again) && Again == Read.Simulation
+			&& Loaded->OrdersIssued() == Router->LastConsumed(1)))
+		{
+			return false;
+		}
+		Hold(Nav, Registry);
+		const uint32 Initial = Loaded->OrdersIssued();
+		for (int32 Step = 101; Step <= 310; ++Step)
+		{
+			Live.Nav->Step();
+			Nav->Step();
+			TArray<uint8> Control, Original, Restored;
+			if (!TestTrue(TEXT("Identical decisions, order serials and routes every step"),
+				AI->CaptureStrategy(Control) && Loaded->CaptureStrategy(Again) && Control == Again
+				&& FRealmMovementSnapshot::Capture(*Live.Nav, Save.Match, Original)
+				&& FRealmMovementSnapshot::Capture(*Nav, Read.Match, Restored) && Original == Restored
+				&& !Loaded->RejectedOrders() && Loaded->OrdersIssued() == Initial + 2 * ((Step - 10) / 100)))
+			{
+				AddError(FString::Printf(TEXT("Decision mismatch at step %d"), Step));
+				return false;
+			}
+			if (Step == 110 || Step == 210 || Step == 310)
+			{
+				const double Y = Step == 110 ? 0. : Step == 210 ? 5800. : 16600.;
+				if (!TestTrue(TEXT("Continue patrol and alternate approaches"),
+					Goal(Router, Patrol, {0,Y,0}) && Goal(Router, Siege, Step == 210 ? Main : Salt)))
+				{
+					return false;
+				}
+			}
 		}
 	}
 	return true;

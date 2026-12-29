@@ -9,6 +9,7 @@ struct GARDENOFREALMS_API FRealmTacticsPlanner
 		int32 RoadSteps = 0, const struct FRealmCatalog* Catalog = nullptr) const;
 
 private:
+	friend class URealmAIStrategyComponent;
 	struct FAdvance
 	{
 		int64 Since = 0;

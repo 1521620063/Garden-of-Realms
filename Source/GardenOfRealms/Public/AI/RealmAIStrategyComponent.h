@@ -15,6 +15,8 @@ class GARDENOFREALMS_API URealmAIStrategyComponent : public UActorComponent
 public:
 	void Configure(const FRealmSeat& Seat, FVector NearMine, URealmHarvestComponent* Harvest, URealmProductionComponent* Production);
 	void Think(const FRealmSeatView& View, int64 Step);
+	bool CaptureStrategy(TArray<uint8>& Out) const;
+	bool RestoreStrategy(const TArray<uint8>& Bytes);
 	uint32 OrdersIssued() const { return Sequence; }
 	uint32 RejectedOrders() const { return Rejected; }
 
@@ -28,6 +30,8 @@ private:
 	FVector LocalMine = FVector::ZeroVector;
 	uint32 Sequence = 0;
 	uint32 Rejected = 0;
+	bool TransferStrategy(FArchive& Ar, FRealmScoutPlanner& Scout, FRealmTacticsPlanner& Army,
+		uint32& Issued, uint32& Failed) const;
 	void Update(int64 Step);
 	bool Submit(struct FRealmOrder Order);
 };

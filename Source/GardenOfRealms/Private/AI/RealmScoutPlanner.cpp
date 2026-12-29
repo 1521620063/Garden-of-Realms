@@ -13,6 +13,7 @@ TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, in
 	const FVector Goals[] = {{12500,8200 * Side,0}, {0,0,0}, {0,-5800 * Side,0},
 		{0,-16600 * Side,0}, {5200,-16700 * Side,0}, {-5200,-16700 * Side,0},
 		{-10500,-4200 * Side,0}, {12500,-8200 * Side,0}};
+	static_assert(UE_ARRAY_COUNT(Goals) == WaypointCount);
 	if (ScoutId != Scout->Id)
 	{
 		ScoutId = Scout->Id;
