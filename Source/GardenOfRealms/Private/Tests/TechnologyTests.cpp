@@ -1,6 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/RealmResearchMatch.h"
+#include "Tests/RealmOfflineWorld.h"
+#include "Core/RealmMatchTravel.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ScopeExit.h"
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -75,6 +79,122 @@ void SpawnCanopyTarget(UWorld* World)
 FAutoConsoleCommandWithWorld CanopyTarget(TEXT("Realm.TestCanopyTarget"), TEXT("Spawn a Federation interceptor near the guest spire in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&SpawnCanopyTarget));
 
+}
+
+namespace
+{
+bool CheckResearchInBattle(FAutomationTestBase& Test, const URealmCatalogAsset& Data, const TCHAR* Code)
+{
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, FName(Code), 0, 791);
+	FOfflineWorld Live(Data);
+	if (!Test.TestTrue(TEXT("Start research battle"), Live.Start(Config)))
+	{
+		return false;
+	}
+	auto& Lines = Live.Match.Production;
+	auto& Harvest = Live.Match.Harvest;
+	auto* Registry = Live.World->GetSubsystem<URealmEntityRegistry>();
+	Harvest.GetEconomy(0)->Refund(50000);
+	auto Facility = [&](const TCHAR* Suffix, int32 X)
+	{
+		const FName Type(*(FString(Code) + Suffix));
+		const auto Point = Registry->Find(Harvest.GetCore(0))->GetActorLocation() + FVector(X,0,0);
+		auto* Site = Live.World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Site->Initialize(0, Type);
+		Site->SetMaxHealth(Data.GetCatalog().GetBuildings().FindChecked(Type).Health);
+		return Id;
+	};
+	const uint32 Lab = Facility(TEXT("_B06"), 2400);
+	Facility(TEXT("_B07"), -2400);
+	Live.Nav->Step();
+	auto Work = [&](FName Id, int32 Steps)
+	{
+		if (!Test.TestTrue(*Id.ToString(), Lines.Queue(0, Lab, Id) != 0))
+		{
+			return false;
+		}
+		// Prepare long orders on the production clock. Resolve the final payment in a full battle step.
+		for (int32 I = 1; I < Steps; ++I)
+		{
+			Lines.AdvanceOneStep();
+		}
+		return true;
+	};
+	TArray<FName> Completed;
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		UGameplayStatics::DeleteGameInSlot(Slot, 0);
+		UGameplayStatics::DeleteGameInSlot(Slot + TEXT("_Previous"), 0);
+	};
+	for (int32 Tier = 1; Tier <= 3; ++Tier)
+	{
+		if (Tier > 1)
+		{
+			if (!Work(Tier == 2 ? TEXT("Age2") : TEXT("Age3"), Tier == 2 ? 1200 : 1800))
+			{
+				return false;
+			}
+			Live.Nav->Step();
+		}
+		for (int32 Branch = 0; Branch < 4; ++Branch)
+		{
+			const FName Id(*FString::Printf(TEXT("%s_T%02d"), Code, 3 * Branch + Tier));
+			if (!Work(Id, Data.GetCatalog().GetTechnologies().FindChecked(Id).Seconds * 20))
+			{
+				return false;
+			}
+			Live.Nav->Step();
+			Completed.Add(Id);
+		}
+		if (Tier == 3 && !Test.TestTrue(TEXT("Target completed lab"),
+			Live.Match.Combat.ScheduleImpact(1, Lab, 100000, Live.Nav->SimulationStep() + 1)))
+		{
+			return false;
+		}
+		FRealmOfflineSnapshot Input, Read, Baseline, Resumed;
+		FText Error;
+		FOfflineWorld Loaded(Data);
+		if (!Test.TestTrue(*FString::Printf(TEXT("%s tier %d battle file"), Code, Tier),
+			Live.Match.Capture(Config, Input) && FRealmSaveGame::Write(Slot, Input, Error)
+			&& FRealmSaveGame::Read(Slot, Read, Error) && Loaded.Match.RestoreFresh(Read)
+			&& Loaded.Match.Capture(Read.Match, Resumed) && Resumed.Simulation == Input.Simulation))
+		{
+			return false;
+		}
+		Live.Nav->Step();
+		Loaded.Nav->Step();
+		const auto& Copy = Loaded.Match.Production;
+		const auto* Research = Copy.ResearchFor(0);
+		auto* Other = Loaded.World->GetSubsystem<URealmEntityRegistry>();
+		if (!Test.TestTrue(TEXT("Same simulation after reload"), Live.Match.Capture(Config, Baseline)
+			&& Loaded.Match.Capture(Read.Match, Resumed) && Resumed.Simulation == Baseline.Simulation)
+			|| !Test.TestTrue(TEXT("Keep each tier and completed studies after losing the lab"),
+				Research && Copy.Age(0) == Tier && Copy.Capacity(0) == 35 + 15 * Tier
+				&& Copy.Studies(0) == Completed.Num() && (Other->Find(Lab) == nullptr) == (Tier == 3)))
+		{
+			return false;
+		}
+		for (FName Tech : Completed)
+		{
+			Test.TestTrue(*Tech.ToString(), Copy.HasTechnology(0, Tech));
+		}
+		const FName Nation(Code);
+		const int32 Capacity = Nation == TEXT("FED") ? 120 : Nation == TEXT("TAI") ? 125
+			: Nation == TEXT("EMR") ? 115 : Nation == TEXT("NGT") ? 130 : 100;
+		Test.TestEqual(TEXT("Recovered cargo capacity"), Research->CargoLimit(), Tier >= 2 ? Capacity : 100);
+		Test.TestEqual(TEXT("Recovered loading time"), Research->LoadSteps(true),
+			Nation == TEXT("ARC") ? 100 : Nation == TEXT("EMR") && Tier == 3 ? 84 : 120);
+		if (Nation == TEXT("FED") && Tier >= 2)
+		{
+			const auto* Station = Cast<ARealmBuilding>(Other->Find(Harvest.GetStation(0)));
+			const int32 Base = Data.GetCatalog().GetBuildings().FindChecked(TEXT("FED_B02")).Health;
+			Test.TestTrue(TEXT("Station bonus applied once"), Station && Station->GetMaxHealth() == (Base * 125 + 50) / 100);
+		}
+	}
+	Test.AddInfo(FString::Printf(TEXT("Research battle %s: 3 files, 12 studies, lab destroyed"), Code));
+	return true;
+}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmThreeTiers, "GardenOfRealms.Technology.ThreeTiers",
@@ -159,6 +279,10 @@ bool FRealmThreeTiers::RunTest(const FString& Parameters)
 				&& M.Lines->Studies(0) == Tier * 4 && !M.Lines->Studies(1));
 		}
 		FinalCapacity = M.Lines->Capacity(0);
+		if (!CheckResearchInBattle(*this, *Data, Code))
+		{
+			return false;
+		}
 	}
 	TestTrue(TEXT("Research"), DistinctApplied == 60 && FinalCapacity == 80);
 	AddInfo(FString::Printf(TEXT("Distinct completions %d, capacity %d"), DistinctApplied, FinalCapacity));
