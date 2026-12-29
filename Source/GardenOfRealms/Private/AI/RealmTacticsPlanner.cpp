@@ -1,6 +1,9 @@
 #include "AI/RealmTacticsPlanner.h"
 
-TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step) const
+#include "Core/RealmCatalog.h"
+
+TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step, int32 Fronts,
+	int32 RoadSteps, const FRealmCatalog* Catalog) const
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -17,6 +20,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	const FRealmObservedEntity* GroundThreat = nullptr;
 	const FRealmObservedEntity* AirThreat = nullptr;
 	const FRealmObservedEntity* Memory = nullptr;
+	const FRealmObservedEntity* Miner = nullptr;
 	auto Distance = [Home](const FRealmObservedEntity& Item)
 	{
 		return FVector::DistSquared2D(Home->Location, Item.Location);
@@ -44,6 +48,11 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			Core = &Item;
 		}
 		auto*& Threat = Item.bAir ? AirThreat : GroundThreat;
+		if (Fronts >= 2 && !Item.bBuilding && Item.Definition.ToString().EndsWith(TEXT("_U01"))
+			&& (!Miner || Distance(Item) < Distance(*Miner)))
+		{
+			Miner = &Item;
+		}
 		if (!Item.bBuilding && (Distance(Item) < FMath::Square(4200.) || View.Entities.ContainsByPredicate([&](const auto& Ally)
 			{
 				return Ally.Owner == View.Seat && Ally.Definition == Worker
@@ -55,6 +64,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	}
 	const double Side = Home->Location.Y > 0. ? 1. : -1.;
 	TMap<uint32, FAdvance> Active;
+	int32 Column = 0;
 	for (const auto& Unit : View.Entities)
 	{
 		if (Unit.Owner != View.Seat || Unit.bBuilding || Unit.Definition == TEXT("SoulLamp") || Unit.Definition == Worker || Unit.bRemembered)
@@ -86,6 +96,11 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		{
 			continue;
 		}
+		else if (!Threat && Miner && Unit.Definition == View.Type(TEXT("_U07")))
+		{
+			Order.Kind = K::Attack;
+			Order.TargetEntityId = Miner->Id;
+		}
 		else if (Threat || (bAdvance && Core))
 		{
 			Order.Kind = K::Attack;
@@ -94,8 +109,16 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		else if (bAdvance)
 		{
 			Order.Kind = K::AttackMove;
-			Order.Destination = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.)
-				: FVector(0,-15800. * Side,0);
+			const int32 Front = Unit.Definition == Siege ? 0 : ++Column % Fronts;
+			if (Front)
+			{
+				Order.Destination = FVector(Front == 1 ? 12500. : -10500., -8200. * Side, 0.);
+			}
+			else
+			{
+				Order.Destination = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.)
+					: FVector(0,-15800. * Side,0);
+			}
 		}
 		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
 		{
@@ -128,7 +151,17 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 				Order.Destination = FVector(12500., -4200. * Side, 0.);
 			}
 		}
-		if (!Unit.bIdle && Unit.OrderKind == Order.Kind && (Order.TargetEntityId ? Unit.Target == Order.TargetEntityId
+		if (Fronts == 3 && View.bOldRoadOpen && RoadSteps > 0 && Order.Kind == K::AttackMove && Catalog
+			&& FMath::Abs(Order.Destination.X) < 6000. && Unit.Location.Y * Order.Destination.Y < 0.)
+		{
+			const auto* Spec = Catalog->FindUnit(Unit.Definition);
+			const double Travel = FVector::Dist2D(Unit.Location, FVector(-920., Side * 2800., 0.)) + 6500.;
+			if (Spec && Spec->Movement == TEXT("小型地面") && Travel * 20. < (RoadSteps - 20) * Spec->SpeedCmPerSec)
+			{
+				Order.RoadLayer = 1;
+			}
+		}
+		if (!Unit.bIdle && Unit.OrderKind == Order.Kind && Unit.GoalLayer == Order.RoadLayer && (Order.TargetEntityId ? Unit.Target == Order.TargetEntityId
 			: Unit.Goal.Equals(Order.Destination, 1.)))
 		{
 			continue;

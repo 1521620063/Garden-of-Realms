@@ -1,6 +1,8 @@
 #include "AI/RealmFactionPlanner.h"
 
+#include "Civilizations/RealmCultivation.h"
 #include "Civilizations/RealmElementField.h"
+#include "Civilizations/RealmMobileWorkshop.h"
 #include "Core/RealmCatalog.h"
 #include "Core/RealmTypes.h"
 #include "Network/RealmSeatView.h"
@@ -146,6 +148,20 @@ TOptional<FRealmOrder> Weather(const FRealmSeatView& View, const FRealmCatalog& 
 			{
 				continue;
 			}
+			if (bRain && !View.Entities.ContainsByPredicate([&](const FContact& Ally)
+			{
+				if (Ally.Owner != View.Seat || Ally.bRemembered || Ally.Health <= 0 || Ally.Layer != Target.Layer
+					|| Ally.StunSteps || Ally.AbilityCooldown || (Ally.Definition != TEXT("ARC_U04") && Ally.Definition != TEXT("ARC_U05")))
+				{
+					return false;
+				}
+				const auto* Follow = Catalog.FindUnit(Ally.Definition);
+				return Follow && View.Elements >= FRealmElementField::CostOf(Skill) + FRealmElementField::CostOf(Follow->AbilityId)
+					&& FVector::DistSquared2D(Ally.Location, Target.Location) <= FMath::Square(double(Follow->RangeCm));
+			}))
+			{
+				continue;
+			}
 			// Spend a wet patch on one reaction before starting another patch.
 			const int32 Priority = bWet ? (bBolt ? 5 : 4) : bRain ? 3 : bBolt ? 2 : 1;
 			if (Priority > BestPriority)
@@ -170,6 +186,164 @@ TOptional<FRealmOrder> Weather(const FRealmSeatView& View, const FRealmCatalog& 
 	}
 	return Best;
 }
+
+FRealmOrder Action(uint32 Source, FName Skill, uint32 Target = 0)
+{
+	FRealmOrder Order;
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.DefinitionId = Skill;
+	Order.UnitIds = {Source};
+	Order.TargetEntityId = Target;
+	return Order;
+}
+
+FRealmOrder Approach(uint32 Source, FVector Point)
+{
+	FRealmOrder Order;
+	Order.Kind = ERealmOrderKind::Move;
+	Order.UnitIds = {Source};
+	Order.Destination = FVector(Point.X, Point.Y, 0.);
+	return Order;
+}
+
+bool Threatened(const FRealmSeatView& View, FVector Point)
+{
+	return View.Entities.ContainsByPredicate([&](const FContact& Enemy)
+	{
+		return EnemyUnit(View, Enemy) && FVector::DistSquared2D(Enemy.Location, Point) <= FMath::Square(2400.);
+	});
+}
+
+TOptional<FRealmOrder> RotateDisciples(const FRealmSeatView& View)
+{
+	const auto* Anchor = View.Own(TEXT("TAI_B04"));
+	if (!Anchor)
+	{
+		Anchor = View.Own(TEXT("TAI_B10"));
+	}
+	if (!Anchor || Anchor->RetreatSteps || Threatened(View, Anchor->Location))
+	{
+		return {};
+	}
+	const FContact* Candidate = nullptr;
+	int32 Guards = 0;
+	for (const auto& Unit : View.Entities)
+	{
+		if (Unit.Owner != View.Seat || Unit.bRemembered || Unit.Health <= 0 || Unit.StunSteps
+			|| !FRealmCultivation::IsDisciple(Unit.Definition))
+		{
+			continue;
+		}
+		++Guards;
+		if (!Unit.bEngaged && Unit.Layer == Anchor->Layer && Unit.Rank < 2 && Unit.Cultivation >= 100
+			&& (!Candidate || Unit.Rank < Candidate->Rank))
+		{
+			Candidate = &Unit;
+		}
+	}
+	if (!Candidate || Guards < 2)
+	{
+		return {};
+	}
+	const FVector Offset = Candidate->Location - Anchor->Location;
+	const double Radius = View.Technologies.Contains(TEXT("TAI_T11")) ? 1200. : 1000.;
+	if (Offset.SizeSquared2D() > FMath::Square(Radius))
+	{
+		return Approach(Candidate->Id, Anchor->Location + Offset.GetSafeNormal2D() * 750.);
+	}
+	return Action(Candidate->Id, TEXT("TAI_A16"), Anchor->Id);
+}
+
+TOptional<FRealmOrder> MoveWorkshop(const FRealmSeatView& View)
+{
+	const auto* Beast = View.Own(TEXT("EMR_U09"));
+	const auto* Home = View.Own(TEXT("EMR_B01"));
+	const auto* Siege = View.Own(TEXT("EMR_U08"));
+	if (!Beast || !Home || Beast->Layer || Beast->StunSteps || Beast->CampSteps)
+	{
+		return {};
+	}
+	const bool bLoaded = Beast->CampPhase == uint8(ERealmCampPhase::Travelling);
+	const bool bAdvance = Siege && Siege->Layer == 0 && !Threatened(View, Home->Location)
+		&& FVector::Dist2D(Siege->Location, Home->Location) >= 5500.;
+	if (!bLoaded)
+	{
+		const auto* Shop = View.Own(TEXT("EMR_B03"));
+		if (!bAdvance || !Shop || !Shop->Producing.IsNone() || FVector::Dist2D(Shop->Location, Home->Location) > 4000.)
+		{
+			return {};
+		}
+		const FVector Offset = Beast->Location - Shop->Location;
+		if (Offset.Size2D() > FRealmMobileWorkshop::ReachCm)
+		{
+			return Approach(Beast->Id, Shop->Location + Offset.GetSafeNormal2D() * 750.);
+		}
+		return Action(Beast->Id, TEXT("EMR_A09"), Shop->Id);
+	}
+	// Set up behind the siege line. If it falls, unload locally to resume recruitment.
+	if (bAdvance && !Threatened(View, Beast->Location))
+	{
+		const FVector Direction = (Siege->Location - Home->Location).GetSafeNormal2D();
+		const FVector Rally = Home->Location + Direction * 5200.;
+		if (FVector::Dist2D(Beast->Location, Rally) > 500.)
+		{
+			return Approach(Beast->Id, Rally);
+		}
+	}
+	auto Deploy = Action(Beast->Id, TEXT("EMR_A09"));
+	Deploy.Destination = Beast->Location;
+	return Deploy;
+}
+
+TOptional<FRealmOrder> RecoverSouls(const FRealmSeatView& View, const FRealmCatalog& Catalog)
+{
+	const auto* Tower = View.Own(TEXT("NGT_B04"));
+	if (!Tower)
+	{
+		return {};
+	}
+	const auto* Priest = View.Own(TEXT("NGT_U09"));
+	const FContact* Nearest = nullptr;
+	double Distance = TNumericLimits<double>::Max();
+	if (Priest && !Priest->bCarryingSoul && !Priest->AbilityCooldown && !Priest->StunSteps)
+	{
+		for (const auto& Lamp : View.Entities)
+		{
+			if (Lamp.Owner != View.Seat || Lamp.Definition != TEXT("SoulLamp") || Lamp.bRemembered
+				|| Lamp.Layer != Priest->Layer || Lamp.LampSteps <= 0)
+			{
+				continue;
+			}
+			const double Range = FVector::Dist2D(Lamp.Location, Priest->Location);
+			const auto* Spec = Catalog.FindUnit(Priest->Definition);
+			if (Spec && Range < Distance && Range <= 600. + Spec->SpeedCmPerSec * Lamp.LampSteps / 20.)
+			{
+				Nearest = &Lamp;
+				Distance = Range;
+			}
+		}
+		if (Nearest && Distance <= 600.)
+		{
+			return Action(Priest->Id, TEXT("NGT_A09"), Nearest->Id);
+		}
+	}
+	if (Tower->Jobs.IsEmpty() && View.FreePopulation > 0)
+	{
+		for (const auto& Soul : View.Souls)
+		{
+			const auto* Spec = Catalog.FindUnit(Soul.Definition);
+			if (Spec && Spec->Population <= View.FreePopulation && View.Balance - View.ConstructionDue >= (Spec->Cost * 3 + 4) / 5)
+			{
+				return Action(Tower->Id, TEXT("NGT_A16"), Soul.DeathId);
+			}
+		}
+	}
+	if (Nearest && !Threatened(View, Nearest->Location))
+	{
+		return Approach(Priest->Id, Nearest->Location);
+	}
+	return {};
+}
 }
 
 TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView& View, const FRealmCatalog& Catalog)
@@ -181,6 +355,18 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 	if (View.Core && View.Civilization == TEXT("ARC"))
 	{
 		return Weather(View, Catalog);
+	}
+	if (View.Core && View.Civilization == TEXT("TAI"))
+	{
+		return RotateDisciples(View);
+	}
+	if (View.Core && View.Civilization == TEXT("EMR"))
+	{
+		return MoveWorkshop(View);
+	}
+	if (View.Core && View.Civilization == TEXT("NGT"))
+	{
+		return RecoverSouls(View, Catalog);
 	}
 	return {};
 }

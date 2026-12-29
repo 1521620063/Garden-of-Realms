@@ -109,6 +109,277 @@ bool FRealmFactionOrdersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFiveCivilizationsTest, "GardenOfRealms.AI.FiveCivilizations",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFiveCivilizationsTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using D = ERealmAIDifficulty;
+	int32 SupportedCases = 0;
+	uint32 InvalidOrders = 0;
+	for (D Difficulty : {D::Easy, D::Normal, D::Hard})
+	{
+		for (const TCHAR* Code : {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")})
+		{
+			FResearchMatch M(Data, Code);
+			auto* AI = NewObject<URealmAIStrategyComponent>(M.State);
+			FRealmSeat Seat;
+			Seat.ControllerKind = ERealmControllerKind::AI;
+			Seat.CivilizationId = FName(Code);
+			Seat.Difficulty = Difficulty;
+			AI->Configure(Seat, FVector(0,3800,0), M.Harvest, M.Lines);
+			// Script only the tactical ticks. Keep production, movement and settlement authoritative.
+			M.Nav->AfterVision.RemoveAll(AI);
+			auto View = [&]()
+			{
+				M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				return FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+			};
+			auto Unit = [&](uint8 Owner, FName Id, double X, double Y)
+			{
+				auto* Actor = M.World->SpawnActor<ARealmUnit>(FVector(X,Y,0), FRotator::ZeroRotator);
+				Actor->Initialize(Owner, Id);
+				Actor->SetMaxHealth(300);
+				return Actor;
+			};
+			auto Site = [&](const TCHAR* Suffix)
+			{
+				const uint32 Id = M.Building(Suffix, FVector(1700,1000,0));
+				auto* Actor = CastChecked<ARealmBuilding>(M.Registry->Find(Id));
+				Actor->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Actor->GetDefinitionId()).Health);
+				M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Actor);
+				return Id;
+			};
+			auto Advance = [&](int32 Steps)
+			{
+				for (int32 I = 0; I < Steps; ++I)
+				{
+					M.Nav->Step();
+				}
+			};
+			const int32 Start = M.Wallet->GetBalance();
+			int32 Cost = 0;
+			bool bSuccess = false;
+			if (M.Code == TEXT("FED"))
+			{
+				const uint32 Barracks = Site(TEXT("_B03"));
+				M.Lines->Queue(0, Barracks, TEXT("FED_U03"));
+				AI->Think(View(), 10);
+				const auto Snapshot = View();
+				const auto* Supply = Snapshot.Own(TEXT("FED_B04"));
+				const uint32 Gun = M.Building(TEXT("_B05"), FVector(0,-1900,0));
+				auto* Tower = CastChecked<ARealmBuilding>(M.Registry->Find(Gun));
+				Tower->SetMaxHealth(500);
+				M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Tower);
+				Unit(1, TEXT("ARC_U03"), 0,-2400);
+				AI->Think(View(), 30);
+				const bool bHeld = Supply && M.Civ->Power.Links().FindRef(Supply->Id) == Barracks;
+				for (int32 I = 0; I < 100; ++I)
+				{
+					M.Civ->AdvanceOneStep();
+				}
+				AI->Think(View(), 110);
+				bSuccess = bHeld && M.Civ->Power.Links().FindRef(Supply->Id) == Gun;
+			}
+			else if (M.Code == TEXT("ARC"))
+			{
+				M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+				Advance(600);
+				Unit(0, TEXT("ARC_U03"), 0,-1600);
+				Unit(0, TEXT("ARC_U05"), 300,-1600);
+				auto* First = Unit(1, TEXT("FED_U03"), 0,-2100);
+				auto* Second = Unit(1, TEXT("FED_U03"), 300,-2100);
+				auto Low = View();
+				Low.Elements = 4;
+				AI->Think(Low, 610);
+				const bool bSaved = M.Civ->Elements.Energy(0) == 10;
+				AI->Think(View(), 630);
+				const bool bWet = M.Civ->Elements.Energy(0) == 6;
+				AI->Think(View(), 650);
+				// A move suppresses auto-fire during the lightning damage sample.
+				FRealmOrder Walk;
+				Walk.Kind = ERealmOrderKind::Move;
+				Walk.Sequence = M.Router->LastConsumed(0) + 1;
+				const auto Casters = View();
+				Walk.UnitIds = {Casters.Own(TEXT("ARC_U03"))->Id, Casters.Own(TEXT("ARC_U05"))->Id};
+				Walk.Destination = FVector(3000,-1600,0);
+				TestTrue(TEXT("Hold basic fire"), M.Router->Submit(0, Walk) == ERealmOrderResult::Accepted);
+				Advance(1);
+				AddInfo(FString::Printf(TEXT("Lightning saved %d wet %d energy %d HP %d/%d clock %lld"), bSaved, bWet,
+					M.Civ->Elements.Energy(0), First->GetHealth(), Second->GetHealth(), M.State->Step()));
+				bSuccess = bSaved && bWet && M.Civ->Elements.Energy(0) == 0
+					&& First->GetHealth() + Second->GetHealth() == 502 && FMath::Max(First->GetHealth(), Second->GetHealth()) == 267;
+			}
+			else if (M.Code == TEXT("TAI"))
+			{
+				const uint32 First = Unit(0, TEXT("TAI_U03"), 300,3800)->GetEntityId();
+				const uint32 Second = Unit(0, TEXT("TAI_U04"), 1500,3800)->GetEntityId();
+				auto& Training = M.Civ->Cultivation;
+				Training.AdvanceOneStep();
+				for (int32 I = 0; I < 1000; ++I)
+				{
+					Training.RecordEngagement(First);
+					Training.RecordEngagement(Second);
+					Training.AdvanceOneStep();
+				}
+				AI->Think(View(), 1010);
+				const bool bOne = Training.Retreating(First) && !Training.Retreating(Second);
+				AI->Think(View(), 1030);
+				for (int32 I = 0; I < 400; ++I)
+				{
+					Training.AdvanceOneStep();
+				}
+				AI->Think(View(), 1410);
+				bSuccess = bOne && Training.Rank(First) == 1 && Training.Retreating(Second);
+			}
+			else if (M.Code == TEXT("EMR"))
+			{
+				const uint32 Workshop = Site(TEXT("_B03"));
+				Unit(0, TEXT("EMR_U09"), 2400,1000);
+				auto* Siege = Unit(0, TEXT("EMR_U08"), 6500,1000);
+				AI->Think(View(), 10);
+				Advance(120);
+				const bool bLoaded = !M.Registry->Find(Workshop);
+				for (int32 Step = 130; Step <= 610; Step += 20)
+				{
+					M.Router->Retire(Siege->GetEntityId());
+					Siege->SetActorLocation(FVector(6500,1000,0));
+					AI->Think(View(), Step);
+					Advance(20);
+				}
+				const auto* Moved = M.Registry->Find(Workshop);
+				bSuccess = bLoaded && Moved && Moved->GetActorLocation().X > 4000 && View().Count(TEXT("EMR_B03")) == 1;
+			}
+			else
+			{
+				M.Nav->CombatPhase.AddUObject(M.Combat, &URealmCombatComponent::ResolveStep);
+				const uint32 Victim = Unit(0, TEXT("NGT_U03"), 3600,3800)->GetEntityId();
+				const uint32 Priest = Unit(0, TEXT("NGT_U09"), 3200,3800)->GetEntityId();
+				M.Combat->ScheduleImpact(1, Victim, 9999, 1);
+				Advance(1);
+				AI->Think(View(), 10);
+				const bool bCollected = M.Civ->Souls.Carrying(Priest);
+				Advance(140);
+				const auto Stored = View();
+				AI->Think(Stored, 150);
+				Advance(100);
+				Cost = 54;
+				bSuccess = bCollected && Stored.Souls.Num() == 1 && Stored.Souls[0].DeathId == Victim
+					&& View().Souls.IsEmpty() && View().Count(TEXT("NGT_U03")) == 1;
+			}
+			for (int32 Step = 0; Step < 240; ++Step)
+			{
+				M.Wallet->AdvanceOneStep(true);
+			}
+			const bool bBalanced = M.Wallet->GetIncome() == 24 && M.Wallet->GetBalance() == Start + 24 - Cost;
+			InvalidOrders += AI->RejectedOrders();
+			SupportedCases += bSuccess && bBalanced;
+			const FString Label = FString::Printf(TEXT("Faction %s difficulty %d success %d rejected %u income %lld delta %d"),
+				Code, int32(Difficulty), bSuccess, AI->RejectedOrders(), M.Wallet->GetIncome(), M.Wallet->GetBalance() - Start);
+			AddInfo(Label);
+			TestTrue(*Label, bSuccess && bBalanced && AI->RejectedOrders() == 0);
+		}
+	}
+	TestTrue(TEXT("Skills"), SupportedCases == 15 && InvalidOrders == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAIFrontsTest, "GardenOfRealms.AI.StrategyWindows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAIFrontsTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	using D = ERealmAIDifficulty;
+	for (D Difficulty : {D::Easy, D::Normal, D::Hard})
+	{
+		FResearchMatch M(Data, TEXT("FED"), TEXT("TAI"));
+		auto* AI = NewObject<URealmAIStrategyComponent>(M.State);
+		FRealmSeat Seat;
+		Seat.ControllerKind = ERealmControllerKind::AI;
+		Seat.CivilizationId = TEXT("FED");
+		Seat.Difficulty = Difficulty;
+		AI->Configure(Seat, FVector(0,3800,0), M.Harvest, M.Lines);
+		const uint32 Yard = M.Building(TEXT("_B03"), FVector(1700,1000,0));
+		auto* Site = CastChecked<ARealmBuilding>(M.Registry->Find(Yard));
+		Site->SetMaxHealth(1100);
+		M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		TArray<uint32> Troops;
+		for (int32 I = 0; I < 4; ++I)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(FVector(I * 200., -4400, 0), FRotator::ZeroRotator);
+			Troops.Add(Unit->Initialize(0, I ? TEXT("FED_U04") : TEXT("FED_U08")));
+			Unit->SetMaxHealth(300);
+		}
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		auto Add = [&](uint8 Owner, FName Id, FVector Point) -> FRealmObservedEntity&
+		{
+			auto& Item = View.Entities.AddDefaulted_GetRef();
+			Item.Id = 1000 + View.Entities.Num();
+			Item.Owner = Owner;
+			Item.Location = Point;
+			Item.Health = Item.MaxHealth = 500;
+			Item.Definition = Id;
+			return Item;
+		};
+		while (View.Count(TEXT("FED_U01")) < 3)
+		{
+			Add(0, TEXT("FED_U01"), FVector(0,3800,0));
+		}
+		if (!View.Own(TEXT("FED_B02")))
+		{
+			Add(0, TEXT("FED_B02"), FVector(0,1800,0)).bBuilding = true;
+		}
+		Add(1, TEXT("ARC_U10"), FVector(9000,10000,0)).bAir = true;
+		Add(2, TEXT("TAI_U01"), FVector(-8000,12000,0));
+		const int32 Period = Difficulty == D::Easy ? 240 : Difficulty == D::Normal ? 120 : 60;
+		for (int32 Step = 20; Step < Period; Step += 20)
+		{
+			AI->Think(View, Step);
+		}
+		TestTrue(TEXT("Wait for strategic review"), M.Lines->GetJobs(Yard).IsEmpty());
+		AI->Think(View, Period);
+		const auto& Jobs = M.Lines->GetJobs(Yard);
+		TestTrue(TEXT("Timely response to air"), Jobs.Num() == 1 && Jobs[0].Definition ==
+			(Difficulty == D::Easy ? TEXT("FED_U03") : TEXT("FED_U05")));
+		auto Check = [&](int64 Step, bool bOpen, bool bExpectRoad)
+		{
+			View.bOldRoadOpen = bOpen;
+			AI->Think(View, Step);
+			TSet<double> Fronts;
+			bool bRoad = false;
+			for (uint32 Id : Troops)
+			{
+				const auto& Queue = M.Router->GetQueue(Id);
+				if (Queue.Num())
+				{
+					Fronts.Add(Queue[0].Destination.X);
+					bRoad |= Queue[0].RoadLayer == 1;
+					TestTrue(TEXT("Heavy units stay on permanent routes"), Id != Troops[0] || !Queue[0].RoadLayer);
+				}
+			}
+			TestEqual(TEXT("Concurrent fronts"), Fronts.Num(), int32(Difficulty) + 1);
+			TestEqual(TEXT("Enough time to exit before closure"), bRoad, bExpectRoad);
+		};
+		Check(3610, true, Difficulty == D::Hard);
+		Check(4490, true, false);
+		Check(4510, false, false);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRecoveryTest, "GardenOfRealms.AI.RecoverHarvesters",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

@@ -82,13 +82,13 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`FRealmOrder FRealmFactionPlanner::ChooseAbility(const FRealmSeatView& View, FName CivilizationId) const`。
 
-- [ ] 1. 设置测试场景。五文明乘三档难度，固定步数脚本分别给予有效使用机会。关键断言为 `TestTrue(TEXT("Skills"), SupportedCases == 15 && InvalidOrders == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例已注册，在实现前复现风险。电脑只会训练同一兵种，忽略文明特性、第三方或潮期。
-- [ ] 3. 实现联邦调电、议会雨雷或冰、仙盟轮换闭关、王庭迁营、帝国回收重塑。评估出行时间和关闭窗口，按上表区分战略频率与战线数量。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例通过并核对以下结果。15 组都有成功的文明行为，困难 AI 可根据敌方反制调整生产，所有难度收入记录守恒。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Teach AI faction and tide decisions`。
+- [x] 1. 设置测试场景。五文明乘三档难度，固定步数脚本分别给予有效使用机会。关键断言为 `TestTrue(TEXT("Skills"), SupportedCases == 15 && InvalidOrders == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例已注册，在实现前复现风险。电脑只会训练同一兵种，忽略文明特性、第三方或潮期。
+- [x] 3. 实现联邦调电、议会雨雷或冰、仙盟轮换闭关、王庭迁营、帝国回收重塑。评估出行时间和关闭窗口，按上表区分战略频率与战线数量。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.AI.FiveCivilizations`，确认用例通过并核对以下结果。15 组都有成功的文明行为，困难 AI 可根据敌方反制调整生产，所有难度收入记录守恒。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Teach AI faction and tide decisions`。
 
-**阶段记录**　[联邦调电与议会雨霜](../../Verification/P6.md)已通过专项测试。五文明乘三档难度的 15 组验收尚未完成。
+**验收记录**　[五文明与三档难度](../../Verification/P6.md)的 15 组均通过，AI 指令被拒 0 次。战略周期、战线、潮窗、反制生产及收入已复测。
 
 ### A04　主菜单、百科与战斗界面
 

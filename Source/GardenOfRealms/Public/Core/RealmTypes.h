@@ -4,7 +4,7 @@
 #include "RealmTypes.generated.h"
 
 constexpr int32 MaxRealmSeats = 5;
-constexpr int32 RealmRulesVersion = 51;
+constexpr int32 RealmRulesVersion = 52;
 constexpr int32 RealmContentRevision = 3;
 
 inline bool IsRealmCivilization(FName Id)
@@ -18,6 +18,14 @@ enum class ERealmControllerKind : uint8
 	Empty,
 	Human,
 	AI
+};
+
+UENUM()
+enum class ERealmAIDifficulty : uint8
+{
+	Easy,
+	Normal,
+	Hard
 };
 
 USTRUCT()
@@ -39,6 +47,9 @@ struct GARDENOFREALMS_API FRealmSeat
 
 	UPROPERTY()
 	bool bReady = false;
+
+	UPROPERTY()
+	ERealmAIDifficulty Difficulty = ERealmAIDifficulty::Normal;
 };
 
 USTRUCT()

@@ -5,6 +5,7 @@
 
 struct GARDENOFREALMS_API FRealmEconomyPlanner
 {
-	static TArray<FRealmOrder> Choose(const FRealmSeatView& View, FVector NearMine, int64 Step);
+	static TArray<FRealmOrder> Choose(const FRealmSeatView& View, FVector NearMine, int64 Step,
+		const struct FRealmAIProfile& Profile, const struct FRealmCatalog& Catalog);
 	static TArray<FIntPoint> Sites(FVector Home, FName Definition);
 };

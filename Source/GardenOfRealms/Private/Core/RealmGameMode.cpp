@@ -549,8 +549,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	{
 		for (const auto& Seat : Config.Seats)
 		{
-			if (Seat.ControllerKind == ERealmControllerKind::AI
-				&& (bDuel || GetNetMode() == NM_ListenServer || Seat.CivilizationId == TEXT("FED") || Seat.CivilizationId == TEXT("EMR")))
+			if (Seat.ControllerKind == ERealmControllerKind::AI)
 			{
 				StartStrategy(Seat, *ActiveLayout);
 			}

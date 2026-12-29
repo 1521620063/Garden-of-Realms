@@ -35,7 +35,8 @@ ERealmConfigResult FRealmMatchRules::Validate(const FRealmMatchConfig& Config)
 		{
 			return EResult::InvalidSeatId;
 		}
-		if (Seat.ControllerKind != ERealmControllerKind::Human && Seat.ControllerKind != ERealmControllerKind::AI)
+		if ((Seat.ControllerKind != ERealmControllerKind::Human && Seat.ControllerKind != ERealmControllerKind::AI)
+			|| Seat.Difficulty > ERealmAIDifficulty::Hard)
 		{
 			return EResult::InvalidController;
 		}

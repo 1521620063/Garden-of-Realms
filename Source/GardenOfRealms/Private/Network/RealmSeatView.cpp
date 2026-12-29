@@ -243,6 +243,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 				Item.bEngaged = Router->IsEngaged(Item.Id)
 					|| (Item.OrderKind == ERealmOrderKind::Attack && !Router->GetApproach(Item.Id));
 				Item.Goal = Queue[0].Destination;
+				Item.GoalLayer = Queue[0].RoadLayer;
 				Nav->AppendRoute(Item.Id, Queue[0].Sequence, Item.Waypoints);
 				for (const auto& Order : Queue)
 				{

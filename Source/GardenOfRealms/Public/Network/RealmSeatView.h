@@ -144,6 +144,7 @@ struct FRealmObservedEntity
 	ERealmOrderKind OrderKind = ERealmOrderKind::Stop;
 	uint32 Target = 0;
 	FVector Goal = FVector::ZeroVector;
+	uint8 GoalLayer = 0;
 	bool bPaused = false;
 	FName Producing;
 	int32 Unpaid = 0;

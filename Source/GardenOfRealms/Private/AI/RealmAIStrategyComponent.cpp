@@ -4,10 +4,12 @@
 #include "AI/RealmFactionPlanner.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmTideSubsystem.h"
 
 void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMine,
 	URealmHarvestComponent* Harvest, URealmProductionComponent* Production)
@@ -18,6 +20,10 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 		return;
 	}
 	SeatId = Seat.SeatId;
+	const auto* Profiles = LoadObject<URealmDifficulties>(nullptr, TEXT("/Game/Data/AI/DA_RealmDifficulties.DA_RealmDifficulties"));
+	Profile = (Profiles ? Profiles : GetDefault<URealmDifficulties>())->Profile(Seat.Difficulty);
+	Profile.StrategySteps = FMath::Max(Profile.StrategySteps, 20);
+	Profile.Fronts = FMath::Clamp(Profile.Fronts, 1, 3);
 	Sequence = GetWorld()->GetSubsystem<URealmOrderRouter>()->LastConsumed(SeatId);
 	LocalMine = NearMine;
 	Economy = Harvest;
@@ -36,7 +42,12 @@ void URealmAIStrategyComponent::Update(int64 Step)
 bool URealmAIStrategyComponent::Submit(FRealmOrder Order)
 {
 	Order.Sequence = ++Sequence;
-	return GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(SeatId, Order) == ERealmOrderResult::Accepted;
+	if (GetWorld()->GetSubsystem<URealmOrderRouter>()->Submit(SeatId, Order) != ERealmOrderResult::Accepted)
+	{
+		++Rejected;
+		return false;
+	}
+	return true;
 }
 
 void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
@@ -46,26 +57,61 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		return;
 	}
 	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	uint32 Busy = 0;
 	if (const auto* Data = Rules.GetData())
 	{
-		if (const auto Ability = FRealmFactionPlanner::ChooseAbility(View, Data->GetCatalog()))
+		if (auto Ability = FRealmFactionPlanner::ChooseAbility(View, Data->GetCatalog()))
 		{
-			Submit(*Ability);
+			const uint32 Source = Ability->UnitIds[0];
+			if (Ability->DefinitionId == TEXT("EMR_A09") && !Ability->TargetEntityId)
+			{
+				const auto* Civ = Lines->Civilization.Get();
+				const FIntPoint Origin = FRealmPlacement::Snap(Ability->Destination);
+				for (const auto& Offset : {FIntPoint(0,3), FIntPoint(0,-3), FIntPoint(3,0), FIntPoint(-4,0)})
+				{
+					if (Civ && Civ->Workshops.CanDeploy(Source, Origin + Offset))
+					{
+						Ability->Destination = FRealmPlacement::Center(Origin + Offset);
+						Submit(*Ability);
+						break;
+					}
+				}
+			}
+			else
+			{
+				const bool bMoving = Ability->Kind == ERealmOrderKind::Move && View.Entities.ContainsByPredicate([&](const auto& Unit)
+				{
+					return Unit.Id == Source && Unit.OrderKind == ERealmOrderKind::Move && Unit.Goal.Equals(Ability->Destination, 50.);
+				});
+				if (bMoving || Submit(*Ability))
+				{
+					Busy = Source;
+				}
+			}
 		}
 	}
 	if (const auto Scout = Scouting.Choose(View, Step))
 	{
 		Submit(*Scout);
 	}
-	for (const auto& Order : Tactics.Choose(View, Step))
+	const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Step);
+	const auto* Catalog = Rules.GetData() ? &Rules.GetData()->GetCatalog() : nullptr;
+	for (const auto& Order : Tactics.Choose(View, Step, Profile.Fronts, Tide.bOpen ? Tide.StepsLeft : 0, Catalog))
 	{
-		Submit(Order);
+		if (!Order.UnitIds.Contains(Busy))
+		{
+			Submit(Order);
+		}
 	}
 	if (Step % 20 != 0)
 	{
 		return;
 	}
-	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step))
+	if (!Catalog)
+	{
+		return;
+	}
+	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog))
 	{
 		if (Order.Kind == ERealmOrderKind::Build)
 		{

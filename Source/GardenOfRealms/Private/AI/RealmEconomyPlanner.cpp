@@ -1,6 +1,8 @@
 #include "AI/RealmEconomyPlanner.h"
 
+#include "AI/RealmDifficulties.h"
 #include "Buildings/RealmPlacement.h"
+#include "Core/RealmCatalog.h"
 
 TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 {
@@ -20,7 +22,8 @@ TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 	return Result;
 }
 
-TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVector NearMine, int64 Step)
+TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVector NearMine, int64 Step,
+	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog)
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -103,7 +106,7 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		Request(K::Produce, Station->Id, Worker);
 		Available -= 250;
 	}
-	if (bRecovering || Step % 120 != 0)
+	if (bRecovering || Step % Profile.StrategySteps != 0)
 	{
 		return Orders;
 	}
@@ -113,11 +116,13 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		int32 Cost;
 		int32 Age;
 	};
+	const auto* Carrier = View.Own(TEXT("EMR_U09"));
+	const bool bMigrating = Carrier && Carrier->CampPhase != MAX_uint8;
 	for (const auto& Plan : {FProject{TEXT("_B03"),320,1}, FProject{TEXT("_B04"),350,1},
 		FProject{TEXT("_B05"),300,1}, FProject{TEXT("_B06"),650,1}, FProject{TEXT("_B07"),800,2}})
 	{
 		const FName Id = View.Type(Plan.Suffix);
-		if (!View.Own(Id))
+		if (!View.Own(Id) && !(bMigrating && Id == TEXT("EMR_B03")))
 		{
 			if (View.Construction.IsNone() && View.Age >= Plan.Age && Available >= Plan.Cost)
 			{
@@ -138,30 +143,56 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		Available -= 900;
 	}
 	int32 Slots = View.FreePopulation;
-	auto Train = [&](const TCHAR* Source, const TCHAR* Type, int32 Limit, int32 Price)
+	auto Train = [&](const TCHAR* Type, int32 Limit)
 	{
-		const auto* Facility = View.Own(View.Type(Source));
 		const auto Unit = View.Type(Type);
-		if (Slots > 0 && Facility && Facility->Producing.IsNone() && View.Count(Unit) < Limit && Available >= Price)
+		const auto* Spec = Catalog.FindUnit(Unit);
+		const auto* Facility = Spec ? View.Own(Spec->ProducerId) : nullptr;
+		if (Facility && Spec->Tier <= View.Age && Slots >= Spec->Population && Facility->Producing.IsNone()
+			&& View.Count(Unit) < Limit && Available >= Spec->Cost && !(bMigrating && Facility->Definition == TEXT("EMR_B03")))
 		{
 			Request(K::Produce, Facility->Id, Unit);
-			Available -= Price;
-			--Slots;
+			Available -= Spec->Cost;
+			Slots -= Spec->Population;
 			return true;
 		}
 		return false;
 	};
-	if (!Train(TEXT("_B07"), TEXT("_U08"), 2, 680) && View.Own(View.Type(TEXT("_U08"))))
+	bool bAir = false;
+	bool bArmor = false;
+	bool bMine = false;
+	if (Profile.Fronts >= 2)
 	{
-		Train(TEXT("_B07"), TEXT("_U06"), 2, 470);
+		for (const auto& Enemy : View.Entities)
+		{
+			if (Enemy.Owner == View.Seat || Enemy.Owner >= MaxRealmSeats || Enemy.bRemembered || Enemy.Health <= 0)
+			{
+				continue;
+			}
+			if (const auto* Spec = Catalog.FindUnit(Enemy.Definition))
+			{
+				bAir |= Enemy.bAir;
+				bArmor |= Spec->Armor == TEXT("重甲") && !Enemy.bAir;
+				bMine |= Enemy.Definition.ToString().EndsWith(TEXT("_U01"));
+			}
+		}
 	}
-	if (!Train(TEXT("_B03"), TEXT("_U03"), 3, 100))
+	const bool bSupport = View.Civilization == TEXT("EMR") || View.Civilization == TEXT("NGT");
+	if (!Train(TEXT("_U08"), 1) && View.Own(View.Type(TEXT("_U08"))))
 	{
-		Train(TEXT("_B03"), TEXT("_U04"), 2, 190);
+		if (!(bSupport && Train(TEXT("_U09"), 1)) && !(bMine && Train(TEXT("_U07"), 1)) && !Train(TEXT("_U08"), 2))
+		{
+			Train(TEXT("_U06"), 2);
+		}
+	}
+	if (!(bAir && Train(TEXT("_U05"), 2)) && !(bArmor && Train(TEXT("_U04"), 3))
+		&& !Train(TEXT("_U03"), 3) && !Train(TEXT("_U04"), 2) && View.Civilization == TEXT("ARC"))
+	{
+		Train(TEXT("_U05"), 1);
 	}
 	if (Available >= 400)
 	{
-		Train(TEXT("_B01"), TEXT("_U02"), 1, 140);
+		Train(TEXT("_U02"), 1);
 	}
 	return Orders;
 }
