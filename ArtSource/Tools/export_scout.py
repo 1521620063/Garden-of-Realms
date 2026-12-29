@@ -12,6 +12,7 @@ from realm_geometry import Model
 
 EYE = (-.61, .64, 2.07)
 GUN = (.74, -.45, 1.26)
+ANTENNA = (-1.12, -.52, 1.12)
 AXLE = .92
 TRACK = .86
 RADIUS = .42
@@ -46,7 +47,8 @@ def scout():
     # Offset fork and rear antenna break the roof line in the overhead view.
     rod((-.73, .45, 1.02), EYE, .13, 'steel', .095, n=8)
     rod((-.61, .64, 1.72), EYE, .15, 'orange')
-    rod((-1.12, -.52, 1.12), (-1.32, -.55, 1.98), .046, 'graphite', .023)
+    m.part = 'Antenna'
+    rod(ANTENNA, (-1.32, -.55, 1.98), .046, 'graphite', .023)
     m.ball((-1.32, -.55, 1.98), (.065,)*3, 'orange', detail=1)
     m.part = 'Sensor'
     box(EYE, (.59, .89, .5), 'graphite', .12)
@@ -86,7 +88,7 @@ if __name__ == '__main__':
     export_realm.reset()
     model = scout()
     pivots = {'Body': (0, 0, 0), 'Sensor': EYE, 'Left': EYE, 'Right': EYE, 'Gun': GUN,
-              'Wheel': (AXLE, TRACK, RADIUS)}
+              'Wheel': (AXLE, TRACK, RADIUS), 'Antenna': ANTENNA}
     for name, pivot in pivots.items():
         part = f'Wheel_{AXLE}_1' if name == 'Wheel' else name
         export_piece(model, name, [part], pivot, 'Scout', 'FED_U02_')

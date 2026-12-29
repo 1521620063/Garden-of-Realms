@@ -280,6 +280,54 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 		return;
 	}
 	CloakSample.AsVariable()->Set(-1, ECVF_SetByCode);
+	if (FParse::Param(FCommandLine::Get(), TEXT("RealmScoutExitPIE")) && World->GetNetMode() == NM_ListenServer)
+	{
+		if (Args[0] == TEXT("Pair"))
+		{
+			TArray<FString> Errors;
+			const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+			for (TActorIterator<ARealmUnit> It(World); Data && It; ++It)
+			{
+				if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_U02"))
+				{
+					for (int32 Index = 0; Index < 2; ++Index)
+					{
+						auto* Car = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(1450., Index * 480., 0.), FRotator::ZeroRotator);
+						Car->Initialize(0, TEXT("FED_U02"));
+						Car->SetMaxHealth(5000);
+						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));
+						FRealmBlockout::Dress(Car, Data);
+					}
+					World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+					CloakSample.AsVariable()->Set(2, ECVF_SetByCode);
+					return;
+				}
+			}
+			return;
+		}
+		if (Args[0] == TEXT("Hide") || Args[0] == TEXT("Wreck"))
+		{
+			auto* Civ = World->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+			int32 Count = 0;
+			for (TActorIterator<ARealmUnit> It(World); Civ && It; ++It)
+			{
+				const bool bHide = It->ActorHasTag(TEXT("HiddenScoutTest"));
+				if (Args[0] == TEXT("Hide") && bHide)
+				{
+					It->SetActorLocation(FVector(0., -28000., 0.));
+					World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+					Count += !It->IsVisibleTo(1);
+				}
+				else if (Args[0] == TEXT("Wreck") && (bHide || It->ActorHasTag(TEXT("VisibleScoutTest"))))
+				{
+					Count += It->IsVisibleTo(1) != bHide && Civ->Combat->ScheduleImpact(1, It->GetEntityId(),
+						9999, World->GetGameState<ARealmGameState>()->Step() + 1);
+				}
+			}
+			CloakSample.AsVariable()->Set(Count, ECVF_SetByCode);
+			return;
+		}
+	}
 	if (Args[0] == TEXT("Setup") && World->GetNetMode() == NM_ListenServer)
 	{
 		for (TActorIterator<ARealmUnit> It(World); It; ++It)

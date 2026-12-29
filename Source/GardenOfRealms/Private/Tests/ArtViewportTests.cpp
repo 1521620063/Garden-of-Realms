@@ -59,6 +59,157 @@ bool FStartBattleView::Update()
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutExitView, "GardenOfRealms.Art.ScoutExitViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FScoutExitRun
+{
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = -1;
+	uint32 Id = 0;
+	int32 Phase = 0;
+	bool bWobble = false;
+	bool bSlumped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveScoutExit, FAutomationTestBase*, Test, TSharedPtr<FScoutExitRun>, Run);
+
+bool FObserveScoutExit::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(TEXT("Timed out waiting for scout loss"));
+		return true;
+	}
+	if (!Camera || !Combat || !Nav || !Nav->Bay() || !Nav->SimulationStep() || Run->Last == Nav->SimulationStep())
+	{
+		return false;
+	}
+	const int64 Step = Nav->SimulationStep();
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100,-11400,0);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Scout catalog"), Data))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmExitFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center, FRotator(0.,50.,0.));
+		Run->Id = Unit->Initialize(0, TEXT("FED_U02"));
+		Unit->SetMaxHealth(125);
+		FRealmBlockout::Dress(Unit, Data);
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Advance = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Scout exit phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 8))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (!Run->Phase && Age >= 25)
+	{
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Test->TestTrue(TEXT("Scout projects"), Unit && Player->ProjectWorldLocationToScreen(Center, Pixel)))
+		{
+			return true;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		Test->TestTrue(TEXT("Selected before impact"), Player->GetSelectedIds().Contains(Run->Id));
+		Test->TestTrue(TEXT("First hit"), Combat->ScheduleImpact(1, Run->Id, 35, Step + 1));
+		Advance();
+	}
+	else if (Run->Phase == 1 && Age > 0)
+	{
+		if (!Test->TestTrue(TEXT("First hit leaves 90"), Unit && Unit->GetHealth() == 90))
+		{
+			return true;
+		}
+		auto Parts = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutAntenna"));
+		Run->bWobble |= Parts.Num() == 1 && FMath::Abs(CastChecked<USceneComponent>(Parts[0])->GetRelativeRotation().Pitch) > 3.;
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Antenna flexed"), Run->bWobble);
+			Test->TestTrue(TEXT("Finish scout"), Combat->ScheduleImpact(1, Run->Id, 90, Step + 1));
+			Advance();
+		}
+	}
+	else if (Run->Phase == 2 && Age > 0)
+	{
+		Test->TestTrue(TEXT("Loss clears selection immediately"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("ScoutRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto Bodies = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutBody"));
+			if (Bodies.Num() == 1)
+			{
+				const auto* Body = CastChecked<USceneComponent>(Bodies[0]);
+				Run->bSlumped |= Body->GetRelativeRotation().Roll >= 9. && Body->GetRelativeLocation().Z < -9.;
+			}
+		}
+		if (Age >= 5 && Age < 24)
+		{
+			Test->TestEqual(TEXT("One wreck"), Count, 1);
+			FVector2D Pixel;
+			if (Player->ProjectWorldLocationToScreen(Center, Pixel))
+			{
+				Player->SelectScreen(Pixel, Pixel, false, false);
+				Test->TestTrue(TEXT("No selection on wreck"), Player->GetSelectedIds().IsEmpty());
+			}
+		}
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Car settled sideways"), Run->bSlumped);
+			Test->TestEqual(TEXT("Wreck cleared"), Count, 0);
+			Camera->SetActorTickEnabled(true);
+			Advance();
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FRealmScoutExitView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveScoutExit(this, MakeShared<FScoutExitRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBridgeView, "GardenOfRealms.Art.BridgeViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

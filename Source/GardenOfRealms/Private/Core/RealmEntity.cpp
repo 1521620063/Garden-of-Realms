@@ -1,6 +1,7 @@
 #include "Core/RealmEntity.h"
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
+#include "Art/RealmScoutVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
@@ -173,6 +174,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 		{
 			if (auto* Actor = Find(Id))
 			{
+				if (View.DestroyedScouts.Contains(Id))
+				{
+					if (auto* Scout = Actor->FindComponentByClass<URealmScoutVisual>())
+					{
+						Scout->Wreck();
+					}
+				}
 				// Losing sight preserves a remembered building. Clearing a defeated player's
 				// entire view must not play the deaths of the other seats' cores.
 				if (auto* Council = Actor->FindComponentByClass<URealmCouncilVisual>())

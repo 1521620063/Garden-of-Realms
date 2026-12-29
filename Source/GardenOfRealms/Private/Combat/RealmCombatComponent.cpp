@@ -1,5 +1,7 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Art/RealmCouncilVisual.h"
+#include "Art/RealmScoutVisual.h"
+#include "Commands/RealmPlayerController.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Civilizations/RealmCivilizationComponent.h"
@@ -916,6 +918,21 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	{
 		if (auto* Entity = Registry->Find(Id))
 		{
+			if (Lethal.Contains(Id) && Entity->GetDefinitionId() == TEXT("FED_U02"))
+			{
+				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+				{
+					auto* Player = Cast<ARealmPlayerController>(It->Get());
+					if (Player && !Player->IsLocalController() && Entity->IsVisibleTo(Player->GetSeatId()))
+					{
+						Player->RecordScoutLoss(Id);
+					}
+				}
+				if (auto* Scout = Entity->FindComponentByClass<URealmScoutVisual>())
+				{
+					Scout->Wreck();
+				}
+			}
 			RemoveEntity(Entity);
 		}
 	}

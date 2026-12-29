@@ -215,6 +215,9 @@ struct GARDENOFREALMS_API FRealmSeatView
 	int32 ConstructionDue = 0;
 	UPROPERTY()
 	TArray<FRealmObservedEntity> Entities;
+	// Explicit witnessed kills. A missing actor alone may have left vision.
+	UPROPERTY()
+	TArray<uint32> DestroyedScouts;
 	UPROPERTY()
 	TArray<FName> Technologies;
 	UPROPERTY()

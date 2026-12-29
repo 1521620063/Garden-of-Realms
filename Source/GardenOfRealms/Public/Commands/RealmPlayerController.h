@@ -37,6 +37,8 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerViewReceived(int64 Step);
 	bool CanSendView() const { return PendingStep == 0; }
+	void RecordScoutLoss(uint32 Id) { PendingScoutLosses.Add(Id); }
+	TArray<uint32> TakeScoutLosses() { return MoveTemp(PendingScoutLosses); }
 	void SendView(const FRealmSeatView& View);
 	const FRealmSeatView& BattleView() const { return LocalView; }
 	class URealmProductionComponent* GetProduction() const;
@@ -131,6 +133,7 @@ private:
 	bool bSurrenderPending = false;
 	double ConfirmExitUntil = 0.;
 	int64 PendingStep = 0;
+	TArray<uint32> PendingScoutLosses;
 	FRealmSeatView LocalView;
 	UPROPERTY()
 	TObjectPtr<URealmProductionComponent> RemoteProduction;

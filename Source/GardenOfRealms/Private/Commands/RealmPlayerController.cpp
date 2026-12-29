@@ -371,6 +371,7 @@ void ARealmPlayerController::AssignSeat(uint8 InSeat)
 {
 	if (HasAuthority() && InSeat < MaxRealmSeats)
 	{
+		PendingScoutLosses.Reset();
 		Seat = InSeat;
 		if (GetNetMode() == NM_Standalone)
 		{

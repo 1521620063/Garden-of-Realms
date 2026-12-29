@@ -20,6 +20,7 @@
 #include "Network/RealmSeatView.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmScoutVisual.h"
+#include "EngineUtils.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReleaseCoverage, "GardenOfRealms.Art.ReleaseCoverage",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -250,6 +251,9 @@ bool FRealmScoutArtTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Clear of glass"), FMath::Abs(CastChecked<USceneComponent>(Door)->GetRelativeLocation().Y) > 20.);
 	}
 	Rig->Present(.25f, false, false, 90);
+	const auto Aerials = Scout->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ScoutAntenna"));
+	const auto* Antenna = Aerials.Num() == 1 ? CastChecked<USceneComponent>(Aerials[0]) : nullptr;
+	TestTrue(TEXT("Antenna reacts independently to damage"), Antenna && !Antenna->GetRelativeRotation().IsNearlyZero(5.));
 	TestTrue(TEXT("Hit rocks mast as barrel returns"), FMath::Abs(Sensor->GetRelativeRotation().Roll) > 5.
 		&& Gun->GetRelativeLocation().Equals(GunHome));
 	Rig->Present(.45f, false, false, 90);
@@ -259,6 +263,22 @@ bool FRealmScoutArtTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Shutters reset"), CastChecked<USceneComponent>(Door)->GetRelativeLocation().IsNearlyZero());
 	}
+	TestTrue(TEXT("Antenna settles"), Antenna && Antenna->GetRelativeRotation().IsNearlyZero(.1));
+	const uint32 Id = Scout->GetEntityId();
+	TestTrue(TEXT("Lethal hit queued"), Battle.Match.Combat.ScheduleImpact(1, Id, 125, Battle.State->Step() + 1));
+	Battle.Nav->Step();
+	TestNull(TEXT("No surviving gameplay unit"), Battle.World->GetSubsystem<URealmEntityRegistry>()->Find(Id));
+	int32 Props = 0;
+	for (TActorIterator<AActor> It(Battle.World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("ScoutRemnant")))
+		{
+			++Props;
+			TestTrue(TEXT("Local cosmetic only"), !It->IsA<ARealmEntity>() && !It->GetIsReplicated()
+				&& !It->GetActorEnableCollision() && It->GetLifeSpan() > 0.f && It->GetLifeSpan() <= 2.f);
+		}
+	}
+	TestEqual(TEXT("One short-lived scout wreck"), Props, 1);
 	return true;
 }
 

@@ -1,6 +1,7 @@
 #include "Art/RealmScoutVisual.h"
 
 #include "Art/RealmWheelContact.h"
+#include "Art/RealmBridgeVisual.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Commands/RealmOrderRouter.h"
@@ -26,6 +27,11 @@ bool URealmScoutVisual::Attach(ARealmEntity* Entity, UMaterialInterface* SeatCol
 	{
 		return true;
 	}
+	return Assemble(Entity, SeatColor) != nullptr;
+}
+
+URealmScoutVisual* URealmScoutVisual::Assemble(AActor* Entity, UMaterialInterface* SeatColor)
+{
 	auto Load = [](const TCHAR* Name)
 	{
 		const FString Path = FString::Printf(TEXT("/Game/Civilizations/Federation/Scout/FED_U02_%s.FED_U02_%s"), Name, Name);
@@ -40,9 +46,10 @@ bool URealmScoutVisual::Attach(ARealmEntity* Entity, UMaterialInterface* SeatCol
 	auto* Cannon = Load(TEXT("Gun"));
 	auto* Left = Load(TEXT("Left"));
 	auto* Right = Load(TEXT("Right"));
-	if (!Eye || !Barrel || !BodyMesh || !Wheel || !Head || !Cannon || !Left || !Right)
+	auto* Whip = Load(TEXT("Antenna"));
+	if (!Eye || !Barrel || !BodyMesh || !Wheel || !Head || !Cannon || !Left || !Right || !Whip)
 	{
-		return false;
+		return nullptr;
 	}
 	auto* Rig = NewObject<URealmScoutVisual>(Entity);
 	Rig->SetupAttachment(Entity->GetRootComponent());
@@ -63,6 +70,7 @@ bool URealmScoutVisual::Attach(ARealmEntity* Entity, UMaterialInterface* SeatCol
 	};
 	Rig->Body = Part(Rig, BodyMesh, TEXT("ScoutBody"), FVector::ZeroVector);
 	Rig->Body->SetMaterialByName(TEXT("lamp"), SeatColor);
+	Rig->Antenna = Part(Rig->Body, Whip, TEXT("ScoutAntenna"), {-112.,52.,112.});
 	Rig->Gun = Part(Rig->Body, Cannon, TEXT("ScoutGun"), Rig->GunBase);
 	Rig->Sensor = Part(Rig->Body, Head, TEXT("ScoutSensor"), Eye->RelativeLocation);
 	Rig->Doors.Add(Part(Rig->Sensor, Left, TEXT("ScoutShutter"), FVector::ZeroVector));
@@ -75,12 +83,80 @@ bool URealmScoutVisual::Attach(ARealmEntity* Entity, UMaterialInterface* SeatCol
 		}
 	}
 	Rig->Present(0.f, false, false, 0);
-	return true;
+	return Rig;
+}
+
+void URealmScoutVisual::Wreck()
+{
+	auto* Unit = Cast<ARealmUnit>(GetOwner());
+	if (!Unit || bReleased || Unit->IsHidden() || !GetWorld()->IsGameWorld() || GetNetMode() == NM_DedicatedServer
+		|| ARealmBridgeVisual::OnOtherLevel(*Unit, ARealmBridgeVisual::WantsLower(GetWorld())))
+	{
+		return;
+	}
+	if (const auto* Player = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController()))
+	{
+		if (!Unit->IsVisibleTo(Player->GetSeatId()))
+		{
+			return;
+		}
+	}
+	bReleased = true;
+	auto* Shell = GetWorld()->SpawnActor<AActor>();
+	if (!Shell)
+	{
+		return;
+	}
+	auto* Ground = NewObject<USceneComponent>(Shell);
+	Shell->SetRootComponent(Ground);
+	Ground->RegisterComponent();
+	Shell->SetActorTransform(Unit->GetActorTransform());
+	Shell->SetActorEnableCollision(false);
+	auto* Dark = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/RealmPalette/MI_Realm_graphite.MI_Realm_graphite"));
+	auto* Rig = Assemble(Shell, Dark);
+	if (!Rig)
+	{
+		Shell->Destroy();
+		return;
+	}
+	Shell->Tags.Add(TEXT("ScoutRemnant"));
+	Shell->SetLifeSpan(1.6f);
+	Rig->Sensor->SetMaterialByName(TEXT("lamp"), Dark);
+	Rig->Body->SetMaterialByName(TEXT("glass"), Dark);
+	Rig->Body->SetMaterialByName(TEXT("signal"), Dark);
+	Rig->SetRelativeRotation(GetRelativeRotation());
+	for (int32 I = 0; I < Wheels.Num(); ++I)
+	{
+		Rig->Wheels[I]->SetRelativeTransform(Wheels[I]->GetRelativeTransform());
+	}
+	Rig->RestPosition = Body->GetRelativeLocation();
+	Rig->RestPose = Body->GetRelativeRotation();
+	Rig->SensorYaw = Sensor->GetRelativeRotation().Yaw;
+	Rig->Settle(0.);
+	SetVisibility(false, true);
+	SetComponentTickEnabled(false);
+}
+
+void URealmScoutVisual::Settle(double Seconds)
+{
+	WreckAge = Seconds;
+	const double Drop = FMath::SmoothStep(0., .46, Seconds);
+	const double Bounce = FMath::Sin(Seconds * 23.) * FMath::Exp(-6. * Seconds);
+	Body->SetRelativeLocationAndRotation(RestPosition - FVector(0.,0.,10. * Drop + 6. * Bounce),
+		RestPose + FRotator(-3. * Drop - 4. * Bounce, 0., 10. * Drop + 5. * Bounce));
+	Antenna->SetRelativeRotation(FRotator(38. * Bounce, 0., 17. * Drop));
+	Sensor->SetRelativeRotation(FRotator(-37. * Drop, SensorYaw, 0.));
+	Gun->SetRelativeRotation(FRotator(-15. * Drop, 0., 0.));
 }
 
 void URealmScoutVisual::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
+	if (WreckAge >= 0.)
+	{
+		Settle(WreckAge + DeltaTime);
+		return;
+	}
 	const auto* Controller = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
 	if (!Controller || GetOwner()->IsHidden())
 	{
@@ -156,6 +232,7 @@ void URealmScoutVisual::Present(float Seconds, bool bScanning, bool bFiring, int
 	Sweep = FMath::Fmod(Sweep + Seconds * (1.6 + Aperture * 2.4), UE_DOUBLE_TWO_PI);
 	Shake = Health < LastHealth ? 1. : FMath::Max(0., Shake - 3. * Seconds);
 	LastHealth = Health;
+	Antenna->SetRelativeRotation(FRotator(27. * Shake * FMath::Cos(25. * (1. - Shake)), 0., 0.));
 	Sensor->SetRelativeRotation(FRotator(22. * Aperture, (23. + 33. * Aperture) * FMath::Sin(Sweep),
 		Shake * 17. * FMath::Sin(Shake * 17.)));
 	Doors[0]->SetRelativeLocation({0., 21. * Aperture, 0.});

@@ -257,6 +257,12 @@ def check():
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestDetection " + action, player)
             return ue.SystemLibrary.get_console_variable_int_value("Realm.TestCloakSample")
 
+        def wrecks(player):
+            return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "ScoutRemnant")
+
+        def seen():
+            return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U02_Mesh"))
+
         if phase == 5:
             scout = next((u for u in units if u.actor_has_tag("ARC_U02_Mesh")), None)
             if not scout:
@@ -330,7 +336,38 @@ def check():
         elif phase == 10:
             if "生效中" not in guest.get_selection_message():
                 return False
-            ue.log("GARDEN PIE passed, guest " + guest.get_selection_message())
+            if "-RealmScoutExitPIE" not in ue.SystemLibrary.get_command_line():
+                ue.log("GARDEN PIE passed, guest " + guest.get_selection_message())
+                return True
+            assert seen() == 0
+            assert sample(host, "Pair") == 2
+        elif phase == 11:
+            if seen() != 2:
+                return False
+            assert sample(host, "Hide") == 1
+        elif phase == 12:
+            if seen() != 1:
+                return False
+            assert not wrecks(host) and not wrecks(guest)
+            assert sample(host, "Wreck") == 2
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 13:
+            if seen() or ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < .55:
+                return False
+            counts = tuple(len(wrecks(p)) for p in (host, guest))
+            assert counts == (2, 1), counts
+            for player in (host, guest):
+                for wreck in wrecks(player):
+                    assert not wreck.get_actor_enable_collision()
+                    body = next(p for p in wreck.get_components_by_class(ue.StaticMeshComponent)
+                                if p.component_has_tag("ScoutBody"))
+                    assert body.get_editor_property("relative_rotation").roll > 8
+            ue.log(f"GARDEN scout visible losses={counts}, sight loss clean")
+        elif phase == 14:
+            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.2:
+                return False
+            assert not wrecks(host) and not wrecks(guest)
+            ue.log("GARDEN PIE passed, guest saw only witnessed loss and both worlds cleared")
             return True
     elif phase == 5:
         if len(buildings) != 2 or len(units) != 3:

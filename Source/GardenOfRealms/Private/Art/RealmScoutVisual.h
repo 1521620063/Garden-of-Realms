@@ -14,10 +14,15 @@ class URealmScoutVisual : public USceneComponent
 public:
 	URealmScoutVisual();
 	static bool Attach(ARealmEntity* Entity, UMaterialInterface* SeatColor);
+	void Wreck();
 	void Present(float Seconds, bool bScanning, bool bFiring, int32 Health);
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 private:
+	static URealmScoutVisual* Assemble(AActor* Entity, UMaterialInterface* SeatColor);
+	void Settle(double Seconds);
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Antenna;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY()
@@ -39,4 +44,9 @@ private:
 	double Shake = 0.;
 	int32 LastHealth = 0;
 	bool bLastFiring = false;
+	bool bReleased = false;
+	double WreckAge = -1.;
+	FRotator RestPose = FRotator::ZeroRotator;
+	FVector RestPosition = FVector::ZeroVector;
+	double SensorYaw = 0.;
 };
