@@ -253,7 +253,7 @@ void ARealmGameMode::PublishViews(int64 Step)
 		if (Player && Player->CanSendView() && GetGameState<ARealmGameState>()->IsAlive(Player->GetSeatId()))
 		{
 			auto View = BuildSeatView(Player->GetSeatId());
-			View.DestroyedScouts = Player->TakeScoutLosses();
+			View.DestroyedVehicles = Player->TakeVehicleLosses();
 			View.Step = Step;
 			if (View.Seat != MAX_uint8)
 			{

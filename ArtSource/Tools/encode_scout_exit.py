@@ -1,4 +1,4 @@
-"""Encode single-player FED_U02 hits from one validated ScoutExitViewport recording."""
+"""Encode one validated BAY recording of the scout or rail tank."""
 from pathlib import Path
 import re
 import sys
@@ -9,9 +9,17 @@ from PIL import Image, ImageDraw, ImageFont
 
 def encode(prefix, log, output):
     report = log.read_text(encoding='utf-8', errors='replace')
-    ends = {int(i): int(s) for i, s in re.findall(r'Scout exit phase (\d+) step (\d+)', report)}
-    if sorted(ends) != [0, 1, 2] or not re.search(r'Result=\{Success\}.*GardenOfRealms.Art.ScoutExitViewport', report):
-        raise ValueError('ScoutExitViewport result missing')
+    tank = 'Rail tank phase' in report
+    if tank:
+        title, label, test = '联邦磁轨战车', 'Rail tank', 'RailTankViewport'
+        events = ['启动电容', '履带行进    ·    停车后重新蓄能', '满蓄能    /    45 米', '满蓄能    /    100 米',
+                  '满蓄能    /    180 米', '强化射击    ·    侧裙受击', '履带断开    ·    单位已注销']
+    else:
+        title, label, test = '联邦侦察车', 'Scout exit', 'ScoutExitViewport'
+        events = ['命中前    ·    125 生命', '受击    ·    90 生命', '致命命中后    ·    单位已注销']
+    ends = {int(i): int(s) for i, s in re.findall(label + r' phase (\d+) step (\d+)', report)}
+    if sorted(ends) != list(range(len(events))) or not re.search(r'Result=\{Success\}.*GardenOfRealms.Art.' + test, report):
+        raise ValueError(test + ' result missing')
     frames = {}
     for path in prefix.parent.glob(prefix.name + '?-*.png'):
         phase, step = map(int, path.stem.rsplit('-', 2)[1:])
@@ -20,6 +28,14 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
+    if tank:
+        for phase, width in enumerate((45, 100, 180), 2):
+            # Phase-end requests can render after the next camera change.
+            middle = (ends[phase - 1] + ends[phase]) / 2
+            step = min((s for s in frames if frames[s][0] == phase), key=lambda s: abs(s - middle))
+            with Image.open(frames[step][1]) as shot:
+                shot.convert('RGB').save(output.with_name(f'{output.stem}-{width}.png'))
+                shot.convert('L').save(output.with_name(f'{output.stem}-{width}-gray.png'))
     font = ImageFont.truetype('C:/Windows/Fonts/msyhbd.ttc', 24)
     small = ImageFont.truetype('C:/Windows/Fonts/msyh.ttc', 20)
     video = ffmpeg.write_frames(str(output), (1280, 800), fps=20, codec='libx264', quality=8,
@@ -37,13 +53,18 @@ def encode(prefix, log, output):
             board = Image.new('RGB', (1280, 800), '#122833')
             board.paste(scene.crop((0, 1, 1280, 721)))
             # Keep an unscaled view and show a separate inspection detail.
-            board.paste(scene.crop((535, 235, 745, 445)).resize((420, 420)), (816, 71))
+            center = 340
+            if tank:
+                center = 505 if phase == 0 else 330
+                if phase == 1:
+                    center += max(0, 175 - (source - ends[0])*6)
+            board.paste(scene.crop((535, center-105, 745, center+105)).resize((420, 420)), (816, 71))
             draw = ImageDraw.Draw(board)
             draw.rectangle((815, 70, 1236, 491), outline='#e6bc7e', width=2)
             draw.rectangle((816, 492, 1235, 535), fill='#122833')
             draw.text((838, 499), '车身细节    /    2 倍放大', font=small, fill='#dbe8e5')
-            event = ['命中前    ·    125 生命', '受击    ·    90 生命', '致命命中后    ·    单位已注销'][phase]
-            draw.text((28, 740), '白鹭湾    /    联邦侦察车', font=font, fill='#e6bc7e')
+            event = events[phase]
+            draw.text((28, 740), '白鹭湾    /    ' + title, font=font, fill='#e6bc7e')
             draw.text((402, 745), event, font=small, fill='#e2eeef')
             draw.text((1248, 757), f'模拟步 {source}', font=small, fill='#b5d8d7', anchor='rm')
             video.send(board.tobytes())

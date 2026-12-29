@@ -2,6 +2,7 @@
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmScoutVisual.h"
+#include "Art/RealmRailTankVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
@@ -174,11 +175,15 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 		{
 			if (auto* Actor = Find(Id))
 			{
-				if (View.DestroyedScouts.Contains(Id))
+				if (View.DestroyedVehicles.Contains(Id))
 				{
 					if (auto* Scout = Actor->FindComponentByClass<URealmScoutVisual>())
 					{
 						Scout->Wreck();
+					}
+					if (auto* Tank = Actor->FindComponentByClass<URealmRailTankVisual>())
+					{
+						Tank->Wreck();
 					}
 				}
 				// Losing sight preserves a remembered building. Clearing a defeated player's

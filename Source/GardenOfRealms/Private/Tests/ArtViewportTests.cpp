@@ -59,6 +59,214 @@ bool FStartBattleView::Update()
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRailTankView, "GardenOfRealms.Art.RailTankViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FRailTankRun
+{
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = -1;
+	uint32 Id = 0;
+	int32 Phase = 0;
+	uint32 Target = 0;
+	int64 ChargedAt = 0;
+	bool bInterrupted = false;
+	bool bPulse = false;
+	bool bShock = false;
+	bool bSlumped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveRailTank, FAutomationTestBase*, Test, TSharedPtr<FRailTankRun>, Run);
+
+bool FObserveRailTank::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(TEXT("Timed out waiting for tank test"));
+		return true;
+	}
+	if (!Camera || !Combat || !Nav || !Nav->Bay() || !Nav->SimulationStep() || Run->Last == Nav->SimulationStep())
+	{
+		return false;
+	}
+	const int64 Step = Nav->SimulationStep();
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100,-11400,0);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Tank catalog"), Data))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmTankFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center - FVector(710,0,0), FRotator::ZeroRotator);
+		Run->Id = Unit->Initialize(0, TEXT("FED_U06"));
+		Unit->SetMaxHealth(620);
+		FRealmBlockout::Dress(Unit, Data);
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Advance = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Rail tank phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 8))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase < 6 && !Test->TestNotNull(TEXT("Tank survives"), Unit))
+	{
+		return true;
+	}
+	auto Part = [](AActor* Owner, FName Name)
+	{
+		auto Parts = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Parts.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Parts[0]);
+	};
+	if (!Run->Phase && Age >= 25)
+	{
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Test->TestTrue(TEXT("Tank projects"), Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel)))
+		{
+			return true;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		Test->TestTrue(TEXT("Move while charging"), Unit->ChargeSteps() > 0 && Player->GetSelectedIds().Contains(Run->Id)
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false, 0) == ERealmOrderResult::Accepted);
+		Player->SelectScreen({190.,180.}, {190.,180.}, false, false);
+		Advance();
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Cell = Part(Unit, TEXT("TankCell"));
+		Run->bInterrupted |= Cell && !Cell->IsVisible() && !Unit->ChargeSteps();
+		if (Age > 30 && Unit->ChargeSteps() == 60)
+		{
+			if (!Run->ChargedAt)
+			{
+				Run->ChargedAt = Step;
+			}
+			// Simulation may have advanced since the last post-physics presentation tick.
+			const bool bLit = Cell && Cell->IsVisible() && Cell->GetRelativeLocation().X > 285.;
+			if (!bLit && Step - Run->ChargedAt < 3)
+			{
+				return false;
+			}
+			Test->AddInfo(FString::Printf(TEXT("Tank charge full %lld observed %lld"), Run->ChargedAt, Step));
+			Test->TestTrue(TEXT("Movement interrupted charging"), Run->bInterrupted && FVector::Dist2D(Unit->GetActorLocation(), Center) < 90.);
+			Test->TestTrue(TEXT("Full core at muzzle"), bLit && Step - Run->ChargedAt <= 3);
+			Advance();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 17)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Test->TestTrue(TEXT("Project unselected tank"), !Player->GetSelectedIds().Contains(Run->Id)
+			&& Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel)))
+		{
+			return true;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		Test->TestTrue(TEXT("Select at current width"), Player->GetSelectedIds().Contains(Run->Id));
+		if (Run->Phase < 4)
+		{
+			Player->SelectScreen({190.,180.}, {190.,180.}, false, false);
+		}
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Camera->FocusGround(Center);
+		if (Run->Phase == 4)
+		{
+			TArray<FString> Errors;
+			auto* Target = World->SpawnActor<ARealmUnit>(Center + FVector(850.,900.,0.), FRotator::ZeroRotator);
+			Run->Target = Target->Initialize(1, TEXT("ARC_U01"));
+			Target->SetMaxHealth(340);
+			FRealmBlockout::Dress(Target, URealmCatalogAsset::LoadValidated(Errors));
+			Test->TestTrue(TEXT("Schedule return damage"), Combat->ScheduleImpact(1, Run->Id, 82, Step + 15));
+		}
+		Advance();
+	}
+	else if (Run->Phase == 5)
+	{
+		auto* Cell = Part(Unit, TEXT("TankCell"));
+		auto* Gun = Part(Unit, TEXT("TankBreech"));
+		auto* Side = Part(Unit, TEXT("TankSkirt"));
+		Run->bPulse |= Cell && Gun && Cell->IsVisible() && Cell->GetRelativeScale3D().X > 10.
+			&& Gun->GetRelativeLocation().X < -10. && Gun->GetForwardVector().Y > .55;
+		Run->bShock |= Side && FMath::Abs(Side->GetRelativeRotation().Roll) > 2.;
+		if (Age >= 32)
+		{
+			const auto* Target = Cast<ARealmUnit>(Registry->Find(Run->Target));
+			Test->AddInfo(FString::Printf(TEXT("Tank cooldown %d target %d tank %d"), Unit->CombatSkillCooldown(),
+				Target ? Target->GetHealth() : -1, Unit->GetHealth()));
+			Test->TestTrue(TEXT("Charged attack spent and dark"), Run->bPulse && Cell && !Cell->IsVisible()
+				&& Unit->CombatSkillCooldown() > 100 && Target && Target->GetHealth() == 237);
+			Test->TestTrue(TEXT("Skirt shook and settled"), Run->bShock && Side && Side->GetRelativeRotation().IsNearlyZero()
+				&& Unit->GetHealth() == 538);
+			Test->TestTrue(TEXT("Finish tank"), Combat->ScheduleImpact(1, Run->Id, 538, Step + 1));
+			Advance();
+		}
+	}
+	else if (Run->Phase == 6 && Age > 0)
+	{
+		Test->TestTrue(TEXT("Retired and deselected"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("TankRemnant")))
+			{
+				++Count;
+				auto* Gun = Part(*It, TEXT("TankBreech"));
+				auto* Track = Part(*It, TEXT("TankTrack"));
+				Run->bSlumped |= Gun && Track && Gun->GetRelativeRotation().Pitch < -12.
+					&& FMath::Abs(Track->GetRelativeLocation().Y) > 175. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Track separated and barrel dropped"), Run->bSlumped);
+			Test->TestEqual(TEXT("Wreck expires"), Count, 0);
+			Camera->SetActorTickEnabled(true);
+			Advance();
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FRealmRailTankView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveRailTank(this, MakeShared<FRailTankRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutExitView, "GardenOfRealms.Art.ScoutExitViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

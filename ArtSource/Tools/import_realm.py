@@ -111,18 +111,20 @@ def import_sample(entry):
     return mesh
 
 
-if '-RealmScoutParts' in ue.SystemLibrary.get_command_line():
-    base = base / 'Scout'
-    entry = json.loads((base/'Scout.json').read_text(encoding='utf-8'))
+vehicle = next((name for name in ('Scout', 'RailTank')
+                if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
+if vehicle:
+    base = base / vehicle
+    entry = json.loads((base/(vehicle+'.json')).read_text(encoding='utf-8'))
     hull = import_sample(entry)
     for name in entry['Socket']:
         socket = hull.find_socket(name)
         assert socket, name
         ue.log(f'GARDEN socket {name} {socket.get_editor_property("relative_location")}')
     for name in entry['Pivots']:
-        import_sample(dict(MeshKey='FED_U02_' + name, Folder='Civilizations/Federation/Scout',
+        import_sample(dict(MeshKey=entry['MeshKey'].removesuffix('Mesh') + name, Folder=entry['Folder']+'/'+vehicle,
                            Bones=[], LOD=entry['LOD']))
-    ue.log('GARDEN imported scout')
+    ue.log('GARDEN imported '+vehicle.lower())
 elif '-RealmBridgeParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Span'
     for part in ('Deck', 'Arch', 'Lower', 'Signal'):

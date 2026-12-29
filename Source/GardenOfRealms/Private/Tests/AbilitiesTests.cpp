@@ -196,6 +196,8 @@ void ShatterFixture(const TArray<FString>& Args, UWorld* World)
 				auto* Tank = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(900,0,0), FRotator::ZeroRotator);
 				Tank->Initialize(0, TEXT("FED_U06"));
 				Tank->SetMaxHealth(3000);
+				TArray<FString> Errors;
+				FRealmBlockout::Dress(Tank, URealmCatalogAsset::LoadValidated(Errors));
 				return;
 			}
 		}

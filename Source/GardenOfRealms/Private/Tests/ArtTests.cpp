@@ -20,6 +20,8 @@
 #include "Network/RealmSeatView.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmScoutVisual.h"
+#include "Art/RealmRailTankVisual.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmReleaseCoverage, "GardenOfRealms.Art.ReleaseCoverage",
@@ -181,13 +183,80 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	Report(TEXT("Omitted"), Omitted);
 	AddInfo(FString::Printf(TEXT("Art models %d/135 icons %d/195 first %d/25 package %s"), Models, BaseIcons,
 		FirstBatch, bAuditPackage ? TEXT("checked") : TEXT("unchecked")));
-	TestTrue(TEXT("Registered art intact"), Models >= 4 && FirstBatch >= 2 && Unlicensed.IsEmpty()
+	TestTrue(TEXT("Registered art intact"), Models >= 6 && FirstBatch >= 4 && Unlicensed.IsEmpty()
 		&& Unloadable.IsEmpty() && Missing.Num() == Owners.Num());
 	if (bAuditPackage || FParse::Param(FCommandLine::Get(), TEXT("RealmRequireReleaseArt")))
 	{
 		TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing.IsEmpty() && FirstBatch == 25
 			&& Temporary.IsEmpty() && bAuditPackage && Omitted.IsEmpty());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRailTankArtTest, "GardenOfRealms.Art.FederationRailTank",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmRailTankArtTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Catalog);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto* Tank = Battle.World->SpawnActor<ARealmUnit>(FVector(4200,5200,0), FRotator::ZeroRotator);
+	Tank->Initialize(0, TEXT("FED_U06"));
+	Tank->SetMaxHealth(620);
+	FRealmBlockout::Dress(Tank, Catalog);
+	const auto Rails = Tank->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("TankRail"));
+	const auto Tracks = Tank->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("TankTrack"));
+	if (!TestTrue(TEXT("Two independent rails and caterpillar tracks"), Rails.Num() == 2 && Tracks.Num() == 2))
+	{
+		return false;
+	}
+	auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Federation/FED_U06_Mesh.FED_U06_Mesh"));
+	const auto* Muzzle = Mesh ? Mesh->FindSocket(TEXT("Muzzle")) : nullptr;
+	TestTrue(TEXT("Muzzle centered beyond both tracks"), Muzzle && Muzzle->RelativeLocation.X > 300.
+		&& FMath::Abs(Muzzle->RelativeLocation.Y) < 1. && Muzzle->RelativeLocation.Z > 120.);
+	for (auto* Part : TInlineComponentArray<UStaticMeshComponent*>(Tank))
+	{
+		TestTrue(TEXT("LOD and pick clearance"), Part->GetStaticMesh() && Part->GetStaticMesh()->GetNumLODs() == 3
+			&& Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	auto* Rig = Tank->FindComponentByClass<URealmRailTankVisual>();
+	const auto Links = Tank->GetComponentsByTag(UInstancedStaticMeshComponent::StaticClass(), TEXT("TankLink"));
+	const auto Cells = Tank->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("TankCell"));
+	const auto Tips = Tank->GetComponentsByTag(USceneComponent::StaticClass(), TEXT("Muzzle"));
+	if (!TestTrue(TEXT("Dual belts and capacitor cells"), Rig && Links.Num() == 2 && Cells.Num() == 2 && Tips.Num() == 1 && Muzzle))
+	{
+		return false;
+	}
+	const auto* Tip = CastChecked<USceneComponent>(Tips[0]);
+	TestTrue(TEXT("Live muzzle matches FBX"), Tip->GetComponentLocation().Equals(Tank->GetActorLocation() + Muzzle->RelativeLocation, .1));
+	const auto* Cell = CastChecked<USceneComponent>(Cells[0]);
+	Rig->Present(.1f, 20, 620, FVector::ZeroVector);
+	const double Start = Cell->GetRelativeLocation().X;
+	Rig->Present(.1f, 60, 620, FVector::ZeroVector);
+	TestTrue(TEXT("Charge advances along rail"), Cell->IsVisible() && Cell->GetRelativeLocation().X > Start + 150.);
+	Tank->AddActorWorldOffset({0.,50.,0.});
+	Rig->Present(.1f, 0, 620, FVector::ZeroVector);
+	FTransform Left, Right;
+	TestTrue(TEXT("Movement cuts charge and turning separates belt phases"), !Cell->IsVisible()
+		&& CastChecked<UInstancedStaticMeshComponent>(Links[0])->GetInstanceTransform(0, Left)
+		&& CastChecked<UInstancedStaticMeshComponent>(Links[1])->GetInstanceTransform(0, Right)
+		&& !Left.Equals(Right, 1.));
+	Rig->Present(.1f, 60, 620, FVector::ZeroVector);
+	Rig->Present(.05f, 0, 590, FVector::ForwardVector);
+	TestTrue(TEXT("Aim and discharge"), Tip->GetForwardVector().X > .99 && Cell->GetRelativeScale3D().X > 10.
+		&& FMath::Abs(CastChecked<USceneComponent>(Rails[0])->GetRelativeLocation().Y) < 32.);
+	Rig->Present(.7f, 0, 590, FVector::ZeroVector);
+	TestTrue(TEXT("Dark on cooldown, rails return"), !Cell->IsVisible()
+		&& FMath::Abs(CastChecked<USceneComponent>(Rails[0])->GetRelativeLocation().Y) > 40.);
 	return true;
 }
 

@@ -534,6 +534,14 @@ def check():
             ue.log("GARDEN PIE passed, guest " + message.replace("\n", " "))
             return True
     elif shatter_test:
+        def tank_parts(player):
+            vehicle = next(u for u in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                           if u.actor_has_tag("FED_U06_Mesh"))
+            meshes = vehicle.get_components_by_class(ue.StaticMeshComponent)
+            for tag in ("TankRail", "TankTrack", "TankCell"):
+                assert sum(p.component_has_tag(tag) for p in meshes) == 2, tag
+            return sum(p.is_visible() and p.component_has_tag("TankCell") for p in meshes)
+
         if phase == 9:
             click("NGT_U04")
         elif phase == 10:
@@ -550,6 +558,7 @@ def check():
             if not tank:
                 return False
             assert guest.cast_element_at(screen(tank.get_actor_location()))
+            assert tank_parts(guest) == 0
         elif phase == 12:
             message = guest.get_selection_message()
             assert "碎甲" in message and "冷却" in message, message
@@ -560,6 +569,9 @@ def check():
         elif phase == 13:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.5:
                 return False
+            owner_cells, enemy_cells = tank_parts(host), tank_parts(guest)
+            ue.log(f"GARDEN rail tank owner={owner_cells} enemy={enemy_cells}")
+            assert owner_cells == 2 and enemy_cells == 0
             ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestShatter Observe", guest)
         elif phase == 14:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 5.4:
