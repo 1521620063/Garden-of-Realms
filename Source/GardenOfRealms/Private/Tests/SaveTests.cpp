@@ -1357,4 +1357,179 @@ bool FRealmSaveCultivation::RunTest(const FString& Parameters)
 	return Resume(true) && Resume(false);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveSouls, "GardenOfRealms.Save.Souls",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveSouls::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("NGT"), NAME_None, TEXT("EMR"));
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("NGT"), 0, 75);
+	auto& Souls = Live.Civ->Souls;
+	uint32 Tower = 0;
+	for (uint32 Id : Live.Registry->OwnedIds(0))
+	{
+		if (Live.Registry->Find(Id)->GetDefinitionId() == TEXT("NGT_B04"))
+		{
+			Tower = Id;
+		}
+	}
+	const uint32 Palace = Live.Building(TEXT("_B12"), FVector(-6000,0,0));
+	auto* Site = CastChecked<ARealmBuilding>(Live.Registry->Find(Palace));
+	Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B12")).Health);
+	Souls.RegisterSite(Site, false);
+	auto Spawn = [&](FName Type, FVector Point)
+	{
+		auto* Unit = Live.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(0, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		return Id;
+	};
+	const uint32 Priest = Spawn(TEXT("NGT_U09"), {5500,0,0});
+	const uint32 Queued = Spawn(TEXT("NGT_U03"), {1900,3800,0});
+	const uint32 Stored = Spawn(TEXT("NGT_U04"), {-100,3800,0});
+	const uint32 Carried = Spawn(TEXT("NGT_U05"), {5900,0,0});
+	const uint32 Ground = Spawn(TEXT("NGT_U06"), {8000,0,0});
+	const int32 Start = Live.Wallet->GetBalance();
+	for (uint32 Death : {Queued, Stored, Carried, Ground})
+	{
+		Live.Combat->ScheduleImpact(1, Death, 10000, 1);
+	}
+	Live.Combat->ResolveStep(1);
+	for (int32 Step = 1; Step <= 90; ++Step)
+	{
+		Souls.AdvanceOneStep();
+		Live.Work(1);
+		if (Step == 40 && !TestTrue(TEXT("Start reform at first harvest"), Souls.QueueReform(Queued, Tower)))
+		{
+			return false;
+		}
+	}
+	const auto Inventory = Souls.Stored(0);
+	const auto& Jobs = Live.Lines->GetJobs(Tower);
+	if (!TestTrue(TEXT("Four phases including a half-paid reform"), Souls.Collect(Carried, Priest)
+		&& Inventory.Num() == 1 && Inventory[0].DeathId == Stored && Jobs.Num() == 1
+		&& Jobs[0].DeathId == Queued && Jobs[0].Paid == 27 && Live.Wallet->GetBalance() == Start - 27))
+	{
+		return false;
+	}
+	const uint32 Order = Jobs[0].Id;
+	TArray<uint8> Entities, Production, Ledger;
+	if (!TestTrue(TEXT("Capture world and half-paid queue"),
+		FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Config, Entities)
+		&& FRealmProductionSnapshot::Capture(*Live.Lines, Config, Production))
+		|| !TestTrue(TEXT("Capture four distinct soul records"), Souls.CaptureSouls(Ledger)))
+	{
+		return false;
+	}
+
+	auto Resume = [&](bool bCancel)
+	{
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(State);
+		auto* Lines = NewObject<URealmProductionComponent>(State);
+		auto* Civ = NewObject<URealmCivilizationComponent>(State);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		World->GetSubsystem<URealmNavigationSubsystem>()->Configure(Data, false);
+		World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+		if (!TestTrue(TEXT("Restore lamp entity"), FRealmEntitySnapshot::Restore(*Harvest, *Data, Config, Entities)))
+		{
+			return false;
+		}
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Civ->Configure(Harvest, Lines);
+		auto& Copy = Civ->Souls;
+		auto* Wallet = Harvest->GetEconomy(0);
+		auto WrongSeat = Ledger;
+		// Four fixed records after the version, clock, recovery counter and count.
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const int32 Offset = 20 + Index * 21;
+			if (!WrongSeat.IsValidIndex(Offset + 5))
+			{
+				return false;
+			}
+			if (WrongSeat[Offset + 5] == 2)
+			{
+				WrongSeat[Offset + 4] = 1;
+			}
+		}
+		auto Broken = Ledger;
+		Broken.Pop();
+		TArray<uint8> Again;
+		if (!TestTrue(TEXT("Require matching production jobs, clock and complete ledger"),
+			!Copy.RestoreSouls(90, Ledger) && FRealmProductionSnapshot::Restore(*Lines, Config, Production)
+			&& !Copy.RestoreSouls(90, WrongSeat) && !Copy.RestoreSouls(89, Ledger) && !Copy.RestoreSouls(90, Broken)
+			&& !Copy.Carrying(Priest) && Copy.Stored(0).IsEmpty() && Copy.Cooldown(Tower) == 40
+			&& Copy.RestoreSouls(90, Ledger) && Copy.RestoreSouls(90, Ledger)
+			&& Copy.CaptureSouls(Again) && Ledger == Again))
+		{
+			return false;
+		}
+		if (!TestTrue(TEXT("Correct cooldowns and unique ownership"), Copy.Cooldown(Priest) == 40
+			&& Copy.Cooldown(Tower) == 30 && Copy.Cooldown(Palace) == 3510 && Copy.Carrying(Priest)
+			&& Copy.Stored(1).IsEmpty() && !Copy.QueueReform(Queued, Tower) && !Copy.Collect(Carried, Priest)
+			&& Lines->Reserved(0) == 1 && Wallet->GetBalance() == Start - 27))
+		{
+			return false;
+		}
+		if (bCancel)
+		{
+			if (!TestTrue(TEXT("Cancel once and refund only what was paid"),
+				Lines->Cancel(Order) && !Lines->Cancel(Order) && Wallet->GetBalance() == Start && !Lines->Reserved(0)))
+			{
+				return false;
+			}
+			Registry->Find(Priest)->SetActorLocation(FVector(1300,3800,0));
+			Copy.AdvanceOneStep();
+			const auto Entries = Copy.Stored(0);
+			if (!TestTrue(TEXT("Restored recovery order survives return and delivery"), !Copy.Carrying(Priest)
+				&& Entries.Num() == 3 && Entries[0].DeathId == Queued && Entries[1].DeathId == Stored
+				&& Entries[2].DeathId == Carried && Entries[2].Definition == TEXT("NGT_U05")
+				&& Copy.QueueReform(Queued, Tower) && !Copy.QueueReform(Queued, Tower)))
+			{
+				return false;
+			}
+		}
+		auto LampLife = [&]()
+		{
+			for (uint32 Id : Registry->OwnedIds(0))
+			{
+				const auto* Lamp = Cast<ARealmSoulLamp>(Registry->Find(Id));
+				if (Lamp && Lamp->DeathId == Ground)
+				{
+					return Lamp->Remaining;
+				}
+			}
+			return 0;
+		};
+		const int32 Finish = bCancel ? 100 : 50;
+		const int32 Before = Lines->Population(0);
+		for (int32 I = 1; I <= (bCancel ? 509 : 510); ++I)
+		{
+			Copy.AdvanceOneStep();
+			Lines->AdvanceOneStep();
+			if (!TestTrue(TEXT("Exact completion step, single recruit and lamp expiry"),
+				Lines->Population(0) == Before + (I >= Finish ? 1 : 0)
+				&& LampLife() == 510 - int32(bCancel) - I))
+			{
+				return false;
+			}
+		}
+		return TestTrue(TEXT("No duplicate soul or charge after expiry"), Lines->GetJobs(Tower).IsEmpty()
+			&& !Lines->Reserved(0) && Wallet->GetBalance() == Start - 54 && !Copy.QueueReform(Queued, Tower)
+			&& !Copy.QueueReform(Ground, Tower) && Copy.Stored(0).Num() == (bCancel ? 2 : 1)
+			&& Copy.CaptureSouls(Again));
+	};
+	return Resume(false) && Resume(true);
+}
+
 #endif

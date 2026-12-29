@@ -38,6 +38,8 @@ struct GARDENOFREALMS_API FRealmSoulLedger
 	void Remove(const ARealmEntity& Entity);
 	void LoseSeat(uint8 Seat);
 	void AdvanceOneStep();
+	bool CaptureSouls(TArray<uint8>& Out) const;
+	bool RestoreSouls(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	ERealmOrderResult ApplyOrder(const FRealmOrder& Order, const ARealmEntity& Source);
 	bool Collect(uint32 DeathId, uint32 CollectorId);
 	bool QueueReform(uint32 DeathId, uint32 TowerId);
@@ -63,6 +65,8 @@ private:
 	TArray<uint32> Towers;
 	int64 Clock = 0;
 	uint32 NextRecovery = 1;
+	static bool EligibleSoul(FName Type);
+	bool TransferSouls(FArchive& Ar, int64 ExpectedStep);
 	void Store(FRecord& Record);
 	uint32 NearestTower(const ARealmEntity& Unit) const;
 	bool Enqueue(uint32 DeathId, uint32 TowerId, bool bAccelerated);

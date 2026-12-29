@@ -14,8 +14,9 @@ namespace
 constexpr int32 HarvestPeriod = 40;
 constexpr int32 PalaceCharge = 180 * 20;
 constexpr double DeliveryRadius = 500.;
+}
 
-bool EligibleSoul(FName Type)
+bool FRealmSoulLedger::EligibleSoul(FName Type)
 {
 	static const TSet<FName> Types{
 		TEXT("NGT_U03"), TEXT("NGT_U04"), TEXT("NGT_U05"), TEXT("NGT_U06"),
@@ -24,6 +25,8 @@ bool EligibleSoul(FName Type)
 	return Types.Contains(Type);
 }
 
+namespace
+{
 // Search one-metre rings in XY. Keep looking until no point on the next ring
 // can be closer. The bay's widest gap to shore is 28 m.
 TOptional<FRealmRoadHit> Landing(const ARealmUnit& Unit, const FRealmPlacement& Rules, const URealmNavigationSubsystem& Nav)
