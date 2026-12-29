@@ -163,6 +163,11 @@ bool FCheckBattlefield::Update()
 		Test->TestEqual(TEXT("Rich deposit"), Deposits.FindRef(Mine), 18000);
 	}
 	Test->AddInfo(FString::Printf(TEXT("Battlefield %s cores=%d deposits=%d"), *Id, State->AliveCount(), Deposits.Num()));
+	FString Prefix;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RealmStartShot="), Prefix))
+	{
+		FScreenshotRequest::RequestScreenshot(Prefix + Id + TEXT(".png"), true, false);
+	}
 	return true;
 }
 
@@ -192,6 +197,11 @@ bool FRealmBattlefieldTravelTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FStartBattlefield(this));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckBattlefield(this, Map, Count));
+		FString ShotPrefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmStartShot="), ShotPrefix))
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.45f));
+		}
 		ADD_LATENT_AUTOMATION_COMMAND(FLeaveBattlefield());
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
 	}

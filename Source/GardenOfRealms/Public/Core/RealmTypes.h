@@ -5,7 +5,7 @@
 
 constexpr int32 MaxRealmSeats = 5;
 constexpr int32 RealmRulesVersion = 51;
-constexpr int32 RealmContentRevision = 2;
+constexpr int32 RealmContentRevision = 3;
 
 inline bool IsRealmCivilization(FName Id)
 {

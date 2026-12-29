@@ -121,11 +121,11 @@ M01 先提供 P2 使用的双人白鹭湾与内部五席测试场。M02–M05 �
 
 **接口**　`FRealmTravelMetrics MeasureLayout(const FRealmLayoutData& Layout, int32 Seed)`，由测试夹具采样。
 
-- [ ] 1. 设置测试场景。同型采集者、三次往返、相同部队、每个出生位和开放潮态。关键断言为 `TestTrue(TEXT("Fair"), HarvestSpread <= 0.05 && MarchSpread <= 0.10)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例已注册，在实现前复现风险。同一文明只因出生点不同而稳定获得更快采集或进攻。
-- [ ] 3. 记录近矿往返中位数和等价争夺区行军时间，差值除以均值，超标优先移动矿、路口或出生位置并复测。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例通过并核对以下结果。全部 4 份布局留有时间表和起始截图，再轮换文明检查异常地利。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Balance starting travel and expansion routes`。
+- [x] 1. 设置测试场景。同型采集者、三次往返、相同部队、每个出生位和开放潮态。关键断言为 `TestTrue(TEXT("Fair"), HarvestSpread <= 0.05 && MarchSpread <= 0.10)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例已注册，在实现前复现风险。同一文明只因出生点不同而稳定获得更快采集或进攻。
+- [x] 3. 记录近矿往返中位数和等价争夺区行军时间，差值除以均值，超标优先移动矿、路口或出生位置并复测。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Map.TravelFairness`，确认用例通过并核对以下结果。全部 4 份布局留有时间表和起始截图，再轮换文明检查异常地利。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Balance starting travel and expansion routes`。
 
 ### M06　五件样板与导出校验
 
