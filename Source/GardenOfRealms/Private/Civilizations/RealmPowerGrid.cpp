@@ -13,6 +13,13 @@ void FRealmPowerGrid::Configure(URealmHarvestComponent* Economy, URealmProductio
 	Registry = Economy->GetWorld()->GetSubsystem<URealmEntityRegistry>();
 }
 
+bool FRealmPowerGrid::CanPower(FName Facility)
+{
+	static const TSet<FName> Powered = {TEXT("FED_B02"), TEXT("FED_B03"), TEXT("FED_B05"),
+		TEXT("FED_B07"), TEXT("FED_B08"), TEXT("FED_B09"), TEXT("FED_B11")};
+	return Powered.Contains(Facility);
+}
+
 bool FRealmPowerGrid::Assign(uint32 StationId, uint32 TargetId, bool bRepair)
 {
 	if (!Registry.IsValid() || !Production.IsValid() || !Harvest.IsValid() || Cooldown(StationId) || StationId == TargetId)
@@ -32,9 +39,7 @@ bool FRealmPowerGrid::Assign(uint32 StationId, uint32 TargetId, bool bRepair)
 	{
 		return false;
 	}
-	static const TSet<FName> Powered = {TEXT("FED_B02"), TEXT("FED_B03"), TEXT("FED_B05"),
-		TEXT("FED_B07"), TEXT("FED_B08"), TEXT("FED_B09"), TEXT("FED_B11")};
-	if (bRepair ? (Type == TEXT("FED_B01") || !Target->NeedsRepair()) : !Powered.Contains(Type))
+	if (bRepair ? (Type == TEXT("FED_B01") || !Target->NeedsRepair()) : !CanPower(Type))
 	{
 		return false;
 	}

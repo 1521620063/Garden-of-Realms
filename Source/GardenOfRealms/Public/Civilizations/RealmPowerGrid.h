@@ -12,6 +12,7 @@ struct GARDENOFREALMS_API FRealmPowerGrid
 	bool Assign(uint32 StationId, uint32 TargetId, bool bRepair = false);
 	bool Switch(uint32 Factory);
 	float Rate(uint32 Id) const;
+	static bool CanPower(FName Facility);
 	// Thousandths of base production speed while the line is running.
 	static int32 RunningRate(bool bPowered, bool bMatched);
 	int32 ProductionRate(uint32 Id, FName Unit) const;

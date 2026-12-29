@@ -16,6 +16,8 @@
 #include "Tests/AutomationCommon.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "UI/RealmBootMenu.h"
+#include "Practice/RealmPracticeBar.h"
+#include "UI/RealmHUDViewModel.h"
 #include "UI/RealmMatchSetup.h"
 #include "UnrealClient.h"
 
@@ -96,6 +98,16 @@ bool FCheckBattlefield::Update()
 		&& Layout->Resolve(Match->MapId, Count, Sites)))
 	{
 		return true;
+	}
+	TArray<UUserWidget*> Bars;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Bars, URealmPracticeBar::StaticClass(), true);
+	if (Test->TestEqual(TEXT("One battle toolbar"), Bars.Num(), 1))
+	{
+		auto* Bar = CastChecked<URealmPracticeBar>(Bars[0]);
+		const auto* HUD = Bar->Model();
+		Test->TestEqual(TEXT("Battle widget"), Bar->GetClass()->GetName(), FString(TEXT("WBP_BattleHUD_C")));
+		Test->TestTrue(TEXT("Local seat HUD"), HUD && HUD->Seat == 0 && HUD->Civilization == Match->Seats[0].CivilizationId
+			&& HUD->Resources.Contains(TEXT("庭晶")) && !HUD->Special.IsEmpty());
 	}
 	Test->TestEqual(TEXT("Selected civilization"), Match->Seats[0].CivilizationId, FName(TEXT("EMR")));
 	Test->TestEqual(TEXT("Selected spawn survives travel"), int32(Match->Seats[0].SpawnIndex), Count - 1);

@@ -151,9 +151,7 @@ void ARealmPlayerController::ClientSeatView_Implementation(const FRealmSeatView&
 	RemoteProduction->ApplyView(View);
 	if (bFirst)
 	{
-		auto* Bar = CreateWidget<URealmPracticeBar>(this);
-		Bar->AddToViewport();
-		Bar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		URealmPracticeBar::Open(this, true);
 		if (auto* Preview = LoadClass<URealmBuildPreview>(nullptr, TEXT("/Game/UI/WBP_BuildPreview.WBP_BuildPreview_C")))
 		{
 			CreateWidget<URealmBuildPreview>(this, Preview)->Open(RemoteCatalog);

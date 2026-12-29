@@ -65,6 +65,20 @@ def check():
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
     if phase == 5:
+        for player, seat, nation in ((host, 0, "FED"), (guest, 1, "ARC")):
+            bars = [bar for bar in ue.ObjectIterator(ue.RealmPracticeBar)
+                    if bar.get_world() == player.get_world() and bar.is_in_viewport()]
+            assert len(bars) == 1 and bars[0].get_class().get_name() == "WBP_BattleHUD_C"
+            hud = bars[0].get_editor_property("hud")
+            actual = hud.get_editor_property("seat")
+            if actual == 255:
+                ue.log(f"GARDEN waiting for HUD seat={seat} at frame={frames}")
+                return False
+            assert actual == seat, (seat, actual)
+            assert str(hud.get_editor_property("civilization")) == nation
+            resources = hud.get_editor_property("resources")
+            assert f"庭晶 {player.observed_balance()}　" in resources, resources
+            ue.log(f"GARDEN HUD seat={seat} nation={nation} {resources}")
         origins = [ue.GameplayStatics.get_player_pawn(p.get_world(), 0).get_actor_location() for p in (host, guest)]
         assert origins[0] != origins[1]
         ue.log(f"GARDEN origins host={origins[0]} guest={origins[1]}")

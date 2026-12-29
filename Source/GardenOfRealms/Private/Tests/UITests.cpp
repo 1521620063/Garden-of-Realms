@@ -7,6 +7,9 @@
 #include "Core/RealmMatchTravel.h"
 #include "Misc/AutomationTest.h"
 #include "Network/RealmLobbyState.h"
+#include "Network/RealmSeatView.h"
+#include "Practice/RealmPracticeBar.h"
+#include "UI/RealmHUDViewModel.h"
 #include "Tests/AutomationCommon.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmCodex.h"
@@ -96,6 +99,85 @@ bool FRealmMatchFlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Difficulty stays with each seat"), Frozen.Seats[2].Difficulty == D::Hard
 		&& Frozen.Seats[3].Difficulty == D::Easy && Frozen.Seats[4].Difficulty == D::Normal);
 	TestTrue(TEXT("Locked"), Lobby.SetDifficulty(0, 2, D::Easy, Lobby.Revision()) == R::Locked);
+
+	auto* HUD = NewObject<URealmHUDViewModel>();
+	FRealmSeatView View;
+	View.Seat = 1;
+	View.Core = 3;
+	View.Civilization = TEXT("FED");
+	View.Balance = 230;
+	View.Cargo = 41;
+	View.FreePopulation = 7;
+	View.Age = 2;
+	auto AddContact = [&View](uint32 Id, uint8 Owner, FName Type)
+	{
+		auto& Item = View.Entities.AddDefaulted_GetRef();
+		Item.Id = Id;
+		Item.Owner = Owner;
+		Item.Definition = Type;
+	};
+	AddContact(3, 1, TEXT("FED_B01"));
+	AddContact(5, 1, TEXT("FED_U01"));
+	AddContact(7, 1, TEXT("FED_U02"));
+	AddContact(9, 0, TEXT("ARC_U01"));
+	HUD->Refresh(View);
+	TestTrue(TEXT("Local totals"), HUD->Resources.Contains(TEXT("庭晶 230")) && HUD->Resources.Contains(TEXT("在途 41"))
+		&& HUD->Resources.Contains(TEXT("空余人口 7")) && HUD->Resources.Contains(TEXT("时代 2")));
+	TestTrue(TEXT("Empty selection"), HUD->Selection({}).Contains(TEXT("未选择")));
+	TestTrue(TEXT("Mixed own types"), HUD->Selection({5,7}).Contains(TEXT("混选")));
+	TestTrue(TEXT("Other seats excluded"), HUD->Selection({5,9}) == HUD->Selection({5}) && HUD->Selection({9}) == HUD->Selection({}));
+	View.bNeedsStation = true;
+	View.Entities[2].bRemembered = true;
+	View.Entities[3].bPowered = true;
+	HUD->Refresh(View);
+	TestTrue(TEXT("No remembered selection or enemy power"), HUD->Selection({5,7}) == HUD->Selection({5})
+		&& HUD->Special.Contains(TEXT("供电 0")));
+	TestTrue(TEXT("Station loss retains balance"), HUD->Resources.Contains(TEXT("重建处理站")) && HUD->Resources.Contains(TEXT("230")));
+
+	FRealmProductionJob Job;
+	Job.Duration = 20;
+	Job.bNeedsFunds = true;
+	TestTrue(TEXT("Insufficient crystals"), HUD->Blocker(Job).Contains(TEXT("庭晶不足")));
+	Job.Population = 1;
+	TestTrue(TEXT("Population before funds"), HUD->Blocker(Job).Contains(TEXT("人口")));
+	Job.bReserved = true;
+	Job.bPaused = true;
+	TestTrue(TEXT("Pause overrides stale shortage"), HUD->Blocker(Job).Contains(TEXT("暂停")));
+	Job.bPaused = false;
+	Job.bNeedsFunds = false;
+	TestTrue(TEXT("Changing line"), HUD->Blocker(Job, true).Contains(TEXT("换线")));
+	TestTrue(TEXT("No bonus preserves production"), HUD->Blocker(Job).IsEmpty()
+		&& HUD->PowerHint(TEXT("FED_B07"), false).Contains(TEXT("基础速率")) && HUD->PowerHint(TEXT("ARC_B07"), false).IsEmpty());
+	Job.Steps = Job.Duration;
+	TestTrue(TEXT("Blocked exit"), HUD->Blocker(Job).Contains(TEXT("出口受阻")));
+
+	TSet<FColor> SeatColors;
+	for (uint8 Index = 0; Index < MaxRealmSeats; ++Index)
+	{
+		View.Seat = Index;
+		FLinearColor FixedSeatColor;
+		TSet<FColor> Accents;
+		TSet<FString> Titles;
+		for (FName Nation : {FName(TEXT("FED")), FName(TEXT("ARC")), FName(TEXT("TAI")), FName(TEXT("EMR")), FName(TEXT("NGT"))})
+		{
+			View.Civilization = Nation;
+			HUD->Refresh(View);
+			if (Accents.IsEmpty())
+			{
+				FixedSeatColor = HUD->SeatColor;
+			}
+			TestTrue(TEXT("Civilization never changes seat color"), HUD->SeatColor == FixedSeatColor);
+			Accents.Add(HUD->Accent.ToFColorSRGB());
+			Titles.Add(HUD->Nation);
+			SeatColors.Add(HUD->SeatColor.ToFColorSRGB());
+			TestTrue(TEXT("Identity after swap"), HUD->Seat == Index && HUD->Civilization == Nation && !HUD->Nation.IsEmpty());
+		}
+		TestTrue(TEXT("Five themes, seat color fixed"), Accents.Num() == 5 && Titles.Num() == 5 && SeatColors.Num() == Index + 1);
+	}
+	HUD->Refresh(FRealmSeatView());
+	TestTrue(TEXT("Clear on defeat"), HUD->Resources.IsEmpty() && HUD->Special.IsEmpty() && HUD->Nation.IsEmpty()
+		&& HUD->Selection({5}).IsEmpty());
+	TestNotNull(TEXT("Battle widget"), LoadClass<URealmPracticeBar>(nullptr, TEXT("/Game/UI/WBP_BattleHUD.WBP_BattleHUD_C"), nullptr, LOAD_NoWarn));
 	return true;
 }
 

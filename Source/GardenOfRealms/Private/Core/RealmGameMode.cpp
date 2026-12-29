@@ -559,9 +559,7 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	auto* Controller = Cast<ARealmPlayerController>(GetGameInstance()->GetFirstLocalPlayerController());
 	if (Controller && Controller->IsLocalController())
 	{
-		auto* Bar = CreateWidget<URealmPracticeBar>(Controller);
-		Bar->AddToViewport();
-		Bar->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		URealmPracticeBar::Open(Controller, bDuel || GetNetMode() != NM_Standalone);
 		if (PreviewClass && ProductionClass)
 		{
 			CreateWidget<URealmBuildPreview>(Controller, PreviewClass)->Open(Catalog);

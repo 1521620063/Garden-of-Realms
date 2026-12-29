@@ -1,5 +1,6 @@
 #include "UI/RealmProductionBar.h"
 #include "UI/RealmAbilityBar.h"
+#include "UI/RealmHUDViewModel.h"
 #include "UI/RealmTideWarning.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
@@ -161,6 +162,7 @@ FString URealmProductionBar::Status() const
 	const auto* Civ = Production->Civilization.Get();
 	const uint32 Facility = Building->GetEntityId();
 	const auto* Row = Observed(Facility);
+	int32 Switching = 0;
 	if (Civ || Row)
 	{
 		if (Building->GetDefinitionId() == TEXT("FED_B04"))
@@ -179,16 +181,17 @@ FString URealmProductionBar::Status() const
 		if (Building->GetDefinitionId() == TEXT("FED_B07"))
 		{
 			Info += (Civ ? Civ->Power.IsHeavy(Facility) : Row->bHeavyLine) ? TEXT("\n重装线 · 炮车与无人机 +10%") : TEXT("\n常规线 · 战车与护卫车 +10%");
-			if (const int32 Time = Civ ? Civ->Power.Switching(Facility) : Row->AbilityCooldown)
+			Switching = Civ ? Civ->Power.Switching(Facility) : Row->AbilityCooldown;
+			if (Switching)
 			{
-				Info += FString::Printf(TEXT("\n切换停产 %.1f 秒"), Time * .05);
+				Info += FString::Printf(TEXT("\n切换剩余 %.1f 秒"), Switching * .05);
 			}
 		}
-		if (Civ ? Civ->Power.Rate(Facility) > 1.f : Row->bPowered)
+		const FString Hint = URealmHUDViewModel::PowerHint(Building->GetDefinitionId(),
+			Civ ? Civ->Power.Rate(Facility) > 1.f : Row->bPowered);
+		if (!Hint.IsEmpty())
 		{
-			const FName Type = Building->GetDefinitionId();
-			Info += Type == TEXT("FED_B05") || Type == TEXT("FED_B09")
-				? TEXT("\n已供电 · 射击间隔缩短 20%") : TEXT("\n已供电 · 生产速率 +25%");
+			Info += TEXT("\n") + Hint;
 		}
 	}
 	const auto& Jobs = Production->GetJobs(Building->GetEntityId());
@@ -207,19 +210,8 @@ FString URealmProductionBar::Status() const
 		const int32 Fast = Jobs.FilterByPredicate([](const auto& Item) { return Item.bAccelerated; }).Num();
 		Info += FString::Printf(TEXT("\n%s　加速队列 %d"), Job.bAccelerated ? TEXT("工时减半") : TEXT("常规重塑"), Fast);
 	}
-	if (Job.Steps == Job.Duration)
-	{
-		Info += TEXT("\n出口受阻，请移开单位");
-	}
-	else if (Job.Population && !Job.bReserved)
-	{
-		Info += TEXT("\n等待空余人口");
-	}
-	else if (Job.bNeedsFunds)
-	{
-		Info += TEXT("\n庭晶不足，等待收入");
-	}
-	return Info;
+	const FString Reason = URealmHUDViewModel::Blocker(Job, Switching > 0);
+	return Reason.IsEmpty() ? Info : Info + TEXT("\n") + Reason;
 }
 
 TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
