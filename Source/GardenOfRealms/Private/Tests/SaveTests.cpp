@@ -2114,4 +2114,127 @@ bool FRealmSaveSupport::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveWoodland, "GardenOfRealms.Save.Woodland",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveWoodland::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("EMR"), NAME_None, TEXT("FED"));
+	FResearchMatch Loaded(Data, TEXT("EMR"), NAME_None, TEXT("FED"));
+	const FVector Grove(5000,0,0);
+	for (auto* Match : {&Live, &Loaded})
+	{
+		Match->Civ->AddWoodland(Grove, FVector::ForwardVector);
+	}
+	auto Spawn = [&](FResearchMatch& Match, FName Type, double Y)
+	{
+		auto* Unit = Match.World->SpawnActor<ARealmUnit>(Grove + FVector(0,Y,0), FRotator::ZeroRotator);
+		Unit->Initialize(0, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		Match.Lines->OnProduced.Broadcast(Unit);
+		return Unit;
+	};
+	auto* Hunter = Spawn(Live, TEXT("EMR_U12"), 0.);
+	auto* Other = Spawn(Loaded, TEXT("EMR_U12"), 0.);
+	auto* Guard = Spawn(Live, TEXT("EMR_U04"), 300.);
+	auto* Sentinel = Spawn(Loaded, TEXT("EMR_U04"), 300.);
+	const uint32 Id = Hunter->GetEntityId();
+	const uint32 Root = Guard->GetEntityId();
+	FRealmOrder Order;
+	Order.UnitIds = {Root};
+	Order.Sequence = 1;
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.DefinitionId = TEXT("EMR_A04");
+	if (!TestTrue(TEXT("Begin root in woodland"), Live.Router->Submit(0, Order) == ERealmOrderResult::Accepted))
+	{
+		return false;
+	}
+	auto* Sight = Live.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Fog = Loaded.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Hidden = [Id](const URealmFogOfWarSubsystem* View)
+	{
+		const auto* Own = View->Contacts(0).Find(Id);
+		return Own && Own->bConcealed;
+	};
+	auto Advance = [](FResearchMatch& Match)
+	{
+		Match.Civ->AdvanceOneStep();
+		Match.Civ->AdvanceRoots({});
+		Match.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	};
+	FRealmOfflineSnapshot Save, Read;
+	Save.Match = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("EMR"), 0, 375);
+	Save.Match.Seats[1].CivilizationId = TEXT("FED");
+	const FString Slot = TEXT("RealmOffline_") + FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT
+	{
+		UGameplayStatics::DeleteGameInSlot(Slot, 0);
+		UGameplayStatics::DeleteGameInSlot(Slot + TEXT("_Previous"), 0);
+	};
+	for (int32 Step = 1; Step <= 401; ++Step)
+	{
+		if (Step == 61)
+		{
+			Live.Civ->OnFire(Id);
+			Loaded.Civ->OnFire(Id);
+		}
+		Advance(Live);
+		if (Step < 59)
+		{
+			continue;
+		}
+		if (Step == 59 || Step == 97 || Step == 221)
+		{
+			// Move after the last sample. A reload must detect this on the next update.
+			if (Step == 221)
+			{
+				Hunter->SetActorLocation(Grove + FVector(10,0,0));
+				Other->SetActorLocation(Hunter->GetActorLocation());
+			}
+			Save.Step = Step;
+			FText Error;
+			TArray<uint8> Vision;
+			if (!TestTrue(TEXT("Save hunter and root timers"), Live.Civ->CaptureWoodland(Step, Save.Simulation)
+				&& Sight->CaptureVision(Vision) && FRealmSaveGame::Write(Slot, Save, Error)
+				&& FRealmSaveGame::Read(Slot, Read, Error)))
+			{
+				return false;
+			}
+			auto Broken = Read.Simulation;
+			Broken.Pop();
+			TArray<uint8> Again;
+			if (!TestTrue(TEXT("Restore timers without advancing or revealing anyone"),
+				Loaded.Civ->RestoreWoodland(Read.Step, Read.Simulation) && Fog->RestoreVision(Vision)
+				&& !Loaded.Civ->RestoreWoodland(Read.Step + 1, Read.Simulation)
+				&& !Loaded.Civ->RestoreWoodland(Read.Step, Broken)
+				&& Loaded.Civ->CaptureWoodland(Step, Again) && Again == Read.Simulation))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			Advance(Loaded);
+		}
+		const bool bHidden = Step == 60 || Step == 220 || Step == 221 || Step >= 282;
+		if (!TestTrue(TEXT("Concealment, movement and recast resume on the original step"),
+			Hidden(Sight) == bHidden && Hidden(Fog) == bHidden
+			&& Loaded.Civ->RootSteps(Root) == FMath::Max(120 - Step, 0)
+			&& Loaded.Civ->RootCooldown(Root) == FMath::Max(400 - Step, 0)
+			&& Loaded.Civ->MovementRate(*Sentinel) == Live.Civ->MovementRate(*Guard)
+			&& (Loaded.Civ->MovementRate(*Sentinel) > 0.) == (Step >= 120)))
+		{
+			AddError(FString::Printf(TEXT("Woodland mismatch at %d"), Step));
+			return false;
+		}
+	}
+	return true;
+}
+
 #endif

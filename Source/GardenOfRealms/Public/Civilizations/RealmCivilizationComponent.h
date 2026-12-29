@@ -34,6 +34,8 @@ public:
 	int32 AbilityCooldown(const ARealmEntity& Source) const;
 	bool HasAbilityOrder(FName Skill) const;
 	void AdvanceRoots(const TSet<uint32>& Dead);
+	bool CaptureWoodland(int64 Step, TArray<uint8>& Out) const;
+	bool RestoreWoodland(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	TWeakObjectPtr<class URealmCombatComponent> Combat;
 	FRealmAbilityResolver Abilities;
 	FRealmFieldSupport Support;
@@ -77,5 +79,6 @@ private:
 	TWeakObjectPtr<URealmProductionComponent> Production;
 	void WatchHunter(class ARealmUnit* Unit);
 	void UpdateAmbushes();
+	bool TransferWoodland(FArchive& Ar, int64 Step, TMap<uint32, FAmbush>& Ambushes, TMap<uint32, FRoot>& Timers) const;
 	bool bConfigured = false;
 };
