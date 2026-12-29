@@ -1044,4 +1044,167 @@ bool FRealmSaveConstruction::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSaveCamp, "GardenOfRealms.Save.Camp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSaveCamp::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Live(Data, TEXT("EMR"), NAME_None, TEXT("FED"));
+	const auto Config = URealmMatchTravel::Duel(true, 0, 73);
+	const uint32 Shop = Live.Building(TEXT("_B03"), FVector(1700,1000,0));
+	auto* Workshop = CastChecked<ARealmBuilding>(Live.Registry->Find(Shop));
+	Workshop->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("EMR_B03")).Health);
+	Workshop->ApplyDamagePoints(73);
+	auto* Carrier = Live.World->SpawnActor<ARealmUnit>(FVector(2400,1000,0), FRotator::ZeroRotator);
+	const uint32 Beast = Carrier->Initialize(0, TEXT("EMR_U09"));
+	Carrier->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("EMR_U09")).Health);
+	const int32 Balance = Live.Wallet->GetBalance();
+	const uint32 Job = Live.Lines->Queue(0, Shop, TEXT("EMR_U03"));
+	Live.Work(60);
+	if (!TestTrue(TEXT("Pack with a half-paid recruit"), Job && Live.Wallet->GetBalance() == Balance - 50
+		&& Live.Civ->Workshops.Pack(Beast, Shop)))
+	{
+		return false;
+	}
+
+	const FIntPoint Cell(34,5);
+	const FVector Drop(6000,1000,0);
+	auto Resume = [&](bool bLose)
+	{
+		TArray<uint8> Roster, Orders;
+		if (!TestTrue(TEXT("Capture travelling workshop and training queue"),
+			FRealmEntitySnapshot::Capture(*Live.Harvest, *Data, Config, Roster)
+			&& FRealmProductionSnapshot::Capture(*Live.Lines, Config, Orders)))
+		{
+			return false;
+		}
+		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		auto* State = World->SpawnActor<ARealmGameState>();
+		auto* Harvest = NewObject<URealmHarvestComponent>(State);
+		auto* Lines = NewObject<URealmProductionComponent>(State);
+		auto* Civ = NewObject<URealmCivilizationComponent>(State);
+		auto* Combat = NewObject<URealmCombatComponent>(State);
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		Nav->Configure(Data, false);
+		World->GetSubsystem<URealmOrderRouter>()->Start(2, 26000.);
+		auto Broken = Roster;
+		Broken.Pop();
+		if (!TestTrue(TEXT("Reject incomplete camp before publishing any actors"),
+			!FRealmEntitySnapshot::Restore(*Harvest, *Data, Config, Broken, &Civ->Workshops)
+			&& !Registry->Find(Beast) && !Civ->Workshops.Find(Beast) && !Harvest->GetEconomy(0))
+			|| !TestTrue(TEXT("Recover camp roster"),
+				FRealmEntitySnapshot::Restore(*Harvest, *Data, Config, Roster, &Civ->Workshops)))
+		{
+			return false;
+		}
+		World->GetSubsystem<URealmConstructionSubsystem>()->Start(Data, Harvest, 26000.);
+		Lines->Configure(Data, Harvest);
+		Civ->Configure(Harvest, Lines);
+		Combat->Configure(Data, Harvest, Lines, State);
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->Configure(Data, 2);
+		Fog->Advance();
+		auto& Camps = Civ->Workshops;
+		TArray<uint8> Again;
+		if (!TestTrue(TEXT("Reconnect training to a workshop outside the target registry"),
+			FRealmProductionSnapshot::Restore(*Lines, Config, Orders) && Lines->Reserved(0) == 1
+			&& Camps.Paused(Shop) && !Lines->Cancel(Job)
+			&& FRealmProductionSnapshot::Capture(*Lines, Config, Again) && Again == Orders))
+		{
+			return false;
+		}
+		auto* Wallet = Harvest->GetEconomy(0);
+		const auto* Original = Live.Civ->Workshops.Find(Beast);
+		const auto* Camp = Camps.Find(Beast);
+		if (Original)
+		{
+			if (!TestTrue(TEXT("Retain cargo identity, damage, phase and remaining time"),
+				Camp && Camp->Workshop.IsValid() && Camp->Id == Shop && Camp->Workshop->GetEntityId() == Shop
+				&& Camp->Workshop->GetHealth() == Workshop->GetHealth() && Camp->Phase == Original->Phase
+				&& Camp->Remaining == Original->Remaining && Camp->Cell == Original->Cell))
+			{
+				return false;
+			}
+			if (Camp->Phase == ERealmCampPhase::Packing)
+			{
+				TestTrue(TEXT("Still targetable while packing"), Registry->Find(Shop) == Camp->Workshop.Get());
+				const int32 Left = Camp->Remaining;
+				for (int32 I = 0; I < Left; ++I)
+				{
+					Nav->Step();
+				}
+			}
+			TestTrue(TEXT("No phantom building"), !Registry->Find(Shop) && !Fog->CanObserve(1, Shop));
+			if (bLose)
+			{
+				Combat->ScheduleImpact(1, Beast, 10000, 1);
+				Combat->ResolveStep(1);
+				return TestTrue(TEXT("Destroyed cargo releases population without refund"), !Camps.Find(Beast)
+					&& !Registry->Find(Shop) && Lines->GetJobs(Shop).IsEmpty() && Lines->Reserved(0) == 0
+					&& Wallet->GetBalance() == Balance - 50);
+			}
+			if (Camp->Phase == ERealmCampPhase::Travelling)
+			{
+				Registry->Find(Beast)->SetActorLocation(Drop);
+				Fog->Advance();
+				if (!TestTrue(TEXT("Deploy after restoring cargo"), Camps.Deploy(Beast, Cell)))
+				{
+					return false;
+				}
+			}
+			const int32 Left = Camp->Remaining;
+			for (int32 I = 1; I < Left; ++I)
+			{
+				Nav->Step();
+			}
+			TestNull(TEXT("No early deployment"), Registry->Find(Shop));
+			Nav->Step();
+		}
+		const auto* Site = Cast<ARealmBuilding>(Registry->Find(Shop));
+		if (!TestTrue(TEXT("Deploy original site with frozen payment"), Site && Site->GetHealth() == Workshop->GetHealth()
+			&& Site->GetActorLocation().Equals(FRealmPlacement::FootprintCenter(Cell, {4,3}))
+			&& !Camps.Find(Beast) && Camps.Paused(Shop) && Wallet->GetBalance() == Balance - 50))
+		{
+			return false;
+		}
+		for (int32 I = 0; I < 60; ++I)
+		{
+			Nav->Step();
+		}
+		return TestTrue(TEXT("Exactly one archer and one full payment"), Lines->Population(0) == 5
+			&& Lines->Reserved(0) == 0 && Lines->GetJobs(Shop).IsEmpty() && Wallet->GetBalance() == Balance - 100);
+	};
+
+	for (int32 I = 1; I <= 240; ++I)
+	{
+		Live.Nav->Step();
+		if (I == 120)
+		{
+			if (!Resume(false) || !Resume(true))
+			{
+				return false;
+			}
+			Carrier->SetActorLocation(Drop);
+			Live.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+			if (!TestTrue(TEXT("Deploy in control world"), Live.Civ->Workshops.Deploy(Beast, Cell)))
+			{
+				return false;
+			}
+		}
+		if ((I == 47 || I == 239 || I == 240) && !Resume(false))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 #endif

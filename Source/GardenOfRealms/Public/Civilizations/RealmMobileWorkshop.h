@@ -37,6 +37,8 @@ struct GARDENOFREALMS_API FRealmMobileWorkshop
 	bool CanDeploy(uint32 BeastId, FIntPoint Cell) const;
 
 private:
+	friend struct FRealmEntitySnapshot;
+	friend struct FRealmProductionSnapshot;
 	int32 Duration(uint8 Seat) const;
 	TWeakObjectPtr<URealmEntityRegistry> Registry;
 	TWeakObjectPtr<URealmHarvestComponent> Harvest;

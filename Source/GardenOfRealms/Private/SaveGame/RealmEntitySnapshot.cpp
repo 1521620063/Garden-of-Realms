@@ -1,7 +1,9 @@
 #include "SaveGame/RealmEntitySnapshot.h"
 
 #include "Buildings/RealmBuilding.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Civilizations/RealmSoulLedger.h"
+#include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmMatchRules.h"
 #include "Economy/RealmEconomyComponent.h"
@@ -15,7 +17,78 @@
 
 namespace
 {
-constexpr uint32 RosterVersion = 1;
+constexpr uint32 RosterVersion = 2;
+
+// Packed workshops keep their original actor and queue but have no targetable registry entry.
+bool TransferCamps(FArchive& Ar, TMap<uint32, FRealmCamp>& Camps, TSet<uint32>& Resuming,
+	const TMap<uint32, ARealmEntity*>& Actors, TSet<uint32>& Cargo, int32 Boundary)
+{
+	TArray<uint32> Beasts;
+	Camps.GenerateKeyArray(Beasts);
+	Beasts.Sort();
+	int32 Count = Beasts.Num();
+	Ar << Count;
+	if (Ar.IsError() || Count < 0 || Count > 80)
+	{
+		return false;
+	}
+	TSet<uint32> Assigned;
+	for (int32 I = 0; I < Count; ++I)
+	{
+		uint32 Id = Ar.IsSaving() ? Beasts[I] : 0;
+		FRealmCamp Camp = Ar.IsSaving() ? Camps.FindChecked(Id) : FRealmCamp{};
+		uint8 Phase = uint8(Camp.Phase);
+		Ar << Id << Camp.Id << Phase << Camp.Remaining << Camp.Cell.X << Camp.Cell.Y;
+		const auto* Beast = Cast<ARealmUnit>(Actors.FindRef(Id));
+		auto* Shop = Cast<ARealmBuilding>(Actors.FindRef(Camp.Id));
+		Camp.Phase = ERealmCampPhase(Phase);
+		if (Ar.IsError() || !Beast || !Shop || Beast->GetDefinitionId() != TEXT("EMR_U09")
+			|| Shop->GetDefinitionId() != TEXT("EMR_B03") || Beast->GetOwnerSeat() != Shop->GetOwnerSeat()
+			|| Assigned.Contains(Camp.Id) || (Ar.IsLoading() && Camps.Contains(Id))
+			|| (Ar.IsSaving() && Camp.Workshop.Get() != Shop) || Phase > uint8(ERealmCampPhase::Deploying)
+			|| Camp.Remaining < 0 || Camp.Remaining > 120
+			|| (Camp.Remaining == 0) != (Camp.Phase == ERealmCampPhase::Travelling)
+			|| FMath::Abs(double(Camp.Cell.X) * 200.) > Boundary || FMath::Abs(double(Camp.Cell.Y) * 200.) > Boundary)
+		{
+			return false;
+		}
+		Assigned.Add(Camp.Id);
+		if (Camp.Phase != ERealmCampPhase::Packing)
+		{
+			if (!Shop->IsHidden())
+			{
+				return false;
+			}
+			Cargo.Add(Camp.Id);
+		}
+		if (Ar.IsLoading())
+		{
+			Camp.Workshop = Shop;
+			Camps.Add(Id, Camp);
+		}
+	}
+	auto Sites = Resuming.Array();
+	Sites.Sort();
+	Count = Sites.Num();
+	Ar << Count;
+	if (Ar.IsError() || Count < 0 || Count > 80)
+	{
+		return false;
+	}
+	for (int32 I = 0; I < Count; ++I)
+	{
+		uint32 Id = Ar.IsSaving() ? Sites[I] : 0;
+		Ar << Id;
+		const auto* Site = Actors.FindRef(Id);
+		if (Ar.IsError() || !Site || Site->GetDefinitionId() != TEXT("EMR_B03") || Assigned.Contains(Id)
+			|| (Ar.IsLoading() && Resuming.Contains(Id)))
+		{
+			return false;
+		}
+		Resuming.Add(Id);
+	}
+	return true;
+}
 
 bool Offline(const URealmHarvestComponent& Harvest, const FRealmMatchConfig& Config)
 {
@@ -160,8 +233,41 @@ bool FRealmEntitySnapshot::Capture(const URealmHarvestComponent& Harvest, const 
 	const auto* Registry = Harvest.GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto* Nav = Harvest.GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	TArray<uint32> Ids;
-	Registry->Entities.GenerateKeyArray(Ids);
-	Ids.RemoveAll([Registry](uint32 Id) { return !Registry->Find(Id); });
+	TMap<uint32, ARealmEntity*> Actors;
+	for (const auto& Pair : Registry->Entities)
+	{
+		if (auto* Actor = Registry->Find(Pair.Key))
+		{
+			Actors.Add(Pair.Key, Actor);
+		}
+	}
+	TMap<uint32, FRealmCamp> Camps;
+	TSet<uint32> Resuming;
+	if (const auto* Civ = Harvest.GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get())
+	{
+		Camps = Civ->Workshops.Camps;
+		for (uint32 Id : Civ->Workshops.Resuming)
+		{
+			if (Registry->Find(Id))
+			{
+				Resuming.Add(Id);
+			}
+		}
+		for (const auto& Pair : Camps)
+		{
+			const auto& Camp = Pair.Value;
+			if (Camp.Phase != ERealmCampPhase::Packing)
+			{
+				if (!Camp.Workshop.IsValid() || Camp.Workshop->GetEntityId() != Camp.Id || Actors.Contains(Camp.Id))
+				{
+					return false;
+				}
+				Actors.Add(Camp.Id, Camp.Workshop.Get());
+			}
+		}
+	}
+	Actors.GenerateKeyArray(Ids);
+
 	Ids.Sort();
 	TArray<uint8> Bytes;
 	FMemoryWriter Writer(Bytes, true);
@@ -176,7 +282,7 @@ bool FRealmEntitySnapshot::Capture(const URealmHarvestComponent& Harvest, const 
 	}
 	for (uint32 Id : Ids)
 	{
-		auto* Entity = Registry->Find(Id);
+		auto* Entity = Actors.FindChecked(Id);
 		FRecord Record;
 		Record.Id = Id;
 		Record.Owner = Entity->OwnerSeat;
@@ -191,7 +297,8 @@ bool FRealmEntitySnapshot::Capture(const URealmHarvestComponent& Harvest, const 
 			return false;
 		}
 	}
-	if (!Next || Writer.IsError())
+	TSet<uint32> Cargo;
+	if (!Next || Writer.IsError() || !TransferCamps(Writer, Camps, Resuming, Actors, Cargo, 26000 + 6000 * (Config.Seats.Num() - 2)))
 	{
 		return false;
 	}
@@ -200,7 +307,7 @@ bool FRealmEntitySnapshot::Capture(const URealmHarvestComponent& Harvest, const 
 }
 
 bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealmCatalogAsset& Data,
-	const FRealmMatchConfig& Config, const TArray<uint8>& Bytes)
+	const FRealmMatchConfig& Config, const TArray<uint8>& Bytes, FRealmMobileWorkshop* Workshops)
 {
 	if (!Offline(Harvest, Config) || !Harvest.Fleets.IsEmpty() || !Harvest.Wallets.IsEmpty())
 	{
@@ -245,7 +352,7 @@ bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealm
 	};
 	TMap<uint32, uint8> LampLayers;
 	TSet<uint32> Deaths;
-	TSet<uint32> Live;
+	TMap<uint32, ARealmEntity*> Live;
 	uint32 Previous = 0;
 	int32 Alive = 0;
 	int32 Population[MaxRealmSeats] = {};
@@ -294,13 +401,26 @@ bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealm
 			return false;
 		}
 		Previous = Record.Id;
-		Live.Add(Record.Id);
+		Live.Add(Record.Id, Entity);
 	}
-	if (Reader.IsError() || !Reader.AtEnd() || Alive < 2)
+	TMap<uint32, FRealmCamp> Camps;
+	TSet<uint32> Resuming, Cargo;
+	if (Alive < 2 || !TransferCamps(Reader, Camps, Resuming, Live, Cargo, 26000 + 6000 * (Config.Seats.Num() - 2))
+		|| Reader.IsError() || !Reader.AtEnd() || (!Workshops && (!Camps.IsEmpty() || !Resuming.IsEmpty())))
 	{
 		return false;
 	}
-	TArray<uint32> Ids = Live.Array();
+	if (Workshops)
+	{
+		if (!Workshops->Camps.IsEmpty() || !Workshops->Resuming.IsEmpty() || Workshops->Registry.IsValid())
+		{
+			return false;
+		}
+		Workshops->Camps = MoveTemp(Camps);
+		Workshops->Resuming = MoveTemp(Resuming);
+	}
+	TArray<uint32> Ids;
+	Live.GenerateKeyArray(Ids);
 	Ids.Sort();
 	Registry->NextId = Next;
 	Harvest.Fleets = MoveTemp(Fleets);
@@ -312,6 +432,10 @@ bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealm
 	{
 		auto* Entity = Pending[I];
 		Entity->EntityId = Ids[I];
+		if (Cargo.Contains(Ids[I]))
+		{
+			continue;
+		}
 		Registry->Entities.Add(Ids[I], Entity);
 		if (Entity->IsA<ARealmDeposit>())
 		{

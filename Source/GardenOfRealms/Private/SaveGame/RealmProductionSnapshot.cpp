@@ -5,6 +5,7 @@
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmMatchRules.h"
 #include "Economy/RealmEconomyComponent.h"
@@ -463,6 +464,17 @@ bool FRealmProductionSnapshot::Restore(URealmProductionComponent& Target, const 
 		int32 Num = 0;
 		Reader << Site << Num;
 		const auto* Building = Cast<ARealmBuilding>(Registry->Find(Site));
+		if (!Building && Target.Civilization.IsValid())
+		{
+			for (const auto& Pair : Target.Civilization->Workshops.Camps)
+			{
+				if (Pair.Value.Id == Site && Pair.Value.Phase != ERealmCampPhase::Packing)
+				{
+					Building = Pair.Value.Workshop.Get();
+					break;
+				}
+			}
+		}
 		const auto* Spec = Building ? Catalog.GetBuildings().Find(Building->GetDefinitionId()) : nullptr;
 		if (Reader.IsError() || !Spec || Lines.Contains(Site) || Num <= 0 || Num > (Reader.TotalSize() - Reader.Tell()) / 36)
 		{

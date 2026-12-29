@@ -11,7 +11,8 @@ struct FRealmEntitySnapshot
 		const FRealmMatchConfig& Config, TArray<uint8>& Out);
 	// Restore into the new simulation world before configuring production or movement.
 	static bool Restore(URealmHarvestComponent& Harvest, const URealmCatalogAsset& Data,
-		const FRealmMatchConfig& Config, const TArray<uint8>& Bytes);
+		const FRealmMatchConfig& Config, const TArray<uint8>& Bytes,
+		struct FRealmMobileWorkshop* Workshops = nullptr);
 
 private:
 	static bool State(FArchive& Ar, class ARealmEntity& Entity, const URealmCatalogAsset& Data);
