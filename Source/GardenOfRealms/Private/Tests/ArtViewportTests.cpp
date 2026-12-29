@@ -1857,6 +1857,237 @@ bool FRealmFactoryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCollectorView, "GardenOfRealms.Art.CollectorViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FCollectorRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FVector Stop = FVector::ZeroVector;
+	FString Prefix;
+	double DialYaw = 0.;
+	bool bRaised = false;
+	bool bSwing = false;
+	bool bOpen = false;
+	bool bFallen = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveCollector, FAutomationTestBase*, Test, TSharedPtr<FCollectorRun>, Run);
+
+bool FObserveCollector::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 70.)
+	{
+		Test->AddError(FString::Printf(TEXT("Collector timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Id)
+	{
+		Run->Id = Harvest->GetWorkers(0)[0];
+		FParse::Value(FCommandLine::Get(), TEXT("RealmCollectorFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Registry->Find(Run->Id)->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Collector phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 8)
+	{
+		Test->TestTrue(TEXT("Defeat clears collector and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("CollectorRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CollectorArc"));
+			int32 Fallen = 0;
+			for (auto* Part : Pieces)
+			{
+				auto* Arc = CastChecked<UStaticMeshComponent>(Part);
+				const auto P = Arc->GetRelativeLocation();
+				Fallen += P.Size2D() >= 60. && P.Z < 26. && Arc->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+			}
+			Run->bFallen |= Fallen == 6 && !It->GetActorEnableCollision();
+		}
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("Six pieces fall then clear"), Run->bFallen && !Count);
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("ARC_U01"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live collector"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	const int32 Amount = Harvest->Cargo(Run->Id);
+	const int32 Progress = Harvest->HaulProgress(Run->Id);
+	auto Part = [Unit](FName Tag)
+	{
+		const auto Parts = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Parts[0]);
+	};
+	const auto* Arc = Part(TEXT("CollectorArc"));
+	const auto* Case = Part(TEXT("CollectorCase"));
+	const auto* Dial = Part(TEXT("CollectorDial"));
+	const auto* Cargo = Part(TEXT("CollectorCargo"));
+	if (!Test->TestTrue(TEXT("Collector components"), Arc && Case && Dial && Cargo))
+	{
+		return true;
+	}
+	auto Select = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (!Run->Phase)
+	{
+		if (Age < 7)
+		{
+			Run->DialYaw = Dial->GetRelativeRotation().Yaw;
+		}
+		if (Age >= 21)
+		{
+			Test->TestTrue(TEXT("Dial orbits empty case"), !Cargo->IsVisible()
+				&& FMath::Abs(FMath::FindDeltaAngleDegrees(Run->DialYaw, Dial->GetRelativeRotation().Yaw)) > 15.);
+			if (!Test->TestTrue(TEXT("Select starting collector"), Select()))
+			{
+				return true;
+			}
+			for (TActorIterator<ARealmDeposit> It(World); It; ++It)
+			{
+				FVector2D Pixel;
+				if (FVector::Dist2D(It->GetActorLocation(), Point) < 1200.
+					&& Player->ProjectWorldLocationToScreen(It->GetActorLocation(), Pixel)
+					&& Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted)
+				{
+					Next();
+					return false;
+				}
+			}
+			Test->AddError(TEXT("No nearby crystal deposit"));
+			return true;
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRaised |= !Amount && Progress > 35 && Arc->GetRelativeLocation().Z > 170. && Cargo->IsVisible();
+		if (Amount == 100 && !Progress)
+		{
+			Test->TestTrue(TEXT("Ring lifts before filling"), Run->bRaised && Cargo->IsVisible());
+			Test->TestTrue(TEXT("Stop with crystals"), Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false)
+				== ERealmOrderResult::Accepted);
+			Run->Stop = Point;
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Held load and selectable at each width"), Amount == 100 && Point.Equals(Run->Stop, 1.)
+			&& Cargo->IsVisible() && Select() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			const uint32 Station = Harvest->GetStation(0);
+			Test->TestTrue(TEXT("Deliver"), Station && Player->Issue(ERealmOrderKind::Interact,
+				Registry->Find(Station)->GetActorLocation(), Station, false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bOpen |= Amount && Progress >= 80 && Case->GetRelativeLocation().Size2D() > 28.;
+		if (!Amount)
+		{
+			Test->TestTrue(TEXT("Three leaves opened before deposit"), Run->bOpen && !Cargo->IsVisible()
+				&& Case->GetRelativeLocation().Size2D() < .1 && Harvest->GetEconomy(0)->GetCollected() == 100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 16)
+	{
+		Test->TestTrue(TEXT("Hit collector"), Combat->ScheduleImpact(1, Run->Id, 90, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bSwing |= FMath::Abs(Arc->GetUpVector().Y) > .06;
+		if (Age >= 22)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Collector hp %d swing %d"), Unit->GetHealth(), Run->bSwing));
+			Test->TestTrue(TEXT("Ring reacts and levels"), Run->bSwing && Unit->GetHealth() == 250
+				&& Arc->GetUpVector().Equals(FVector::UpVector, .01));
+			Test->TestTrue(TEXT("Break collector"), Combat->ScheduleImpact(1, Run->Id, 250, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmCollectorView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveCollector(this, MakeShared<FCollectorRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 struct FHaulerRun
 {
 	FArtFrameSample Timing;

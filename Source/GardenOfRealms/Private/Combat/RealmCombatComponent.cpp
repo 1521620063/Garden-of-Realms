@@ -1,5 +1,6 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Art/RealmCouncilVisual.h"
+#include "Art/RealmCollectorVisual.h"
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
@@ -925,7 +926,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		if (auto* Entity = Registry->Find(Id))
 		{
 			const FName Definition = Entity->GetDefinitionId();
-			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06") || Definition == TEXT("FED_U08")))
+			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06")
+				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 				{
@@ -934,6 +936,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					{
 						Player->RecordVehicleLoss(Id);
 					}
+				}
+				if (auto* Collector = Entity->FindComponentByClass<URealmCollectorVisual>())
+				{
+					Collector->Wreck();
 				}
 				if (auto* Scout = Entity->FindComponentByClass<URealmScoutVisual>())
 				{

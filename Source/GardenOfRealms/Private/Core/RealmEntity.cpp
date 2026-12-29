@@ -5,6 +5,7 @@
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmCollectorVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
 #include "Core/RealmTypes.h"
@@ -158,6 +159,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				Visual->Present(Item.bHeavyLine, Item.bPowered, Item.AbilityCooldown, View.Technologies.Contains(TEXT("FED_T11")), Item.Jobs);
 			}
 		}
+		if (Item.Definition == TEXT("ARC_U01"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmCollectorVisual>())
+			{
+				Visual->Present(Item.Health, Item.CarriedCrystals, Item.bFullAtLoading, Item.HaulProgress);
+			}
+		}
 		if (Item.Definition == TEXT("FED_U01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmHaulerVisual>())
@@ -185,6 +193,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			{
 				if (View.DestroyedVehicles.Contains(Id))
 				{
+					if (auto* Collector = Actor->FindComponentByClass<URealmCollectorVisual>())
+					{
+						Collector->Wreck();
+					}
 					if (auto* Scout = Actor->FindComponentByClass<URealmScoutVisual>())
 					{
 						Scout->Wreck();

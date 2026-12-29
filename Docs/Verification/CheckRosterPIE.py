@@ -52,6 +52,7 @@ elif night_dash:
     guest_civ = "NGT"
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
+collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 if station_test:
     guest_civ = "FED"
 if restoration_test:
@@ -142,7 +143,58 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if station_test:
+    if collector_test:
+        workers = [u for u in units if u.actor_has_tag("ARC_U01_Mesh")]
+        if len(workers) != 2:
+            return False
+        worker = min(workers, key=lambda u: u.get_actor_location().x) if phase == 5 else next(
+            u for u in workers if u.get_name() == soldier_name)
+        if phase == 5:
+            soldier_name = worker.get_name()
+            home = worker.get_actor_location()
+            select(home)
+            server_workers = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                              if u.actor_has_tag("ARC_U01_Mesh")]
+            original = next(u for u in server_workers if (u.get_actor_location() - home).length() < 1)
+            mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
+            mine = min(mines, key=lambda m: (m.get_actor_location() - home).length())
+            guest.command_at(screen(mine.get_actor_location()), False, False)
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        else:
+            def pose(unit):
+                meshes = unit.get_components_by_class(ue.StaticMeshComponent)
+                cargo, = [m for m in meshes if m.component_has_tag("CollectorCargo")]
+                arcs = [m for m in meshes if m.component_has_tag("CollectorArc")]
+                leaves = [m for m in meshes if m.component_has_tag("CollectorCase")]
+                assert len(arcs) == 6 and len(leaves) == 3
+                return (cargo.is_visible(), min(m.get_editor_property("relative_location").z for m in arcs),
+                        min(m.get_editor_property("relative_location").length() for m in leaves))
+
+            assert pose(original) == (False, 133.0, 102.0), pose(original)
+            visible, height, radius = pose(worker)
+            card = ability_bar(guest)
+            age = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            assert age < 22, (phase, age, card)
+            if phase == 6:
+                if height < 170 or not visible:
+                    return False
+                assert "本趟 0 庭晶" in card, card
+            elif phase == 7:
+                if "本趟 100 庭晶" not in card:
+                    return False
+                assert visible and height == 133
+            elif phase == 8:
+                if radius < 106:
+                    return False
+                assert visible and "本趟 100 庭晶" in card, card
+            elif phase == 9:
+                if visible or "本趟 0 庭晶" not in card:
+                    return False
+                assert abs(radius - 102) < .1
+                ue.log("GARDEN PIE passed, guest collector delivery and host privacy")
+                return True
+            ue.log(f"GARDEN collector phase {phase} age={age:.2f} arc={height:.1f} case={radius:.1f}")
+    elif station_test:
         station = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
         if not station:
             return False

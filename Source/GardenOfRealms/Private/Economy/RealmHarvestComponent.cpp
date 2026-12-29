@@ -1,5 +1,6 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Art/RealmHaulerVisual.h"
+#include "Art/RealmCollectorVisual.h"
 #include "Commands/RealmPlayerController.h"
 
 #include "Buildings/RealmBuilding.h"
@@ -343,10 +344,15 @@ uint8 URealmHarvestComponent::HaulProgress(uint32 Worker) const
 	}
 	const auto* Production = GetWorld()->GetSubsystem<URealmOrderRouter>()->Production.Get();
 	const auto* Truck = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Worker);
-	const auto* Research = Production && Truck ? Production->ResearchFor(Truck->GetOwnerSeat()) : nullptr;
+	const auto* Fleet = Truck ? Fleets.Find(Truck->GetOwnerSeat()) : nullptr;
+	if (!Fleet)
+	{
+		return 0;
+	}
+	const auto* Research = Production ? Production->ResearchFor(Truck->GetOwnerSeat()) : nullptr;
 	static const FRealmResearch Base;
 	const auto& Rules = Research ? *Research : Base;
-	const int32 Duration = Job->Amount ? Rules.UnloadSteps(TEXT("FED")) : Rules.LoadSteps(false);
+	const int32 Duration = Job->Amount ? Rules.UnloadSteps(Fleet->Civilization) : Rules.LoadSteps(false);
 	return FMath::Clamp(Job->Elapsed * 100 / Duration, 1, 100);
 }
 
@@ -372,16 +378,20 @@ void URealmHarvestComponent::AdvanceOneStep()
 			if (bAlive)
 			{
 				AdvanceWorker(Worker, *Fleet);
-				auto* Actor = Registry->Find(Worker);
-				if (Actor && Fleet->Civilization == TEXT("FED"))
+				auto* Actor = Cast<ARealmUnit>(Registry->Find(Worker));
+				if (Actor && (Fleet->Civilization == TEXT("FED") || Fleet->Civilization == TEXT("ARC")))
 				{
+					const auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+					const bool bOwn = Local ? Local->GetSeatId() == Seat : Seat == 0;
+					const int32 Amount = bOwn ? Cargo(Worker) : 0;
+					const int32 Progress = bOwn ? HaulProgress(Worker) : 0;
 					if (auto* Visual = Actor->FindComponentByClass<URealmHaulerVisual>())
 					{
-						const auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
-						const bool bOwn = Local ? Local->GetSeatId() == Seat : Seat == 0;
-						const int32 Amount = bOwn ? Cargo(Worker) : 0;
-						const int32 Progress = bOwn ? HaulProgress(Worker) : 0;
 						Visual->UpdateHaul(Amount, Amount && FullLoad(Worker), Amount ? 0 : Progress, Amount ? Progress : 0);
+					}
+					else if (auto* Collector = Actor->FindComponentByClass<URealmCollectorVisual>())
+					{
+						Collector->Present(Actor->GetHealth(), Amount, Amount && FullLoad(Worker), Progress);
 					}
 				}
 			}

@@ -111,11 +111,12 @@ def import_sample(entry):
     return mesh
 
 
-assembly = next((name for name in ('Scout', 'RailTank', 'SiegeGun', 'Station')
+assembly = next((name for name in ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector')
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
 if assembly:
     base = base / assembly
     entry = json.loads((base/(assembly+'.json')).read_text(encoding='utf-8'))
+    data['Palette'].update(entry.get('Palette', {}))
     hull = import_sample(entry)
     for name in entry['Socket']:
         socket = hull.find_socket(name)

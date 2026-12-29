@@ -1,4 +1,4 @@
-"""Encode one validated BAY recording of a Federation asset."""
+"""Encode a validated BAY recording and its three camera widths."""
 from pathlib import Path
 import re
 import sys
@@ -12,7 +12,12 @@ def encode(prefix, log, output):
     tank = 'Rail tank phase' in report
     siege = 'Siege gun phase' in report
     station = 'Station phase' in report
-    if station:
+    collector = 'Collector phase' in report
+    if collector:
+        title, label, test = '浮游采晶仪', 'Collector', 'CollectorViewport'
+        events = ['空载    ·    星盘转动', '抬环牵引晶块', '满载    /    45 米', '满载    /    100 米',
+                  '满载    /    180 米', '返程    ·    晶匣旋开', '交付 100 庭晶', '受击    ·    外环偏摆', '落地    ·    石环散开']
+    elif station:
         title, label, test = '联邦指挥站', 'Station', 'StationViewport'
         events = ['待机    ·    双轨交替亮灯', '生产侦察车    ·    折臂放行', '出车    /    45 米',
                   '出车    /    100 米', '出车    /    180 米', '轨缘断灯    ·    剩余 2000 生命',
@@ -39,7 +44,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station:
+    if tank or siege or station or collector:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -74,6 +79,8 @@ def encode(prefix, log, output):
                 center = 308
             left, side = 816, 420
             x, detail = 640, '车身细节'
+            if collector:
+                center, half, detail = 339, 107, '采晶仪细节'
             if station:
                 left, side = 890, 360
                 if phase < 3:
