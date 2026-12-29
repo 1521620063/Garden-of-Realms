@@ -22,6 +22,11 @@ struct FRealmLocalOptions
 	int32 Voice = 100;
 	int32 Ambience = 80;
 
+	float Gain(int32 FRealmLocalOptions::*Group) const
+	{
+		return bMuted ? 0.f : FMath::Clamp(this->*Group, 0, 100) / 100.f;
+	}
+
 	bool IsCommand(FKey Key) const { return Key == AttackMove || Key == Stop || Key == Guard; }
 };
 
@@ -38,5 +43,6 @@ public:
 	bool ReadOptions(const FString& Path);
 	bool SaveOptions(const FString& Path) const;
 	static FString LocalPath();
+	FSimpleMulticastDelegate OnOptionsApplied;
 	FRealmLocalOptions Options;
 };

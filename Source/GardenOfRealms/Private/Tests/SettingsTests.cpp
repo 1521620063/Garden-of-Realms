@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "UI/RealmUserSettings.h"
@@ -11,6 +12,25 @@
 #include "Tests/AutomationCommon.h"
 #include "Tests/RealmWidgetTest.h"
 #include "UnrealClient.h"
+
+namespace
+{
+void ChangeAudioPIE(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmAudioPIE")))
+	{
+		return;
+	}
+	auto* Settings = World->GetGameInstance()->GetSubsystem<URealmUserSettings>();
+	Settings->Options.bMuted = Args[0] == TEXT("Mute");
+	Settings->Options.Effects = Args[0] == TEXT("Half") ? 50 : 100;
+	Settings->OnOptionsApplied.Broadcast();
+}
+
+FAutoConsoleCommandWithWorldAndArgs AudioProbe(TEXT("Realm.TestAudio"), TEXT("Set local PIE station volume"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ChangeAudioPIE));
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPersistLocalOptions, "GardenOfRealms.Settings.PersistLocalOptions",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -50,6 +70,14 @@ bool FRealmPersistLocalOptions::RunTest(const FString& Parameters)
 		&& Loaded.bMuted && Loaded.Music == 35 && Loaded.Effects == 55 && Loaded.Voice == 75 && Loaded.Ambience == 15
 		&& Loaded.bColorAssist && Loaded.bReduceMotion && Loaded.bReduceFlashes;
 	TestTrue(TEXT("Options"), bConflictReported && bRestored && bPersisted);
+	TestTrue(TEXT("Mute silences all groups"), Loaded.Gain(&FRealmLocalOptions::Music) == 0.f
+		&& Loaded.Gain(&FRealmLocalOptions::Effects) == 0.f && Loaded.Gain(&FRealmLocalOptions::Voice) == 0.f
+		&& Loaded.Gain(&FRealmLocalOptions::Ambience) == 0.f);
+	Restart->Options.bMuted = false;
+	TestTrue(TEXT("Unmute restores each group"), FMath::IsNearlyEqual(Loaded.Gain(&FRealmLocalOptions::Music), .35f)
+		&& FMath::IsNearlyEqual(Loaded.Gain(&FRealmLocalOptions::Effects), .55f)
+		&& FMath::IsNearlyEqual(Loaded.Gain(&FRealmLocalOptions::Voice), .75f)
+		&& FMath::IsNearlyEqual(Loaded.Gain(&FRealmLocalOptions::Ambience), .15f));
 	TestTrue(TEXT("Write damaged profile"), FFileHelper::SaveStringToFile(
 		TEXT("[Realm]\nAttackMove=Escape\nGuard=S\nStop=S\nCameraPercent=-10\nMusic=475\n"), *Path));
 	Restart->ReadOptions(Path);
@@ -84,6 +112,8 @@ bool FRealmCheckOptions::Update()
 	{
 		Test->TestTrue(TEXT("Saved settings active"), Current.Guard == EKeys::G && Current.AttackMove == EKeys::R
 			&& Current.Stop == EKeys::F && Current.CameraPercent == 110 && !Current.bEdgeScroll);
+		Test->TestTrue(TEXT("Independent levels survive mute and restart"), Current.bMuted && Current.Music == 90
+			&& Current.Effects == 80 && Current.Voice == 90 && Current.Ambience == 70);
 	};
 	if (Phase == 0 || Phase == 3)
 	{
@@ -95,7 +125,7 @@ bool FRealmCheckOptions::Update()
 		}
 		return true;
 	}
-	if (Phase == 6)
+	if (Phase == 8)
 	{
 		Test->TestTrue(TEXT("Return to boot menu"), Panels.IsEmpty());
 		if (bRead || bWrite)
@@ -150,6 +180,32 @@ bool FRealmCheckOptions::Update()
 		}
 		Shot(TEXT("-keys"));
 	}
+	else if (Phase == 5)
+	{
+		Click(TEXT("AudioTab"));
+	}
+	else if (Phase == 6)
+	{
+		if (bWrite)
+		{
+			Click(TEXT("Mute"));
+			Click(TEXT("EffectsDown"));
+			Click(TEXT("Defaults"));
+			Click(TEXT("MusicUp"));
+			Click(TEXT("EffectsDown"));
+			Click(TEXT("EffectsDown"));
+			Click(TEXT("VoiceDown"));
+			Click(TEXT("AmbienceDown"));
+			Click(TEXT("Mute"));
+			Test->TestTrue(TEXT("Draft leaves sound alone"), !Current.bMuted && Current.Effects == 100);
+		}
+		else if (bRead)
+		{
+			Click(TEXT("Mute"));
+			Click(TEXT("EffectsUp"));
+		}
+		Shot(TEXT("-audio"));
+	}
 	else
 	{
 		Click(bWrite ? TEXT("Apply") : TEXT("Cancel"));
@@ -163,7 +219,7 @@ bool FRealmOptionsMenuTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 I = 0; I <= 6; ++I)
+	for (int32 I = 0; I <= 8; ++I)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 		ADD_LATENT_AUTOMATION_COMMAND(FRealmCheckOptions(this, I));

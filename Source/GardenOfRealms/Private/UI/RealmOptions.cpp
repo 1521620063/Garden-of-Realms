@@ -49,7 +49,9 @@ void URealmOptions::Apply()
 		Message = TEXT("设置保存失败，请检查本地存储空间。");
 		return;
 	}
-	GetGameInstance()->GetSubsystem<URealmUserSettings>()->Options = Draft->Options;
+	auto* Settings = GetGameInstance()->GetSubsystem<URealmUserSettings>();
+	Settings->Options = Draft->Options;
+	Settings->OnOptionsApplied.Broadcast();
 	Close();
 }
 
@@ -117,10 +119,41 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	const auto List = SNew(SVerticalBox);
 	List->AddSlot().AutoHeight().Padding(0,0,0,8)
 	[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 30)).Text(FText::FromString(TEXT("设置"))).ColorAndOpacity(Gold)];
-	List->AddSlot().AutoHeight().Padding(0,0,0,16)[Label(TEXT("指挥与镜头　 /　 选择指令后按下新的字母键"))];
+	const auto Tabs = SNew(SHorizontalBox);
+	List->AddSlot().AutoHeight().Padding(0,0,0,16)[Tabs];
+	auto Tab = [&](EPage Target, FName Tag, const TCHAR* Title)
+	{
+		Tabs->AddSlot().FillWidth(1).Padding(2,0)
+		[
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(0)
+			.BorderBackgroundColor_Lambda([this, Target]()
+			{
+				return Page == Target ? FLinearColor(.13f,.22f,.23f) : FLinearColor(.022f,.064f,.081f);
+			})
+			[Button(Tag, FText::FromString(Title), [this, Target]()
+			{
+				Capturing = NAME_None;
+				Message.Reset();
+				Page = Target;
+			})]
+		];
+	};
+	Tab(EPage::Input, TEXT("InputTab"), TEXT("指挥与镜头"));
+	Tab(EPage::Audio, TEXT("AudioTab"), TEXT("声音"));
+	auto Section = [&](EPage Target, const TCHAR* Help)
+	{
+		const auto Panel = SNew(SVerticalBox).Visibility_Lambda([this, Target]()
+		{
+			return Page == Target ? EVisibility::Visible : EVisibility::Collapsed;
+		});
+		List->AddSlot().AutoHeight()[Panel];
+		Panel->AddSlot().AutoHeight().Padding(0,0,0,12)[Label(Help)];
+		return Panel;
+	};
+	auto Rows = Section(EPage::Input, TEXT("选择指令后按下新的字母键"));
 	auto Row = [&](const TCHAR* Name, TSharedRef<SWidget> Control)
 	{
-		List->AddSlot().AutoHeight().Padding(0,3)
+		Rows->AddSlot().AutoHeight().Padding(0,3)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(Name)]
@@ -141,26 +174,42 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	Bind(TEXT("攻击移动"), TEXT("AttackMove"), &FRealmLocalOptions::AttackMove);
 	Bind(TEXT("停止"), TEXT("Stop"), &FRealmLocalOptions::Stop);
 	Bind(TEXT("原地警戒"), TEXT("Guard"), &FRealmLocalOptions::Guard);
-	auto Adjust = [this](int32 Delta)
+	auto Percent = [&](const TCHAR* Name, FName Less, FName More, int32 FRealmLocalOptions::*Field, int32 Min = 0, int32 Max = 100)
 	{
-		Draft->Options.CameraPercent = FMath::Clamp(Draft->Options.CameraPercent + Delta, 50, 200);
+		auto Adjust = [this, Field, Min, Max](int32 Delta)
+		{
+			int32& Value = Draft->Options.*Field;
+			Value = FMath::Clamp(Value + Delta, Min, Max);
+			if (Capturing.IsNone())
+			{
+				Message.Reset();
+			}
+		};
+		Row(Name, SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Button(Less, FText::FromString(TEXT("−")), [Adjust]() { Adjust(-10); })]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Center)
+			[
+				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 17))
+				.Text_Lambda([this, Field]() { return FText::FromString(FString::Printf(TEXT("%d%%"), Draft->Options.*Field)); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(More, FText::FromString(TEXT("+")), [Adjust]() { Adjust(10); })]);
 	};
-	Row(TEXT("镜头速度"), SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Slower"), FText::FromString(TEXT("−")), [Adjust]() { Adjust(-10); })]
-		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Center)
-		[
-			SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 17))
-			.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("%d%%"), Draft->Options.CameraPercent)); })
-		]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Faster"), FText::FromString(TEXT("+")), [Adjust]() { Adjust(10); })]);
-	Row(TEXT("边缘滚动"), Button(TEXT("EdgeScroll"), TAttribute<FText>::CreateLambda([this]()
+	auto Toggle = [&](const TCHAR* Name, FName Tag, bool FRealmLocalOptions::*Field)
 	{
-		return FText::FromString(Draft->Options.bEdgeScroll ? TEXT("开启") : TEXT("关闭"));
-	}), [this]() { Draft->Options.bEdgeScroll = !Draft->Options.bEdgeScroll; }));
-	Row(TEXT("会战操作提示"), Button(TEXT("ShowTips"), TAttribute<FText>::CreateLambda([this]()
-	{
-		return FText::FromString(Draft->Options.bShowTips ? TEXT("开启") : TEXT("关闭"));
-	}), [this]() { Draft->Options.bShowTips = !Draft->Options.bShowTips; }));
+		Row(Name, Button(Tag, TAttribute<FText>::CreateLambda([this, Field]()
+		{
+			return FText::FromString(Draft->Options.*Field ? TEXT("开启") : TEXT("关闭"));
+		}), [this, Field]() { Draft->Options.*Field = !(Draft->Options.*Field); }));
+	};
+	Percent(TEXT("镜头速度"), TEXT("Slower"), TEXT("Faster"), &FRealmLocalOptions::CameraPercent, 50, 200);
+	Toggle(TEXT("边缘滚动"), TEXT("EdgeScroll"), &FRealmLocalOptions::bEdgeScroll);
+	Toggle(TEXT("会战操作提示"), TEXT("ShowTips"), &FRealmLocalOptions::bShowTips);
+	Rows = Section(EPage::Audio, TEXT("静音保留各组音量，界潮预警仍显示倒数。"));
+	Toggle(TEXT("全部静音"), TEXT("Mute"), &FRealmLocalOptions::bMuted);
+	Percent(TEXT("音乐"), TEXT("MusicDown"), TEXT("MusicUp"), &FRealmLocalOptions::Music);
+	Percent(TEXT("音效与站钟"), TEXT("EffectsDown"), TEXT("EffectsUp"), &FRealmLocalOptions::Effects);
+	Percent(TEXT("语音"), TEXT("VoiceDown"), TEXT("VoiceUp"), &FRealmLocalOptions::Voice);
+	Percent(TEXT("环境声"), TEXT("AmbienceDown"), TEXT("AmbienceUp"), &FRealmLocalOptions::Ambience);
 	List->AddSlot().AutoHeight().Padding(0,14,0,16)
 	[
 		SNew(SBox).HeightOverride(36)
@@ -176,6 +225,18 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 		[Button(TEXT("Defaults"), FText::FromString(TEXT("恢复默认")), [this]()
 		{
 			Capturing = NAME_None;
+			if (Page == EPage::Audio)
+			{
+				const FRealmLocalOptions Defaults;
+				auto& Audio = Draft->Options;
+				Audio.bMuted = Defaults.bMuted;
+				Audio.Music = Defaults.Music;
+				Audio.Effects = Defaults.Effects;
+				Audio.Voice = Defaults.Voice;
+				Audio.Ambience = Defaults.Ambience;
+				Message = TEXT("已恢复默认声音设置，保存后生效。");
+				return;
+			}
 			Draft->ResetInputDefaults();
 			Message = TEXT("已恢复默认按键和镜头设置，保存后生效。");
 		})]

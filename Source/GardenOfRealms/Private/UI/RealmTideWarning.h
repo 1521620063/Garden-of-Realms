@@ -23,6 +23,8 @@ protected:
 
 private:
 	void RefreshSignal();
+	void UpdateBellVolume();
+	TWeakObjectPtr<class UAudioComponent> ActiveBell;
 	FTimerHandle SignalTimer;
 	FString Caption;
 	bool bOpen = false;

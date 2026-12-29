@@ -80,6 +80,11 @@ def tide_check(host, guest):
     now = ue.GameplayStatics.get_time_seconds(host.get_world())
     convoy = "-RealmConvoyPIE" in ue.SystemLibrary.get_command_line()
     station = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
+    audio = station and "-RealmAudioPIE" in ue.SystemLibrary.get_command_line()
+
+    def set_audio(player, level):
+        ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestAudio " + level, player)
+
     landed = convoy and "-RealmAfterLandingPIE" in ue.SystemLibrary.get_command_line()
     merge = landed and "-RealmLateMergePIE" in ue.SystemLibrary.get_command_line()
     late = landed or (convoy and "-RealmLateParkPIE" in ue.SystemLibrary.get_command_line())
@@ -91,12 +96,17 @@ def tide_check(host, guest):
 
     if phase == 5:
         mark = now
+        if audio:
+            set_audio(host, "Mute")
+            set_audio(guest, "Half")
         for player in (host, guest):
             ue.GameplayStatics.get_player_pawn(player.get_world(), 0).focus_ground(ue.Vector(0, 0, 0))
         ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
     else:
         elapsed = now - mark
         checkpoints = [(151, 0, "Fog"), (182, 1, "Terrain"), (227, 0, "Cleared")]
+        if audio:
+            checkpoints.insert(1, (155, 0, "Fog"))
         if convoy:
             checkpoints = [(182, 1, "Fog"), (216, 1, "Terrain"), (255, 0, "Cleared")]
         if late:
@@ -137,14 +147,25 @@ def tide_check(host, guest):
                           if p.get_world() == player.get_world() and p.is_in_viewport()]
                 assert len(panels) == 1, len(panels)
                 captions.append(panels[0].tide_caption())
-                playing.append(sum(1 for a in ue.ObjectIterator(ue.AudioComponent)
-                                   if a.get_world() == player.get_world() and a.is_playing()
-                                   and a.get_editor_property("sound") == panels[0].get_editor_property("station_bell")))
+                bells = [a for a in ue.ObjectIterator(ue.AudioComponent)
+                         if a.get_world() == player.get_world() and a.is_playing()
+                         and a.get_editor_property("sound") == panels[0].get_editor_property("station_bell")]
+                playing.append(len(bells))
+                if audio and bells:
+                    volume = bells[0].get_editor_property("volume_multiplier")
+                    ue.log(f"GARDEN station volume={volume:.3f}")
+                    assert abs(volume - 0.35) < 0.001, volume
             ue.log(f"GARDEN station elapsed={elapsed:.2f} caption={captions} playing={playing}")
             label = {"Fog": "界潮预警", "Terrain": "旧路通行", "Cleared": "旧路关闭"}[stage]
             assert all(label in c and "桥下旧路" in c and "秒后" in c for c in captions), captions
             audible = stage == "Fog" and "-nosound" not in ue.SystemLibrary.get_command_line().lower()
-            assert playing == [int(audible)] * 2, playing
+            if audio:
+                assert playing == ([0, 1] if phase == 6 else [0, 0]), playing
+                if phase == 6:
+                    set_audio(host, "Full")
+                    set_audio(guest, "Mute")
+            else:
+                assert playing == [int(audible)] * 2, playing
         ue.log(f"GARDEN tide elapsed={elapsed:.2f} gates={gates}")
         if convoy:
             if phase == 6:

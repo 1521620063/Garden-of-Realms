@@ -2,16 +2,28 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Commands/RealmPlayerController.h"
+#include "Components/AudioComponent.h"
+#include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmTideSubsystem.h"
 #include "Sound/SoundWave.h"
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
+#include "UI/RealmUserSettings.h"
+
+namespace
+{
+float BellVolume(const UWorld* World)
+{
+	return .7f * URealmUserSettings::For(World).Gain(&FRealmLocalOptions::Effects);
+}
+}
 
 void URealmTideWarning::NativeConstruct()
 {
 	Super::NativeConstruct();
+	GetGameInstance()->GetSubsystem<URealmUserSettings>()->OnOptionsApplied.AddUObject(this, &URealmTideWarning::UpdateBellVolume);
 	// Background viewports can skip Slate ticks while the match continues.
 	RefreshSignal();
 	GetWorld()->GetTimerManager().SetTimer(SignalTimer, this, &URealmTideWarning::RefreshSignal, .05f, true);
@@ -23,7 +35,33 @@ void URealmTideWarning::NativeDestruct()
 	{
 		World->GetTimerManager().ClearTimer(SignalTimer);
 	}
+	if (auto* Settings = UGameInstance::GetSubsystem<URealmUserSettings>(GetGameInstance()))
+	{
+		Settings->OnOptionsApplied.RemoveAll(this);
+	}
+	if (ActiveBell.IsValid())
+	{
+		ActiveBell->Stop();
+		ActiveBell.Reset();
+	}
 	Super::NativeDestruct();
+}
+
+void URealmTideWarning::UpdateBellVolume()
+{
+	if (ActiveBell.IsValid())
+	{
+		const float Volume = BellVolume(GetWorld());
+		if (Volume > 0.f)
+		{
+			ActiveBell->SetVolumeMultiplier(Volume);
+		}
+		else
+		{
+			ActiveBell->Stop();
+			ActiveBell.Reset();
+		}
+	}
 }
 
 void URealmTideWarning::RefreshSignal()
@@ -43,7 +81,12 @@ void URealmTideWarning::RefreshSignal()
 	const bool bPassable = Bay->IsOldRoadOpen();
 	if (StationBell && Clock->ConsumeStationBell(Tide, bPassable))
 	{
-		UGameplayStatics::SpawnSound2D(this, StationBell, .7f);
+		// Consume the warning even when muted so unmuting never replays it.
+		const float Volume = BellVolume(GetWorld());
+		if (Volume > 0.f)
+		{
+			ActiveBell = UGameplayStatics::SpawnSound2D(this, StationBell, Volume);
+		}
 	}
 
 	// A manually switched road has no scheduled time for the next transition.

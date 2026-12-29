@@ -17,6 +17,8 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 private:
+	enum class EPage { Input, Audio };
+	EPage Page = EPage::Input;
 	void Close();
 	void Apply();
 	TWeakObjectPtr<class URealmBootMenu> Parent;
