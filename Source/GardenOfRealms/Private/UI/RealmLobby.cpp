@@ -4,6 +4,7 @@
 #include "Network/RealmLanSessionService.h"
 #include "Network/RealmLobbyController.h"
 #include "UI/RealmBootMenu.h"
+#include "UI/RealmMatchSetup.h"
 #include "UI/RealmSwapPanel.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Styling/CoreStyle.h"
@@ -225,8 +226,24 @@ void URealmLobby::ShowRoom()
 		const FString Name = FString::Printf(TEXT("0%d     %s%s"), Id + 1, *Who, Id == Self ? TEXT("  ·  你") : TEXT(""));
 		auto Row = SNew(SHorizontalBox);
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(SBox).WidthOverride(240)[Label(Name, 16, Id == Editing ? Gold : Muted)]];
+		[SNew(SBox).WidthOverride(160)[Label(Name, 16, Id == Editing ? Gold : Muted)]];
 		Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Label(bEmpty ? TEXT("等待加入") : Title(Seat.CivilizationId))];
+		if (bAI)
+		{
+			const auto Level = URealmMatchSetup::DifficultyTitle(Seat.Difficulty);
+			if (bHost && !View.bLocked)
+			{
+				Row->AddSlot().AutoWidth().Padding(0,0,12,0)
+				[Button(Level + TEXT("　›"), [this, Id, Next = (int32(Seat.Difficulty) + 1) % 3]()
+				{
+					Controller->SetComputerLevel(Id, Next);
+				})];
+			}
+			else
+			{
+				Row->AddSlot().AutoWidth().Padding(0,0,16,0).VAlign(VAlign_Center)[Label(Level, 15, Muted)];
+			}
+		}
 		if (!bEmpty)
 		{
 			Row->AddSlot().AutoWidth().Padding(0,0,12,0).VAlign(VAlign_Center)
@@ -277,6 +294,11 @@ void URealmLobby::ShowRoom()
 		Content->AddSlot().AutoHeight()[Row];
 	}
 	const auto& Request = View.Swap;
+	if (bHost && !View.bLocked && View.Seats.ContainsByPredicate([](const auto& Seat) { return Seat.ControllerKind == Kind::AI; }))
+	{
+		Content->AddSlot().AutoHeight().Padding(0,12,0,0)
+		[Label(TEXT("点击电脑难度可切换档位。更改后所有玩家需重新准备。"), 14, Muted)];
+	}
 	ActiveSwap = nullptr;
 	if (Request.Id && SwapClass && View.Seats.IsValidIndex(Request.From) && View.Seats.IsValidIndex(Request.To))
 	{

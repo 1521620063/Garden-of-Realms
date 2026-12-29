@@ -66,6 +66,7 @@ public:
 	uint8 JoinHuman();
 	void Leave(uint8 SeatId);
 	ERealmLobbyResult SetAI(uint8 Sender, uint8 SeatId, bool bEnabled, uint32 Revision);
+	ERealmLobbyResult SetDifficulty(uint8 Sender, uint8 SeatId, ERealmAIDifficulty Level, uint32 Revision);
 	ERealmLobbyResult TryChoose(uint8 SeatId, FName CivilizationId, uint32 Revision);
 	ERealmLobbyResult ChooseFor(uint8 Sender, uint8 SeatId, FName CivilizationId, uint32 Revision);
 	ERealmLobbyResult RequestSwap(uint8 Sender, uint8 From, uint8 To, uint32 Revision);

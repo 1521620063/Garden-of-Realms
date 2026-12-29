@@ -45,6 +45,7 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	FRealmPath ProtectedRoute(uint8 From, uint8 To, int32 Side, ERealmMobility Mobility, const FRealmTideState& Tide) const;
 	static constexpr double Bank = 2800.;
 	double MapHalfExtent() const { return HalfExtent; }
+	double OuterRadius() const { return Ring; }
 	static uint8 LayerAt(FVector Position, uint8 RouteLayer);
 	static double SurfaceZ(double Y);
 	FRealmRoadHit TraceLayer(const FRay& Ray, uint8 PreferredLayer) const;

@@ -49,14 +49,18 @@ bool URealmMatchTravel::LaunchDuel(bool bEmerald, int32 Spawn)
 
 bool URealmMatchTravel::LaunchSkirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn)
 {
+	return LaunchConfigured(Skirmish(MapId, Count, Civilization, Spawn, FMath::Rand()));
+}
+
+bool URealmMatchTravel::LaunchConfigured(const FRealmMatchConfig& Config)
+{
 	if (!GetWorld() || GetWorld()->GetNetMode() != NM_Standalone || Pending
 		|| UGameplayStatics::GetCurrentLevelName(this) != TEXT("L_Boot"))
 	{
 		return false;
 	}
-	const auto Config = Skirmish(MapId, Count, Civilization, Spawn, FMath::Rand());
 	FRealmLayoutData Sites;
-	const FString Path = TEXT("/Game/Maps/L_") + MapId.ToString().ToUpper();
+	const FString Path = TEXT("/Game/Maps/L_") + Config.MapId.ToString().ToUpper();
 	if (!URealmLayout::LoadForMatch(Config, Sites) || !FPackageName::DoesPackageExist(Path))
 	{
 		return false;

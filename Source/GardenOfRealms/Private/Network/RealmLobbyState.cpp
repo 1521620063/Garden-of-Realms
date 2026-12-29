@@ -80,7 +80,34 @@ ELobby FRealmLobbyState::SetAI(uint8 Sender, uint8 SeatId, bool bEnabled, uint32
 	if (Seat.ControllerKind != Kind)
 	{
 		Seat.ControllerKind = Kind;
+		Seat.Difficulty = ERealmAIDifficulty::Normal;
 		Seat.CivilizationId = NAME_None;
+		Changed();
+	}
+	return ELobby::Accepted;
+}
+
+ELobby FRealmLobbyState::SetDifficulty(uint8 Sender, uint8 SeatId, ERealmAIDifficulty Level, uint32 Revision)
+{
+	if (View.bLocked)
+	{
+		return ELobby::Locked;
+	}
+	if (Sender != 0 || !Represents(Sender, SeatId) || View.Seats[SeatId].ControllerKind != EKind::AI)
+	{
+		return ELobby::Denied;
+	}
+	if (Revision != View.Revision)
+	{
+		return ELobby::Stale;
+	}
+	if (Level > ERealmAIDifficulty::Hard)
+	{
+		return ELobby::Invalid;
+	}
+	if (View.Seats[SeatId].Difficulty != Level)
+	{
+		View.Seats[SeatId].Difficulty = Level;
 		Changed();
 	}
 	return ELobby::Accepted;

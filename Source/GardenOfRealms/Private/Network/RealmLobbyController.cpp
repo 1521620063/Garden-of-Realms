@@ -77,6 +77,30 @@ void ARealmLobbyController::ConfigureAI(uint8 Target, bool bEnabled)
 	ServerAI(Target, bEnabled, LocalView.Revision);
 }
 
+int32 ARealmLobbyController::ComputerLevel(uint8 Target) const
+{
+	return LocalView.Seats.IsValidIndex(Target) && LocalView.Seats[Target].ControllerKind == ERealmControllerKind::AI
+		? int32(LocalView.Seats[Target].Difficulty) : INDEX_NONE;
+}
+
+void ARealmLobbyController::SetComputerLevel(uint8 Target, int32 Level)
+{
+	// Only the listen host can change this setting. Guests receive the published snapshot.
+	if (!HasAuthority() || AssignedSeat != 0)
+	{
+		Last = ERealmLobbyResult::Denied;
+		Refresh.Broadcast();
+		return;
+	}
+	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())
+	{
+		const auto Result = Level >= 0 && Level <= int32(ERealmAIDifficulty::Hard)
+			? Mode->Lobby.SetDifficulty(AssignedSeat, Target, ERealmAIDifficulty(Level), LocalView.Revision)
+			: ERealmLobbyResult::Invalid;
+		Mode->PublishLobby(this, Result);
+	}
+}
+
 void ARealmLobbyController::ServerChoose_Implementation(uint8 Target, FName Civilization, uint32 Revision)
 {
 	if (auto* Mode = GetWorld()->GetAuthGameMode<ARealmGameMode>())

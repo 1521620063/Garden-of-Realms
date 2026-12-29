@@ -40,6 +40,7 @@ bool FOpenBattlefield::Update()
 	{
 		auto* Setup = CastChecked<URealmMatchSetup>(Panels[0]);
 		Test->TestTrue(TEXT("Select map and seats"), Setup->SelectBattle(FName(*Map), Count, TEXT("EMR"), Count - 1));
+		Test->TestTrue(TEXT("Select difficulty"), Setup->SelectDifficulty(ERealmAIDifficulty((Count - 2) % 3)));
 		for (const TCHAR* Former : {TEXT("VAL"), TEXT("SEA"), TEXT("SUN"), TEXT("STA")})
 		{
 			Test->TestFalse(TEXT("Retired map"), Setup->SelectBattle(Former, Count, TEXT("FED"), 0));
@@ -108,6 +109,7 @@ bool FCheckBattlefield::Update()
 	for (const auto& Seat : Match->Seats)
 	{
 		const int32 I = Seat.SpawnIndex;
+		Test->TestEqual(TEXT("Difficulty survives level travel"), int32(Seat.Difficulty), Seat.SeatId == 0 ? 1 : (Count - 2) % 3);
 		const auto* Core = Registry->Find(Harvest->GetCore(Seat.SeatId));
 		Test->TestTrue(TEXT("Correct core location"), Core && Core->GetActorLocation().Equals(Sites.Starts[I], 1.));
 		const auto* Economy = Harvest->GetEconomy(Seat.SeatId);

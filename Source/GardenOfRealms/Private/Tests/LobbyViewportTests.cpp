@@ -76,6 +76,7 @@ bool FRealmCheckLobby::Update()
 		{
 			Player->ConfigureAI(Index, true);
 			Player->Choose(Index, NAME_None);
+			Player->SetComputerLevel(Index, Index % 3);
 		}
 	}
 	if (Phase == 3)
@@ -84,6 +85,10 @@ bool FRealmCheckLobby::Update()
 		for (const auto& Seat : Player->Snapshot().Seats)
 		{
 			Choices.Add(Seat.CivilizationId);
+			if (Seat.SeatId)
+			{
+				Test->TestEqual(TEXT("Visible computer level"), Player->ComputerLevel(Seat.SeatId), Seat.SeatId % 3);
+			}
 		}
 		Test->TestTrue(TEXT("Full room"), Choices.Num() == 5 && !Choices.Contains(NAME_None));
 	}
@@ -113,6 +118,8 @@ bool FRealmCheckLobby::Update()
 		auto* Mode = World->GetAuthGameMode<ARealmGameMode>();
 		if (Test->TestTrue(TEXT("Freeze with four automatic seats"), Mode && Mode->Lobby.Freeze(Locked)))
 		{
+			Test->TestTrue(TEXT("Civilization swap retains difficulty on seat"), Locked.Seats[1].Difficulty == ERealmAIDifficulty::Normal
+				&& Locked.Seats[2].Difficulty == ERealmAIDifficulty::Hard && Locked.Seats[3].Difficulty == ERealmAIDifficulty::Easy);
 			FString Rejection;
 			const FString Options = FString::Printf(TEXT("?GORRules=%d?GORContent=%d"), RealmRulesVersion, RealmContentRevision);
 			Mode->PreLogin(Options, TEXT("127.0.0.1"), FUniqueNetIdRepl(), Rejection);

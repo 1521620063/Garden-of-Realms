@@ -52,11 +52,28 @@ def check():
     elif phase == 4:
         assert choices(host) == choices(guest) == ["FED", "ARC", "TAI", "EMR", "NGT"], (choices(host), choices(guest))
         ue.log("GARDEN PIE full " + str(choices(guest)))
-        host.configure_ai(4, False)
+        guest.set_computer_level(2, 2)
+        assert "无法" in guest.notice()
+        guest.ready(True)
     elif phase == 5:
+        assert host.is_seat_ready(1) and guest.is_seat_ready(1)
+        assert host.computer_level(2) == guest.computer_level(2) == 1
+        host.ready(True)
+    elif phase == 6:
+        assert all(pc.is_seat_ready(i) for pc in pcs for i in (0, 1))
+        host.set_computer_level(2, 2)
+        host.set_computer_level(3, 0)
+    elif phase == 7:
+        for pc in pcs:
+            assert [pc.computer_level(i) for i in range(5)] == [-1, -1, 2, 0, 1]
+            assert not pc.is_seat_ready(0) and not pc.is_seat_ready(1)
+            assert all(pc.is_seat_ready(i) for i in (2, 3, 4))
+        ue.log("GARDEN PIE both views hard/easy/normal, both humans unready")
+        host.configure_ai(4, False)
+    elif phase == 8:
         assert choices(guest)[4] == "None"
         guest.choose(1, "NGT")
-    elif phase == 6:
+    elif phase == 9:
         assert choices(host) == choices(guest) and choices(guest)[1] == "NGT"
         ue.log("GARDEN PIE passed, release and reclaim " + str(choices(host)))
         return True

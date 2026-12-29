@@ -27,6 +27,10 @@ public:
 	bool IsSeatReady(uint8 Target) const;
 	UFUNCTION(BlueprintCallable, Category = Lobby)
 	void ConfigureAI(uint8 Target, bool bEnabled);
+	UFUNCTION(BlueprintCallable, Category = Lobby)
+	void SetComputerLevel(uint8 Target, int32 Level);
+	UFUNCTION(BlueprintPure, Category = Lobby)
+	int32 ComputerLevel(uint8 Target) const;
 	UFUNCTION(BlueprintPure, Category = Lobby)
 	FName Choice(uint8 Target) const;
 	UFUNCTION(BlueprintPure, Category = Lobby)
