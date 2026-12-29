@@ -1534,6 +1534,23 @@ def check():
     elif cargo_test:
         camp = home + ue.Vector(-1400, -1400, 0)
         staging = home + ue.Vector(-720, -1300, 0)
+        if camp_test and 14 <= phase <= 18:
+            carrier = next(u for u in units if u.get_name() == soldier_name)
+            server_carrier = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                                  if u.actor_has_tag("EMR_U09_Mesh") and (u.get_actor_location() - staging).length() < 200) if phase > 14 else None
+
+            def camp_part(actor, tag):
+                parts = [p for p in actor.get_components_by_class(ue.StaticMeshComponent)
+                         if p.component_has_tag("Camp" + tag)]
+                assert len(parts) == 1, tag
+                return parts[0]
+
+            shops = [b for b in buildings if b.actor_has_tag("EMR_B03_Mesh")]
+            if server_carrier:
+                for tag in ("Deck", "RopeL", "RopeR"):
+                    assert not camp_part(server_carrier, tag).is_visible(), tag
+            loaded = camp_part(carrier, "Deck").is_visible()
+            assert len(shops) + int(loaded) == 1, (phase, len(shops), loaded)
         if phase == 9:
             click("EMR_T10" if camp_test else "EMR_T07")
             click("Age2")
@@ -1574,10 +1591,17 @@ def check():
                 card = ability_bar(guest)
                 assert "装卸各 4 秒" in card and "9 米" in card and "停产" in card, card
                 ue.log("GARDEN camp " + card.replace("\n", " "))
+                assert not loaded and camp_part(shops[0], "Canvas").is_visible()
                 start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
             guest.command_at(screen(camp), False, False)
         elif phase == 15:
             assert "装载中" in guest.get_selection_message(), guest.get_selection_message()
+            if camp_test:
+                if not camp_part(carrier, "RopeL").is_visible():
+                    return False
+                assert camp_part(carrier, "RopeR").is_visible() and not loaded
+                assert not camp_part(shops[0], "Canvas").is_visible()
+                ue.log("GARDEN camp guest hoist and host privacy")
             assert "护盾" not in guest.get_selection_message()
         elif phase == 16:
             if "已装载工坊" not in guest.get_selection_message():
@@ -1587,6 +1611,7 @@ def check():
                 assert 3.9 <= now - start_age < 5.5, now - start_age
                 assert "护盾" not in guest.get_selection_message()
                 ue.log(f"GARDEN packed in {now - start_age:.2f}s")
+                assert loaded and not camp_part(carrier, "RopeL").is_visible()
                 start_age = now
             else:
                 assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
@@ -1596,6 +1621,7 @@ def check():
             if camp_test:
                 assert "护盾" not in guest.get_selection_message()
                 ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestAbilityScreenshot Camp", guest)
+                assert loaded
             else:
                 assert "护盾 200/200" in guest.get_selection_message(), guest.get_selection_message()
         elif phase == 18:
@@ -1607,6 +1633,7 @@ def check():
                 elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
                 assert 3.9 <= elapsed < 5.5, elapsed
                 ue.log(f"GARDEN PIE passed, 12 m spring and guest workshop deployed in {elapsed:.2f}s")
+                assert not loaded and camp_part(shops[0], "Canvas").is_visible()
                 return True
             ue.log("GARDEN guest EMR_U09 packing, loaded, deploying and unloaded with shield 0/200/200/0")
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)

@@ -1,6 +1,7 @@
 #include "Core/RealmBlockout.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmFactoryVisual.h"
+#include "Art/RealmWorkshopVisual.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -167,6 +168,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	if (const auto* Building = Data->GetCatalog().FindBuilding(Id))
 	{
 		Entity->Tags.AddUnique(Building->MeshKey);
+		if (Id == TEXT("EMR_B03") && URealmWorkshopVisual::Attach(Entity, Color))
+		{
+			return;
+		}
 		if (Id == TEXT("FED_B07") && URealmFactoryVisual::Attach(Entity, Color))
 		{
 			return;
@@ -206,6 +211,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	else if (const auto* Unit = Data->GetCatalog().FindUnit(Id))
 	{
 		Entity->Tags.AddUnique(Unit->MeshKey);
+		if (Id == TEXT("EMR_U09") && URealmWorkshopVisual::Attach(Entity, Color))
+		{
+			return;
+		}
 		if (Id == TEXT("FED_U01") && URealmHaulerVisual::Attach(Entity, Color))
 		{
 			return;

@@ -20,6 +20,10 @@ Original production concept sheet for the tactical game Garden of Realms. One co
 
 后台 Blender 运行 `ArtSource/Tools/export_factory.py`，导出 Factory 下的九个 FBX。厂房、门架、左右舱门和指示灯来自 realm_federation.py 的 factory，窄夹、宽钩、红白拦杆和四旋翼无人机由分件脚本生成，均沿用本项目色板和许可。实战按施工格调整模型朝向和水平尺寸，车门对应 +Y 出兵方向。下方 UE 导入命令追加 `-RealmFactoryParts`，写入 `/Game/Civilizations/Federation/Factory`，分件共用三级 LOD 配置。整厂样板继续用于四个挂点核验。
 
+## 王庭迁营实战分件
+
+后台 Blender 运行 `ArtSource/Tools/export_workshop.py`，在 Workshop 下导出滑橇平台、棚架、篷布、折梯、卷篷和绞索六个原创 FBX。下方 UE 导入命令追加 `-RealmWorkshopParts`，写入 `/Game/Civilizations/Emerald/Workshop`。平台以 8×6 米占地的地面中心为原点，梯以铰链为原点，绳沿 +Z 延伸 1 米。分件沿用本项目色板、三级 LOD 和许可。战场用 EMR_U09_Mesh 的 Workshop、Winch_L 和 Winch_R 驱动载荷和双索，吊耳位于平台局部坐标 (0, ±272, 136) 厘米。
+
 ## 复现
 
 以下命令在工程根目录执行，重新生成会覆盖同名样板。UE 使用独立编辑器进程，先关闭同一工作目录的编辑器。需要 Blender 5.3 和 UE 5.9。短片编码工具使用带 Pillow 与 imageio-ffmpeg 的 Python 环境和本机微软雅黑。视频无声。

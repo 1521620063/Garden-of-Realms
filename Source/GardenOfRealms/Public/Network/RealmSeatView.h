@@ -90,6 +90,12 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 CampSteps = 0;
 	UPROPERTY()
+	uint32 CampWorkshop = 0;
+	UPROPERTY()
+	FIntPoint CampCell = FIntPoint::ZeroValue;
+	UPROPERTY()
+	bool bCampBlocked = false;
+	UPROPERTY()
 	int32 Stock = 0;
 	UPROPERTY()
 	FName TowerElement;

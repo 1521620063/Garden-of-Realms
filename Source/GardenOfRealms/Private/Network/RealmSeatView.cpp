@@ -160,6 +160,9 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 				{
 					Item.CampPhase = static_cast<uint8>(Camp->Phase);
 					Item.CampSteps = Camp->Phase == ERealmCampPhase::Travelling ? 0 : Camp->Remaining;
+					Item.CampWorkshop = Camp->Id;
+					Item.CampCell = Camp->Cell;
+					Item.bCampBlocked = Camp->Phase == ERealmCampPhase::Deploying && !Civ->Workshops.CanDeploy(Item.Id, Camp->Cell);
 				}
 			}
 			if (FRealmAbilityResolver::ReconFor(Item.Definition))

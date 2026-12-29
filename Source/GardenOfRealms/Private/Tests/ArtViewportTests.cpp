@@ -34,9 +34,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerView, "GardenOfRealms.Art.HaulerVie
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
-DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FStartHaulerView, FAutomationTestBase*, Test);
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FStartBattleView, FAutomationTestBase*, Test, FName, Faction);
 
-bool FStartHaulerView::Update()
+bool FStartBattleView::Update()
 {
 	auto* World = AutomationCommon::GetAnyGameWorld();
 	TArray<UUserWidget*> Menus;
@@ -49,8 +49,203 @@ bool FStartHaulerView::Update()
 	Menus.Reset();
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, URealmMatchSetup::StaticClass(), true);
 	auto* Setup = Menus.Num() == 1 ? Cast<URealmMatchSetup>(Menus[0]) : nullptr;
-	Test->TestTrue(TEXT("Launch Federation"), Setup && Setup->SelectBattle(TEXT("BAY"), 2, TEXT("FED"), 0)
+	Test->TestTrue(TEXT("Launch BAY"), Setup && Setup->SelectBattle(TEXT("BAY"), 2, Faction, 0)
 		&& Setup->LaunchSelected());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCarrierView, "GardenOfRealms.Art.CarrierViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FCarrierRun
+{
+	double Start = FPlatformTime::Seconds();
+	uint32 Beast = 0;
+	uint32 Shop = 0;
+	uint32 Blocker = 0;
+	int64 Since = 0;
+	int64 Last = -1;
+	int32 Phase = 0;
+	FString Prefix;
+	TWeakObjectPtr<ARealmBuilding> Original;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveCarrier, FAutomationTestBase*, Test, TSharedPtr<FCarrierRun>, Run);
+
+bool FObserveCarrier::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 90.)
+	{
+		Test->AddError(FString::Printf(TEXT("Carrier timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto& Camps = Lines->Civilization->Workshops;
+	const auto Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	const FVector Center(-100,-11400,0);
+	const FIntPoint Target(0,-53);
+	const int32 Widths[] = {180,100,45};
+	if (!Run->Beast)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Carrier catalog"), Data))
+		{
+			return true;
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("RealmCarrierFrames="), Run->Prefix);
+		auto* Shop = World->SpawnActor<ARealmBuilding>(Center - FVector(0,800,0), FRotator::ZeroRotator);
+		auto* Beast = World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
+		Run->Shop = Shop->Initialize(0, TEXT("EMR_B03"));
+		Run->Original = Shop;
+		Run->Beast = Beast->Initialize(0, TEXT("EMR_U09"));
+		FRealmBlockout::Dress(Shop, Data);
+		FRealmBlockout::Dress(Beast, Data);
+		Camera->SetActorTickEnabled(false);
+		Camera->FocusGround(Center);
+		Run->Since = Step;
+		return false;
+	}
+	if (Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const auto Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Carrier phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	auto* Beast = Registry->Find(Run->Beast);
+	auto* Shop = Run->Original.Get();
+	if (!Test->TestTrue(TEXT("Subjects survive"), Beast && Shop))
+	{
+		return true;
+	}
+	auto Visible = [](ARealmEntity* Actor)
+	{
+		auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CampDeck"));
+		return Parts.Num() == 1 && !Actor->IsHidden() && CastChecked<UStaticMeshComponent>(Parts[0])->IsVisible();
+	};
+	if (!Test->TestTrue(TEXT("Exactly one visible deck"), Visible(Shop) != Visible(Beast)))
+	{
+		return true;
+	}
+	if (Run->Phase < 3 || Run->Phase >= 10)
+	{
+		const int32 Width = Widths[Run->Phase < 3 ? Run->Phase : Run->Phase - 10];
+		Camera->SetViewWidth(Width);
+		if (Age < 14)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Carrier framing"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1));
+		for (auto* Subject : {Beast, static_cast<ARealmEntity*>(Shop)})
+		{
+			FVector2D Pixel;
+			if (!Test->TestTrue(TEXT("Project subject"), Player->ProjectWorldLocationToScreen(Subject->GetActorLocation(), Pixel)))
+			{
+				return true;
+			}
+			Player->SelectScreen(Pixel, Pixel, false, false);
+			Test->TestTrue(TEXT("Pick subject"), Player->GetSelectedIds().Contains(Subject->GetEntityId()));
+		}
+		Player->SelectScreen({-100,-100}, {-100,-100}, false, false);
+		if (!Run->Prefix.IsEmpty())
+		{
+			FScreenshotRequest::RequestScreenshot(Run->Prefix + (Run->Phase < 3 ? TEXT("empty-") : TEXT("deployed-"))
+				+ FString::FromInt(Width) + TEXT(".png"), false, false);
+		}
+		Next();
+		return Run->Phase == 13;
+	}
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%sclip-%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	const auto* Camp = Camps.Find(Run->Beast);
+	switch (Run->Phase)
+	{
+	case 3:
+		if (Age >= 20)
+		{
+			if (!Test->TestTrue(TEXT("Pack"), Camps.Pack(Run->Beast, Run->Shop)))
+			{
+				return true;
+			}
+			Next();
+		}
+		break;
+	case 4:
+	case 6:
+		if (Camp && Camp->Phase == ERealmCampPhase::Travelling)
+		{
+			Test->TestTrue(TEXT("Loaded after pack or failed deployment"), Visible(Beast) && Age >= 120);
+			Next();
+		}
+		else if (Run->Phase == 6 && Age >= 94 && !Run->Blocker)
+		{
+			TArray<FString> Errors;
+			auto* Unit = World->SpawnActor<ARealmUnit>(FRealmPlacement::Center(Target), FRotator::ZeroRotator);
+			Run->Blocker = Unit->Initialize(0, TEXT("EMR_U02"));
+			FRealmBlockout::Dress(Unit, URealmCatalogAsset::LoadValidated(Errors));
+		}
+		break;
+	case 5:
+	case 7:
+		if (Age >= 25)
+		{
+			if (auto* Unit = Registry->Find(Run->Blocker))
+			{
+				Unit->Destroy();
+			}
+			if (!Test->TestTrue(TEXT("Deploy at visible site"), Camps.Deploy(Run->Beast, Target)))
+			{
+				return true;
+			}
+			Next();
+		}
+		break;
+	case 8:
+		if (!Camp)
+		{
+			Test->TestTrue(TEXT("Recovered workshop"), Age >= 120 && Visible(Shop) && Registry->Find(Run->Shop) == Shop
+				&& Shop->GetActorLocation().Equals(FRealmPlacement::FootprintCenter(Target, {4,3})));
+			Next();
+		}
+		break;
+	case 9:
+		if (Age >= 24)
+		{
+			Next();
+		}
+		break;
+	}
+	return false;
+}
+
+bool FRealmCarrierView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR"))));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveCarrier(this, MakeShared<FCarrierRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
 
@@ -313,7 +508,7 @@ bool FRealmFactoryView::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartHaulerView(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED"))));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFactory(this, MakeShared<FFactoryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
@@ -535,7 +730,7 @@ bool FRealmHaulerView::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartHaulerView(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED"))));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveHauler(this, MakeShared<FHaulerRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));

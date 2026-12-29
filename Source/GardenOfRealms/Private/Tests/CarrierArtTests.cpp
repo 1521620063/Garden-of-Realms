@@ -1,0 +1,158 @@
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/RealmResearchMatch.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCarrierArt, "GardenOfRealms.Art.Carrier",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmCarrierArt::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("EMR"));
+	auto& Camps = M.Civ->Workshops;
+	const auto ShopId = M.Building(TEXT("_B03"), FVector(1700,1000,0));
+	auto* Shop = M.Registry->Find(ShopId);
+	auto* Other = M.Registry->Find(M.Building(TEXT("_B03"), FVector(3100,1000,0)));
+	auto* Beast = M.World->SpawnActor<ARealmUnit>(FVector(2400,1000,0), FRotator::ZeroRotator);
+	const auto Id = Beast->Initialize(0, TEXT("EMR_U09"));
+	FRealmBlockout::Dress(Shop, Data);
+	FRealmBlockout::Dress(Other, Data);
+	FRealmBlockout::Dress(Beast, Data);
+	auto* Skin = Beast->FindComponentByClass<UPoseableMeshComponent>();
+	auto Piece = [](ARealmEntity* Actor, FName Tag)
+	{
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	};
+	auto* Ground = Piece(Shop, TEXT("CampDeck"));
+	auto* Standby = Piece(Other, TEXT("CampDeck"));
+	auto* Load = Piece(Beast, TEXT("CampDeck"));
+	auto* Rope = Piece(Beast, TEXT("CampRopeL"));
+	auto* Canvas = Piece(Shop, TEXT("CampCanvas"));
+	if (!TestTrue(TEXT("Rig, workshop, winch and stowed copy"), Skin && Ground && Standby && Load && Rope && Canvas))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Empty saddle"), Ground->IsVisible() && !Load->IsVisible() && !Rope->IsVisible());
+	TestTrue(TEXT("Physical rig"), Skin->GetBoneIndex(TEXT("Workshop")) >= 0 && Skin->GetBoneIndex(TEXT("Winch_R")) >= 0);
+	for (ARealmEntity* Actor : {Shop, static_cast<ARealmEntity*>(Beast)})
+	{
+		for (auto* Part : TInlineComponentArray<UPrimitiveComponent*>(Actor))
+		{
+			TestTrue(TEXT("No visual pick obstacles"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			if (auto* PieceMesh = Cast<UStaticMeshComponent>(Part))
+			{
+				TestTrue(TEXT("Three detail levels"), PieceMesh->GetStaticMesh() && PieceMesh->GetStaticMesh()->GetNumLODs() == 3);
+			}
+		}
+	}
+	auto Step = [&](int32 Count)
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			M.Civ->AdvanceOneStep();
+			M.Lines->AdvanceOneStep();
+		}
+	};
+	auto Bone = [&](FName Name) { return Skin->GetBoneLocationByName(Name, EBoneSpaces::WorldSpace); };
+	const auto Home = Shop->GetActorLocation();
+	TestTrue(TEXT("Paused job"), M.Lines->Queue(0, ShopId, TEXT("EMR_U03")) != 0);
+	Step(60);
+	const int32 Balance = M.Wallet->GetBalance();
+	if (!TestTrue(TEXT("Choose first workshop"), Camps.Pack(Id, ShopId)))
+	{
+		return false;
+	}
+	Step(20);
+	TestTrue(TEXT("Canvas rolls before lifting"), Canvas->GetRelativeScale3D().Y < .7
+		&& Ground->GetComponentLocation().Equals(Home) && Piece(Shop, TEXT("CampRoll"))->IsVisible());
+	Step(40);
+	TestTrue(TEXT("Suspended load"), !Canvas->IsVisible() && !Piece(Shop, TEXT("CampLadder"))->IsVisible()
+		&& Ground->GetComponentLocation().Z > 200. && !Load->IsVisible());
+	for (int32 I = 0; I < 2; ++I)
+	{
+		auto* Cable = I ? Piece(Beast, TEXT("CampRopeR")) : Rope;
+		const auto Start = Bone(I ? TEXT("Winch_R") : TEXT("Winch_L"));
+		const auto End = Ground->GetComponentTransform().TransformPosition({0., I ? 272. : -272., 136.});
+		TestTrue(TEXT("Both winches meet their lugs"), Cable && Cable->IsVisible()
+			&& Cable->GetComponentLocation().Equals(Start, .1)
+			&& Cable->GetComponentTransform().TransformPosition({0.,0.,100.}).Equals(End, .1));
+	}
+	TestTrue(TEXT("Neighbour unaffected"), Standby->GetComponentLocation().Equals(Other->GetActorLocation())
+		&& Piece(Other, TEXT("CampCanvas"))->IsVisible());
+	Step(59);
+	TestTrue(TEXT("Original deck reaches saddle before transfer"), !Shop->IsHidden() && !Load->IsVisible()
+		&& Ground->GetComponentLocation().Equals(Bone(TEXT("Workshop")), .1));
+	Step(1);
+	TestTrue(TEXT("One visible workshop after confirmation"), Shop->IsHidden() && !M.Registry->Find(ShopId)
+		&& Load->IsVisible() && !Rope->IsVisible() && Load->GetComponentLocation().Equals(Bone(TEXT("Workshop")), .1));
+	Beast->AddActorWorldOffset(FVector(19.,0.,0.));
+	Step(1);
+	const auto Foot = Bone(TEXT("Fore_LFoot"));
+	Beast->AddActorWorldOffset(FVector(19.,0.,0.));
+	Step(1);
+	TestTrue(TEXT("Planted forefoot and moving saddle"), Bone(TEXT("Fore_LFoot")).Equals(Foot, .1)
+		&& Load->GetComponentLocation().Equals(Bone(TEXT("Workshop")), .1));
+	Beast->SetActorLocation(FVector(6000,1000,0));
+	Step(1);
+	M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	const FIntPoint Cell(34,5);
+	TestFalse(TEXT("Invalid drop"), Camps.Deploy(Id, {30,5}));
+	if (!TestTrue(TEXT("Deploy"), Load->IsVisible() && Camps.Deploy(Id, Cell)))
+	{
+		return false;
+	}
+	Step(60);
+	auto* Spotter = M.World->SpawnActor<ARealmUnit>(FVector(6000,2000,0), FRotator::ZeroRotator);
+	Spotter->Initialize(1, TEXT("FED_U03"));
+	M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	const auto Owner = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	const auto* Own = Owner.Own(TEXT("EMR_U09"));
+	const auto* Seen = Enemy.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+	TestTrue(TEXT("Deployment stays private"), Own && Own->CampWorkshop == ShopId && Own->CampCell == Cell
+		&& Seen && Seen->CampWorkshop == 0 && Seen->CampCell == FIntPoint::ZeroValue && Seen->CampPhase == MAX_uint8);
+	Step(34);
+	auto* Blocker = M.World->SpawnActor<ARealmUnit>(FRealmPlacement::Center(Cell), FRotator::ZeroRotator);
+	Blocker->Initialize(0, TEXT("EMR_U02"));
+	Step(1);
+	TestTrue(TEXT("Keep the deck clear of a new obstruction"), Load->GetComponentLocation().Z > 300.);
+	M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	const auto Blocked = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	const auto Spy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+	TestTrue(TEXT("Only owner gets obstruction"), Blocked.Own(TEXT("EMR_U09")) && Blocked.Own(TEXT("EMR_U09"))->bCampBlocked
+		&& !Spy.Entities.ContainsByPredicate([](const auto& Item) { return Item.bCampBlocked; }));
+	Step(24);
+	TestTrue(TEXT("Early return while deployment remains pending"), Camps.Busy(Id) && Shop->IsHidden() && Load->IsVisible()
+		&& Load->GetComponentLocation().Equals(Bone(TEXT("Workshop")), .1));
+	Step(1);
+	TestTrue(TEXT("Obstruction restores cargo"), Shop->IsHidden() && Load->IsVisible()
+		&& Load->GetComponentLocation().Equals(Bone(TEXT("Workshop")), .1));
+	Blocker->Destroy();
+	TestTrue(TEXT("Retry"), Camps.Deploy(Id, Cell));
+	Step(120);
+	TestTrue(TEXT("Original workshop re-registered"), Shop == M.Registry->Find(ShopId) && Shop->IsVisibleTo(0)
+		&& Canvas->IsVisible() && !Load->IsVisible() && Ground->GetComponentLocation().Equals(Shop->GetActorLocation()));
+	TestTrue(TEXT("Same payment"), M.Wallet->GetBalance() == Balance && M.Lines->GetJobs(ShopId).Num() == 1);
+	Step(60);
+	TestTrue(TEXT("Queue resumes once"), M.Lines->GetJobs(ShopId).IsEmpty() && M.Wallet->GetBalance() == Balance - 50);
+	TestTrue(TEXT("Pack again"), Camps.Pack(Id, ShopId));
+	Step(66);
+	Camps.Remove(Id);
+	Step(1);
+	TestTrue(TEXT("Interrupted hoist resets deck"), Ground->GetComponentLocation().Equals(Shop->GetActorLocation())
+		&& Canvas->IsVisible() && !Load->IsVisible() && !Rope->IsVisible());
+	return true;
+}
+
+#endif

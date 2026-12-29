@@ -1,4 +1,5 @@
 #include "Core/RealmEntity.h"
+#include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
@@ -167,6 +168,19 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				Actor->Destroy();
 			}
 			Entities.Remove(Id);
+		}
+	}
+	// A workshop may follow its carrier in the same snapshot.
+	for (const auto& Item : View.Entities)
+	{
+		if (!Item.bRemembered && Item.Definition == TEXT("EMR_U09"))
+		{
+			auto* Beast = Find(Item.Id);
+			if (auto* Visual = Beast ? Beast->FindComponentByClass<URealmWorkshopVisual>() : nullptr)
+			{
+				Visual->Present(Item.CampPhase, Item.CampSteps, Item.CampWorkshop, Item.CampCell,
+					View.Technologies.Contains(TEXT("EMR_T11")), Item.bCampBlocked);
+			}
 		}
 	}
 }

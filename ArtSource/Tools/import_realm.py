@@ -111,7 +111,13 @@ def import_sample(entry):
     return mesh
 
 
-if '-RealmFactoryParts' in ue.SystemLibrary.get_command_line():
+if '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
+    base = base / 'Workshop'
+    for part in ('Deck', 'Frame', 'Canvas', 'Ladder', 'Roll', 'Rope'):
+        import_sample(dict(MeshKey='EMR_B03_' + part, Folder='Civilizations/Emerald/Workshop',
+                           Bones=[], LOD=[1., .52, .23]))
+    ue.log('GARDEN imported workshop parts')
+elif '-RealmFactoryParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Factory'
     for part in ('Shell', 'Crane', 'HatchL', 'HatchR', 'Relay', 'Light', 'Heavy', 'Gate', 'Drone'):
         import_sample(dict(MeshKey='FED_B07_' + part, Folder='Civilizations/Federation/Factory',
