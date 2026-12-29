@@ -111,6 +111,13 @@ def import_sample(entry):
     return mesh
 
 
-for entry in data['Meshes']:
-    import_sample(entry)
-ue.log('GARDEN imported five samples')
+if '-RealmHaulerParts' in ue.SystemLibrary.get_command_line():
+    base = base / 'Hauler'
+    for part in ('Chassis', 'Arm', 'Wheel', 'Hopper', 'Crystals'):
+        import_sample(dict(MeshKey='FED_U01_' + part, Folder='Civilizations/Federation/Hauler',
+                           Bones=[], LOD=[1., .52, .23]))
+    ue.log('GARDEN imported hauler parts')
+else:
+    for entry in data['Meshes']:
+        import_sample(entry)
+    ue.log('GARDEN imported five samples')

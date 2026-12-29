@@ -1,4 +1,6 @@
 #include "Economy/RealmHarvestComponent.h"
+#include "Art/RealmHaulerVisual.h"
+#include "Commands/RealmPlayerController.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -332,6 +334,22 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 	Release(Worker, Job);
 }
 
+uint8 URealmHarvestComponent::HaulProgress(uint32 Worker) const
+{
+	const auto* Job = Jobs.Find(Worker);
+	if (!Job || !Job->Elapsed)
+	{
+		return 0;
+	}
+	const auto* Production = GetWorld()->GetSubsystem<URealmOrderRouter>()->Production.Get();
+	const auto* Truck = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Worker);
+	const auto* Research = Production && Truck ? Production->ResearchFor(Truck->GetOwnerSeat()) : nullptr;
+	static const FRealmResearch Base;
+	const auto& Rules = Research ? *Research : Base;
+	const int32 Duration = Job->Amount ? Rules.UnloadSteps(TEXT("FED")) : Rules.LoadSteps(false);
+	return FMath::Clamp(Job->Elapsed * 100 / Duration, 1, 100);
+}
+
 void URealmHarvestComponent::AdvanceOneStep()
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority())
@@ -354,6 +372,18 @@ void URealmHarvestComponent::AdvanceOneStep()
 			if (bAlive)
 			{
 				AdvanceWorker(Worker, *Fleet);
+				auto* Actor = Registry->Find(Worker);
+				if (Actor && Fleet->Civilization == TEXT("FED"))
+				{
+					if (auto* Visual = Actor->FindComponentByClass<URealmHaulerVisual>())
+					{
+						const auto* Local = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+						const bool bOwn = Local ? Local->GetSeatId() == Seat : Seat == 0;
+						const int32 Amount = bOwn ? Cargo(Worker) : 0;
+						const int32 Progress = bOwn ? HaulProgress(Worker) : 0;
+						Visual->UpdateHaul(Amount, Amount && FullLoad(Worker), Amount ? 0 : Progress, Amount ? Progress : 0);
+					}
+				}
 			}
 			else if (auto* Job = Jobs.Find(Worker))
 			{

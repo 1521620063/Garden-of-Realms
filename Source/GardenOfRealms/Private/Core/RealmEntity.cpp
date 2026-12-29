@@ -1,4 +1,5 @@
 #include "Core/RealmEntity.h"
+#include "Art/RealmHaulerVisual.h"
 
 #include "Core/RealmTypes.h"
 #include "Commands/RealmOrderRouter.h"
@@ -130,6 +131,14 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			FRealmBlockout::Dress(Actor, Data);
 		}
 		Actor->SetActorLocation(Item.Location);
+		if (Item.Definition == TEXT("FED_U01"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmHaulerVisual>())
+			{
+				Visual->UpdateHaul(Item.CarriedCrystals, Item.bFullAtLoading,
+					Item.CarriedCrystals ? 0 : Item.HaulProgress, Item.CarriedCrystals ? Item.HaulProgress : 0);
+			}
+		}
 		if (auto* Lamp = Cast<ARealmSoulLamp>(Actor))
 		{
 			Lamp->Remaining = Item.LampSteps;

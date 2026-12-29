@@ -98,6 +98,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 CarriedCrystals = 0;
 	UPROPERTY()
+	uint8 HaulProgress = 0;
+	UPROPERTY()
 	bool bFullAtLoading = false;
 	UPROPERTY()
 	uint32 PowerTarget = 0;

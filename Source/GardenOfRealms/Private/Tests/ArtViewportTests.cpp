@@ -1,6 +1,12 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Buildings/RealmBuilding.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "Economy/RealmHarvestComponent.h"
+#include "GameFramework/GameModeBase.h"
+#include "UI/RealmBootMenu.h"
+#include "UI/RealmMatchSetup.h"
 #include "Camera/RealmCameraPawn.h"
 #include "Commands/RealmPlayerController.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -15,6 +21,144 @@
 #include "Tests/AutomationCommon.h"
 #include "Units/RealmUnit.h"
 #include "UnrealClient.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerView, "GardenOfRealms.Art.HaulerViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FStartHaulerView, FAutomationTestBase*, Test);
+
+bool FStartHaulerView::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	TArray<UUserWidget*> Menus;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, URealmBootMenu::StaticClass(), true);
+	if (!Test->TestEqual(TEXT("Boot menu"), Menus.Num(), 1))
+	{
+		return true;
+	}
+	CastChecked<URealmBootMenu>(Menus[0])->OpenSetup();
+	Menus.Reset();
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, URealmMatchSetup::StaticClass(), true);
+	auto* Setup = Menus.Num() == 1 ? Cast<URealmMatchSetup>(Menus[0]) : nullptr;
+	Test->TestTrue(TEXT("Launch Federation"), Setup && Setup->SelectBattle(TEXT("BAY"), 2, TEXT("FED"), 0)
+		&& Setup->LaunchSelected());
+	return true;
+}
+
+struct FHaulerRun
+{
+	uint32 Worker = 0;
+	int32 Phase = 0;
+	double Start = FPlatformTime::Seconds();
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveHauler, FAutomationTestBase*, Test, TSharedPtr<FHaulerRun>, Run);
+
+bool FObserveHauler::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 40.)
+	{
+		Test->AddError(FString::Printf(TEXT("Hauler timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Harvest || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto Shot = [](const TCHAR* Suffix)
+	{
+		FString Prefix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RealmHaulerShot="), Prefix))
+		{
+			FScreenshotRequest::RequestScreenshot(Prefix + Suffix + TEXT(".png"), false, false);
+		}
+	};
+	if (!Run->Worker)
+	{
+		Run->Worker = Harvest->GetWorkers(0)[0];
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Registry->Find(Run->Worker)->GetActorLocation());
+		return false;
+	}
+	auto* Unit = Registry->Find(Run->Worker);
+	if (!Test->TestNotNull(TEXT("Live worker"), Unit))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		if (!Test->TestTrue(TEXT("Click actual hauler"), Player->GetSelectedIds().Contains(Run->Worker)))
+		{
+			return true;
+		}
+		for (TActorIterator<ARealmDeposit> It(World); It; ++It)
+		{
+			if (FVector::Dist2D(It->GetActorLocation(), Unit->GetActorLocation()) < 1200.)
+			{
+				if (Player->ProjectWorldLocationToScreen(It->GetActorLocation(), Pixel)
+					&& Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted)
+				{
+					Run->Phase = 1;
+					return false;
+				}
+			}
+		}
+		Test->AddError(TEXT("No nearby deposit order"));
+		return true;
+	}
+	const int32 Load = Harvest->Cargo(Run->Worker);
+	const int32 Progress = Harvest->HaulProgress(Run->Worker);
+	if (Run->Phase == 1 && !Load && Progress >= 30)
+	{
+		Shot(TEXT("empty"));
+		Run->Phase = 2;
+	}
+	else if (Run->Phase == 2 && Load == 100)
+	{
+		Shot(TEXT("full"));
+		Run->Phase = 3;
+	}
+	else if (Run->Phase == 3 && Load && Progress >= 80)
+	{
+		Shot(TEXT("tip"));
+		Run->Phase = 4;
+	}
+	else if (Run->Phase == 4 && !Load)
+	{
+		Test->TestEqual(TEXT("One credited load"), Harvest->GetEconomy(0)->GetCollected(), int64(100));
+		Shot(TEXT("delivered"));
+		return true;
+	}
+	return false;
+}
+
+bool FRealmHaulerView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartHaulerView(this));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveHauler(this, MakeShared<FHaulerRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSampleViewTest, "GardenOfRealms.Art.SampleViewport",
 	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

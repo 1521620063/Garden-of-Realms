@@ -12,6 +12,10 @@ Original production concept sheet for the tactical game Garden of Realms. One co
 
 [清单](Samples.json)给出 Blender 源文件、导入目录、输出尺寸和调色板。静态三级 LOD 的简化比例为 1、0.52、0.23，屏幕尺寸阈值为 1、0.22、0.08。巨兽用 UE 的骨骼网格简化器生成三级，表中比例为初始目标。简化品质与跳变仍待正式资产实测。
 
+## 联邦采晶车实战分件
+
+使用 `ArtSource/Tools/export_hauler.py` 在后台 Blender 中导出 Hauler 下的五个 FBX。几何来自同目录 realm_federation.py 的 hauler 和脚本内的原创晶块，沿用样板的单位、朝向、色板、三级 LOD 和许可。Chassis 原点在地面中心，Arm 使用抓臂根部，Hopper 使用货斗底部中心，Wheel 使用轮心，Crystals 使用载荷基点。UE 导入命令沿用下方 import_realm.py 并追加 `-RealmHaulerParts`，写入 `/Game/Civilizations/Federation/Hauler`。整车试制网格继续用于静态尺寸和挂点核验。
+
 ## 复现
 
 以下命令在工程根目录执行，重新生成会覆盖同名样板。UE 使用独立编辑器进程，先关闭同一工作目录的编辑器。需要 Blender 5.3 和 UE 5.9。短片编码工具使用带 Pillow 与 imageio-ffmpeg 的 Python 环境和本机微软雅黑。视频无声。

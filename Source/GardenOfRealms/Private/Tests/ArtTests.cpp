@@ -7,6 +7,111 @@
 #include "Misc/AutomationTest.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Core/RealmMatchTravel.h"
+#include "Tests/RealmOfflineWorld.h"
+#include "Network/RealmSeatView.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerArtTest, "GardenOfRealms.Art.Hauler",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmHaulerArtTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Data);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto& Harvest = Battle.Match.Harvest;
+	const uint32 Id = Harvest.GetWorkers(0)[0];
+	auto* Truck = Battle.World->GetSubsystem<URealmEntityRegistry>()->Find(Id);
+	FRealmBlockout::Dress(Truck, Data);
+	TInlineComponentArray<UStaticMeshComponent*> Parts(Truck);
+	int32 Wheels = 0;
+	UStaticMeshComponent* Rear = nullptr;
+	UStaticMeshComponent* Cargo = nullptr;
+	for (auto* Part : Parts)
+	{
+		TestTrue(TEXT("Cosmetic components do not block picking"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		if (Part->ComponentHasTag(TEXT("HaulerWheel")))
+		{
+			++Wheels;
+			if (Part->GetRelativeLocation().X < -100.)
+			{
+				Rear = Part;
+			}
+		}
+		if (Part->ComponentHasTag(TEXT("HaulerCargo")))
+		{
+			Cargo = Part;
+		}
+	}
+	TestEqual(TEXT("Six independent wheels"), Wheels, 6);
+	if (!TestTrue(TEXT("Empty truck starts without visible crystals"), Rear && Cargo && !Cargo->IsVisible()))
+	{
+		return false;
+	}
+	auto* Hopper = Cargo->GetAttachParent();
+	const uint32 Mine = Harvest.AddDeposit(Truck->GetActorLocation() + FVector(300,550,0), 100, 0);
+	Battle.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+	FRealmOrder Gather;
+	Gather.Kind = ERealmOrderKind::Interact;
+	Gather.Sequence = 1;
+	Gather.UnitIds = {Id};
+	Gather.TargetEntityId = Mine;
+	if (!TestTrue(TEXT("Order an actual delivery"),
+		Battle.World->GetSubsystem<URealmOrderRouter>()->Submit(0, Gather) == ERealmOrderResult::Accepted))
+	{
+		return false;
+	}
+	int32 LoadedAt = 0;
+	int32 Tipping = 0;
+	double Travel = 0.;
+	double Rotation = 0.;
+	for (int32 Step = 1; Step <= 400; ++Step)
+	{
+		const auto Start = Truck->GetActorLocation();
+		const auto StartAngle = Rear->GetRelativeRotation().Quaternion();
+		Battle.Nav->Step();
+		Travel += FVector::Distance(Start, Truck->GetActorLocation());
+		Rotation += StartAngle.AngularDistance(Rear->GetRelativeRotation().Quaternion());
+		const auto Amount = Harvest.Cargo(Id);
+		if (!TestEqual(TEXT("No early cargo removal"), Cargo->IsVisible(), Amount > 0))
+		{
+			return false;
+		}
+		if (Amount && !LoadedAt)
+		{
+			LoadedAt = Step;
+			const auto View = FRealmSeatView::Build(0, Harvest, Battle.Match.Production);
+			TestTrue(TEXT("Full load in seat view"), View.Entities.ContainsByPredicate([Id](const auto& Item)
+			{
+				return Item.Id == Id && Item.bFullAtLoading && Item.CarriedCrystals == 100;
+			}));
+		}
+		if (Amount && FMath::Abs(Hopper->GetRelativeRotation().Roll) > 30.)
+		{
+			++Tipping;
+		}
+		if (LoadedAt && !Amount)
+		{
+			AddInfo(FString::Printf(TEXT("Hauler load %d credit %d tilt %d distance %.2f wheel %.2f"),
+				LoadedAt, Step, Tipping, Travel, Rotation * 54.));
+			return TestTrue(TEXT("Wheels track the trip until one delivery"), Tipping > 0 && Travel > 900.
+				&& FMath::IsNearlyEqual(Travel, Rotation * 54., .1)
+				&& Harvest.GetEconomy(0)->GetCollected() == 100);
+		}
+	}
+	AddError(TEXT("Truck never completed its trip"));
+	return false;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSampleTest, "GardenOfRealms.Art.FiveSamples",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

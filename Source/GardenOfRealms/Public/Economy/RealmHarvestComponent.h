@@ -56,6 +56,7 @@ public:
 	void RegisterStation(uint32 Id);
 	int32 Cargo(uint32 Worker) const;
 	bool FullLoad(uint32 Worker) const;
+	uint8 HaulProgress(uint32 Worker) const;
 	int32 Stock(uint32 Mine) const;
 	bool NeedsStation(uint8 Seat) const;
 	void AdvanceOneStep();

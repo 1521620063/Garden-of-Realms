@@ -1,4 +1,5 @@
 #include "Core/RealmBlockout.h"
+#include "Art/RealmHaulerVisual.h"
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -200,6 +201,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	else if (const auto* Unit = Data->GetCatalog().FindUnit(Id))
 	{
 		Entity->Tags.AddUnique(Unit->MeshKey);
+		if (Id == TEXT("FED_U01") && URealmHaulerVisual::Attach(Entity, Color))
+		{
+			return;
+		}
 		if (Unit->Movement == TEXT("空"))
 		{
 			const double Span = Unit->Limit == 1 ? 6. : Unit->Targets == TEXT("空") ? 4. : 4.8;
