@@ -36,9 +36,10 @@ TSharedRef<STextBlock> Label(const FString& Text, int32 Size, FLinearColor Color
 		.ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.45f));
 }
 
-TSharedRef<SWidget> Action(const FString& Text, FOnClicked OnClick)
+TSharedRef<SWidget> Action(const FString& Text, FOnClicked OnClick, FName Tag = NAME_None)
 {
 	return SNew(SButton)
+		.Tag(Tag)
 		.ButtonStyle(FCoreStyle::Get(), "NoBorder")
 		.ContentPadding(FMargin(0, 9))
 		.OnClicked(OnClick)
@@ -82,6 +83,21 @@ void URealmBootMenu::OpenSetup()
 	}
 }
 
+FText URealmBootMenu::OfflineNotice(const FString& Slot)
+{
+	return UGameplayStatics::DoesSaveGameExist(Slot, 0)
+		? FText::FromString(TEXT("当前版本无法恢复此单机存档，原档已保留。"))
+		: FText::FromString(TEXT("暂无单机存档，请选择「单机对战」开始新局。"));
+}
+
+void URealmBootMenu::ContinueOffline()
+{
+	if (!bInSetup)
+	{
+		Notice = OfflineNotice(TEXT("RealmOffline"));
+	}
+}
+
 void URealmBootMenu::OpenLan()
 {
 	if (!bInSetup)
@@ -94,6 +110,7 @@ void URealmBootMenu::OpenLan()
 void URealmBootMenu::CloseSetup()
 {
 	bInSetup = false;
+	Notice = FText::GetEmpty();
 	GetOwningPlayer()->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(TakeWidget()));
 }
 
@@ -125,6 +142,11 @@ FReply URealmBootMenu::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEven
 {
 	if (!bInSetup && Event.GetKey() == EKeys::Escape)
 	{
+		if (!Notice.IsEmpty())
+		{
+			Notice = FText::GetEmpty();
+			return FReply::Handled();
+		}
 		return Quit();
 	}
 	return Super::NativeOnKeyDown(Geometry, Event);
@@ -137,14 +159,30 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 	Artwork.SetImageSize(FVector2f(1672, 941));
 	TSharedRef<SVerticalBox> Main = SNew(SVerticalBox);
 	Main->AddSlot().AutoHeight()[Label(TEXT("万象之庭"), 64, Ivory)];
-	Main->AddSlot().AutoHeight().Padding(4, 4, 0, 60)[Label(TEXT("G A R D E N   O F   R E A L M S"), 14, Gold)];
+	Main->AddSlot().AutoHeight().Padding(4, 4, 0, 12)[Label(TEXT("G A R D E N   O F   R E A L M S"), 14, Gold)];
 	if (Catalog)
 	{
+		Main->AddSlot().AutoHeight().Padding(4, 0, 0, 8)
+		[
+			SNew(SBox).HeightOverride(32)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]() { return Notice; })
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
+				.ColorAndOpacity(Gold)
+				.ShadowOffset(FVector2D(1, 2))
+			]
+		];
 		Main->AddSlot().AutoHeight()[Action(TEXT("单机对战"), FOnClicked::CreateLambda([this]()
 		{
 			OpenSetup();
 			return FReply::Handled();
-		}))];
+		}), TEXT("NewOffline"))];
+		Main->AddSlot().AutoHeight()[Action(TEXT("继续单机"), FOnClicked::CreateLambda([this]()
+		{
+			ContinueOffline();
+			return FReply::Handled();
+		}), TEXT("ContinueOffline"))];
 		Main->AddSlot().AutoHeight()[Action(TEXT("局域网对战"), FOnClicked::CreateLambda([this]()
 		{
 			OpenLan();

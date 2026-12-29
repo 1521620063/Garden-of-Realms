@@ -18,6 +18,8 @@
 #include "UnrealClient.h"
 #include "Tests/RealmWidgetTest.h"
 #include "HAL/IConsoleManager.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Kismet/GameplayStatics.h"
 
 #if !UE_BUILD_SHIPPING
 namespace
@@ -43,6 +45,31 @@ FAutoConsoleCommandWithWorldAndArgs GroupChoice(TEXT("Realm.TestGroupChoice"), T
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CheckGroupInPIE));
 }
 #endif
+
+namespace
+{
+bool HasMenuText(const TSharedRef<SWidget>& Widget, const FString& Expected)
+{
+	if (!Widget->GetVisibility().IsVisible())
+	{
+		return false;
+	}
+	if (Widget->GetType() == TEXT("STextBlock")
+		&& StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString().Contains(Expected))
+	{
+		return true;
+	}
+	auto* Children = Widget->GetChildren();
+	for (int32 I = 0; Children && I < Children->Num(); ++I)
+	{
+		if (HasMenuText(Children->GetChildAt(I), Expected))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMatchFlowTest, "GardenOfRealms.UI.MatchFlow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -81,6 +108,19 @@ bool FRealmMatchFlowTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("Menus"), Maps.Num() == 1 && Layouts.Num() == 4);
+	const auto* MenuClass = LoadClass<URealmBootMenu>(nullptr, TEXT("/Game/UI/WBP_MainMenu.WBP_MainMenu_C"));
+	TestTrue(TEXT("Continue available on the main menu"), MenuClass && MenuClass->FindFunctionByName(TEXT("ContinueOffline")));
+	const FString Slot = TEXT("RealmMenuTest_") + FGuid::NewGuid().ToString();
+	TestTrue(TEXT("Empty slot directs player to new game"), URealmBootMenu::OfflineNotice(Slot).ToString().Contains(TEXT("单机对战"))
+		&& !UGameplayStatics::DoesSaveGameExist(Slot, 0));
+	const TArray<uint8> Invalid = {0x01, 0x02, 0x03};
+	if (TestTrue(TEXT("Write isolated fixture"), UGameplayStatics::SaveDataToSlot(Invalid, Slot, 0)))
+	{
+		TestTrue(TEXT("Unavailable save explained"), URealmBootMenu::OfflineNotice(Slot).ToString().Contains(TEXT("原档已保留")));
+		TArray<uint8> After;
+		TestTrue(TEXT("Preserve unreadable bytes"), UGameplayStatics::LoadDataFromSlot(After, Slot, 0) && After == Invalid);
+		TestTrue(TEXT("Remove fixture"), UGameplayStatics::DeleteGameInSlot(Slot, 0));
+	}
 	TestFalse(TEXT("Reject invalid level"), Setup->SelectDifficulty(static_cast<D>(255)));
 	TestFalse(TEXT("Reject retired map"), Setup->SelectBattle(TEXT("SEA"), 2, TEXT("FED"), 0));
 	TestTrue(TEXT("Failed changes preserve selection"), Setup->SelectedConfig(123).Seats[1].Difficulty == D::Hard
@@ -361,9 +401,16 @@ bool FReadRealmCodex::Update()
 			FScreenshotRequest::RequestScreenshot(Prefix + Suffix + TEXT(".png"), true, false);
 		}
 	};
-	if (Phase == 0)
+	if (Phase == -1)
 	{
 		Test->TestEqual(TEXT("Main menu class"), Menu->GetClass()->GetName(), FString(TEXT("WBP_MainMenu_C")));
+		const auto Root = Menu->GetCachedWidget().ToSharedRef();
+		Test->TestTrue(TEXT("Continue action"), ClickRosterButton(Root, TEXT("ContinueOffline")));
+		Test->TestTrue(TEXT("New game still visible"), HasMenuText(Root, TEXT("单机对战")));
+	}
+	else if (Phase == 0)
+	{
+		Test->TestTrue(TEXT("Explain unavailable save"), HasMenuText(Menu->GetCachedWidget().ToSharedRef(), TEXT("单机存档")));
 		Shot(TEXT("-menu"));
 	}
 	else if (Phase == 1 || Phase == 7)
@@ -374,7 +421,9 @@ bool FReadRealmCodex::Update()
 	}
 	else if (Phase == 9)
 	{
-		Menu->OpenSetup();
+		const auto Root = Menu->GetCachedWidget().ToSharedRef();
+		Test->TestFalse(TEXT("Clear old notice on return"), HasMenuText(Root, TEXT("单机存档")));
+		Test->TestTrue(TEXT("New game action"), ClickRosterButton(Root, TEXT("NewOffline")));
 		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, URealmMatchSetup::StaticClass(), true);
 		Test->TestTrue(TEXT("Menu accepts next action"), Panels.Num() == 1 && Books.IsEmpty());
 	}
@@ -419,7 +468,7 @@ bool FRealmReadCodexTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 I = 0; I < 10; ++I)
+	for (int32 I = -1; I < 10; ++I)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.4f));
 		ADD_LATENT_AUTOMATION_COMMAND(FReadRealmCodex(this, I));

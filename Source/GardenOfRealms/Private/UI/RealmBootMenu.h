@@ -16,6 +16,9 @@ public:
 	void Open(const URealmCatalogAsset* InCatalog);
 	UFUNCTION(BlueprintCallable, Category = Match)
 	void OpenSetup();
+	UFUNCTION(BlueprintCallable, Category = Match)
+	void ContinueOffline();
+	static FText OfflineNotice(const FString& Slot);
 	void CloseSetup();
 	void OpenCodex();
 	UFUNCTION(BlueprintCallable, Category = Match)
@@ -28,7 +31,7 @@ protected:
 private:
 	FReply Quit();
 	FReply Practice();
-
+	FText Notice;
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> Background;

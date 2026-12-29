@@ -100,8 +100,8 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 
 **接口**　`void URealmHUDViewModel::Refresh(const FRealmSeatView& View)`。
 
-- [ ] 1. 设置测试场景。单机 1+4、LAN 五席、混选、无电、缺晶、出口受阻和无有效存档。关键断言为 `TestTrue(TEXT("Menus"), SelectableMaps == 1 && BayLayouts == 4 && StoryGates == 0)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例已注册，在实现前复现风险。不同分辨率看不全按钮，文明锁定原因、停产原因或下一潮期无法辨识。
+- [x] 1. 设置测试场景。单机 1+4、LAN 五席、混选、无电、缺晶、出口受阻和无有效存档。关键断言为 `TestTrue(TEXT("Menus"), SelectableMaps == 1 && BayLayouts == 4 && StoryGates == 0)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例已注册，在实现前复现风险。不同分辨率看不全按钮，文明锁定原因、停产原因或下一潮期无法辨识。
 - [ ] 3. 加入 UMG、Slate 和 SlateCore。实现主菜单、地图预览、人数、文明、难度、右侧六类生产与科技栏、顶部资源及潮期、左下地图和底部命令。用一套布局接入[五种文明主题](../specs/2026-12-27-faction-art-direction.md#能量与界面)，百科按原稿整理八章与五文明。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.UI.MatchFlow`，确认用例通过并核对以下结果。全流程简体中文，所有地图无需故事解锁，空选择、混选、停产与已占用文明有明确反馈。交换文明前后对比五席，徽记和主题跟随文明，席位编号、形状、颜色、布局与快捷键保持不变。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Add Chinese match flow and battle interface`。
@@ -116,6 +116,7 @@ A01 与 A02 首先按联邦、王庭、普通难度接入 P2。P6 再补足难�
 - [x] [右侧六类常驻栏](../../Verification/P6.md#a04-六类生产与科技栏)提供基地建设、防御、陆军、空军、科技和特殊能力入口，标明禁用条件。单机验证切页、排产和取消，双人五席验证访客施工、研究、供电和出兵。
 - [x] [底部混选分组](../../Verification/P6.md#a04-混选分组与编队命令)按类型显示数量与合计生命，可点选一类并召回原编队，提供攻击移动、停止和警戒按钮。
 - [x] [五席交换与文明标识](../../Verification/P6.md#a04-五席交换与文明标识)在房间与战斗状态栏共用席位图形和文明徽记，五席轮换时保留席号、形状、颜色与操作位置。五文明分别开局并核对编队操作。
+- [x] [继续单机](../../Verification/P6.md#a04-无有效单机存档)在空槽时提示新建会战，已有文件无法恢复时保留原档。整局读写由 A06 验收。
 
 ### A05　本地选项与输入焦点
 
