@@ -50,6 +50,8 @@ Garden of Realms is an Unreal Engine 5.9 C++ strategy game. `GardenOfRealms.upro
 
 Run PowerShell from the repository root. Adjust the engine path for your installation.
 
+On this workstation keep the main UE editor open for MCP when possible. Use `D:\dev\GOR-Verify` for the test project and `D:\dev\GOR-Tests` for local test tools and temporary files. Point test processes' `TEMP` and `TMP` at `D:\dev\GOR-Tests\Temp`. Keep packaged builds under `D:\dev\Garden-of-Realms\Packaged`.
+
 ```powershell
 $engine = 'D:\Epic Games\UE_5.9\Engine'
 $project = (Resolve-Path .\GardenOfRealms.uproject).Path
