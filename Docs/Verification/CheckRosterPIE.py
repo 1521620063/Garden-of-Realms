@@ -62,6 +62,7 @@ station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
+sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -78,7 +79,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test or fusion_test:
+if station_test or refinery_test or barracks_test or fusion_test or sentry_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -95,6 +96,7 @@ def check():
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or (barracks_test and phase >= 8)
+            or (sentry_test and phase >= 8)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -411,6 +413,68 @@ def check():
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
+    elif sentry_test:
+        def place(kind):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestSentrySite " + kind, host)
+            x = ue.SystemLibrary.get_console_variable_int_value("Realm.SentrySiteX")
+            y = ue.SystemLibrary.get_console_variable_int_value("Realm.SentrySiteY")
+            assert x != -1 and y != -1, (kind, x, y)
+            click(kind)
+            assert guest.confirm_building(screen(ue.Vector(x, y, 0)))
+            ue.log(f"GARDEN sentry build {kind} at {x}, {y}")
+
+        if phase == 5:
+            if len(buildings) != 2 or len(units) != 3:
+                return False
+            place("FED_B03")
+        elif phase == 6:
+            if not any(b.actor_has_tag("FED_B03_Mesh") for b in buildings):
+                return False
+            click("TabDefense")
+        elif phase == 7:
+            place("FED_B05")
+        else:
+            sentry = next((b for b in buildings if b.actor_has_tag("FED_B05_Mesh")), None)
+            if not sentry:
+                return False
+            center = sentry.get_actor_location()
+            server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                          if (b.get_actor_location() - center).length() < 1)
+
+            def gun(site):
+                barrel, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                           if m.component_has_tag("SentryBarrel")]
+                return barrel.get_editor_property("relative_location").x, barrel.get_socket_location("Muzzle") - center
+
+            if phase == 8:
+                select(center)
+                original = set()
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            elif phase == 9:
+                if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 1.5:
+                    return False
+                # Stage a real host miner in mutual sight, leaving the gun on auto guard.
+                miner = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                             if u.actor_has_tag("NGT_U01_Mesh"))
+                miner.set_actor_location(center + ue.Vector(0, 850, 0), False, True)
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            elif phase == 10:
+                for label, building in (("host", server), ("guest", sentry)):
+                    slide, tip = gun(building)
+                    if label not in original and slide < 42 and tip.y > 150 and abs(tip.x) < 3:
+                        assert abs(tip.z - 169) < 1, (label, tip)
+                        original.add(label)
+                        ue.log(f"GARDEN sentry {label} recoil {slide:.1f} muzzle {tip}")
+                if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age > 6:
+                    raise AssertionError((original, gun(server), gun(sentry)))
+                if len(original) != 2:
+                    return False
+            elif phase == 11:
+                if min(gun(server)[0], gun(sentry)[0]) < 51:
+                    return False
+                assert guest.get_selection_count() == 1
+                ue.log("GARDEN PIE passed, both players saw the sentry fire and recover")
+                return True
     elif fusion_test:
         if phase == 5:
             core = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
