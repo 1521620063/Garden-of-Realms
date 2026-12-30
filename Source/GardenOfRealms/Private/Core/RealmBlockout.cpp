@@ -319,7 +319,8 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
-		if ((Id == TEXT("ARC_U03") || Id == TEXT("ARC_U04") || Id == TEXT("ARC_U05"))
+		if ((Id == TEXT("ARC_U03") || Id == TEXT("ARC_U04") || Id == TEXT("ARC_U05")
+			|| Id == TEXT("ARC_U07") || Id == TEXT("ARC_U09"))
 			&& URealmScholarVisual::Attach(Entity, Color))
 		{
 			return;

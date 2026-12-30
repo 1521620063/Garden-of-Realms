@@ -22,6 +22,19 @@ private:
 	static URealmScholarVisual* Assemble(AActor* Owner, UMaterialInterface* Color, FName Type);
 	void Collapse(double Seconds);
 	void PoseArms(double Release, double Spell);
+	void PoseSpecialist(double Swing, double Dash, double FallAmount);
+	void UpdateLink(uint32 Target);
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Blades;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Spine;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Leaves;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Link;
+	double Raise = 0.;
+	double DashAge = 1.;
+	bool bOffHand = false;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Hem;
 	UPROPERTY()

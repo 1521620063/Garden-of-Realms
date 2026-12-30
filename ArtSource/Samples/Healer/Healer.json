@@ -1,0 +1,80 @@
+{
+  "MeshKey": "ARC_U09_Mesh",
+  "Source": "ARC_U09_Mesh.blend",
+  "Folder": "Civilizations/Arcane",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Book": [
+      0.51,
+      0,
+      1.3
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.03
+      ],
+      [
+        0.7,
+        0.91,
+        2.06
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    168.62,
+    136.0,
+    227.58
+  ],
+  "Triangles": 3680,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Head": [
+      0.03,
+      0,
+      1.7
+    ],
+    "Hem": [
+      -0.1,
+      0,
+      1.08
+    ],
+    "Spine": [
+      0.51,
+      0,
+      1.3
+    ],
+    "LeafR": [
+      0.51,
+      0,
+      1.3
+    ],
+    "LeafL": [
+      0.51,
+      0,
+      1.3
+    ],
+    "Link": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Palette": {
+    "indigo": "42316C",
+    "rune": "B186FC",
+    "crystal": "8BDEFF"
+  }
+}

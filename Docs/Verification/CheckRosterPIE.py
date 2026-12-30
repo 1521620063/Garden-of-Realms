@@ -70,6 +70,7 @@ outpost_test = "-RealmOutpostPIE" in ue.SystemLibrary.get_command_line()
 quantum_test = "-RealmQuantumPIE" in ue.SystemLibrary.get_command_line()
 relay_test = "-RealmRelayPIE" in ue.SystemLibrary.get_command_line()
 scholar_test = "-RealmScholarPIE" in ue.SystemLibrary.get_command_line()
+specialist_test = "-RealmSpecialistPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -110,6 +111,7 @@ def check():
             or (skyshield_test and phase >= 13)
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
+            or (specialist_test and phase >= 7)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -193,7 +195,78 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if scholar_test:
+    if specialist_test:
+        center = ue.Vector(-100, -11400, 0)
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestSpecialists", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+        else:
+            def find_pair(pc):
+                actors = ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                return [next((u for u in actors if u.actor_has_tag(tag) and (u.get_actor_location() - center).length() < 950), None)
+                        for tag in ("ARC_U07_Mesh", "ARC_U09_Mesh")]
+
+            def piece(actor, tag):
+                mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(tag)]
+                return mesh
+
+            def walker_health(pc):
+                ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.ObserveWalker", pc)
+                return ue.SystemLibrary.get_console_variable_int_value("Realm.SpecialistHP")
+
+            walker, medic = find_pair(guest)
+            seen, observer = find_pair(host)
+            if not all((walker, medic, seen, observer)):
+                return False
+            assert not seen.get_editor_property("hidden") and not observer.get_editor_property("hidden")
+            assert not piece(observer, "SpecialistLink").is_visible()
+            assert piece(observer, "SpecialistSpine").get_editor_property("relative_location").z < 34
+            if phase == 6:
+                original = walker.get_actor_location()
+                select(original)
+            elif phase == 7:
+                assert "闪电步" in guest.get_selection_message(), guest.get_selection_message()
+                before = [walker_health(pc) for pc in (guest, host)]
+                assert before == [189, 189], before
+                assert guest.cast_element_at(screen(original + ue.Vector(0, 470, 0)))
+                start_age = time.monotonic()
+            elif phase == 8:
+                if piece(walker, "SpecialistBladeR").get_editor_property("relative_location").x > 30:
+                    assert time.monotonic() - start_age < 4, guest.get_selection_message()
+                    return False
+                assert piece(seen, "SpecialistBladeR").get_editor_property("relative_location").x > 40
+                ue.log("GARDEN specialist guest dash posture")
+            elif phase == 9:
+                if (walker.get_actor_location() - seen.get_actor_location()).length() > 2:
+                    return False
+                distance = (walker.get_actor_location() - original).length()
+                assert abs(distance - 470) < 12, distance
+                select(medic.get_actor_location())
+                ue.log(f"GARDEN specialist synchronized dash {distance:.1f} cm")
+            elif phase == 10:
+                guest.command_at(screen(walker.get_actor_location()), False, False)
+                start_age = time.monotonic()
+            elif phase == 11:
+                if not piece(medic, "SpecialistLink").is_visible():
+                    assert time.monotonic() - start_age < 4, (guest.get_selection_message(),
+                        piece(medic, "SpecialistSpine").get_editor_property("relative_location").z,
+                        walker.get_editor_property("hidden"), walker_health(guest))
+                    return False
+                assert "持续治疗中" in guest.get_selection_message()
+                ue.log("GARDEN specialist private healing link")
+            elif phase == 12:
+                if piece(medic, "SpecialistLink").is_visible() or time.monotonic() - start_age < 5.3:
+                    return False
+                assert "右键 9 米" in guest.get_selection_message()
+                select(walker.get_actor_location())
+            elif phase == 13:
+                assert "闪电步" in guest.get_selection_message(), guest.get_selection_message()
+                after = [walker_health(pc) for pc in (guest, host)]
+                assert after == [279, 279], after
+                ue.log("GARDEN PIE passed, specialist dash, both views 189 to 279 and owner-only tether cleared")
+                return True
+    elif scholar_test:
         center = ue.Vector(-100, -11400, 0)
         if phase == 5:
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestScholars", host)

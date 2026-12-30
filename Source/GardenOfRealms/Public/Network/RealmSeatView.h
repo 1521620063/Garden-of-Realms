@@ -158,6 +158,8 @@ struct FRealmObservedEntity
 	bool bIdle = false;
 	bool bEngaged = false;
 	ERealmOrderKind OrderKind = ERealmOrderKind::Stop;
+	// Only populated for a visible target of this seat's own order.
+	UPROPERTY()
 	uint32 Target = 0;
 	FVector Goal = FVector::ZeroVector;
 	uint8 GoalLayer = 0;

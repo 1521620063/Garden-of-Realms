@@ -4957,6 +4957,264 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCollectorView, "GardenOfRealms.Art.Collec
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpecialistView, "GardenOfRealms.Art.SpecialistViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSpecialistRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	bool bDash = false;
+	bool bReach = false;
+	bool bActive = false;
+	bool bClosed = false;
+	bool bDropped = false;
+	bool bMoving[2] = {};
+	int32 Wounded = 0;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSpecialist, FAutomationTestBase*, Test, TSharedPtr<FSpecialistRun>, Run);
+
+bool FObserveSpecialist::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Specialist timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Ids[0])
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Spawn = Center + FVector(I ? 350. : -350.,-720.,0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Spawn, FRotator::ZeroRotator);
+			const FName Type = I ? TEXT("ARC_U09") : TEXT("ARC_U07");
+			Run->Ids[I] = Unit->Initialize(0, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSpecialistFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - FVector(0.,720.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Specialist phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("SpecialistRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking remains"), It->GetActorEnableCollision());
+			if (auto* Leaf = Part(*It, TEXT("SpecialistLeafR")))
+			{
+				Run->bClosed |= FMath::Abs(Leaf->GetRelativeRotation().Roll) > 81.;
+			}
+			if (auto* Blade = Part(*It, TEXT("SpecialistBladeR")))
+			{
+				Run->bDropped |= Blade->GetRelativeRotation().Pitch < -50.;
+			}
+		}
+		if (Age >= 37)
+		{
+			Test->TestTrue(TEXT("Blades hang, book closes, remains clear"), Run->bClosed && Run->bDropped && !Count);
+			for (uint32 Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Removed and deselected"), !Registry->Find(Id) && !Player->GetSelectedIds().Contains(Id));
+			}
+			Run->Timing.Report(Test,TEXT("ARC_U07-U09"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Walker = Cast<ARealmUnit>(Registry->Find(Run->Ids[0]));
+	auto* Medic = Cast<ARealmUnit>(Registry->Find(Run->Ids[1]));
+	if (!Test->TestTrue(TEXT("Live pair"), Walker && Medic))
+	{
+		return true;
+	}
+	const FVector Here = Walker->GetActorLocation();
+	const FVector BookAt = Medic->GetActorLocation();
+	Camera->FocusGround((Here + BookAt) * .5);
+	auto* Blade = Part(Walker, TEXT("SpecialistBladeR"));
+	auto* Hand = Part(Walker, TEXT("SpecialistPalmR"));
+	auto* Spine = Part(Medic, TEXT("SpecialistSpine"));
+	auto* Leaf = Part(Medic, TEXT("SpecialistLeafL"));
+	auto* Palm = Part(Medic, TEXT("SpecialistPalmL"));
+	auto* Beam = Part(Medic, TEXT("SpecialistLink"));
+	if (!Test->TestTrue(TEXT("Blade and open book stay in hands"), Blade && Hand && Leaf && Palm && Spine && Beam
+		&& Blade->GetComponentLocation().Equals(Hand->GetComponentLocation(),.1)
+		&& Leaf->GetComponentTransform().TransformPosition({0.,-42.,-8.}).Equals(Palm->GetComponentLocation(),.1)))
+	{
+		return true;
+	}
+	auto Submit = [&](bool bDash, FVector Goal)
+	{
+		FRealmOrder Order;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Run->Ids[bDash ? 0 : 1]};
+		Order.DefinitionId = bDash ? TEXT("ARC_A07") : TEXT("ARC_A09");
+		Order.TargetEntityId = bDash ? 0 : Run->Ids[0];
+		Order.Destination = Goal;
+		return Router->Submit(0,Order) == ERealmOrderResult::Accepted;
+	};
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(I ? BookAt : Here, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (!Run->Phase && Age >= 33)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Goal = Center + FVector(I ? 350. : -350.,0.,0.);
+			Test->TestTrue(TEXT("March"), Pick(I) && Player->Issue(ERealmOrderKind::Move,Goal,0,false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto* Hem = Part(I ? Medic : Walker, TEXT("SpecialistHem"));
+			Run->bMoving[I] |= Hem && Hem->GetRelativeRotation().Pitch < -19.;
+		}
+		if (Age >= 54)
+		{
+			Test->TestTrue(TEXT("Both coats swept back"), Run->bMoving[0] && Run->bMoving[1]);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 25)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select separately at three widths"), Pick(1) && Pick(0)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width[Run->Phase-2] * 50.,.1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 21)
+	{
+		Test->TestFalse(TEXT("No dash beyond six metres"), Submit(true,Here + FVector(0.,601.,0.)));
+		Test->TestTrue(TEXT("Dash six metres"), Submit(true,Here + FVector(0.,600.,0.)));
+		Test->TestTrue(TEXT("Wound after dash"), Combat->ScheduleImpact(1,Run->Ids[0],105,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bDash |= Blade->GetRelativeLocation().X < 29. && Walker->CombatSkillCooldown() > 0;
+		if (Age >= 27)
+		{
+			Test->TestTrue(TEXT("Retract then recover after dash"), Run->bDash && Blade->GetRelativeLocation().X > 47.);
+			Walker->SetActorLocation(BookAt - FVector(901.,0.,0.));
+			Test->TestFalse(TEXT("Reject heal at 901 cm"), Submit(false,FVector::ZeroVector));
+			Walker->SetActorLocation(BookAt - FVector(900.,0.,0.));
+			Run->Wounded = Walker->GetHealth();
+			Test->TestTrue(TEXT("Begin heal at 900 cm"), Pick(1) && Submit(false,FVector::ZeroVector));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		const auto End = Beam->GetComponentTransform().TransformPosition({100.,0.,0.});
+		Run->bActive |= Beam->IsVisible() && Spine->GetRelativeLocation().Z > 60.
+			&& End.Equals(Here + FVector(0.,0.,105.),.5);
+		if (Age >= 47)
+		{
+			Test->TestTrue(TEXT("One tether and two healing ticks"), Run->bActive && Walker->GetHealth() == Run->Wounded + 36);
+			Walker->SetActorLocation(BookAt - FVector(901.,0.,0.));
+			Test->TestTrue(TEXT("Hit book"), Combat->ScheduleImpact(1,Run->Ids[1],65,Step+1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 8)
+	{
+		Run->bReach |= !Beam->IsVisible() && FMath::Abs(Leaf->GetRelativeRotation().Roll) > 19.;
+		if (Age >= 30)
+		{
+			Test->TestTrue(TEXT("Out of range stops healing, pages turn and recover"), Run->bReach
+				&& !Beam->IsVisible() && Walker->GetHealth() == Run->Wounded + 36 && Spine->GetRelativeLocation().Z < 34.);
+			for (auto Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1,Id,550,Step+1));
+			}
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSpecialistView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSpecialist(this, MakeShared<FSpecialistRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScholarView, "GardenOfRealms.Art.ScholarViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

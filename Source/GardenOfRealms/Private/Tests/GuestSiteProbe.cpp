@@ -4,6 +4,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
+#include "Commands/RealmPlayerController.h"
 #include "Core/RealmGameMode.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -194,6 +195,67 @@ void StageQuantumWorks(UWorld* World)
 
 FAutoConsoleCommandWithWorld QuantumProbe(TEXT("Realm.TestQuantumWorks"), TEXT("Stage third age guest production under observation in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&StageQuantumWorks));
+
+TAutoConsoleVariable<int32> SpecialistHealth(TEXT("Realm.SpecialistHP"), -1, TEXT("Visible walker's health in this PIE view"));
+
+void ObserveWalker(UWorld* World)
+{
+	SpecialistHealth.AsVariable()->Set(-1, ECVF_SetByCode);
+	if (!World || World->WorldType != EWorldType::PIE)
+	{
+		return;
+	}
+	if (const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+	{
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.Definition == TEXT("ARC_U07") && Row.Owner == 1 && !Row.bRemembered)
+			{
+				SpecialistHealth.AsVariable()->Set(Row.Health, ECVF_SetByCode);
+				break;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
+
+void StageSpecialists(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	for (bool bWalker : {true, false})
+	{
+		const FName Kind = bWalker ? TEXT("ARC_U07") : TEXT("ARC_U09");
+		const FVector Point = Center + FVector(bWalker ? -270. : 270.,0.,0.);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(1, Kind);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Kind).Health);
+		if (bWalker)
+		{
+			Unit->ApplyDamagePoints(90);
+		}
+		FRealmBlockout::Dress(Unit, Data);
+	}
+	auto* Watch = World->SpawnActor<ARealmBuilding>(Center + FVector(0.,2000.,0.), FRotator::ZeroRotator);
+	Watch->Initialize(0, TEXT("FED_B10"));
+	Watch->SetMaxHealth(1450);
+	FRealmBlockout::Dress(Watch, Data);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld SpecialistsProbe(TEXT("Realm.TestSpecialists"), TEXT("Stage a wounded walker and a healer in sight of the host"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageSpecialists));
 
 void StageScholars(UWorld* World)
 {
