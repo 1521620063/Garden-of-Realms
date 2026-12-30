@@ -14,6 +14,7 @@
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmFixedWingVisual.h"
+#include "Art/RealmOpticalMech.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
@@ -154,6 +155,14 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			Actor->SetVisibleTo(View.Seat, true);
 			Entities.Add(Item.Id, Actor);
 			FRealmBlockout::Dress(Actor, Data);
+			// A newly detected enemy has already finished activating its cloak.
+			if (Item.bConcealed && Item.Owner != View.Seat)
+			{
+				if (auto* Mech = Actor->FindComponentByClass<URealmOpticalMech>())
+				{
+					Mech->ShowDetected();
+				}
+			}
 		}
 		Actor->SetActorLocation(Item.Location);
 		if (Item.Definition == TEXT("ARC_B01") || Item.Definition == TEXT("TAI_B01") || Item.Definition == TEXT("NGT_B01"))
@@ -285,6 +294,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Beast = Actor->FindComponentByClass<URealmTimberBeastVisual>())
 					{
 						Beast->Wreck();
+					}
+					if (auto* Mech = Actor->FindComponentByClass<URealmOpticalMech>())
+					{
+						Mech->Wreck();
 					}
 					if (auto* Wing = Actor->FindComponentByClass<URealmFixedWingVisual>())
 					{

@@ -5789,9 +5789,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEscortMotionView, "GardenOfRealms.Art.Esc
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmOpticalMotionView, "GardenOfRealms.Art.OpticalMotionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
 struct FRiflemanMotionRun
 {
 	FName Type;
+	bool bOpticalFold = false;
 	uint32 OtherTarget = 0;
 	bool bBoltOpen = false;
 	FArtFrameSample Timing;
@@ -5838,9 +5843,11 @@ bool FObserveRiflemanMotion::Update()
 	const bool bAir = Run->Type == TEXT("FED_U05");
 	const bool bTube = Run->Type == TEXT("FED_U04");
 	const bool bEscort = Run->Type == TEXT("FED_U07");
-	const int32 Health = bEscort ? 310 : bAir ? 115 : bTube ? 125 : 135;
-	const FName BodyTag = bEscort ? TEXT("EscortBody") : TEXT("RiflemanBody");
-	const FName WeaponTag = bEscort ? TEXT("EscortGun") : bAir ? TEXT("RiflemanRack") : bTube ? TEXT("RiflemanTube") : TEXT("RiflemanRifle");
+	const bool bMech = Run->Type == TEXT("FED_U12");
+	const int32 Health = bMech ? 215 : bEscort ? 310 : bAir ? 115 : bTube ? 125 : 135;
+	const FName BodyTag = bMech ? TEXT("OpticalBody") : bEscort ? TEXT("EscortBody") : TEXT("RiflemanBody");
+	const FName WeaponTag = bMech ? TEXT("OpticalCannon") : bEscort ? TEXT("EscortGun")
+		: bAir ? TEXT("RiflemanRack") : bTube ? TEXT("RiflemanTube") : TEXT("RiflemanRifle");
 	if (!Run->Id)
 	{
 		auto* Unit = World->SpawnActor<ARealmUnit>(Center - FVector(1000.,0.,0.), FRotator::ZeroRotator);
@@ -5849,7 +5856,8 @@ bool FObserveRiflemanMotion::Update()
 		TArray<FString> Errors;
 		FRealmBlockout::Dress(Unit, URealmCatalogAsset::LoadValidated(Errors));
 		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
-		FParse::Value(FCommandLine::Get(), bEscort ? TEXT("RealmEscortMotionFrames=") : TEXT("RealmRiflemanMotionFrames="), Run->Prefix);
+		FParse::Value(FCommandLine::Get(), bMech ? TEXT("RealmOpticalMotionFrames=")
+			: bEscort ? TEXT("RealmEscortMotionFrames=") : TEXT("RealmRiflemanMotionFrames="), Run->Prefix);
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
 		Camera->FocusGround(Unit->GetActorLocation());
@@ -5875,7 +5883,7 @@ bool FObserveRiflemanMotion::Update()
 		int32 Remnants = 0;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (!It->ActorHasTag(bEscort ? TEXT("EscortRemnant") : TEXT("RiflemanRemnant")))
+			if (!It->ActorHasTag(bMech ? TEXT("OpticalRemnant") : bEscort ? TEXT("EscortRemnant") : TEXT("RiflemanRemnant")))
 			{
 				continue;
 			}
@@ -5889,7 +5897,8 @@ bool FObserveRiflemanMotion::Update()
 				{
 					auto* Weapon = CastChecked<UStaticMeshComponent>(Guns[0]);
 					const double Height = Weapon->GetComponentLocation().Z - It->GetActorLocation().Z;
-					const bool bPose = bEscort ? Mesh->GetRelativeRotation().Roll > 8.
+					const bool bPose = bMech ? Mesh->GetRelativeLocation().Z < 60. && Mesh->GetRelativeRotation().Pitch < -40.
+						: bEscort ? Mesh->GetRelativeRotation().Roll > 8.
 						: bAir ? FMath::Abs(Mesh->GetRelativeRotation().Roll) > 55.
 						: bTube ? Height < 25. && Mesh->GetRelativeRotation().Pitch < 28.
 						: Height < 20. && Mesh->GetRelativeLocation().Z < 60.;
@@ -5931,7 +5940,7 @@ bool FObserveRiflemanMotion::Update()
 	};
 	const auto* Body = Part(BodyTag);
 	const auto* Gun = Part(WeaponTag);
-	const auto* Support = Part(bEscort ? TEXT("EscortArch") : TEXT("RiflemanArmR"));
+	const auto* Support = Part(bMech ? TEXT("OpticalShoulderL") : bEscort ? TEXT("EscortArch") : TEXT("RiflemanArmR"));
 	if (!Test->TestTrue(TEXT("Live assembly"), Body && Gun && Support))
 	{
 		return true;
@@ -5940,13 +5949,37 @@ bool FObserveRiflemanMotion::Update()
 	{
 		Test->TestTrue(TEXT("Select and move"), Pick()
 			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		if (bMech)
+		{
+			FRealmOrder Cloak;
+			Cloak.Sequence = Router->LastConsumed(0) + 1;
+			Cloak.UnitIds = {Run->Id};
+			Cloak.Kind = ERealmOrderKind::Ability;
+			Cloak.DefinitionId = TEXT("FED_A12");
+			Test->TestTrue(TEXT("Activate optical cloak"), Router->Submit(0, Cloak) == ERealmOrderResult::Accepted);
+		}
 		Next();
 	}
 	else if (Run->Phase == 1)
 	{
-		Run->bRunning |= bEscort ? Body->GetRelativeLocation().Z < -3. : Body->GetRelativeRotation().Pitch < -10.
-			&& (!bTube || Gun->GetRelativeRotation().Pitch > 25.)
-			&& (!bAir || FMath::Abs(Gun->GetRelativeLocation().Z - 76.) > 2.);
+		if (bMech)
+		{
+			const auto* Shin = Part(TEXT("OpticalGreaveR"));
+			const auto* Foot = Part(TEXT("OpticalFootR"));
+			Run->bOpticalFold |= Shin && FMath::Abs(Shin->GetRelativeRotation().Yaw) > 90.
+				&& FMath::Abs(Support->GetRelativeRotation().Roll) < 60.;
+			Run->bRunning |= Foot && Foot->GetComponentLocation().Z > Point.Z + 30. && Body->GetRelativeLocation().Z < 130.;
+			if (Age >= 65)
+			{
+				Test->TestTrue(TEXT("Shin folds before shoulder"), Run->bOpticalFold && FMath::Abs(Support->GetRelativeRotation().Roll) > 150.);
+			}
+		}
+		else
+		{
+			Run->bRunning |= bEscort ? Body->GetRelativeLocation().Z < -3. : Body->GetRelativeRotation().Pitch < -10.
+				&& (!bTube || Gun->GetRelativeRotation().Pitch > 25.)
+				&& (!bAir || FMath::Abs(Gun->GetRelativeLocation().Z - 76.) > 2.);
+		}
 		if (Age >= 65)
 		{
 			Test->TestTrue(TEXT("Run and settle"), Run->bRunning && FVector::Dist2D(Point, Center) < 120.
@@ -5967,6 +6000,12 @@ bool FObserveRiflemanMotion::Update()
 		auto* Target = World->SpawnActor<ARealmUnit>(Point + FVector(650., bEscort ? 470. : 0.,0.), FRotator::ZeroRotator);
 		Run->Target = Target->Initialize(1, bAir ? TEXT("ARC_U10") : TEXT("FED_U01"));
 		Target->SetMaxHealth(5000);
+		if (bMech)
+		{
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Target, URealmCatalogAsset::LoadValidated(Errors));
+			Test->TestTrue(TEXT("Still cloaked before firing"), Router->Civilization->Abilities.ReconSteps(Run->Id) > 0);
+		}
 		if (bAir)
 		{
 			auto* Other = World->SpawnActor<ARealmUnit>(Point + FVector(800.,500.,0.), FRotator::ZeroRotator);
@@ -5984,7 +6023,12 @@ bool FObserveRiflemanMotion::Update()
 	}
 	else if (Run->Phase == 6)
 	{
-		if (bEscort)
+		if (bMech)
+		{
+			Run->bFired |= Gun->GetRelativeLocation().X < -5. && Gun->GetRelativeRotation().Pitch > 3.
+				&& FMath::Abs(Support->GetRelativeRotation().Roll) < 1. && !Router->Civilization->Abilities.ReconSteps(Run->Id);
+		}
+		else if (bEscort)
 		{
 			const auto* Port = Part(TEXT("EscortPort"));
 			const auto* Turret = Part(TEXT("EscortTurret"));
@@ -6025,11 +6069,13 @@ bool FObserveRiflemanMotion::Update()
 	}
 	else if (Run->Phase == 7)
 	{
-		Run->bFlinched |= bEscort ? Support->GetRelativeLocation().Z > 131. : Body->GetRelativeRotation().Roll > 12.;
+		Run->bFlinched |= bMech ? FMath::Abs(Support->GetRelativeLocation().X) > 5.
+			: bEscort ? Support->GetRelativeLocation().Z > 131. : Body->GetRelativeRotation().Roll > 12.;
 		if (Age >= 22)
 		{
 			Test->TestTrue(TEXT("Hit reaction recovers"), Run->bFlinched && Unit->GetHealth() == Health - 35
-				&& (bEscort ? FMath::IsNearlyEqual(Support->GetRelativeLocation().Z, 128., .1) : FMath::Abs(Body->GetRelativeRotation().Roll) < 1.));
+				&& (bMech ? FMath::Abs(Support->GetRelativeLocation().X) < .1
+					: bEscort ? FMath::IsNearlyEqual(Support->GetRelativeLocation().Z, 128., .1) : FMath::Abs(Body->GetRelativeRotation().Roll) < 1.));
 			Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, Health - 35, Step + 1));
 			Next();
 		}
@@ -6066,6 +6112,11 @@ bool FRealmLancerView::RunTest(const FString& Parameters)
 bool FRealmTrackerView::RunTest(const FString& Parameters)
 {
 	return StartFederationMotion(this, TEXT("FED_U05"));
+}
+
+bool FRealmOpticalMotionView::RunTest(const FString& Parameters)
+{
+	return StartFederationMotion(this, TEXT("FED_U12"));
 }
 
 bool FRealmEscortMotionView::RunTest(const FString& Parameters)

@@ -304,7 +304,8 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 						{
 							Car->AddActorWorldOffset({0.,0.,1200.});
 						}
-						Car->Initialize(0, bWing ? (Index ? TEXT("FED_U11") : TEXT("FED_U10")) : bDrone ? TEXT("FED_U09")
+						Car->Initialize(0, FParse::Param(FCommandLine::Get(), TEXT("RealmOpticalExitPIE")) ? TEXT("FED_U12")
+							: bWing ? (Index ? TEXT("FED_U11") : TEXT("FED_U10")) : bDrone ? TEXT("FED_U09")
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmEscortExitPIE")) ? TEXT("FED_U07") : Type);
 						Car->SetMaxHealth(5000);
 						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));

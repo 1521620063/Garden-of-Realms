@@ -546,6 +546,12 @@ def check():
                 meshes = agents[0].get_components_by_class(ue.StaticMeshComponent)
                 assert any(m.is_visible() and m.get_editor_property("static_mesh") for m in meshes), (stage, seat)
                 assert not agents[0].get_editor_property("hidden"), (stage, seat, "hidden actor")
+                shoulder, = [m for m in meshes if m.component_has_tag("OpticalShoulderL")]
+                cannon, = [m for m in meshes if m.component_has_tag("OpticalCannon")]
+                assert cannon.does_socket_exist("Muzzle") and cannon.is_visible(), (stage, seat, "wrist")
+                roll = abs(shoulder.get_editor_property("relative_rotation").roll)
+                assert roll < 1 if stage == "fired" else roll > 120, (stage, seat, roll)
+                ue.log(f"GARDEN optical {stage} seat={seat} shoulder={roll:.1f}")
             ue.log(f"GARDEN optical {stage} host={pair[0]} guest={pair[1]}")
 
         if phase == 5:
@@ -590,6 +596,7 @@ def check():
         escorts = "-RealmEscortExitPIE" in ue.SystemLibrary.get_command_line()
         drones = "-RealmDroneExitPIE" in ue.SystemLibrary.get_command_line()
         wings = "-RealmWingExitPIE" in ue.SystemLibrary.get_command_line()
+        mechs = "-RealmOpticalExitPIE" in ue.SystemLibrary.get_command_line()
 
         def wing_pair(player):
             return [unit for tag in ("FED_U10_Mesh", "FED_U11_Mesh")
@@ -601,6 +608,8 @@ def check():
                     for unit in ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)]
 
         def wrecks(player):
+            if mechs:
+                return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "OpticalRemnant")
             if wings:
                 return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "WingRemnant")
             if drones:
@@ -609,6 +618,8 @@ def check():
             return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
 
         def seen():
+            if mechs:
+                return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U12_Mesh"))
             if wings:
                 return len(wing_pair(guest))
             if drones:
@@ -764,6 +775,15 @@ def check():
                         assert any(m.is_visible() and m.component_has_tag(tag)
                                    for m in plane.get_components_by_class(ue.StaticMeshComponent))
                 ue.log("GARDEN both seats see interceptor and bomber")
+            elif mechs:
+                for player in (host, guest):
+                    pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U12_Mesh")
+                    assert len(pair) == 2
+                    for unit in pair:
+                        assert not unit.get_editor_property("hidden")
+                        assert any(m.is_visible() and m.component_has_tag("OpticalCannon")
+                                   for m in unit.get_components_by_class(ue.StaticMeshComponent))
+                ue.log("GARDEN both seats see both optical mechs")
             elif drones:
                 for player in (host, guest):
                     pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U09_Mesh")
@@ -829,6 +849,12 @@ def check():
                     meshes = wreck.get_components_by_class(ue.StaticMeshComponent)
                     if wings:
                         continue
+                    if mechs:
+                        body = next(m for m in meshes if m.component_has_tag("OpticalBody"))
+                        assert body.get_editor_property("relative_location").z < 90
+                        assert body.get_editor_property("relative_rotation").pitch < -30
+                        ue.log(f"GARDEN optical kneel seat={player.battle_seat()}")
+                        continue
                     if drones:
                         hull = next(m for m in meshes if m.component_has_tag("DroneBody"))
                         assert hull.get_editor_property("relative_rotation").roll > 30
@@ -843,7 +869,7 @@ def check():
                     else:
                         body = next(p for p in meshes if p.component_has_tag("ScoutBody"))
                         assert body.get_editor_property("relative_rotation").roll > 8
-            kind = "wing" if wings else "drone" if drones else "escort" if escorts else "rifleman" if rifle_exit else "scout"
+            kind = "optical" if mechs else "wing" if wings else "drone" if drones else "escort" if escorts else "rifleman" if rifle_exit else "scout"
             ue.log(f"GARDEN {kind} visible losses={counts}, sight loss clean")
         elif phase == 14:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.2:
