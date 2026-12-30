@@ -8,7 +8,9 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert levels.load_level("/Game/Maps/L_Boot")
 
 
-periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
+corrosion_cart_test = "-RealmCorrosionCartPIE" in ue.SystemLibrary.get_command_line()
+corrosion_poses = {}
+periodic_test = corrosion_cart_test or "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 rain_test = "-RealmSwordRainPIE" in ue.SystemLibrary.get_command_line()
@@ -89,6 +91,7 @@ def check():
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test) and phase >= 7)
             or ((pack_test or cart_test) and phase >= 6)
+            or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
     if frames - last < (2 if fast else 20):
         return False
@@ -151,7 +154,7 @@ def check():
         assert guest.get_selection_count() == 1
 
     def school_site(kind):
-        if rune_test:
+        if rune_test or periodic_test:
             # Snap once so half-cell starting positions cannot shift the academy onto the flank road.
             x, y = {"B04": (1000, 1200), "B03": (-1400, 1200), "B06": (1400, 2400),
                     "B07": (-1400, 2400), "B11": (2000, 1200)}[kind]
@@ -1036,6 +1039,24 @@ def check():
             ue.log("GARDEN PIE passed, guest " + message)
             return True
     elif periodic_test:
+        def observe_cart():
+            for player in (host, guest):
+                cart, = [u for u in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                         if u.actor_has_tag("NGT_U08_Mesh")]
+                if cart.get_editor_property("hidden"):
+                    continue
+                pieces = cart.get_components_by_class(ue.StaticMeshComponent)
+                arm, = [p for p in pieces if p.component_has_tag("CorrosionCartArm")]
+                jar, = [p for p in pieces if p.component_has_tag("CorrosionCartJar")]
+                pitch = arm.get_editor_property("relative_rotation").pitch
+                offset = jar.get_editor_property("relative_location").x
+                if pitch < -70:
+                    corrosion_poses[player].add("raised")
+                if jar.is_visible() and offset > 350:
+                    corrosion_poses[player].add("launched")
+                if "launched" in corrosion_poses[player] and jar.is_visible() and offset < -230 and abs(pitch) < 1:
+                    corrosion_poses[player].add("reloaded")
+
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
@@ -1043,17 +1064,19 @@ def check():
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 63 or guest.observed_balance() < 800:
                 return False
             click("NGT_B07")
-            assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
+            assert guest.confirm_building(screen(school_site("B07")))
         elif phase == 11:
             if len(buildings) < 6 or guest.observed_balance() < 610:
                 return False
-            select(home + ue.Vector(0, -2600, 0))
+            select(school_site("B07"))
         elif phase == 12:
             click("NGT_U08")
         elif phase == 13:
             catapult = next((u for u in units if u.actor_has_tag("NGT_U08_Mesh")), None)
             if not catapult:
                 return False
+            if corrosion_cart_test:
+                corrosion_poses.update({host: set(), guest: set()})
             select(catapult.get_actor_location())
             message = guest.get_selection_message()
             assert "腐蚀" in message and "每秒 22" in message and "自动触发" in message, message
@@ -1061,6 +1084,8 @@ def check():
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestCorrosion Spawn", host)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase in (14, 15, 16):
+            if corrosion_cart_test:
+                observe_cart()
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (0.65, 1.65, 6.65)[phase-14]:
                 return False
             message = guest.get_selection_message()
@@ -1068,6 +1093,11 @@ def check():
             assert "腐蚀" in message and "冷却" in message, message
             ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.TestCorrosion Observe", guest)
             if phase == 16:
+                if corrosion_cart_test:
+                    for player in (host, guest):
+                        observed = sorted(corrosion_poses[player])
+                        ue.log(f"GARDEN acid host={player == host} poses={observed}")
+                        assert observed == ["launched", "raised", "reloaded"], observed
                 ue.log("GARDEN PIE passed, guest 腐蚀 on Federation barracks")
                 return True
     elif siege_test or dash_test or facility_test:

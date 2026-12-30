@@ -2620,6 +2620,244 @@ bool FRealmSwordCannonView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCorrosionCartView, "GardenOfRealms.Art.CorrosionCartViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FCorrosionCartRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FString Prefix;
+	uint32 Target = 0;
+	bool bRolled = false;
+	bool bLocked = true;
+	bool bLamp = false;
+	bool bDeflected = false;
+	bool bRaised = false;
+	bool bReloaded = false;
+	bool bShot = false;
+	bool bFallen = false;
+	double Yaw = 0.;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveCorrosionCart, FAutomationTestBase*, Test, TSharedPtr<FCorrosionCartRun>, Run);
+
+bool FObserveCorrosionCart::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("CorrosionCart timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("CorrosionCart catalog"), Data))
+		{
+			return true;
+		}
+		auto* CorrosionCart = World->SpawnActor<ARealmUnit>(Center - FVector(1400.,0.,0.), FRotator::ZeroRotator);
+		Run->Id = CorrosionCart->Initialize(0, TEXT("NGT_U08"));
+		CorrosionCart->SetMaxHealth(268);
+		FRealmBlockout::Dress(CorrosionCart, Data);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmCorrosionCartFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(CorrosionCart->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("CorrosionCart phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 9)
+	{
+		Test->TestTrue(TEXT("Loss removes unit and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Lamps = 0;
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			Lamps += It->DeathId == Run->Id;
+		}
+		Run->bLamp |= Lamps == 1;
+		Test->TestTrue(TEXT("No duplicate soul drops"), Lamps <= 1);
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("CorrosionCartRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			for (auto* Part : It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CorrosionCartBody")))
+			{
+				auto* Mesh = CastChecked<UStaticMeshComponent>(Part);
+				Run->bFallen |= Mesh->GetRelativeLocation().Z < 50. && !It->GetActorEnableCollision()
+					&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+					&& FMath::IsNearlyEqual(Mesh->GetAttachParent()->GetRelativeRotation().Yaw, Run->Yaw, .1);
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Wreck folds, drops one lamp and clears"), Run->bFallen && !Remnants && Run->bLamp);
+			Run->Timing.Report(Test, TEXT("NGT_U08"));
+			Next();
+			Camera->SetActorTickEnabled(true);
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live corrosion cart"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Part = [Unit](FName Tag)
+	{
+		auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	const auto* Arm = Part(TEXT("CorrosionCartArm"));
+	const auto* Jar = Part(TEXT("CorrosionCartJar"));
+	const auto* Winch = Part(TEXT("CorrosionCartWinch"));
+	const auto* Body = Part(TEXT("CorrosionCartBody"));
+	const auto Wheels = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CorrosionCartWheel"));
+	if (!Test->TestTrue(TEXT("Live rig"), Arm && Jar && Winch && Body && Wheels.Num() == 4))
+	{
+		return true;
+	}
+	if (Run->Phase == 0 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Idle then move"), Jar->IsVisible() && Pick()
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		const auto* Rear = CastChecked<UStaticMeshComponent>(Wheels[0]);
+		Run->bRolled |= FMath::Abs(Rear->GetRelativeRotation().Pitch) > 30.;
+		Run->bLocked &= Arm->GetRelativeRotation().IsNearlyZero();
+		if (Age >= 100)
+		{
+			Test->TestTrue(TEXT("Wheels roll with arm locked to destination"), Run->bRolled && Run->bLocked && FVector::Dist2D(Point, Center) < 120.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Loaded cart selectable"), Pick() && Jar->IsVisible()
+			&& Unit->GetHealth() == 268 && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			Test->TestTrue(TEXT("First impact"), Combat->ScheduleImpact(1, Run->Id, 100, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bDeflected |= FMath::Abs(CastChecked<UStaticMeshComponent>(Wheels[0])->GetRelativeLocation().Y) > 151.;
+		if (Age >= 14)
+		{
+			Test->TestTrue(TEXT("Axle shifts under impact"), Run->bDeflected && Unit->GetHealth() == 168);
+			TArray<FString> Errors;
+			auto* Victim = World->SpawnActor<ARealmBuilding>(Center + FVector(900.,800.,0.), FRotator::ZeroRotator);
+			Run->Target = Victim->Initialize(1, TEXT("FED_B03"));
+			Victim->SetMaxHealth(3000);
+			FRealmBlockout::Dress(Victim, URealmCatalogAsset::LoadValidated(Errors));
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bRaised |= Arm->GetRelativeRotation().Pitch < -74.;
+		Run->bShot |= Run->bRaised && Jar->IsVisible() && FVector::Dist2D(Jar->GetComponentLocation(), Point) > 435.;
+		Run->bReloaded |= Run->bShot && Jar->IsVisible() && Jar->GetRelativeLocation().X < -230.
+			&& Winch->GetRelativeRotation().IsNearlyZero();
+		if (Age >= 51)
+		{
+			const auto* Victim = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Siege hit plus two corrosion ticks, cart reloaded"),
+				Run->bReloaded && Victim && Victim->GetHealth() == 2651 && Unit->CombatSkillCooldown() > 0
+				&& Router->Civilization->Abilities.CorrosionSteps(Run->Target) > 0);
+			Next();
+		}
+	}
+	else if (Run->Phase == 7 && Age >= 82)
+	{
+		const auto* Victim = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+		Test->TestTrue(TEXT("Second shot does not refresh six ticks"), Victim && Victim->GetHealth() == 2258
+			&& !Router->Civilization->Abilities.CorrosionSteps(Run->Target));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 16)
+	{
+		Run->Yaw = Body->GetAttachParent()->GetRelativeRotation().Yaw;
+		Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, 168, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmCorrosionCartView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveCorrosionCart(this, MakeShared<FCorrosionCartRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTimberBeastView, "GardenOfRealms.Art.TimberBeastViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

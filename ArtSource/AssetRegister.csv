@@ -18,7 +18,7 @@ EMR_U08,EMR_U08_Mesh,/Game/Civilizations/Emerald/EMR_U08_Mesh,Accepted,ArtSource
 NGT_U01,NGT_U01_Mesh,/Game/Civilizations/EternalNight/NGT_U01_Mesh,Accepted,ArtSource/Samples/SoulCart/NGT_U01_Mesh.blend,Original Garden of Realms project geometry,First25,引魂矿车,棺形横匣与双轮
 NGT_U02,NGT_U02_Mesh,/Game/Civilizations/EternalNight/NGT_U02_Mesh,Accepted,ArtSource/Samples/WraithScout/NGT_U02_Mesh.blend,Original Garden of Realms project geometry,First25,幽魂斥候,低浮兜帽与提灯
 NGT_U06,NGT_U06_Mesh,/Game/Civilizations/EternalNight/NGT_U06_Mesh,Accepted,ArtSource/Samples/BlackKnight/NGT_U06_Mesh.blend,Original Garden of Realms project geometry,First25,黑甲骑士,棺形大盾与厚马铠
-NGT_U08,NGT_U08_Mesh,,Planned,,,First25,腐蚀投石车,罐筐与长抛杆
+NGT_U08,NGT_U08_Mesh,/Game/Civilizations/EternalNight/NGT_U08_Mesh,Accepted,ArtSource/Samples/CorrosionCart/NGT_U08_Mesh.blend,Original Garden of Realms project geometry,First25,腐蚀投石车,罐筐与长抛杆
 FED_B01,FED_B01_Mesh,/Game/Civilizations/Federation/FED_B01_Mesh,Accepted,ArtSource/Samples/Station/FED_B01_Mesh.blend,Original Garden of Realms project geometry,First25,联邦指挥站,分层双轨横舱与核心冠标
 ARC_B01,ARC_B01_Mesh,/Game/Civilizations/Arcane/ARC_B01_Mesh,Accepted,ArtSource/Samples/Sanctum/ARC_B01_Mesh.blend,Original Garden of Realms project geometry,First25,律典圣殿,大穹顶与斜星仪
 TAI_B01,TAI_B01_Mesh,/Game/Civilizations/Taixu/TAI_B01_Mesh,Accepted,ArtSource/Samples/MountainGate/TAI_B01_Mesh.blend,Original Garden of Realms project geometry,First25,太虚山门,双层翘檐与空庭

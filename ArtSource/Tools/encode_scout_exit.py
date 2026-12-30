@@ -20,6 +20,7 @@ def encode(prefix, log, output):
     puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
     elf = 'ElfScout phase' in report
+    corrosion = 'CorrosionCart phase' in report
     knight = 'BlackKnight phase' in report
     wraith = 'WraithScout phase' in report
     bear = 'ArmoredBear phase' in report
@@ -69,6 +70,11 @@ def encode(prefix, log, output):
         events = ['低头嗅闻', '四足错步', '咆哮    /    45 米', '咆哮    /    100 米',
                   '咆哮    /    180 米', '肩铠受击    ·    减伤 15%', '前掌击地    ·    贴地冲波',
                   '咆哮结束    ·    承受 100 伤害', '剩余 466 生命', '屈掌伏地    ·    单位已注销']
+    elif corrosion:
+        title, label, test = '腐蚀投石车', 'CorrosionCart', 'CorrosionCartViewport'
+        events = ['密封罐待发', '抛杆锁定    ·    前进 14 米', '罐筐与长抛杆    /    45 米', '装填    /    100 米',
+                  '装填    /    180 米', '受击    ·    轮轴错位', '松扣抛罐    ·    绞盘回卷',
+                  '第二次抛射    ·    腐蚀持续 6 秒', '腐蚀结束    ·    目标剩余 2258 生命', '抛杆塌下    ·    落下一盏魂灯']
     elif knight:
         title, label, test = '黑甲骑士', 'BlackKnight', 'BlackKnightViewport'
         events = ['收颈待命', '四蹄错步    ·    前进 14 米', '黑甲守护    /    45 米', '黑甲守护    /    100 米',
@@ -138,7 +144,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or cart or puppet or elf or wraith or knight or bear or timber or disciple or swordmaster or cannon:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or cart or puppet or elf or wraith or knight or corrosion or bear or timber or disciple or swordmaster or cannon:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -185,6 +191,8 @@ def encode(prefix, log, output):
                 center, half, detail = 316, 152, '配重与投臂'
             if bear:
                 center, half, detail = 312, 125, '肩铠与前掌'
+            if corrosion:
+                center, half, detail = 325, 142, '绞盘与罐筐'
             if knight:
                 center, half, detail = 312, 129, '骑盾与马铠'
             if wraith:

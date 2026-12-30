@@ -1,0 +1,87 @@
+{
+  "MeshKey": "NGT_U08_Mesh",
+  "Source": "NGT_U08_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Sling": [
+      -2.46,
+      0,
+      3.1
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.11
+      ],
+      [
+        4.28,
+        2.97,
+        2.22
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    575.05,
+    348.6,
+    381.8
+  ],
+  "Triangles": 3132,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0.92
+    ],
+    "Wheel": [
+      1.42,
+      1.39,
+      0.78
+    ],
+    "Arm": [
+      0.49,
+      0,
+      2.29
+    ],
+    "Winch": [
+      1.38,
+      0,
+      1.38
+    ],
+    "Latch": [
+      1.15,
+      0,
+      1.77
+    ],
+    "Jar": [
+      -2.46,
+      0,
+      3.1
+    ],
+    "Lid": [
+      -2.73,
+      0,
+      3.64
+    ]
+  },
+  "Palette": {
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF",
+    "acid": "86E468"
+  }
+}
