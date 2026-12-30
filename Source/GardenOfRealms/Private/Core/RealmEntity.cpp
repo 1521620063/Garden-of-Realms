@@ -13,7 +13,7 @@
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmRiflemanVisual.h"
-#include "Art/RealmFactoryVisual.h"
+#include "Art/RealmFixedWingVisual.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
@@ -285,6 +285,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Beast = Actor->FindComponentByClass<URealmTimberBeastVisual>())
 					{
 						Beast->Wreck();
+					}
+					if (auto* Wing = Actor->FindComponentByClass<URealmFixedWingVisual>())
+					{
+						Wing->Wreck();
 					}
 					if (auto* Drone = Actor->FindComponentByClass<URealmDroneHull>())
 					{
