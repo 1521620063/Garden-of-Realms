@@ -17,6 +17,7 @@ def encode(prefix, log, output):
     puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
     disciple = 'Disciple phase' in report
+    swordmaster = 'Swordmaster phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
     if sanctum:
@@ -34,6 +35,11 @@ def encode(prefix, log, output):
         events = ['待机    ·    石肩错位', '双足交替承重', '胸印点亮    /    45 米', '胸印点亮    /    100 米',
                   '胸印点亮    /    180 米', '首击扣甲    ·    剩余 533 生命', '减伤 20%    ·    合拳发射石楔',
                   '符文熄灭    ·    甲片复位', '石块内落    ·    单位已注销']
+    elif swordmaster:
+        title, label, test = '金丹剑修', 'Swordmaster', 'SwordmasterViewport'
+        events = ['重肩    ·    五剑悬停', '踏地行进', '金丹护体    /    45 米', '金丹护体    /    100 米',
+                  '金丹护体    /    180 米', '受击偏转    ·    护盾剩余 100', '掌推飞剑    ·    金丹绕身',
+                  '破盾    ·    扣除 40 生命', '剑屏复位', '剑散人落    ·    单位已注销']
     elif disciple:
         title, label, test = '御风弟子', 'Disciple', 'DiscipleViewport'
         events = ['拈叶观风', '疾跑    ·    短披肩翻起', '抬手望气    /    45 米',
@@ -80,7 +86,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet or disciple:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet or disciple or swordmaster:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -119,6 +125,8 @@ def encode(prefix, log, output):
                 center, half, detail = 304, 146, '法台与火核'
             if golem:
                 center, half, detail = 325, 120, '魔像细节'
+            if swordmaster:
+                center, half, detail = 330, 110, '剑屏与金丹'
             if disciple:
                 center, half, detail = 335, 82, '束发与披肩'
             if familiar:

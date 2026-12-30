@@ -683,14 +683,21 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			FVector2D P;
 			const auto* Mobile = MobileSteps ? FRealmAbilityResolver::MobileFor(Entity->GetDefinitionId()) : nullptr;
+			const bool bSwordFan = Unit && Unit->GetDefinitionId() == TEXT("TAI_U06");
+			const double BarHeight = Building ? 880. : (bSwordFan ? 550. : 270.);
 			const bool bProtected = bRestoration || Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root
 				&& !Cloud && !Corrosion && !Fields && !Bound && !Broken && !Shattered && !bRunesArmed && !Stun && !Rush && !bRushArmed && !Mobile && !Lock && !bDimmed)
 				|| !Player->ProjectWorldLocationToScreen(
-				Entity->GetActorLocation() + FVector(0,0,Building ? 880. : 270.), P))
+				Entity->GetActorLocation() + FVector(0,0,BarHeight), P))
 			{
 				continue;
+			}
+			if (bSwordFan)
+			{
+				// Keep the fixed-size health bar clear of the tips even at maximum zoom-out.
+				P.Y -= 14.;
 			}
 			const float Width = Building ? 132.f : 52.f;
 			if (bDimmed)

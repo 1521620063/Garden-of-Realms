@@ -10,6 +10,7 @@
 #include "Art/RealmPuppetVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
 #include "Art/RealmFactoryVisual.h"
@@ -220,6 +221,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Golem = Actor->FindComponentByClass<URealmGolemVisual>())
 					{
 						Golem->Wreck();
+					}
+					if (auto* Swordmaster = Actor->FindComponentByClass<URealmSwordmasterVisual>())
+					{
+						Swordmaster->Wreck();
 					}
 					if (auto* Disciple = Actor->FindComponentByClass<URealmDiscipleVisual>())
 					{

@@ -1460,6 +1460,22 @@ def check():
             ue.log("GARDEN PIE passed, guest " + message)
             return True
     elif mobile_test:
+        def check_swordmaster(active):
+            if "-RealmSwordmasterPIE" not in ue.SystemLibrary.get_command_line():
+                return
+            actor, = [u for u in units if u.actor_has_tag("TAI_U06_Mesh")]
+            meshes = actor.get_components_by_class(ue.StaticMeshComponent)
+            blades = [m for m in meshes if m.component_has_tag("SwordmasterBlade")]
+            assert len(blades) == 5 and all(m.is_visible() for m in blades)
+            pearl, = [m for m in meshes if m.component_has_tag("SwordmasterPearl")]
+            assert pearl.is_visible() == active, active
+            other, = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                      if u.actor_has_tag("TAI_U06_Mesh") and (u.get_actor_location() - actor.get_actor_location()).length() < 1]
+            assert other.get_editor_property("hidden")
+            assert not any(m.is_visible() for m in other.get_components_by_class(ue.StaticMeshComponent)
+                           if m.component_has_tag("SwordmasterPearl"))
+            ue.log(f"GARDEN swordmaster five blades, guest pearl={active}, host hidden")
+
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
@@ -1481,6 +1497,7 @@ def check():
             select(fighter.get_actor_location())
             message = guest.get_selection_message()
             assert "金丹护体" in message and "180 点护盾" in message and "持续 6 秒" in message, message
+            check_swordmaster(False)
             assert "修为" in message and "闭关" in message and "突破" in message, message
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
             guest.command_at(screen(fighter.get_actor_location()), False, False)
@@ -1488,6 +1505,7 @@ def check():
             message = guest.get_selection_message()
             assert "护盾 180/180" in message and "剩余" in message, message
             assert "修为" in message and "闭关" in message, message
+            check_swordmaster(True)
             ue.log("GARDEN mobile " + message.replace("\n", " / "))
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 15:
@@ -1495,6 +1513,7 @@ def check():
                 return False
             message = guest.get_selection_message()
             assert "冷却" in message and "180/180" not in message, message
+            check_swordmaster(False)
             ue.log("GARDEN mobile " + message)
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
         elif phase == 16:
@@ -1505,6 +1524,7 @@ def check():
         elif phase == 17:
             message = guest.get_selection_message()
             assert "护盾 180/180" in message and "剩余" in message, message
+            check_swordmaster(True)
             ue.log("GARDEN PIE passed, guest " + message)
             return True
     elif dragon_test:

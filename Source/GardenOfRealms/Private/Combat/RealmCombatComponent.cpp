@@ -4,6 +4,7 @@
 #include "Art/RealmPuppetVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
 #include "Art/RealmStationVisual.h"
@@ -938,6 +939,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			const FName Definition = Entity->GetDefinitionId();
 			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
+				|| Definition == TEXT("TAI_U06")
 				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
 				|| Definition == TEXT("ARC_U06") || Definition == TEXT("ARC_U08")))
 			{
@@ -956,6 +958,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Golem = Entity->FindComponentByClass<URealmGolemVisual>())
 				{
 					Golem->Wreck();
+				}
+				if (auto* Swordmaster = Entity->FindComponentByClass<URealmSwordmasterVisual>())
+				{
+					Swordmaster->Wreck();
 				}
 				if (auto* Disciple = Entity->FindComponentByClass<URealmDiscipleVisual>())
 				{
