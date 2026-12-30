@@ -19,10 +19,20 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 private:
-	static URealmScoutVisual* Assemble(AActor* Entity, UMaterialInterface* SeatColor);
+	static URealmScoutVisual* Assemble(AActor* Entity, UMaterialInterface* SeatColor, bool bEscort);
+	void AimAt(uint32 Target);
 	void Settle(double Seconds);
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Antenna;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Arch;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Port;
+	double Compression = 0.;
+	double AimWorldYaw = 0.;
+	double AimHold = 0.;
+	double BurstAge = 1.;
+	double Skid = 0.;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY()

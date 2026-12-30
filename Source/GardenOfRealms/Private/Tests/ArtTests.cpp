@@ -327,6 +327,86 @@ bool FRealmRailTankArtTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEscortArtTest, "GardenOfRealms.Art.FederationEscort",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmEscortArtTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Catalog = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Catalog))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Catalog);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto* Car = Battle.World->SpawnActor<ARealmUnit>(FVector(4200,5200,0), FRotator::ZeroRotator);
+	Car->Initialize(0, TEXT("FED_U07"));
+	Car->SetMaxHealth(310);
+	FRealmBlockout::Dress(Car, Catalog);
+	auto Part = [Car](FName Tag)
+	{
+		auto Found = Car->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Found.Num() == 1 ? Cast<UStaticMeshComponent>(Found[0]) : nullptr;
+	};
+	auto* Rig = Car->FindComponentByClass<URealmScoutVisual>();
+	auto* Body = Part(TEXT("EscortBody"));
+	auto* Turret = Part(TEXT("EscortTurret"));
+	auto* Gun = Part(TEXT("EscortGun"));
+	auto* Port = Part(TEXT("EscortPort"));
+	auto* Arch = Part(TEXT("EscortArch"));
+	const auto Wheels = Car->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("EscortWheel"));
+	if (!TestTrue(TEXT("Exposed wheels and independent short turret"), Rig && Body && Turret
+		&& Gun && Port && Arch && Wheels.Num() == 4))
+	{
+		return false;
+	}
+	for (auto* Piece : TInlineComponentArray<UStaticMeshComponent*>(Car))
+	{
+		TestTrue(TEXT("Three LODs and no obstruction"), Piece->GetStaticMesh() && Piece->GetStaticMesh()->GetNumLODs() == 3
+			&& !Piece->CanEverAffectNavigation() && Piece->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	const int32 Lamp = Turret->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat stripe"), Lamp != INDEX_NONE && Turret->GetMaterial(Lamp)
+		&& Turret->GetMaterial(Lamp) != Turret->GetStaticMesh()->GetMaterial(Lamp));
+	const auto* Hull = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Federation/FED_U07_Mesh.FED_U07_Mesh"));
+	const auto* Muzzle = Hull ? Hull->FindSocket(TEXT("Muzzle")) : nullptr;
+	TestTrue(TEXT("Barrel tip follows assembly socket"), Muzzle && Gun->DoesSocketExist(TEXT("Muzzle"))
+		&& (Gun->GetSocketLocation(TEXT("Muzzle")) - Car->GetActorLocation()).Equals(Muzzle->RelativeLocation, .5));
+	auto* Left = CastChecked<UStaticMeshComponent>(Wheels[2]);
+	auto* Right = CastChecked<UStaticMeshComponent>(Wheels[3]);
+	if (Left->GetRelativeLocation().Y > Right->GetRelativeLocation().Y)
+	{
+		Swap(Left, Right);
+	}
+	const FQuat Start = Left->GetRelativeRotation().Quaternion();
+	Car->AddActorWorldOffset({60.,0.,0.});
+	Rig->Present(.1f, false, false, 310);
+	const FQuat L = Left->GetRelativeRotation().Quaternion();
+	const FQuat R = Right->GetRelativeRotation().Quaternion();
+	TestTrue(TEXT("One radian and lowered suspension"), FMath::IsNearlyEqual(Start.AngularDistance(L), 1., .01)
+		&& Body->GetRelativeLocation().Z < -2.);
+	Car->AddActorWorldOffset({60.,15.,0.});
+	Rig->Present(.1f, false, false, 310);
+	TestTrue(TEXT("Outside wheel rolls farther through turn"), L.AngularDistance(Left->GetRelativeRotation().Quaternion())
+		> R.AngularDistance(Right->GetRelativeRotation().Quaternion()) + .25);
+	Rig->Present(.7f, false, false, 310);
+	const FVector Rest = Gun->GetRelativeLocation();
+	const double Home = Arch->GetRelativeLocation().Z;
+	Rig->Present(.01f, false, true, 310);
+	TestTrue(TEXT("Gun cycles and ejector opens"), Gun->GetRelativeLocation().X < Rest.X - 6.
+		&& FMath::Abs(Port->GetRelativeRotation().Roll) > 30.);
+	Rig->Present(.5f, false, false, 270);
+	TestTrue(TEXT("Hit lifts arches after breech returns"), Arch->GetRelativeLocation().Z > Home + 4.
+		&& Gun->GetRelativeLocation().Equals(Rest, .1) && Port->GetRelativeRotation().IsNearlyZero(.1));
+	Rig->Present(.6f, false, false, 270);
+	TestTrue(TEXT("Arch settles"), FMath::IsNearlyEqual(Home, Arch->GetRelativeLocation().Z, .1));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScoutArtTest, "GardenOfRealms.Art.FederationScout",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

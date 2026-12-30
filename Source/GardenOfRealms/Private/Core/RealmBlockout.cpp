@@ -259,7 +259,7 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
-		if (Id == TEXT("FED_U02") && URealmScoutVisual::Attach(Entity, Color))
+		if ((Id == TEXT("FED_U02") || Id == TEXT("FED_U07")) && URealmScoutVisual::Attach(Entity, Color))
 		{
 			return;
 		}

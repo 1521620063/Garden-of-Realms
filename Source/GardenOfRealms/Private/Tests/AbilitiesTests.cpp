@@ -298,7 +298,7 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 						const TCHAR* Type = FParse::Param(FCommandLine::Get(), TEXT("RealmLauncherExitPIE"))
 							? (Index ? TEXT("FED_U05") : TEXT("FED_U04"))
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmRiflemanExitPIE")) ? TEXT("FED_U03") : TEXT("FED_U02");
-						Car->Initialize(0, Type);
+						Car->Initialize(0, FParse::Param(FCommandLine::Get(), TEXT("RealmEscortExitPIE")) ? TEXT("FED_U07") : Type);
 						Car->SetMaxHealth(5000);
 						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));
 						FRealmBlockout::Dress(Car, Data);

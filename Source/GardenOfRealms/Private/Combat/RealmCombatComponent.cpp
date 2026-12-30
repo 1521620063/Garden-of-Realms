@@ -948,7 +948,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		{
 			const FName Definition = Entity->GetDefinitionId();
 			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U03") || Definition == TEXT("FED_U06")
-				|| Definition == TEXT("FED_U04") || Definition == TEXT("FED_U05")
+				|| Definition == TEXT("FED_U04") || Definition == TEXT("FED_U05") || Definition == TEXT("FED_U07")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")

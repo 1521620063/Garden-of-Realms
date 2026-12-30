@@ -222,7 +222,7 @@ NGT_T12,NGT_T12_Icon,,Planned,,,Icons,刻名传承,
 FED_U03,FED_U03_Mesh,/Game/Civilizations/Federation/FED_U03_Mesh,Accepted,ArtSource/Samples/Rifleman/FED_U03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,联邦步枪兵,短横枪与方盔
 FED_U04,FED_U04_Mesh,/Game/Civilizations/Federation/FED_U04_Mesh,Accepted,ArtSource/Samples/Lancer/FED_U04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,反重装步兵,单根长肩筒
 FED_U05,FED_U05_Mesh,/Game/Civilizations/Federation/FED_U05_Mesh,Accepted,ArtSource/Samples/Tracker/FED_U05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,防空导弹兵,双筒朝天
-FED_U07,FED_U07_Mesh,,Planned,,,Remaining110,轮式护卫车,外露大轮与短炮塔
+FED_U07,FED_U07_Mesh,/Game/Civilizations/Federation/FED_U07_Mesh,Accepted,ArtSource/Samples/Escort/FED_U07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,轮式护卫车,外露大轮与短炮塔
 FED_U09,FED_U09_Mesh,,Planned,,,Remaining110,工程无人机,双维修臂与悬停影
 FED_U10,FED_U10_Mesh,,Planned,,,Remaining110,星隼战机,尖鼻后掠翼
 FED_U11,FED_U11_Mesh,,Planned,,,Remaining110,重型轰炸机,宽直翼与腹舱
