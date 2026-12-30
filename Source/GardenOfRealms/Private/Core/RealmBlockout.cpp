@@ -34,6 +34,7 @@
 #include "Art/RealmFusionVisual.h"
 #include "Art/RealmSentryVisual.h"
 #include "Art/RealmOutpostVisual.h"
+#include "Art/RealmQuantumVisual.h"
 #include "Art/RealmSkyShieldVisual.h"
 #include "Art/RealmAirbaseVisual.h"
 #include "Art/RealmResearchLabVisual.h"
@@ -221,6 +222,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
+		if (Id == TEXT("FED_B11") && URealmQuantumVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
 		if (Id == TEXT("FED_B10") && URealmOutpostVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
@@ -387,18 +392,22 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		}
 		if (Id == TEXT("FED_U15") && URealmSkyCarrier::Attach(Entity, Color))
 		{
+			URealmQuantumVisual::Launch(Entity, Entity->FindComponentByClass<URealmSkyCarrier>());
 			return;
 		}
 		if (Id == TEXT("FED_U14") && URealmTaiyue::Attach(Entity, Color))
 		{
+			URealmQuantumVisual::Launch(Entity, Entity->FindComponentByClass<URealmTaiyue>());
 			return;
 		}
 		if (Id == TEXT("FED_U13") && URealmJammer::Attach(Entity, Color))
 		{
+			URealmQuantumVisual::Launch(Entity, Entity->FindComponentByClass<URealmJammer>());
 			return;
 		}
 		if (Id == TEXT("FED_U12") && URealmOpticalMech::Attach(Entity, Color))
 		{
+			URealmQuantumVisual::Launch(Entity, Entity->FindComponentByClass<URealmOpticalMech>());
 			return;
 		}
 		if (Id == TEXT("FED_U09"))

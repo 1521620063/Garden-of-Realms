@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Art/RealmBridgeVisual.h"
+#include "Art/RealmQuantumVisual.h"
 #include "Tests/BridgeMarch.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Buildings/RealmBuilding.h"
@@ -2667,6 +2668,374 @@ bool FRealmFusionView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFusion(this, MakeShared<FFusionRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmQuantumView, "GardenOfRealms.Art.QuantumViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FQuantumRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Blocker = 0;
+	FString Prefix;
+	bool bFolded = false;
+	bool bLift = false;
+	bool bWalls = false;
+	bool bGround = false;
+	bool bAir = false;
+	bool bRaised = false;
+	bool bClimb = false;
+	int32 PausedSteps = INDEX_NONE;
+	double Gap = 1000.;
+	TOptional<double> PausedPose;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveQuantum, FAutomationTestBase*, Test, TSharedPtr<FQuantumRun>, Run);
+
+bool FObserveQuantum::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 82.)
+	{
+		Test->AddError(FString::Printf(TEXT("Quantum timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Harvest || !Lines || !Combat || Harvest->GetWorkers(0).Num() < 2)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Site)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(FVector(-100.,-11400.,0.), FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0, TEXT("FED_B11"));
+		Site->SetMaxHealth(2300);
+		FRealmBlockout::Dress(Site, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		auto* Lab = World->SpawnActor<ARealmBuilding>(FVector(-2900.,-11200.,0.), FRotator::ZeroRotator);
+		const auto LabId = Lab->Initialize(0, TEXT("FED_B06"));
+		Harvest->GetEconomy(0)->Refund(20000);
+		auto* Plant = World->SpawnActor<ARealmBuilding>(FVector(3400.,-11400.,0.), FRotator::ZeroRotator);
+		Plant->Initialize(0, TEXT("FED_B07"));
+		for (FName Research : {FName(TEXT("Age2")), FName(TEXT("Age3"))})
+		{
+			if (!Test->TestTrue(TEXT("Start research"), Lines->Queue(0, LabId, Research) != 0))
+			{
+				return true;
+			}
+			for (int32 I = 0; I < 1900; ++I)
+			{
+				Lines->AdvanceOneStep();
+			}
+		}
+		if (!Test->TestEqual(TEXT("Third age"), Lines->Age(0), 3))
+		{
+			return true;
+		}
+		Test->TestEqual(TEXT("Carrier requires relay"), Lines->Queue(0,Run->Site,TEXT("FED_U15")), uint32(0));
+		auto* Relay = World->SpawnActor<ARealmBuilding>(FVector(3400.,-9700.,0.), FRotator::ZeroRotator);
+		Relay->Initialize(0, TEXT("FED_B12"));
+		auto* Blocker = World->SpawnActor<ARealmUnit>(Site->GetActorLocation() + FVector(0.,750.,0.), FRotator::ZeroRotator);
+		Run->Blocker = Blocker->Initialize(0, TEXT("FED_U02"));
+		FRealmBlockout::Dress(Blocker, Data);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmQuantumFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Quantum phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto Part = [](AActor* Target, FName Tag)
+	{
+		const auto Pieces = Target->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("QuantumRemnant")))
+			{
+				++Count;
+				const auto* Front = Part(*It, TEXT("QuantumFront"));
+				const auto* Rear = Part(*It, TEXT("QuantumRear"));
+				Run->bFolded |= Front && Rear && Front->GetRelativeLocation().Z < -300.
+					&& Front->GetRelativeLocation().Y - Rear->GetRelativeLocation().Y < 218.
+					&& !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
+				&& !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B11"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Starting quantum works"), Site))
+	{
+		return true;
+	}
+	const auto Center = Site->GetActorLocation();
+	Camera->FocusGround(Center + FVector(0.,140.,0.));
+	auto* Left = Part(Site, TEXT("QuantumRoofL"));
+	auto* Right = Part(Site, TEXT("QuantumRoofR"));
+	auto* Gate = Part(Site, TEXT("QuantumGateL"));
+	auto* Opposite = Part(Site, TEXT("QuantumGateR"));
+	auto* Front = Part(Site, TEXT("QuantumFront"));
+	auto* Wall = Part(Site, TEXT("QuantumWallR"));
+	auto* A = Part(Site, TEXT("QuantumClampL"));
+	auto* B = Part(Site, TEXT("QuantumClampR"));
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Production rig assembled"), Left && Right && Gate && Opposite && Front && Wall && A && B && Blocker))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Target)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Target->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Target->GetEntityId());
+	};
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const double Door = Gate->GetRelativeScale3D().X;
+	const double Roof = Left->GetRelativeScale3D().X;
+	auto Prepare = [&](FName Type, int32 Remaining)
+	{
+		if (!Test->TestTrue(*Type.ToString(), Lines->Queue(0, Run->Site, Type) != 0))
+		{
+			return false;
+		}
+		for (int32 I = 0; I < 3500 && !Lines->GetJobs(Run->Site).IsEmpty() && Lines->GetJobs(Run->Site)[0].Duration - Lines->GetJobs(Run->Site)[0].Steps > Remaining; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		return Test->TestTrue(TEXT("Job in progress"), !Lines->GetJobs(Run->Site).IsEmpty());
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bLift |= Front->GetRelativeScale3D().Z < .77 && Wall->GetRelativeScale3D().Z < .2;
+		Run->bWalls |= Front->GetRelativeScale3D().Z > .96 && Wall->GetRelativeScale3D().Z < .7;
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Lift portals before sealing walls"), Run->bLift && Run->bWalls && Wall->GetRelativeScale3D().Z > .99);
+			if (!Prepare(TEXT("FED_U12"),20))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Door < .6)
+	{
+		if (Jobs.IsEmpty() || !Test->TestTrue(TEXT("Cancel mech"), Lines->Cancel(Jobs[0].Id)))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 2 && Age >= 8)
+	{
+		Test->TestTrue(TEXT("Cancellation closes both doors"), Jobs.IsEmpty() && Door > .99 && Roof > .99);
+		if (!Prepare(TEXT("FED_U14"),98))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 3)
+	{
+		Run->bRaised |= A->GetRelativeLocation().X > -270. && FMath::Abs(A->GetRelativeLocation().X + B->GetRelativeLocation().X) < .5;
+		if (Door < .72 && Run->PausedSteps == INDEX_NONE)
+		{
+			Test->TestTrue(TEXT("Synchronous work before side opening"), Run->bRaised && Roof > .99);
+			if (Jobs.IsEmpty() || !Test->TestTrue(TEXT("Pause"), Lines->SetPaused(0,Run->Site,true)))
+			{
+				return true;
+			}
+			Run->PausedSteps = Jobs[0].Steps;
+			Run->Since = Step;
+		}
+		else if (Run->PausedSteps != INDEX_NONE)
+		{
+			if (!Test->TestTrue(TEXT("Paid work frozen"), Jobs.Num() == 1 && Jobs[0].bPaused
+				&& Jobs[0].Steps == Run->PausedSteps))
+			{
+				return true;
+			}
+			// The latent command can pause after the previous post-physics pose was drawn.
+			// Compare all poses from the first frame that has seen the paused job.
+			if (!Run->PausedPose.IsSet())
+			{
+				Run->PausedPose = Door;
+			}
+			Test->TestTrue(TEXT("Both gates hold while paused"), FMath::IsNearlyEqual(Door, Run->PausedPose.GetValue(), .001)
+				&& FMath::IsNearlyEqual(Door, Opposite->GetRelativeScale3D().X, .001) && Door > .04 && Door < .99);
+			if (Age >= 18)
+			{
+				Test->AddInfo(FString::Printf(TEXT("Quantum paused step %d gate %.3f"), Run->PausedSteps, Door));
+				Test->TestTrue(TEXT("Resume"), Lines->SetPaused(0,Run->Site,false));
+				Next();
+			}
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 44)
+	{
+		if (!Run->bGround)
+		{
+			Test->TestTrue(TEXT("Blocked exit keeps only side gate open"), Jobs.Num() == 1 && Jobs[0].Steps == Jobs[0].Duration
+				&& Door < .04 && Opposite->GetRelativeScale3D().X < .04 && Roof > .99);
+			Blocker->SetActorLocation(Center + FVector(2800.,900.,0.));
+			Run->bGround = true;
+			Run->Since = Step - 44;
+			return false;
+		}
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Registry->Find(Id);
+			if (!Unit || Unit->GetDefinitionId() != TEXT("FED_U14"))
+			{
+				continue;
+			}
+			auto* Mount = Unit->FindComponentByClass<URealmQuantumVisual>();
+			if (!Test->TestNotNull(TEXT("Ground rollout"), Mount))
+			{
+				return true;
+			}
+			const FVector Offset = Mount->GetComponentLocation() - Center;
+			if (Offset.Y < 600.)
+			{
+				Test->TestTrue(TEXT("Ground layer and clear doorway"), Offset.Z > 0. && Door < .04
+					&& Unit->GetActorLocation().Equals(Center + FVector(0.,750.,0.),1.));
+				Run->Gap = FMath::Min(Run->Gap, Opposite->Bounds.GetBox().Min.X - Gate->Bounds.GetBox().Max.X);
+			}
+			if (Age > 78 && Door > .99)
+			{
+				Test->TestTrue(TEXT("Ground rollout finished"), Run->Gap > 458. && Run->Gap < 600.
+					&& Offset.Equals(FVector(0.,750.,0.),1.));
+				Test->AddInfo(FString::Printf(TEXT("Quantum ground door %.1f cm"), Run->Gap));
+				Unit->SetActorLocation(Center + FVector(-2400.,920.,0.));
+				if (!Prepare(TEXT("FED_U15"),58))
+				{
+					return true;
+				}
+				Next();
+			}
+			break;
+		}
+	}
+	else if (Run->Phase == 5)
+	{
+		if (Roof < .04 && Right->GetRelativeScale3D().X < .04 && Door > .99)
+		{
+			Run->bAir = true;
+		}
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Registry->Find(Id);
+			if (!Unit || Unit->GetDefinitionId() != TEXT("FED_U15"))
+			{
+				continue;
+			}
+			const auto* Mount = Unit->FindComponentByClass<URealmQuantumVisual>();
+			if (!Test->TestNotNull(TEXT("Air rollout"), Mount))
+			{
+				return true;
+			}
+			const auto Offset = Mount->GetComponentLocation() - Center;
+			if (Offset.Z < 850.)
+			{
+				Test->TestTrue(TEXT("Clear overhead launch"), Offset.Z > Front->Bounds.GetBox().Max.Z && Roof < .04
+					&& Unit->GetActorLocation().Equals(Center + FVector(0.,750.,1200.),1.));
+				Run->bClimb = true;
+			}
+			if (Jobs.IsEmpty() && Roof > .99 && Age > 80)
+			{
+				Test->TestTrue(TEXT("Lift carrier through roof and reset"), Run->bAir && Run->bClimb
+					&& Offset.Equals(FVector(0.,750.,1200.),1.));
+				Unit->SetActorLocation(Center + FVector(2900.,1800.,1200.));
+				Test->TestTrue(TEXT("Pick at 45 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,2250.,.1));
+				Camera->SetViewWidth(100);
+				Next();
+			}
+			break;
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,5000.,.1));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,9000.,.1));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1, Run->Site, 900, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("Damaged clamps out of alignment"), Site->GetHealth() == 1400
+			&& A->GetRelativeLocation().Z - B->GetRelativeLocation().Z > 30.);
+		Test->TestTrue(TEXT("Destroy quantum works"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmQuantumView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveQuantum(this, MakeShared<FQuantumRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

@@ -67,6 +67,7 @@ lab_test = "-RealmResearchLabPIE" in ue.SystemLibrary.get_command_line()
 airbase_test = "-RealmAirbasePIE" in ue.SystemLibrary.get_command_line()
 skyshield_test = "-RealmSkyShieldPIE" in ue.SystemLibrary.get_command_line()
 outpost_test = "-RealmOutpostPIE" in ue.SystemLibrary.get_command_line()
+quantum_test = "-RealmQuantumPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -84,7 +85,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site:
+if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -105,6 +106,7 @@ def check():
             or (lab_test and phase >= 10)
             or (airbase_test and phase >= 13)
             or (skyshield_test and phase >= 13)
+            or (quantum_test and phase >= 9)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -188,7 +190,75 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if puppet_test or pack_test or cart_test:
+    if quantum_test:
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestQuantumWorks", host)
+        else:
+            site = next((b for b in buildings if b.actor_has_tag("FED_B11_Mesh")), None)
+            if not site:
+                return False
+            center = site.get_actor_location()
+            server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                          if (b.get_actor_location() - center).length() < 1)
+
+            def panel(actor, tag):
+                mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(tag)]
+                return mesh.get_editor_property("relative_scale3d").x
+
+            def doors(actor):
+                return panel(actor, "QuantumGateL"), panel(actor, "QuantumRoofL")
+
+            if phase == 6:
+                for pc in (guest, host):
+                    ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            elif phase == 7:
+                select(center)
+            elif phase == 8:
+                assert not server.get_editor_property("hidden")
+                click("FED_U13")
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 3.0)
+            else:
+                ground = next((u for u in units if u.actor_has_tag("FED_U13_Mesh")), None)
+                carrier = next((u for u in units if u.actor_has_tag("FED_U15_Mesh")), None)
+                gate, roof = doors(site)
+                assert not server.get_editor_property("hidden") and min(doors(server)) > .99, doors(server)
+                if phase == 9:
+                    assert not ground and roof > .99
+                    if gate > .06:
+                        return False
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                    ue.log(f"GARDEN quantum ground guest={doors(site)} observer={doors(server)}")
+                elif phase == 10:
+                    if not ground:
+                        return False
+                    assert gate < .05
+                    body, = [m for m in ground.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("JammerBody")]
+                    assert (body.get_world_location() - center).y < 620
+                elif phase == 11:
+                    if gate < .99:
+                        return False
+                    click("FED_U15")
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 3.0)
+                elif phase == 12:
+                    assert not carrier and gate > .99
+                    if roof > .06:
+                        return False
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                    ue.log(f"GARDEN quantum air guest={doors(site)} observer={doors(server)}")
+                elif phase == 13:
+                    if not carrier:
+                        return False
+                    deck, = [m for m in carrier.get_components_by_class(ue.StaticMeshComponent)
+                             if m.component_has_tag("CarrierDeck")]
+                    assert roof < .05 and 675 < (deck.get_world_location() - center).z < 950
+                elif phase == 14:
+                    if roof < .99:
+                        return False
+                    assert carrier and ground
+                    assert (carrier.get_actor_location() - ground.get_actor_location() - ue.Vector(0, 0, 1200)).length() < 1
+                    ue.log("GARDEN PIE passed, guest deployed jammer and carrier while visible enemy doors stayed closed")
+                    return True
+    elif puppet_test or pack_test or cart_test:
         workers = [u for u in units if u.actor_has_tag(guest_civ + "_U01_Mesh")]
         if len(workers) != 2:
             return False

@@ -7,6 +7,7 @@
 #include "Art/RealmFusionVisual.h"
 #include "Art/RealmSentryVisual.h"
 #include "Art/RealmOutpostVisual.h"
+#include "Art/RealmQuantumVisual.h"
 #include "Art/RealmSkyShieldVisual.h"
 #include "Art/RealmAirbaseVisual.h"
 #include "Art/RealmResearchLabVisual.h"
@@ -321,6 +322,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Outpost = Actor->FindComponentByClass<URealmOutpostVisual>())
 					{
 						Outpost->Wreck();
+					}
+					if (auto* Quantum = Actor->FindComponentByClass<URealmQuantumVisual>())
+					{
+						Quantum->Wreck();
 					}
 					if (auto* Sentry = Actor->FindComponentByClass<URealmSentryVisual>())
 					{

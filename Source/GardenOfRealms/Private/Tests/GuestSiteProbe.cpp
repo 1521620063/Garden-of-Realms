@@ -2,6 +2,10 @@
 
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
+#include "Buildings/RealmProductionComponent.h"
+#include "Core/RealmGameMode.h"
+#include "Economy/RealmEconomyComponent.h"
+#include "Economy/RealmHarvestComponent.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Core/RealmBlockout.h"
@@ -125,6 +129,65 @@ void StageOutpostContact(const TArray<FString>& Args, UWorld* World)
 
 FAutoConsoleCommandWithWorldAndArgs OutpostContactProbe(TEXT("Realm.TestOutpostContact"), TEXT("Stage a concealed host worker near a guest outpost in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StageOutpostContact));
+
+void StageQuantumWorks(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Data || !Lines || !Harvest || !Harvest->GetEconomy(1) || Lines->Age(1) != 1)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("FED_B01"))
+		{
+			continue;
+		}
+		const auto Home = It->GetActorLocation();
+		auto Build = [&](FName Type, FVector Offset)
+		{
+			auto* Facility = World->SpawnActor<ARealmBuilding>(Home + Offset, FRotator::ZeroRotator);
+			const auto Id = Facility->Initialize(1, Type);
+			Facility->SetMaxHealth(Data->GetCatalog().FindBuilding(Type)->Health);
+			FRealmBlockout::Dress(Facility, Data);
+			return Id;
+		};
+		Harvest->GetEconomy(1)->Refund(20000);
+		const auto Lab = Build(TEXT("FED_B06"), {-1400.,-1400.,0.});
+		Build(TEXT("FED_B07"), {1400.,-1400.,0.});
+		for (FName Research : {FName(TEXT("Age2")), FName(TEXT("Age3"))})
+		{
+			if (!Lines->Queue(1, Lab, Research))
+			{
+				return;
+			}
+			for (int32 I = 0; I < 1900 && !Lines->GetJobs(Lab).IsEmpty(); ++I)
+			{
+				Lines->AdvanceOneStep();
+			}
+		}
+		Build(TEXT("FED_B11"), {1700.,900.,0.});
+		Build(TEXT("FED_B12"), {-1700.,900.,0.});
+		// Observe the works from beyond the jammer's 16 m range without moving a harvesting unit.
+		auto* Watch = World->SpawnActor<ARealmBuilding>(Home + FVector(3700.,900.,0.), FRotator::ZeroRotator);
+		Watch->Initialize(0, TEXT("NGT_B10"));
+		Watch->SetMaxHealth(Data->GetCatalog().FindBuilding(TEXT("NGT_B10"))->Health);
+		FRealmBlockout::Dress(Watch, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorld QuantumProbe(TEXT("Realm.TestQuantumWorks"), TEXT("Stage third age guest production under observation in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageQuantumWorks));
 
 void StageHostAircraft(UWorld* World)
 {
