@@ -1569,6 +1569,236 @@ bool FRealmMountainGateView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRefineryView, "GardenOfRealms.Art.RefineryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FRefineryRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Worker = 0;
+	uint32 Blocker = 0;
+	FString Prefix;
+	bool bReceived = false;
+	bool bVented = false;
+	bool bOpened = false;
+	bool bShook = false;
+	bool bFolded = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveRefinery, FAutomationTestBase*, Test, TSharedPtr<FRefineryRun>, Run);
+
+bool FObserveRefinery::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("Refinery timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Harvest || !Lines || !Combat || Harvest->GetWorkers(0).Num() < 2)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Site)
+	{
+		Run->Site = Harvest->GetStation(0);
+		Run->Worker = Harvest->GetWorkers(0)[0];
+		Run->Blocker = Harvest->GetWorkers(0)[1];
+		FParse::Value(FCommandLine::Get(), TEXT("RealmRefineryFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Refinery phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto Part = [](AActor* Target, FName Tag)
+	{
+		const auto Pieces = Target->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("RefineryRemnant")))
+			{
+				++Count;
+				const auto* Ramp = Part(*It, TEXT("RefineryRamp"));
+				Run->bFolded |= Ramp && Ramp->GetRelativeRotation().Roll < -85. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
+				&& !Player->GetSelectedIds().Contains(Run->Site) && Harvest->NeedsStation(0));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B02"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Starting refinery"), Site))
+	{
+		return true;
+	}
+	const auto Center = Site->GetActorLocation();
+	Camera->FocusGround(Center + FVector(0.,240.,0.));
+	auto* Gate = Part(Site, TEXT("RefineryGate"));
+	auto* Hook = Part(Site, TEXT("RefineryHook"));
+	auto* Vent = Part(Site, TEXT("RefineryVent"));
+	auto* Garage = Part(Site, TEXT("RefineryGarage"));
+	auto* Hopper = Part(Site, TEXT("RefineryHopper"));
+	auto* Truck = Registry->Find(Run->Worker);
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Working refinery and two haulers"), Gate && Hook && Vent && Garage && Hopper && Truck && Blocker))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Target)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Target->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Target->GetEntityId());
+	};
+	if (Run->Phase == 0 && Age >= 30)
+	{
+		if (!Test->TestTrue(TEXT("Train hauler"), Lines->Queue(0, Run->Site, TEXT("FED_U01")) != 0 && Pick(Truck)))
+		{
+			return true;
+		}
+		for (TActorIterator<ARealmDeposit> It(World); It; ++It)
+		{
+			if (FVector::Dist2D(It->GetActorLocation(), Truck->GetActorLocation()) < 1200.
+				&& Player->Issue(ERealmOrderKind::Interact, It->GetActorLocation(), It->GetEntityId(), false) == ERealmOrderResult::Accepted)
+			{
+				Next();
+				return false;
+			}
+		}
+		Test->AddError(TEXT("No deposit order"));
+		return true;
+	}
+	if (Run->Phase == 1)
+	{
+		const int32 Load = Harvest->Cargo(Run->Worker);
+		const int32 Progress = Harvest->HaulProgress(Run->Worker);
+		Run->bReceived |= Load == 100 && Progress > 25 && Gate->GetRelativeLocation().Z < 210.
+			&& Hook->GetRelativeLocation().Y > 380. && Truck->GetActorLocation().Equals(Center + FVector(0.,550.,0.), 1.);
+		Run->bVented |= Vent->GetRelativeLocation().Z > 518.;
+		if (Harvest->GetEconomy(0)->GetCollected() == 100)
+		{
+			Test->TestTrue(TEXT("Hook takes cargo, gate drops and tower vents"), Run->bReceived && Run->bVented && !Load);
+			Blocker->SetActorLocation(Center + FVector(0.,550.,0.));
+			Next();
+		}
+	}
+	else if (Run->Phase == 2)
+	{
+		Run->bOpened |= Garage->GetRelativeScale3D().Z < .1;
+		if (Step - Run->Since > 18 && !Lines->GetJobs(Run->Site).IsEmpty())
+		{
+			const auto& Job = Lines->GetJobs(Run->Site)[0];
+			if (Job.Steps >= Job.Duration - 1 && Age >= 40)
+			{
+				Next();
+			}
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 14)
+	{
+		Test->TestTrue(TEXT("Occupied dock holds production"), Run->bOpened && !Lines->GetJobs(Run->Site).IsEmpty()
+			&& Harvest->GetWorkers(0).Num() == 2);
+		Blocker->SetActorLocation(Center + FVector(1000.,550.,0.));
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		const auto Workers = Harvest->GetWorkers(0);
+		auto* Recruit = Workers.Num() == 3 ? Registry->Find(Workers.Last()) : nullptr;
+		Test->TestTrue(TEXT("One new truck at exit, garage closed"), Recruit && Recruit->GetActorLocation().Equals(Center + FVector(0.,650.,0.),1.)
+			&& Garage->GetRelativeScale3D().Z > .98 && Lines->GetJobs(Run->Site).IsEmpty() && Pick(Recruit));
+		Test->TestTrue(TEXT("Pick at 45 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,2250.,.1));
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,5000.,.1));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,9000.,.1));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1, Run->Site, 140, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bShook |= !Hopper->GetRelativeRotation().IsNearlyZero(1.);
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Hopper shakes and settles"), Run->bShook && Hopper->GetRelativeRotation().IsNearlyZero()
+				&& Site->GetHealth() == 1360);
+			Test->TestTrue(TEXT("Destroy"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmRefineryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveRefinery(this, MakeShared<FRefineryRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmStationView, "GardenOfRealms.Art.StationViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

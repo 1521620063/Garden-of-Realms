@@ -274,7 +274,7 @@ NGT_U12,NGT_U12_Mesh,,Planned,,,Remaining110,无声刺客,尖帽与反握双刃
 NGT_U13,NGT_U13_Mesh,,Planned,,,Remaining110,亡灵法师,镂空花窗杖
 NGT_U14,NGT_U14_Mesh,,Planned,,,Remaining110,深渊骨巨人,突起脊柱与双长臂
 NGT_U15,NGT_U15_Mesh,,Planned,,,Remaining110,远古骸骨巨龙,透空肋骨与锯齿骨翼
-FED_B02,FED_B02_Mesh,,Planned,,,Remaining110,庭晶精炼站,斜坡和高料斗
+FED_B02,FED_B02_Mesh,/Game/Civilizations/Federation/FED_B02_Mesh,Accepted,ArtSource/Samples/Refinery/FED_B02_Mesh.blend,Original Garden of Realms project geometry,Remaining110,庭晶精炼站,斜坡和高料斗
 FED_B03,FED_B03_Mesh,,Planned,,,Remaining110,联邦兵营,横向集结棚
 FED_B04,FED_B04_Mesh,,Planned,,,Remaining110,聚变供能站,双环和单个配电臂
 FED_B05,FED_B05_Mesh,,Planned,,,Remaining110,哨戒炮台,低位单管

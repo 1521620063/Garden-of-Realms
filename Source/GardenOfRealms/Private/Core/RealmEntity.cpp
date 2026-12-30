@@ -2,6 +2,7 @@
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmStationVisual.h"
+#include "Art/RealmRefineryVisual.h"
 #include "Art/RealmSanctumVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
@@ -297,6 +298,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Beast = Actor->FindComponentByClass<URealmTimberBeastVisual>())
 					{
 						Beast->Wreck();
+					}
+					if (auto* Refinery = Actor->FindComponentByClass<URealmRefineryVisual>())
+					{
+						Refinery->Wreck();
 					}
 					if (auto* Ship = Actor->FindComponentByClass<URealmSkyCarrier>())
 					{

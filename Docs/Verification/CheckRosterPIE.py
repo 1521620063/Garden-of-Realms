@@ -59,6 +59,7 @@ elif night_dash:
     guest_civ = "NGT"
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
+refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -75,7 +76,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test:
+if station_test or refinery_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -90,7 +91,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test or court_test) and phase >= 7)
+    fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -406,6 +407,47 @@ def check():
             ue.log("GARDEN PIE passed, guest court launch and host privacy" if court_test else
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
+            return True
+    elif refinery_test:
+        site = next((b for b in buildings if b.actor_has_tag("FED_B02_Mesh")), None)
+        if not site:
+            return False
+        home = site.get_actor_location()
+        server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                      if (b.get_actor_location() - home).length() < 1)
+
+        def shutter(building):
+            door, = [m for m in building.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("RefineryGarage")]
+            return door.get_editor_property("relative_scale3d").z
+
+        assert shutter(server) > .99, "Guest production visible at host refinery"
+        workers = [u for u in units if u.actor_has_tag("FED_U01_Mesh")]
+        if phase == 5:
+            original = {u.get_name() for u in workers}
+            assert len(original) == 2 and shutter(site) > .99
+            select(home)
+        elif phase == 6:
+            click("FED_U01")
+            start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif phase == 7:
+            if shutter(site) >= .1:
+                return False
+            assert len(workers) == 2
+            ue.log(f"GARDEN refinery guest shutter {shutter(site)} host {shutter(server)}")
+        elif phase == 8:
+            new = [u for u in workers if u.get_name() not in original]
+            if not new:
+                return False
+            assert len(new) == 1 and (new[0].get_actor_location() - home - ue.Vector(0, 650, 0)).length() < 1
+            select(new[0].get_actor_location())
+            elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            ue.log(f"GARDEN refinery delivery at 650 cm after {elapsed:.2f}s")
+        elif phase == 9:
+            if shutter(site) < .99:
+                return False
+            assert guest.get_selection_count() == 1 and len(workers) == 3
+            ue.log("GARDEN PIE passed, guest refinery launch and host privacy")
             return True
     elif station_test:
         station = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)

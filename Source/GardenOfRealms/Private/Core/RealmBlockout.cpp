@@ -29,6 +29,7 @@
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmStationVisual.h"
+#include "Art/RealmRefineryVisual.h"
 #include "Art/RealmSanctumVisual.h"
 
 #include "Buildings/RealmBuilding.h"
@@ -198,6 +199,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		Entity->Tags.AddUnique(Building->MeshKey);
 		if ((Id == TEXT("ARC_B01") || Id == TEXT("TAI_B01") || Id == TEXT("NGT_B01"))
 			&& URealmSanctumVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("FED_B02") && URealmRefineryVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}
