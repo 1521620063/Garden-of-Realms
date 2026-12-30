@@ -78,6 +78,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	bool bRoaring = false;
 	UPROPERTY()
+	bool bJamming = false;
+	UPROPERTY()
 	uint8 CorrosionSteps = 0;
 	UPROPERTY()
 	uint8 StunSteps = 0;

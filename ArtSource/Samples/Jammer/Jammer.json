@@ -1,0 +1,80 @@
+{
+  "MeshKey": "FED_U13_Mesh",
+  "Source": "FED_U13_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Muzzle": [
+      2.38,
+      -0.92,
+      1.43
+    ],
+    "Emitter": [
+      -0.61,
+      0,
+      3.16
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.87
+      ],
+      [
+        3.95,
+        2.42,
+        1.56
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    443.5,
+    271.5,
+    316.0
+  ],
+  "Triangles": 11320,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0
+    ],
+    "Wheel": [
+      1.46,
+      1.03,
+      0.51
+    ],
+    "Gun": [
+      1.17,
+      -0.92,
+      1.43
+    ],
+    "Dish": [
+      -0.61,
+      0,
+      2.62
+    ],
+    "Antenna": [
+      1.08,
+      0.81,
+      1.47
+    ],
+    "Contact": [
+      0.21,
+      0,
+      2.76
+    ]
+  }
+}

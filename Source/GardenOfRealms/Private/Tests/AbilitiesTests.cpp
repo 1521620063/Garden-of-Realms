@@ -304,12 +304,27 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 						{
 							Car->AddActorWorldOffset({0.,0.,1200.});
 						}
-						Car->Initialize(0, FParse::Param(FCommandLine::Get(), TEXT("RealmOpticalExitPIE")) ? TEXT("FED_U12")
+						const bool bJammer = FParse::Param(FCommandLine::Get(), TEXT("RealmJammerExitPIE"));
+						Car->Initialize(0, bJammer ? TEXT("FED_U13")
+							: FParse::Param(FCommandLine::Get(), TEXT("RealmOpticalExitPIE")) ? TEXT("FED_U12")
 							: bWing ? (Index ? TEXT("FED_U11") : TEXT("FED_U10")) : bDrone ? TEXT("FED_U09")
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmEscortExitPIE")) ? TEXT("FED_U07") : Type);
 						Car->SetMaxHealth(5000);
 						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));
 						FRealmBlockout::Dress(Car, Data);
+						if (bJammer && !Index)
+						{
+							auto* Orders = World->GetSubsystem<URealmOrderRouter>();
+							FRealmOrder CastOrder;
+							CastOrder.Sequence = Orders->LastConsumed(0) + 1;
+							CastOrder.Kind = ERealmOrderKind::Ability;
+							CastOrder.DefinitionId = TEXT("FED_A13");
+							CastOrder.UnitIds = {Car->GetEntityId()};
+							if (Orders->Submit(0, CastOrder) != ERealmOrderResult::Accepted)
+							{
+								return;
+							}
+						}
 					}
 					World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 					CloakSample.AsVariable()->Set(2, ECVF_SetByCode);
@@ -2173,6 +2188,18 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
 		const auto* Row = View.Own(Type);
 		TestTrue(TEXT("Full cooldown"), Row && Row->AbilityCooldown == Case.Cooldown);
+		if (bJam)
+		{
+			const auto Seen = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+			const auto* Caster = Seen.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Source->GetEntityId(); });
+			TestTrue(TEXT("Owner sees dish and remaining field time"), Row && Row->bJamming && Row->FieldSteps == Case.Duration);
+			TestTrue(TEXT("Observer sees dish without private timers"), Caster && Caster->bJamming
+				&& !Caster->FieldSteps && !Caster->AbilityCooldown);
+			TestFalse(TEXT("Victim does not broadcast jammer pose"), Seen.Entities.ContainsByPredicate([&](const auto& Item)
+			{
+				return Item.Id == Edge->GetEntityId() && Item.bJamming;
+			}));
+		}
 		if (bRoar)
 		{
 			Spawn(1, TEXT("FED_U02"), FVector(0,500,0));
@@ -2239,6 +2266,14 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Delayed shot"), Fired(Edge), !bJam);
 			Advance(5);
 			TestEqual(TEXT("Twenty five step interval"), Fired(Edge), bJam);
+			if (bJam)
+			{
+				Advance(Case.Duration - 26);
+				const auto End = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+				const auto* Caster = End.Own(Type);
+				TestTrue(TEXT("Dish resets before cooldown ends"), Caster && !Caster->bJamming
+					&& !Caster->FieldSteps && Caster->AbilityCooldown > 0);
+			}
 		}
 		Advance(Case.Cooldown - int32(M.State->Step()) - 1);
 		TestFalse(TEXT("One step early"), Activate(Source));

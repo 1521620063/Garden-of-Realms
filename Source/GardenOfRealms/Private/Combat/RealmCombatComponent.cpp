@@ -10,6 +10,7 @@
 #include "Art/RealmFactoryVisual.h"
 #include "Art/RealmFixedWingVisual.h"
 #include "Art/RealmOpticalMech.h"
+#include "Art/RealmJammer.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
@@ -953,7 +954,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U03") || Definition == TEXT("FED_U06")
 				|| Definition == TEXT("FED_U04") || Definition == TEXT("FED_U05") || Definition == TEXT("FED_U07")
 				|| Definition == TEXT("FED_U09") || Definition == TEXT("FED_U10") || Definition == TEXT("FED_U11")
-				|| Definition == TEXT("FED_U12")
+				|| Definition == TEXT("FED_U12") || Definition == TEXT("FED_U13")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
@@ -1008,6 +1009,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Beast = Entity->FindComponentByClass<URealmTimberBeastVisual>())
 				{
 					Beast->Wreck();
+				}
+				if (auto* Jammer = Entity->FindComponentByClass<URealmJammer>())
+				{
+					Jammer->Wreck();
 				}
 				if (auto* Mech = Entity->FindComponentByClass<URealmOpticalMech>())
 				{

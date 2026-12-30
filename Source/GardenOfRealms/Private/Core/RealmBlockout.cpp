@@ -23,6 +23,7 @@
 #include "Art/RealmFactoryVisual.h"
 #include "Art/RealmFixedWingVisual.h"
 #include "Art/RealmOpticalMech.h"
+#include "Art/RealmJammer.h"
 #include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmStationVisual.h"
@@ -339,6 +340,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if ((Id == TEXT("FED_U10") || Id == TEXT("FED_U11")) && URealmFixedWingVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("FED_U13") && URealmJammer::Attach(Entity, Color))
 		{
 			return;
 		}

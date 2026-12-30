@@ -5499,6 +5499,236 @@ bool FRealmDroneMotion::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmJammerMotion, "GardenOfRealms.Art.JammerMotionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FJammerRun
+{
+	bool bMoving = false;
+	bool bRaised = false;
+	bool bShot = false;
+	bool bConnected = false;
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = 0;
+	uint32 Id = 0;
+	uint32 Target = 0;
+	int32 Phase = 0;
+	FString Prefix;
+
+	bool bHit = false;
+	bool bFolded = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveJammer, FAutomationTestBase*, Test, TSharedPtr<FJammerRun>, Run);
+
+bool FObserveJammer::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 55.)
+	{
+		Test->AddError(FString::Printf(TEXT("Jammer timeout at phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Run->Last == Step)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	const TCHAR* Key = TEXT("FED_U13");
+	if (!Run->Id)
+	{
+		auto* Jammer = World->SpawnActor<ARealmUnit>(Center - FVector(0.,1200.,0.), FRotator::ZeroRotator);
+		Run->Id = Jammer->Initialize(0, Key);
+		Jammer->SetMaxHealth(365);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(Jammer, URealmCatalogAsset::LoadValidated(Errors));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmJammerMotionFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("%s phase %d step %lld"), Key, Run->Phase++, Step));
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("JammerRemnant")))
+			{
+				++Count;
+				const auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("JammerAntenna"));
+				if (Pieces.Num() == 1)
+				{
+					auto* Body = CastChecked<UStaticMeshComponent>(Pieces[0]);
+					Run->bFolded |= Body->GetRelativeRotation().Pitch > 78. && !It->GetActorEnableCollision();
+				}
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Antenna folds down and wreck clears"), Run->bFolded && !Count && !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+			Run->Timing.Report(Test, Key);
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live jammer"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Part = [Unit](FName Tag)
+	{
+		const auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Dish = Part(TEXT("JammerDish"));
+	auto* Gun = Part(TEXT("JammerGun"));
+	auto* Antenna = Part(TEXT("JammerAntenna"));
+	if (!Test->TestTrue(TEXT("Jammer assembly"), Dish && Gun && Antenna))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Select jammer"), Pick());
+		const auto Result = Player->Issue(ERealmOrderKind::Move, FVector(Center.X, Center.Y, 0.), 0, false);
+		Test->TestTrue(*FString::Printf(TEXT("Drive order result %d"), static_cast<int32>(Result)), Result == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bMoving |= Antenna->GetRelativeRotation().Pitch > 45. && FMath::Abs(Dish->GetComponentRotation().Pitch) < 1.;
+		if (Age >= 72)
+		{
+			Test->TestTrue(TEXT("Antenna folds while dish remains horizontal"), Run->bMoving);
+			Test->TestTrue(TEXT("Antenna rises and dish scans at rest"), FVector::Dist2D(Point,Center) < 120.
+				&& Antenna->GetRelativeRotation().Pitch < 1. && FMath::Abs(Dish->GetRelativeRotation().Yaw) > 1.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 12)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Pick jammer"), Pick() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 10)
+	{
+		auto* Victim = World->SpawnActor<ARealmUnit>(Point + FVector(260.,650.,0.), FRotator::ZeroRotator);
+		Run->Target = Victim->Initialize(1, TEXT("FED_U01"));
+		Victim->SetMaxHealth(5000);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(Victim, URealmCatalogAsset::LoadValidated(Errors));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FRealmOrder Order;
+		Order.UnitIds = {Run->Id};
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("FED_A13");
+		Test->TestTrue(TEXT("Start interference"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		FRealmOrder Attack;
+		Attack.UnitIds = {Run->Id};
+		Attack.Sequence = Router->LastConsumed(0) + 1;
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.TargetEntityId = Run->Target;
+		Test->TestTrue(TEXT("Attack nearby target"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		const auto Contacts = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("JammerContact"));
+		int32 Closed = 0;
+		for (const auto* Contact : Contacts)
+		{
+			Closed += CastChecked<UStaticMeshComponent>(Contact)->GetRelativeLocation().Size2D() < 66.;
+		}
+		Run->bConnected |= Closed > 0 && Closed < 3;
+		Run->bRaised |= Closed == 3 && Dish->GetRelativeRotation().Pitch < -75.
+			&& Router->Civilization->Abilities.FieldSteps(Run->Id) > 0;
+		Run->bShot |= FVector::Dist(Gun->GetRelativeLocation(), FVector(117.,92.,143.)) > 4.;
+		if (Age >= 140)
+		{
+			const auto* Victim = Cast<ARealmUnit>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Pulse fired and hit"), Run->bShot && Victim && Victim->GetHealth() < 5000);
+			Test->TestTrue(TEXT("Dish and sequential conductors"), Run->bRaised && Run->bConnected);
+			Test->TestTrue(TEXT("Reset after interference"), !Closed && FMath::Abs(Dish->GetRelativeRotation().Pitch) < 1.
+				&& !Router->Civilization->Abilities.FieldSteps(Run->Id));
+			Test->TestTrue(TEXT("Hit scheduled"), Combat->ScheduleImpact(1, Run->Id, 35, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= FMath::Abs(Dish->GetRelativeRotation().Roll) > 3.;
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("Dish shakes then settles"), Run->bHit && FMath::Abs(Dish->GetRelativeRotation().Roll) < 1.);
+			Test->TestEqual(TEXT("Vehicle damaged"), Unit->GetHealth(), 330);
+			Test->TestTrue(TEXT("Lethal impact"), Combat->ScheduleImpact(1, Run->Id, 330, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmJammerMotion::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	auto Run = MakeShared<FJammerRun>();
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveJammer(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFixedWingMotion, "GardenOfRealms.Art.FalconMotionViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
