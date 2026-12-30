@@ -1801,6 +1801,236 @@ bool FRealmSentryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchLabView, "GardenOfRealms.Art.ResearchLabViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FResearchLabRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Job = 0;
+	double PausedAt = 0.;
+	bool bIdle = false;
+	bool bRaised = false;
+	FString Prefix;
+	bool bSealed = false;
+	bool bRising = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveResearchLab, FAutomationTestBase*, Test, TSharedPtr<FResearchLabRun>, Run);
+
+bool FObserveResearchLab::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("ResearchLab timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("FED_B06"), Center, 1350);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmResearchLabFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ResearchLab phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center);
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ResearchLabRemnant")))
+			{
+				++Count;
+				auto* Gauge = Part(*It, TEXT("ResearchLabGauge"));
+				Run->bSealed |= Gauge && Gauge->GetRelativeScale3D().Z < .05 && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Gauge retracted, cleared and deselected"), Run->bSealed && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B06"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Hall = Part(Station, TEXT("ResearchLabHall"));
+	auto* Scan = Part(Station, TEXT("ResearchLabScanner"));
+	auto* Gauge = Part(Station, TEXT("ResearchLabGauge"));
+	auto* Glass = Part(Station, TEXT("ResearchLabGlass"));
+	auto* Cracks = Part(Station, TEXT("ResearchLabCracks"));
+	if (!Test->TestTrue(TEXT("Assembly"), Hall && Scan && Gauge && Glass && Cracks))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const double X = Scan->GetRelativeLocation().X;
+	const double Height = Gauge->GetRelativeScale3D().Z;
+	const auto& Jobs = Lines->GetJobs(Run->Station);
+	const FName Tech(TEXT("FED_T01"));
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Hall->GetRelativeScale3D().Z < .8 && Glass->GetRelativeScale3D().Z < .8;
+		Run->bIdle |= Age > 28 && X > 80.;
+		if (Age >= 58)
+		{
+			Test->TestTrue(TEXT("Observation hall rises, scanner moves at rest"), Run->bRising && Run->bIdle
+				&& Hall->GetRelativeScale3D().Z > .99 && Glass->GetRelativeScale3D().Z > .99
+				&& Scan->GetRelativeLocation().Z > 382. && !Cracks->IsVisible());
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Run->Job = Lines->Queue(0, Run->Station, Tech);
+			Test->TestTrue(TEXT("Start study"), Run->Job != 0);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 35)
+	{
+		Test->TestTrue(TEXT("Active sweep reverses"), X < -80. && Height < .3);
+		Test->TestTrue(TEXT("Pause"), Lines->SetPaused(0, Run->Station, true));
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		if (Age <= 6)
+		{
+			Run->PausedAt = X;
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Scanner holds position"), !Jobs.IsEmpty() && Jobs[0].bPaused
+				&& FMath::Abs(X - Run->PausedAt) < .1);
+			Test->TestTrue(TEXT("Resume"), Lines->SetPaused(0, Run->Station, false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Resumed sweep"), X > 80.);
+		Test->TestTrue(TEXT("Cancel first study"), Lines->Cancel(Run->Job));
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Cancellation leaves gauge down"), Jobs.IsEmpty() && Height < .3 && !Lines->HasTechnology(0, Tech));
+		Test->TestTrue(TEXT("Restart study"), Lines->Queue(0, Run->Station, Tech) != 0);
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bRaised |= Height > .97 && Lines->HasTechnology(0, Tech);
+		if (Age >= 460)
+		{
+			Test->TestTrue(TEXT("Completed study raises then resets gauge"), Run->bRaised && Height < .3 && Jobs.IsEmpty());
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit lab"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 35)
+	{
+		Test->TestTrue(TEXT("Cracked skylight"), Cracks->IsVisible() && Station->GetHealth() == 950);
+		Test->TestTrue(TEXT("Destroy lab"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmResearchLabView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveResearchLab(this, MakeShared<FResearchLabRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFusionView, "GardenOfRealms.Art.FusionViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

@@ -28,6 +28,7 @@
 #include "Art/RealmBarracksVisual.h"
 #include "Art/RealmFusionVisual.h"
 #include "Art/RealmSentryVisual.h"
+#include "Art/RealmResearchLabVisual.h"
 #include "Art/RealmSanctumVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmTrackedVisual.h"
@@ -961,7 +962,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("FED_U04") || Definition == TEXT("FED_U05") || Definition == TEXT("FED_U07")
 				|| Definition == TEXT("FED_U09") || Definition == TEXT("FED_U10") || Definition == TEXT("FED_U11")
 				|| Definition == TEXT("FED_U12") || Definition == TEXT("FED_U13") || Definition == TEXT("FED_U14")
-				|| Definition == TEXT("FED_U15") || Definition == TEXT("FED_B02") || Definition == TEXT("FED_B03") || Definition == TEXT("FED_B04") || Definition == TEXT("FED_B05")
+				|| Definition == TEXT("FED_U15") || Definition == TEXT("FED_B02") || Definition == TEXT("FED_B03") || Definition == TEXT("FED_B04") || Definition == TEXT("FED_B05") || Definition == TEXT("FED_B06")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
@@ -1016,6 +1017,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Beast = Entity->FindComponentByClass<URealmTimberBeastVisual>())
 				{
 					Beast->Wreck();
+				}
+				if (auto* ResearchLab = Entity->FindComponentByClass<URealmResearchLabVisual>())
+				{
+					ResearchLab->Wreck();
 				}
 				if (auto* Sentry = Entity->FindComponentByClass<URealmSentryVisual>())
 				{

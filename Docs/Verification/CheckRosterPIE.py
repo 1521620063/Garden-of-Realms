@@ -63,6 +63,7 @@ refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
+lab_test = "-RealmResearchLabPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -79,7 +80,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test or fusion_test or sentry_test:
+if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -97,6 +98,7 @@ def check():
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or (barracks_test and phase >= 8)
             or (sentry_test and phase >= 8)
+            or (lab_test and phase >= 10)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -413,17 +415,73 @@ def check():
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
-    elif sentry_test:
+    elif lab_test or sentry_test:
         def place(kind):
-            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestSentrySite " + kind, host)
-            x = ue.SystemLibrary.get_console_variable_int_value("Realm.SentrySiteX")
-            y = ue.SystemLibrary.get_console_variable_int_value("Realm.SentrySiteY")
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestGuestSite " + kind, host)
+            x = ue.SystemLibrary.get_console_variable_int_value("Realm.GuestSiteX")
+            y = ue.SystemLibrary.get_console_variable_int_value("Realm.GuestSiteY")
             assert x != -1 and y != -1, (kind, x, y)
             click(kind)
             assert guest.confirm_building(screen(ue.Vector(x, y, 0)))
-            ue.log(f"GARDEN sentry build {kind} at {x}, {y}")
+            ue.log(f"GARDEN guest build {kind} at {x}, {y}")
 
-        if phase == 5:
+        if lab_test:
+            assert host.observed_studies() == 0
+            if phase == 5:
+                if len(buildings) != 2 or len(units) != 3:
+                    return False
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 4.0)
+                place("FED_B03")
+            elif phase == 6:
+                if not any(b.actor_has_tag("FED_B03_Mesh") for b in buildings):
+                    return False
+                place("FED_B04")
+            elif phase == 7:
+                if not any(b.actor_has_tag("FED_B04_Mesh") for b in buildings):
+                    return False
+                place("FED_B06")
+            else:
+                lab = next((b for b in buildings if b.actor_has_tag("FED_B06_Mesh")), None)
+                if not lab:
+                    return False
+                center = lab.get_actor_location()
+                server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                              if (b.get_actor_location() - center).length() < 1)
+
+                def gauge(building):
+                    mast, = [m for m in building.get_components_by_class(ue.StaticMeshComponent)
+                             if m.component_has_tag("ResearchLabGauge")]
+                    return mast.get_editor_property("relative_scale3d").z
+
+                assert gauge(server) < .3
+                if phase == 8:
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                    select(center)
+                    # Keep the lab in enemy sight for the entire study.
+                    miner = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                                 if u.actor_has_tag("NGT_U01_Mesh"))
+                    miner.set_actor_location(center + ue.Vector(0, 750, 0), False, True)
+                elif phase == 9:
+                    if server.get_editor_property("hidden"):
+                        return False
+                    assert gauge(lab) < .3 and guest.observed_studies() == 0
+                    click("FED_T01")
+                elif phase == 10:
+                    assert not server.get_editor_property("hidden")
+                    if not guest.observed_studies():
+                        assert gauge(lab) < .3
+                        return False
+                    if gauge(lab) < .97:
+                        return False
+                    assert guest.observed_studies() == 1
+                    ue.log(f"GARDEN lab gauge guest {gauge(lab):.2f} host {gauge(server):.2f}")
+                elif phase == 11:
+                    assert not server.get_editor_property("hidden")
+                    if gauge(lab) > .3:
+                        return False
+                    ue.log("GARDEN PIE passed, guest study complete and host in sight saw idle gauge")
+                    return True
+        elif phase == 5:
             if len(buildings) != 2 or len(units) != 3:
                 return False
             place("FED_B03")

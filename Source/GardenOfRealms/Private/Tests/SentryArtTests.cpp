@@ -4,57 +4,9 @@
 #include "Core/RealmBlockout.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
-#include "EngineUtils.h"
-#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/RealmResearchMatch.h"
-
-namespace
-{
-TAutoConsoleVariable<int32> SentrySiteX(TEXT("Realm.SentrySiteX"), -1, TEXT("PIE build point X in cm"));
-TAutoConsoleVariable<int32> SentrySiteY(TEXT("Realm.SentrySiteY"), -1, TEXT("PIE build point Y in cm"));
-
-void FindSentrySite(const TArray<FString>& Args, UWorld* World)
-{
-	SentrySiteX.AsVariable()->Set(-1, ECVF_SetByCode);
-	SentrySiteY.AsVariable()->Set(-1, ECVF_SetByCode);
-	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
-		|| Args.Num() != 1 || (Args[0] != TEXT("FED_B03") && Args[0] != TEXT("FED_B05")))
-	{
-		return;
-	}
-	const auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
-	const FName Kind(*Args[0]);
-	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
-	{
-		if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("FED_B01"))
-		{
-			continue;
-		}
-		const FIntPoint Home = FRealmPlacement::Snap(It->GetActorLocation());
-		const int32 Side = Kind == TEXT("FED_B03") ? -1 : 1;
-		for (int32 X : {7, 8, 9, 6, 10, 11, 12})
-		{
-			for (int32 Y : {-7, 6, -5, 4, -3, 2, 0, -9, 8})
-			{
-				const auto Cell = Home + FIntPoint(Side * X, Y);
-				if (Rules.Check(1, Kind, Cell) == ERealmPlacementResult::Allowed)
-				{
-					const auto Point = FRealmPlacement::Center(Cell);
-					SentrySiteX.AsVariable()->Set(static_cast<int32>(Point.X), ECVF_SetByCode);
-					SentrySiteY.AsVariable()->Set(static_cast<int32>(Point.Y), ECVF_SetByCode);
-					return;
-				}
-			}
-		}
-		return;
-	}
-}
-
-FAutoConsoleCommandWithWorldAndArgs SentrySiteProbe(TEXT("Realm.TestSentrySite"), TEXT("Find a legal guest construction cell in PIE"),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FindSentrySite));
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSentryArt, "GardenOfRealms.Art.FederationSentry",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

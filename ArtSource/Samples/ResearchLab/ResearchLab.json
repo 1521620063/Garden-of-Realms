@@ -1,0 +1,78 @@
+{
+  "MeshKey": "FED_B06_Mesh",
+  "Source": "FED_B06_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Lab": [
+      0,
+      0,
+      1.65
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.93
+      ],
+      [
+        7.45,
+        6.41,
+        3.86
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    786.0,
+    698.0,
+    459.5
+  ],
+  "Triangles": 4668,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Hall": [
+      0,
+      0,
+      0.54
+    ],
+    "Glass": [
+      0,
+      0,
+      0.54
+    ],
+    "Scanner": [
+      0,
+      0,
+      3.83
+    ],
+    "Gauge": [
+      3.38,
+      -2.76,
+      1.06
+    ],
+    "Cracks": [
+      0,
+      0,
+      0.54
+    ]
+  },
+  "Palette": {
+    "lab_glass": "4596A6"
+  }
+}

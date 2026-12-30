@@ -25,11 +25,12 @@ root = '/Game/Environment/RealmPalette'
 def swatch(name):
     if name in palette:
         return palette[name]
-    master = 'M_RealmVeil' if name == 'veil' else 'M_RealmSample'
+    translucent = name in ('veil', 'lab_glass')
+    master = 'M_RealmVeil' if translucent else 'M_RealmSample'
     if not assets.does_asset_exist(root+'/'+master):
         mat = tools.create_asset(master,root,ue.Material,ue.MaterialFactoryNew())
         put(mat,used_with_skeletal_mesh=True)
-        if name == 'veil':
+        if translucent:
             put(mat, blend_mode=ue.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
             opacity = lib.create_material_expression(mat, ue.MaterialExpressionConstant, -420, 340)
             put(opacity, r=.64)
@@ -39,7 +40,7 @@ def swatch(name):
             ('Glow',ue.MaterialExpressionVectorParameter,ue.MaterialProperty.MP_EMISSIVE_COLOR,-160),
             ('Metal',ue.MaterialExpressionScalarParameter,ue.MaterialProperty.MP_METALLIC,40),
             ('Finish',ue.MaterialExpressionScalarParameter,ue.MaterialProperty.MP_ROUGHNESS,240)]:
-            if name == 'veil' and param in ('Metal', 'Finish'):
+            if translucent and param in ('Metal', 'Finish'):
                 continue
             node = lib.create_material_expression(mat,kind,-420,y)
             put(node,parameter_name=param)
@@ -59,7 +60,7 @@ def swatch(name):
     glow = .5 if name in ('lamp','amber','coldwick') else .66 if name == 'veil' else 0.
     lib.set_material_instance_vector_parameter_value(inst,'Tint',ue.LinearColor(*rgb,1.))
     lib.set_material_instance_vector_parameter_value(inst,'Glow',ue.LinearColor(*(c*glow for c in rgb),1.))
-    if name != 'veil':
+    if not translucent:
         lib.set_material_instance_scalar_parameter_value(inst,'Metal',.45 if name in ('steel','gold','track','graphite') else 0.)
         lib.set_material_instance_scalar_parameter_value(inst,'Finish',.27 if name in ('glass','lamp','ceramic') else .65)
     lib.update_material_instance(inst)
@@ -119,7 +120,7 @@ def import_sample(entry):
     return mesh
 
 
-assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart', 'WraithScout', 'BlackKnight', 'CorrosionCart', 'NightCourt', 'Rifleman', 'Lancer', 'Tracker', 'Escort', 'Drone', 'Falcon', 'Bomber', 'Optical', 'Jammer', 'Taiyue', 'SkyCarrier', 'Refinery', 'Barracks', 'Fusion', 'Sentry')
+assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart', 'WraithScout', 'BlackKnight', 'CorrosionCart', 'NightCourt', 'Rifleman', 'Lancer', 'Tracker', 'Escort', 'Drone', 'Falcon', 'Bomber', 'Optical', 'Jammer', 'Taiyue', 'SkyCarrier', 'Refinery', 'Barracks', 'Fusion', 'Sentry', 'ResearchLab')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
