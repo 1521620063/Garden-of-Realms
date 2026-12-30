@@ -73,6 +73,7 @@ scholar_test = "-RealmScholarPIE" in ue.SystemLibrary.get_command_line()
 specialist_test = "-RealmSpecialistPIE" in ue.SystemLibrary.get_command_line()
 aerie_test = "-RealmAeriePIE" in ue.SystemLibrary.get_command_line()
 archmage_test = "-RealmArchmagePIE" in ue.SystemLibrary.get_command_line()
+colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -116,6 +117,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
+            or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -199,7 +201,83 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if archmage_test:
+    if colossus_test:
+        center = ue.Vector(-100, -11400, 0)
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestColossi", host)
+            for pc in (guest, host):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            def find(pc, tag):
+                return next((u for u in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                             if (u.get_actor_location() - center).length() < 1350 and not u.get_editor_property("hidden")), None)
+
+            def piece(unit, tag):
+                mesh, = [p for p in unit.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+                return mesh
+
+            def state(pc):
+                ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.ReadColossi", pc)
+                return ue.SystemLibrary.get_console_variable_int_value("Realm.ColossusState")
+
+            guards = [find(pc, "ARC_U14_Mesh") for pc in (guest, host)]
+            titans = [find(pc, "ARC_U15_Mesh") for pc in (guest, host)]
+            own, other = state(guest), state(host)
+            assert time.monotonic() - start_age < 19, (phase, own, other, guest.get_selection_message())
+            assert not other & 240 and not ability_bar(host), (own, other)
+            if phase >= 12:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "ColossusRemnant"))
+                          for pc in (guest, host)]
+                if phase == 12:
+                    if counts != [2, 2]:
+                        return False
+                    ue.log("GARDEN both seats see two collapsing stone units")
+                    phase += 1
+                    last = frames
+                    return False
+                if any(counts) or any(guards + titans):
+                    return False
+                assert not guest.get_selection_count() and not (own | other) & 1022
+                ue.log("GARDEN PIE passed, both fields, private timers, deselection and cleanup")
+                return True
+            if not all(guards + titans) or not all(mask & 13 == 13 for mask in (own, other)):
+                return False
+
+            def spread(titan):
+                return (piece(titan, "ColossusCrownA").get_editor_property("relative_location").y
+                        - piece(titan, "ColossusCrownB").get_editor_property("relative_location").y)
+
+            if phase == 6:
+                select(guards[0].get_actor_location())
+            elif phase == 7:
+                if "守律" not in ability_bar(guest):
+                    return False
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.CastColossusField ARC_A14", guest)
+            elif phase == 8:
+                if own & 928 != 928 or other & 768 != 768:
+                    return False
+                ue.log(f"GARDEN both seats see protection while timers stay private {own} {other}")
+                select(titans[0].get_actor_location())
+            elif phase == 9:
+                if "重构领域" not in ability_bar(guest):
+                    return False
+                ue.SystemLibrary.execute_console_command(guest.get_world(), "Realm.CastColossusField ARC_A15", guest)
+            elif phase == 10:
+                if not (own & 82 == 82 and other & 2):
+                    return False
+                if not all(spread(unit) > 120 for unit in titans):
+                    return False
+                if not all(abs(piece(unit, "ColossusShield").get_editor_property("relative_rotation").yaw) < 2 for unit in guards):
+                    return False
+                ue.log(f"GARDEN both pairs of crowns open, harvester slowed {own} {other}")
+            elif phase == 11:
+                if (own | other) & 818 or any(spread(unit) > 1 for unit in titans):
+                    return False
+                assert own == 205 and other == 13, (own, other)
+                ue.log(f"GARDEN both fields clear before owner cooldowns {own} {other}")
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishColossi", host)
+    elif archmage_test:
         center = ue.Vector(-100, -11400, 0)
         if phase == 5:
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestArchmages", host)

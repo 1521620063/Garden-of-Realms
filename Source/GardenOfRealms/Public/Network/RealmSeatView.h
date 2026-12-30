@@ -82,6 +82,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	bool bEscorting = false;
 	UPROPERTY()
+	bool bColossusField = false;
+	UPROPERTY()
 	uint8 CorrosionSteps = 0;
 	UPROPERTY()
 	uint8 StunSteps = 0;

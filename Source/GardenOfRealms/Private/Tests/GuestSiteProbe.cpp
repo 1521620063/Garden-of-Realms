@@ -5,6 +5,7 @@
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Combat/RealmCombatComponent.h"
+#include "Combat/RealmAbilityResolver.h"
 #include "Core/RealmGameState.h"
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmGameMode.h"
@@ -222,6 +223,117 @@ void ObserveWalker(UWorld* World)
 
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
+
+void StageColossi(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	auto Spawn = [&](uint8 Seat, FName Code, FVector Offset)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset,FRotator::ZeroRotator);
+		Unit->Initialize(Seat,Code);
+		Unit->SetMaxHealth(Seat ? Data->GetCatalog().GetUnits().FindChecked(Code).Health : 5000);
+		FRealmBlockout::Dress(Unit,Data);
+	};
+	Spawn(1,TEXT("ARC_U14"),{-390.,0.,0.});
+	Spawn(1,TEXT("ARC_U15"),{390.,0.,0.});
+	Spawn(0,TEXT("FED_U01"),{390.,810.,0.});
+	auto* Watch = World->SpawnActor<ARealmBuilding>(Center + FVector(0.,2000.,0.),FRotator::ZeroRotator);
+	Watch->Initialize(0,TEXT("FED_B10"));
+	Watch->SetMaxHealth(1450);
+	FRealmBlockout::Dress(Watch,Data);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld ColossusProbe(TEXT("Realm.TestColossi"),TEXT("Stage two stone bipeds near a Federation harvester"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageColossi));
+
+TAutoConsoleVariable<int32> ColossusState(TEXT("Realm.ColossusState"),-1,TEXT("Visible field effects and private caster timers"));
+
+void ReadColossi(UWorld* World)
+{
+	ColossusState.AsVariable()->Set(-1,ECVF_SetByCode);
+	if (!World || World->WorldType != EWorldType::PIE)
+	{
+		return;
+	}
+	if (const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+	{
+		int32 State = 0;
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.bRemembered || FVector::Dist2D(Row.Location,FVector(-100.,-11400.,0.)) > 1400.)
+			{
+				continue;
+			}
+			if (Row.Definition == TEXT("FED_U01"))
+			{
+				State |= 1 | ((Row.FieldEffects & FRealmAbilityResolver::Rebuild) ? 2 : 0);
+			}
+			if (Row.Definition == TEXT("ARC_U14") || Row.Definition == TEXT("ARC_U15"))
+			{
+				const bool bTitan = Row.Definition == TEXT("ARC_U15");
+				State |= bTitan ? 4 : 8;
+				State |= Row.FieldSteps ? (bTitan ? 16 : 32) : 0;
+				State |= Row.AbilityCooldown ? (bTitan ? 64 : 128) : 0;
+				State |= (Row.FieldEffects & FRealmAbilityResolver::Law) ? (bTitan ? 256 : 512) : 0;
+			}
+		}
+		ColossusState.AsVariable()->Set(State,ECVF_SetByCode);
+	}
+}
+
+FAutoConsoleCommandWithWorld ColossusViewProbe(TEXT("Realm.ReadColossi"),TEXT("Read visible colossus status for PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&ReadColossi));
+
+void CastColossusField(const TArray<FString>& Args, UWorld* World)
+{
+	if (World && World->WorldType == EWorldType::PIE && World->GetNetMode() == NM_Client
+		&& Args.Num() == 1 && (Args[0] == TEXT("ARC_A14") || Args[0] == TEXT("ARC_A15")))
+	{
+		if (auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+		{
+			Player->UseAbility(FName(*Args[0]));
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs ColossusCastProbe(TEXT("Realm.CastColossusField"), TEXT("Cast the selected colossus field in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CastColossusField));
+
+void FinishColossi(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* State = World->GetGameState<ARealmGameState>();
+	if (Combat && State)
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && (It->GetDefinitionId() == TEXT("ARC_U14") || It->GetDefinitionId() == TEXT("ARC_U15"))
+				&& FVector::Dist2D(It->GetActorLocation(),FVector(-100.,-11400.,0.)) < 800.)
+			{
+				Combat->ScheduleImpact(0,It->GetEntityId(),5000,State->Step()+1);
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld ColossiFinishProbe(TEXT("Realm.FinishColossi"), TEXT("Destroy the staged bipeds in sight of both seats"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishColossi));
 
 void StageArchmages(UWorld* World)
 {

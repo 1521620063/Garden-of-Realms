@@ -5244,6 +5244,293 @@ bool FRealmAerieView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmColossusView, "GardenOfRealms.Art.ColossusViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FColossusRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	bool bMoving[2] = {};
+	bool bSpear = false;
+	bool bPush = false;
+	bool bBrace = false;
+	bool bExpand = false;
+	bool bCracked = false;
+	bool bSank = false;
+	bool bStagger = false;
+	uint32 Near = 0;
+	uint32 Far = 0;
+	uint32 Protected = 0;
+	uint32 Unprotected = 0;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveColossus, FAutomationTestBase*, Test, TSharedPtr<FColossusRun>, Run);
+
+bool FObserveColossus::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Colossus timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Ids[0])
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Spawn = Center + FVector(I ? 390. : -390.,-720.,0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Spawn, FRotator::ZeroRotator);
+			const FName Type = I ? TEXT("ARC_U15") : TEXT("ARC_U14");
+			Run->Ids[I] = Unit->Initialize(0, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmColossusFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - FVector(0.,720.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Colossus phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("ColossusRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking remains"), It->GetActorEnableCollision());
+			if (auto* Body = Part(*It,TEXT("ColossusBody")))
+			{
+				const auto Lines = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ColossusFracture"));
+				Run->bCracked |= Lines.Num() == 4 && CastChecked<UStaticMeshComponent>(Lines[0])->IsVisible()
+					&& CastChecked<UStaticMeshComponent>(Lines[0])->GetRelativeScale3D().X > 1.;
+				Run->bSank |= Part(*It,TEXT("ColossusCore")) && Body->GetRelativeLocation().Z < 140.;
+			}
+		}
+		if (Age >= 37)
+		{
+			Test->TestTrue(TEXT("Shield fractures, titan sinks, remains clear"), Run->bCracked && Run->bSank && !Count);
+			for (uint32 Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Removed and deselected"), !Registry->Find(Id) && !Player->GetSelectedIds().Contains(Id));
+			}
+			Run->Timing.Report(Test,TEXT("ARC_U14-U15"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Sentinel = Cast<ARealmUnit>(Registry->Find(Run->Ids[0]));
+	auto* Titan = Cast<ARealmUnit>(Registry->Find(Run->Ids[1]));
+	if (!Test->TestTrue(TEXT("Live pair"), Sentinel && Titan))
+	{
+		return true;
+	}
+	const FVector Here = Sentinel->GetActorLocation();
+	const FVector There = Titan->GetActorLocation();
+	Camera->FocusGround((Here + There) * .5);
+	auto* Shield = Part(Sentinel,TEXT("ColossusShield"));
+	auto* Spear = Part(Sentinel,TEXT("ColossusSpear"));
+	auto* Arm = Part(Sentinel,TEXT("ColossusArmR"));
+	auto* Star = Part(Titan,TEXT("ColossusCore"));
+	auto* Waist = Part(Titan,TEXT("ColossusWaist"));
+	auto* Crown = Part(Titan,TEXT("ColossusCrownA"));
+	auto* Other = Part(Titan,TEXT("ColossusCrownB"));
+	if (!Test->TestTrue(TEXT("Full rig and level waist"), Shield && Spear && Arm && Star && Waist && Crown && Other
+		&& Waist->GetUpVector().Equals(FVector::UpVector,.001)))
+	{
+		return true;
+	}
+	auto Submit = [&](int32 I)
+	{
+		FRealmOrder Order;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Run->Ids[I]};
+		Order.DefinitionId = I ? TEXT("ARC_A15") : TEXT("ARC_A14");
+		return Router->Submit(0,Order) == ERealmOrderResult::Accepted;
+	};
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(I ? There : Here, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (!Run->Phase && Age >= 33)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Goal = Center + FVector(I ? 390. : -390.,0.,0.);
+			Test->TestTrue(TEXT("March"), Pick(I) && Player->Issue(ERealmOrderKind::Move,Goal,0,false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto* Foot = Part(I ? Titan : Sentinel, TEXT("ColossusFootR"));
+			Run->bMoving[I] |= Foot && Foot->GetRelativeLocation().Z > (I ? 219. : 185.);
+		}
+		if (Age >= 58)
+		{
+			Test->TestTrue(TEXT("Both stone bipeds lift feet"), Run->bMoving[0] && Run->bMoving[1]);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 25)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select separately at three widths"), Pick(1) && Pick(0)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width[Run->Phase-2] * 50.,.1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 17)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Recipient = [&](uint8 Seat, FVector At)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(At, FRotator::ZeroRotator);
+			const auto Id = Unit->Initialize(Seat, Seat ? TEXT("FED_U01") : TEXT("ARC_U01"));
+			Unit->SetMaxHealth(5000);
+			FRealmBlockout::Dress(Unit,Data);
+			return Id;
+		};
+		Run->Near = Recipient(1, There + FVector(0.,1000.,0.));
+		Run->Far = Recipient(1, There + FVector(1001.,0.,0.));
+		Run->Protected = Recipient(0, Here - FVector(800.,0.,0.));
+		Run->Unprotected = Recipient(0, Here - FVector(0.,801.,0.));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Test->TestTrue(TEXT("Guard and reconstruction"), Submit(0) && Submit(1));
+		Next();
+	}
+	else if (Run->Phase >= 6)
+	{
+		const auto* Civ = Router->Civilization.Get();
+		auto Unit = [&](uint32 Id) { return Cast<ARealmUnit>(Registry->Find(Id)); };
+		const auto* NearUnit = Unit(Run->Near);
+		const auto* FarUnit = Unit(Run->Far);
+		const auto* Ally = Unit(Run->Protected);
+		const auto* Beyond = Unit(Run->Unprotected);
+		if (!Test->TestTrue(TEXT("All field recipients alive"), NearUnit && FarUnit && Ally && Beyond))
+		{
+			return true;
+		}
+		const int32 Law = Civ->Abilities.FieldSteps(Run->Ids[0]);
+		const int32 Field = Civ->Abilities.FieldSteps(Run->Ids[1]);
+		const double Separation = Crown->GetRelativeLocation().Y - Other->GetRelativeLocation().Y;
+		Run->bSpear |= FVector::Dist(Spear->GetComponentLocation(), Arm->GetSocketLocation(TEXT("Fist"))) > 320.;
+		Run->bPush |= Star->GetRelativeLocation().X > 150.;
+		Run->bBrace |= Law && FMath::Abs(Shield->GetRelativeRotation().Yaw) < 2.;
+		Run->bExpand |= Field && Separation > 120.;
+		Run->bStagger |= FMath::Abs(Shield->GetAttachParent()->GetRelativeRotation().Roll) > 8.
+			&& FMath::Abs(Star->GetAttachParent()->GetRelativeRotation().Roll) > 8.;
+		if (Run->Phase == 6 && Age >= 18)
+		{
+			Test->TestTrue(TEXT("Titan slows at 1000 cm only"), Field && Civ->MovementRate(*NearUnit) == .7
+				&& Civ->MovementRate(*FarUnit) == 1.);
+			Test->TestTrue(TEXT("Friendly protection on edge only"), Law && Civ->Abilities.FieldEffects(*Ally)
+				&& !Civ->Abilities.FieldEffects(*Beyond));
+			for (auto Id : {Run->Protected, Run->Unprotected, Run->Ids[0], Run->Ids[1]})
+			{
+				Test->TestTrue(TEXT("Wound"), Combat->ScheduleImpact(1,Id,100,Step+1));
+			}
+			Next();
+		}
+		else if (Run->Phase == 7 && Age >= 154)
+		{
+			Test->TestTrue(TEXT("Only boundary ally blocked 12 damage"), Ally->GetHealth() == 4912 && Beyond->GetHealth() == 4900);
+			Test->TestTrue(TEXT("Eight second ward expired before ten second field"), !Law && Field
+				&& !Civ->Abilities.FieldEffects(*Ally) && Civ->MovementRate(*NearUnit) == .7);
+			Test->TestTrue(TEXT("Both units staggered"), Run->bStagger);
+			Test->TestTrue(TEXT("Right hand releases stone spear"), Run->bSpear);
+			Test->TestTrue(TEXT("Star projected"), Run->bPush);
+			Test->TestTrue(TEXT("Shield turns and crowns open"), Run->bBrace && Run->bExpand);
+			Next();
+		}
+		else if (Run->Phase == 8 && Age >= 42)
+		{
+			Test->TestTrue(TEXT("Field and crown spread end together"), !Field && Separation < 1.
+				&& Civ->MovementRate(*NearUnit) == 1.);
+			for (auto Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1,Id,5000,Step+1));
+			}
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmColossusView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveColossus(this, MakeShared<FColossusRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArchmageView, "GardenOfRealms.Art.ArchmageViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

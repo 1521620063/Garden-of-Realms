@@ -9,6 +9,7 @@
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmFactoryVisual.h"
 #include "Art/RealmAerieVisual.h"
+#include "Art/RealmColossusVisual.h"
 #include "Art/RealmFixedWingVisual.h"
 #include "Art/RealmOpticalMech.h"
 #include "Art/RealmJammer.h"
@@ -1000,7 +1001,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("ARC_U06") || Definition == TEXT("ARC_U07")
 				|| Definition == TEXT("ARC_U08") || Definition == TEXT("ARC_U09")
 				|| Definition == TEXT("ARC_U10") || Definition == TEXT("ARC_U11")
-				|| Definition == TEXT("ARC_U12") || Definition == TEXT("ARC_U13")))
+				|| Definition == TEXT("ARC_U12") || Definition == TEXT("ARC_U13")
+				|| Definition == TEXT("ARC_U14") || Definition == TEXT("ARC_U15")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 				{
@@ -1113,6 +1115,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Aerie = Entity->FindComponentByClass<URealmAerieVisual>())
 				{
 					Aerie->Wreck();
+				}
+				if (auto* Colossus = Entity->FindComponentByClass<URealmColossusVisual>())
+				{
+					Colossus->Wreck();
 				}
 				if (auto* Wing = Entity->FindComponentByClass<URealmFixedWingVisual>())
 				{

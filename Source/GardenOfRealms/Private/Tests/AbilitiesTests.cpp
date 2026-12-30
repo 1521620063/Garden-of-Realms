@@ -2217,6 +2217,10 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		auto* Edge = Spawn(Seat, VictimType, FVector(Case.Radius,0,0));
 		auto* Outside = Spawn(Seat, VictimType, FVector(-Case.Radius-1,0,0));
 		auto* Air = bSlow ? Spawn(1, TEXT("FED_U10"), FVector(0,450,1200)) : nullptr;
+		if (bWard)
+		{
+			Spawn(1, TEXT("FED_U02"), FVector(0,500,0));
+		}
 		auto* Fog = M.World->GetSubsystem<URealmFogOfWarSubsystem>();
 		Fog->Advance();
 		uint32 Seq = 0;
@@ -2245,6 +2249,18 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
 		const auto* Row = View.Own(Type);
 		TestTrue(TEXT("Full cooldown"), Row && Row->AbilityCooldown == Case.Cooldown);
+		if (bWard || Type == TEXT("ARC_U15"))
+		{
+			const auto Seen = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+			const auto* Caster = Seen.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Source->GetEntityId(); });
+			TestTrue(TEXT("Owner sees field and time"), Row && Row->bColossusField && Row->FieldSteps == Case.Duration);
+			TestTrue(TEXT("Observer sees field pose without timers"), Caster && Caster->bColossusField
+				&& !Caster->FieldSteps && !Caster->AbilityCooldown);
+			TestFalse(TEXT("Recipients never inherit the caster pose"), Seen.Entities.ContainsByPredicate([&](const auto& Item)
+			{
+				return Item.Id != Source->GetEntityId() && Item.bColossusField;
+			}));
+		}
 		if (bJam)
 		{
 			const auto Seen = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
