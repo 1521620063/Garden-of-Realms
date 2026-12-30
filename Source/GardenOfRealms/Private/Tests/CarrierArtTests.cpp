@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Buildings/RealmPlacement.h"
+#include "Art/RealmWorkshopVisual.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmBlockout.h"
@@ -58,6 +59,11 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Empty saddle"), Ground->IsVisible() && !Load->IsVisible() && !Rope->IsVisible());
 	TestTrue(TEXT("Physical rig"), Skin->GetBoneIndex(TEXT("Workshop")) >= 0 && Skin->GetBoneIndex(TEXT("Winch_R")) >= 0);
+	auto* WorkshopVisual = Shop->FindComponentByClass<URealmWorkshopVisual>();
+	TestTrue(TEXT("Workshop production visual"), WorkshopVisual != nullptr);
+	const FVector2D ClosedCanvas = FVector2D(Canvas->GetRelativeScale3D().Y, Canvas->GetRelativeScale3D().Z);
+	TestTrue(TEXT("Workshop curtain closed while idle"), !Piece(Shop, TEXT("CampRoll"))->IsVisible()
+		&& FMath::IsNearlyEqual(ClosedCanvas.X, 1., .01));
 	for (ARealmEntity* Actor : {Shop, static_cast<ARealmEntity*>(Beast)})
 	{
 		for (auto* Part : TInlineComponentArray<UPrimitiveComponent*>(Actor))
@@ -79,7 +85,17 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	};
 	auto Bone = [&](FName Name) { return Skin->GetBoneLocationByName(Name, EBoneSpaces::WorldSpace); };
 	const auto Home = Shop->GetActorLocation();
-	TestTrue(TEXT("Paused job"), M.Lines->Queue(0, ShopId, TEXT("EMR_U03")) != 0);
+	const uint32 JobId = M.Lines->Queue(0, ShopId, TEXT("EMR_U03"));
+	TestTrue(TEXT("Queue workshop production"), JobId != 0);
+	M.Lines->AdvanceOneStep();
+	TestTrue(TEXT("Workshop curtain opens while producing"), Piece(Shop, TEXT("CampRoll"))->IsVisible()
+		&& Canvas->GetRelativeScale3D().Y < ClosedCanvas.X);
+	TestTrue(TEXT("Pause production"), M.Lines->SetPaused(0, ShopId, true));
+	const int32 PausedSteps = M.Lines->GetJobs(ShopId)[0].Steps;
+	M.Lines->AdvanceOneStep();
+	TestTrue(TEXT("Paused production holds progress"), M.Lines->GetJobs(ShopId)[0].Steps == PausedSteps
+		&& Piece(Shop, TEXT("CampRoll"))->IsVisible());
+	TestTrue(TEXT("Resume production"), M.Lines->SetPaused(0, ShopId, false));
 	Step(60);
 	const int32 Balance = M.Wallet->GetBalance();
 	if (!TestTrue(TEXT("Choose first workshop"), Camps.Pack(Id, ShopId)))

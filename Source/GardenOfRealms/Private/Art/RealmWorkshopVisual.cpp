@@ -59,6 +59,14 @@ bool URealmWorkshopVisual::Attach(ARealmEntity* Entity, UMaterialInterface* Colo
 	Root->Fold(0., !bCarrier);
 	if (!bCarrier)
 	{
+		if (Entity->GetWorld()->GetNetMode() != NM_Client)
+		{
+			if (auto* Lines = Entity->GetWorld()->GetSubsystem<URealmOrderRouter>()->Production.Get())
+			{
+				Lines->OnLinesAdvanced.AddUObject(Root, &URealmWorkshopVisual::ReadProduction);
+				Root->ReadProduction();
+			}
+		}
 		return true;
 	}
 	Root->Previous = Entity->GetActorLocation();
@@ -102,6 +110,48 @@ void URealmWorkshopVisual::ReadCamp()
 	Present(Camp ? uint8(Camp->Phase) : MAX_uint8, Camp ? Camp->Remaining : 0, Camp ? Camp->Id : 0,
 		Camp ? Camp->Cell : FIntPoint::ZeroValue, Camp && Lines->HasTechnology(Seat, TEXT("EMR_T11")),
 		Camp && Camp->Phase == ERealmCampPhase::Deploying && !Lines->Civilization->Workshops.CanDeploy(Beast->GetEntityId(), Camp->Cell));
+}
+
+void URealmWorkshopVisual::ReadProduction()
+{
+	const auto* Site = CastChecked<ARealmEntity>(GetOwner());
+	const auto* Player = Cast<ARealmPlayerController>(GetWorld()->GetFirstPlayerController());
+	const auto* Lines = GetWorld()->GetSubsystem<URealmOrderRouter>()->Production.Get();
+	if (!Lines || !Lines->Civilization.IsValid()
+		|| Site->GetOwnerSeat() != (Player ? Player->GetSeatId() : 0))
+	{
+		static const TArray<FRealmProductionJob> Empty;
+		PresentProduction(Empty);
+		return;
+	}
+	PresentProduction(Lines->GetJobs(Site->GetEntityId()));
+}
+
+void URealmWorkshopVisual::PresentProduction(const TArray<FRealmProductionJob>& Jobs)
+{
+	const auto* Job = Jobs.IsEmpty() ? nullptr : &Jobs[0];
+	if (!Job)
+	{
+		ProductionOpen = 0.;
+		ProductionJobId = 0;
+	}
+	else
+	{
+		// The curtain starts rolling with the first paid simulation step and
+		// stays at its current opening while the job is paused.
+		const double Target = FMath::Clamp(Job->Steps / 20., 0.05, 1.);
+		if (!Job->bPaused || ProductionJobId != Job->Id)
+		{
+			ProductionOpen = Target;
+		}
+		ProductionJobId = Job->Id;
+	}
+	Canvas->SetRelativeLocation({0.,0.,45.});
+	Canvas->SetRelativeScale3D({1.,1. - .94 * ProductionOpen,1. - .88 * ProductionOpen});
+	Roll->SetVisibility(ProductionOpen > .01);
+	Roll->SetRelativeLocation({0.,0.,393. - 278. * ProductionOpen});
+	Roll->SetRelativeScale3D({1.,FMath::Max(.01, ProductionOpen),FMath::Max(.01, ProductionOpen)});
+	Roll->SetRelativeRotation(FRotator(0.,0.,ProductionOpen * 360.));
 }
 
 void URealmWorkshopVisual::ReleaseShop()

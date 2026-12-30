@@ -175,6 +175,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				Visual->Present(Item.Health, Item.MaxHealth);
 			}
 		}
+		if (Item.Definition == TEXT("EMR_B03"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmWorkshopVisual>())
+			{
+				Visual->PresentProduction(Item.Jobs);
+			}
+		}
 		if (Item.Definition == TEXT("FED_B07") && Item.Owner == View.Seat)
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmFactoryVisual>())
