@@ -25,15 +25,22 @@ root = '/Game/Environment/RealmPalette'
 def swatch(name):
     if name in palette:
         return palette[name]
-    master = 'M_RealmSample'
+    master = 'M_RealmVeil' if name == 'veil' else 'M_RealmSample'
     if not assets.does_asset_exist(root+'/'+master):
         mat = tools.create_asset(master,root,ue.Material,ue.MaterialFactoryNew())
         put(mat,used_with_skeletal_mesh=True)
+        if name == 'veil':
+            put(mat, blend_mode=ue.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+            opacity = lib.create_material_expression(mat, ue.MaterialExpressionConstant, -420, 340)
+            put(opacity, r=.64)
+            assert lib.connect_material_property(opacity, '', ue.MaterialProperty.MP_OPACITY)
         for param,kind,prop,y in [
             ('Tint',ue.MaterialExpressionVectorParameter,ue.MaterialProperty.MP_BASE_COLOR,-360),
             ('Glow',ue.MaterialExpressionVectorParameter,ue.MaterialProperty.MP_EMISSIVE_COLOR,-160),
             ('Metal',ue.MaterialExpressionScalarParameter,ue.MaterialProperty.MP_METALLIC,40),
             ('Finish',ue.MaterialExpressionScalarParameter,ue.MaterialProperty.MP_ROUGHNESS,240)]:
+            if name == 'veil' and param in ('Metal', 'Finish'):
+                continue
             node = lib.create_material_expression(mat,kind,-420,y)
             put(node,parameter_name=param)
             assert lib.connect_material_property(node,'',prop)
@@ -49,11 +56,12 @@ def swatch(name):
     lib.set_material_instance_parent(inst,mat)
     h = data['Palette'][name]
     rgb = [((int(h[i:i+2],16)/255+.055)/1.055)**2.4 for i in (0,2,4)]
-    glow = .5 if name in ('lamp','amber','coldwick') else 0.
+    glow = .5 if name in ('lamp','amber','coldwick') else .66 if name == 'veil' else 0.
     lib.set_material_instance_vector_parameter_value(inst,'Tint',ue.LinearColor(*rgb,1.))
     lib.set_material_instance_vector_parameter_value(inst,'Glow',ue.LinearColor(*(c*glow for c in rgb),1.))
-    lib.set_material_instance_scalar_parameter_value(inst,'Metal',.45 if name in ('steel','gold','track','graphite') else 0.)
-    lib.set_material_instance_scalar_parameter_value(inst,'Finish',.27 if name in ('glass','lamp','ceramic') else .65)
+    if name != 'veil':
+        lib.set_material_instance_scalar_parameter_value(inst,'Metal',.45 if name in ('steel','gold','track','graphite') else 0.)
+        lib.set_material_instance_scalar_parameter_value(inst,'Finish',.27 if name in ('glass','lamp','ceramic') else .65)
     lib.update_material_instance(inst)
     assert assets.save_loaded_asset(inst,False)
     palette[name] = inst
@@ -111,7 +119,7 @@ def import_sample(entry):
     return mesh
 
 
-assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart')
+assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart', 'WraithScout')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
 if assembly:

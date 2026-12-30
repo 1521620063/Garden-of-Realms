@@ -66,6 +66,9 @@ if cart_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
+wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
+if wraith_test:
+    guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
 if station_test:
@@ -568,6 +571,7 @@ def check():
     elif scout_test:
         scout_mesh = guest_civ + "_U02_Mesh"
         skill, radius, duration, cooldown, summary = (
+            ("幽光", 12, 9, 28, "12 米反隐 9 秒") if wraith_test else
             ("鹰眼", 13, 8, 28, "13 米反隐 8 秒") if elf_test else
             ("望气", 13, 7, 24, "13 米反隐持续 7 秒") if disciple_test
             else ("星辉照明", 12, 8, 26, "12 米反隐区 8 秒"))
@@ -630,6 +634,18 @@ def check():
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
             elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if wraith_test and (1 < elapsed < 4 or elapsed >= duration + .4):
+                poses = []
+                for player in (host, guest):
+                    scout, = [actor for actor in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                              if actor.actor_has_tag(scout_mesh)]
+                    assert not scout.get_editor_property("hidden")
+                    parts = scout.get_components_by_class(ue.StaticMeshComponent)
+                    lantern, = [m for m in parts if m.component_has_tag("WraithScoutLantern")]
+                    z = lantern.get_editor_property("relative_location").z
+                    poses.append(round(z, 1))
+                    assert (z > 90 if elapsed < 4 else z < 12), poses
+                ue.log(f"GARDEN wraith both seats elapsed={elapsed:.2f} lamp={poses}")
             if elf_test and (1 < elapsed < 4 or elapsed >= 8.4):
                 poses = []
                 for player in (host, guest):
@@ -674,7 +690,7 @@ def check():
                 assert parts
                 travel = max(abs(part.get_editor_property("relative_location").y) for part in parts)
                 assert (travel > 20 if elapsed < 4 else travel < .1), (elapsed, travel)
-            if elapsed < (8.4 if elf_test else 8.1):
+            if elapsed < (duration + .4 if wraith_test or elf_test else 8.1):
                 return False
             message = guest.get_selection_message()
             assert "冷却" in message and "生效中" not in message, message
