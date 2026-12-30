@@ -3,6 +3,7 @@
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmPuppetVisual.h"
 #include "Art/RealmPackTrainVisual.h"
+#include "Art/RealmSoulCartVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmElfScoutVisual.h"
@@ -295,6 +296,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("EMR_U01") && URealmPackTrainVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("NGT_U01") && URealmSoulCartVisual::Attach(Entity, Color))
 		{
 			return;
 		}

@@ -49,7 +49,7 @@ def swatch(name):
     lib.set_material_instance_parent(inst,mat)
     h = data['Palette'][name]
     rgb = [((int(h[i:i+2],16)/255+.055)/1.055)**2.4 for i in (0,2,4)]
-    glow = .5 if name in ('lamp','amber') else 0.
+    glow = .5 if name in ('lamp','amber','coldwick') else 0.
     lib.set_material_instance_vector_parameter_value(inst,'Tint',ue.LinearColor(*rgb,1.))
     lib.set_material_instance_vector_parameter_value(inst,'Glow',ue.LinearColor(*(c*glow for c in rgb),1.))
     lib.set_material_instance_scalar_parameter_value(inst,'Metal',.45 if name in ('steel','gold','track','graphite') else 0.)
@@ -111,7 +111,7 @@ def import_sample(entry):
     return mesh
 
 
-assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast')
+assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
 if assembly:

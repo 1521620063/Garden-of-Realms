@@ -138,7 +138,8 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.CarriedCrystals = Economy.Cargo(Item.Id);
 			if (Item.Definition == TEXT("FED_U01") || Item.Definition == TEXT("ARC_U01")
-				|| Item.Definition == TEXT("TAI_U01") || Item.Definition == TEXT("EMR_U01"))
+				|| Item.Definition == TEXT("TAI_U01") || Item.Definition == TEXT("EMR_U01")
+				|| Item.Definition == TEXT("NGT_U01"))
 			{
 				Item.HaulProgress = Economy.HaulProgress(Item.Id);
 			}

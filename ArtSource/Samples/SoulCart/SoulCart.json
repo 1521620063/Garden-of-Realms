@@ -1,0 +1,89 @@
+{
+  "MeshKey": "NGT_U01_Mesh",
+  "Source": "NGT_U01_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Cargo": [
+      -0.2,
+      0,
+      1.31
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.87
+      ],
+      [
+        2.47,
+        3.19,
+        1.74
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    314.7,
+    438.0,
+    219.0
+  ],
+  "Triangles": 3672,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0.88
+    ],
+    "Chest": [
+      -0.2,
+      0,
+      0.95
+    ],
+    "Lid": [
+      -0.92,
+      0,
+      1.66
+    ],
+    "Wick": [
+      1.45,
+      0,
+      1.36
+    ],
+    "Wheel": [
+      0,
+      1.84,
+      0.81
+    ],
+    "Lock": [
+      0.53,
+      0,
+      1.54
+    ],
+    "Cargo": [
+      -0.2,
+      0,
+      1.31
+    ]
+  },
+  "Palette": {
+    "indigo": "42316C",
+    "rune": "B186FC",
+    "crystal": "8BDEFF",
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF"
+  }
+}

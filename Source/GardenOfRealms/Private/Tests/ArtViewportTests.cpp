@@ -4222,6 +4222,245 @@ bool FRealmDiscipleView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSoulCartView, "GardenOfRealms.Art.SoulCartViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSoulCartRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FVector Stop = FVector::ZeroVector;
+	FString Prefix;
+	double Idle = 0.;
+	bool bRolled = false;
+	bool bGathered = false;
+	bool bSwing = false;
+	bool bOpen = false;
+	bool bFallen = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSoulCart, FAutomationTestBase*, Test, TSharedPtr<FSoulCartRun>, Run);
+
+bool FObserveSoulCart::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 70.)
+	{
+		Test->AddError(FString::Printf(TEXT("SoulCart timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Id)
+	{
+		Run->Id = Harvest->GetWorkers(0)[0];
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSoulCartFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Registry->Find(Run->Id)->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulCart phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 8)
+	{
+		Test->TestTrue(TEXT("Defeat clears soul cart and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("SoulCartRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto Chests = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SoulCartChest"));
+			const auto Lights = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SoulCartWick"));
+			if (Chests.Num() == 1 && Lights.Num() == 1)
+			{
+				const auto* Chest = CastChecked<UStaticMeshComponent>(Chests[0]);
+				Run->bFallen |= Chest->GetComponentLocation().Z < 16. && !It->GetActorEnableCollision()
+					&& !CastChecked<UStaticMeshComponent>(Lights[0])->IsVisible()
+					&& Chest->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+			}
+		}
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("Casket lands and lamp goes dark before cleanup"), Run->bFallen && !Count);
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_U01"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live soul cart"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	const int32 Amount = Harvest->Cargo(Run->Id);
+	const int32 Progress = Harvest->HaulProgress(Run->Id);
+	auto Part = [Unit](FName Tag)
+	{
+		const auto Parts = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Parts[0]);
+	};
+	const auto* Wick = Part(TEXT("SoulCartWick"));
+	const auto* Body = Part(TEXT("SoulCartBody"));
+	const auto* Lock = Part(TEXT("SoulCartLock"));
+	const auto* Chest = Part(TEXT("SoulCartChest"));
+	const auto* Lid = Part(TEXT("SoulCartLid"));
+	const auto* Cargo = Part(TEXT("SoulCartCargo"));
+	const auto* Wheel = Part(TEXT("SoulCartWheel"));
+	if (!Test->TestTrue(TEXT("Cart parts"), Wick && Body && Lock && Chest && Lid && Cargo && Wheel))
+	{
+		return true;
+	}
+	auto Select = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (!Run->Phase)
+	{
+		if (Age < 5)
+		{
+			Run->Idle = Wick->GetRelativeRotation().Pitch;
+		}
+		Run->bSwing |= FMath::Abs(Run->Idle - Wick->GetRelativeRotation().Pitch) > 1.;
+		if (Age >= 27)
+		{
+			Test->TestTrue(TEXT("Lit wick and empty chest"), Run->bSwing && Wick->IsVisible() && !Cargo->IsVisible());
+			Run->bSwing = false;
+			if (!Test->TestTrue(TEXT("Select starting soul cart"), Select()))
+			{
+				return true;
+			}
+			for (TActorIterator<ARealmDeposit> It(World); It; ++It)
+			{
+				FVector2D Pixel;
+				if (FVector::Dist2D(It->GetActorLocation(), Point) < 1200.
+					&& Player->ProjectWorldLocationToScreen(It->GetActorLocation(), Pixel)
+					&& Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted)
+				{
+					Next();
+					return false;
+				}
+			}
+			Test->AddError(TEXT("No nearby crystal deposit"));
+			return true;
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRolled |= FMath::Abs(Wheel->GetRelativeRotation().Pitch) > 24.;
+		Run->bGathered |= !Amount && Progress > 0 && Cargo->IsVisible() && Lid->GetRelativeRotation().Pitch > 55.;
+		if (Amount == 100 && !Progress)
+		{
+			Test->TestTrue(TEXT("Roll and open to load"), Run->bRolled && Run->bGathered);
+			Test->TestTrue(TEXT("Hit loaded cart"), Combat->ScheduleImpact(1, Run->Id, 100, Step + 1));
+			Test->TestTrue(TEXT("Stop with crystals"), Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false)
+				== ERealmOrderResult::Accepted);
+			Run->Stop = Point;
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Held load and selectable at each width"), Amount == 100 && Point.Equals(Run->Stop, 1.)
+			&& Body->GetRelativeLocation().Z < 78. && Cargo->IsVisible() && Lock->GetRelativeRotation().IsNearlyZero()
+			&& Unit->GetHealth() == 250 && Select() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			const uint32 Station = Harvest->GetStation(0);
+			Test->TestTrue(TEXT("Deliver"), Station && Player->Issue(ERealmOrderKind::Interact,
+				Registry->Find(Station)->GetActorLocation(), Station, false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bOpen |= Amount && Progress >= 55 && Chest->GetRelativeRotation().Pitch < -35.
+			&& Lid->GetRelativeRotation().Pitch > 60.;
+		if (!Amount)
+		{
+			Test->TestTrue(TEXT("Tip and return upright for one 100 crystal delivery"), Run->bOpen && !Cargo->IsVisible()
+				&& Chest->GetRelativeRotation().IsNearlyZero() && Harvest->GetEconomy(0)->GetCollected() == 100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 16)
+	{
+		Test->TestTrue(TEXT("Hit soul cart"), Combat->ScheduleImpact(1, Run->Id, 100, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bSwing |= FMath::Abs(Wheel->GetRelativeLocation().Y) > 200.;
+		if (Age >= 21)
+		{
+			Test->TestTrue(TEXT("Empty cart takes full damage, wheel recovers"), Run->bSwing && Unit->GetHealth() == 150
+				&& FMath::IsNearlyEqual(FMath::Abs(Wheel->GetRelativeLocation().Y), 184.));
+			Test->TestTrue(TEXT("Finish soul cart"), Combat->ScheduleImpact(1, Run->Id, 150, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSoulCartView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSoulCart(this, MakeShared<FSoulCartRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPackTrainView, "GardenOfRealms.Art.PackTrainViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

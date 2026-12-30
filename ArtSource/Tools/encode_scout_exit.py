@@ -16,6 +16,7 @@ def encode(prefix, log, output):
     sanctum = 'Sanctum phase' in report or mountain
     collector = 'Collector phase' in report
     pack = 'PackTrain phase' in report
+    cart = 'SoulCart phase' in report
     puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
     elf = 'ElfScout phase' in report
@@ -81,6 +82,10 @@ def encode(prefix, log, output):
         events = ['待机    ·    星瞳巡视', '四足短跃    ·    长尾平衡', '张耳照明    /    45 米',
                   '张耳照明    /    100 米', '张耳照明    /    180 米', '星辉照明    ·    反隐 12 米',
                   '照明结束', '受击    ·    耳翼折下', '蜷身    ·    星屑散去']
+    elif cart:
+        title, label, test = '引魂矿车', 'SoulCart', 'SoulCartViewport'
+        events = ['车灯微晃    ·    空匣', '双轮行进    ·    开盖收晶', '满载减伤 10%    /    45 米', '满载    /    100 米',
+                  '满载    /    180 米', '解锁翻匣', '交付 100 庭晶', '空载受击    ·    轮架偏移', '矿匣落地    ·    熄灯']
     elif pack:
         title, label, test = '运晶驮队', 'PackTrain', 'PackTrainViewport'
         events = ['耳尖轻动    ·    空袋', '四足行进    ·    左右装袋', '满载    /    45 米', '满载    /    100 米',
@@ -121,7 +126,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or puppet or elf or bear or timber or disciple or swordmaster or cannon:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or cart or puppet or elf or bear or timber or disciple or swordmaster or cannon:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -174,6 +179,8 @@ def encode(prefix, log, output):
                 center, half, detail = 335, 82, '束发与披肩'
             if familiar:
                 center, half, detail = 339, 110, '使魔细节'
+            if cart:
+                center, half, detail = 334, 108, '车灯与矿匣'
             if pack:
                 center, half, detail = 335, 112, '双袋与扣件'
             if puppet:

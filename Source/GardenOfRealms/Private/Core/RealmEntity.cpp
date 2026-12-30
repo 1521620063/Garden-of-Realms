@@ -9,6 +9,7 @@
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmPuppetVisual.h"
 #include "Art/RealmPackTrainVisual.h"
+#include "Art/RealmSoulCartVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmElfScoutVisual.h"
@@ -185,6 +186,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				Visual->Present(Item.Health, Item.CarriedCrystals, Item.bFullAtLoading, Item.HaulProgress);
 			}
 		}
+		if (Item.Definition == TEXT("NGT_U01"))
+		{
+			if (auto* Visual = Actor->FindComponentByClass<URealmSoulCartVisual>())
+			{
+				Visual->Present(Item.Health, Item.CarriedCrystals, Item.bFullAtLoading, Item.HaulProgress);
+			}
+		}
 		if (Item.Definition == TEXT("TAI_U01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmPuppetVisual>())
@@ -265,6 +273,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Train = Actor->FindComponentByClass<URealmPackTrainVisual>())
 					{
 						Train->Wreck();
+					}
+					if (auto* Cart = Actor->FindComponentByClass<URealmSoulCartVisual>())
+					{
+						Cart->Wreck();
 					}
 					if (auto* Puppet = Actor->FindComponentByClass<URealmPuppetVisual>())
 					{

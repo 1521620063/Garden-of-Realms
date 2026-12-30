@@ -3,6 +3,7 @@
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmPuppetVisual.h"
 #include "Art/RealmPackTrainVisual.h"
+#include "Art/RealmSoulCartVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmElfScoutVisual.h"
@@ -943,6 +944,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		{
 			const FName Definition = Entity->GetDefinitionId();
 			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06")
+				|| Definition == TEXT("NGT_U01")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
 				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08")
@@ -996,6 +998,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Train = Entity->FindComponentByClass<URealmPackTrainVisual>())
 				{
 					Train->Wreck();
+				}
+				if (auto* Cart = Entity->FindComponentByClass<URealmSoulCartVisual>())
+				{
+					Cart->Wreck();
 				}
 				if (auto* Puppet = Entity->FindComponentByClass<URealmPuppetVisual>())
 				{

@@ -61,6 +61,9 @@ mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
 pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
+cart_test = "-RealmSoulCartPIE" in ue.SystemLibrary.get_command_line()
+if cart_test:
+    guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 if puppet_test or disciple_test or mountain_test:
@@ -81,7 +84,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test) and phase >= 7)
-            or (pack_test and phase >= 6)
+            or ((pack_test or cart_test) and phase >= 6)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
     if frames - last < (2 if fast else 20):
         return False
@@ -163,7 +166,7 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if puppet_test or pack_test:
+    if puppet_test or pack_test or cart_test:
         workers = [u for u in units if u.actor_has_tag(guest_civ + "_U01_Mesh")]
         if len(workers) != 2:
             return False
@@ -180,6 +183,41 @@ def check():
             mine = min(mines, key=lambda m: (m.get_actor_location() - home).length())
             guest.command_at(screen(mine.get_actor_location()), False, False)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif cart_test:
+            def casket(unit):
+                meshes = unit.get_components_by_class(ue.StaticMeshComponent)
+                def part(name):
+                    mesh, = [m for m in meshes if m.component_has_tag("SoulCart" + name)]
+                    return mesh
+                return (part("Cargo").is_visible(), part("Lid").get_editor_property("relative_rotation").pitch,
+                        part("Chest").get_editor_property("relative_rotation").pitch,
+                        part("Lock").get_editor_property("relative_rotation").pitch)
+
+            loaded, lid, tilt, latch = casket(worker)
+            host_load, host_lid, host_tilt, host_latch = casket(original)
+            assert not host_load and abs(host_lid) < 1 and abs(host_tilt) < 1 and host_latch < -60, casket(original)
+            card = ability_bar(guest)
+            age = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            assert age < 24, (phase, age, card, casket(worker))
+            if phase == 6:
+                if not loaded or lid < 55:
+                    return False
+                assert "本趟 0 庭晶" in card, card
+            elif phase == 7:
+                if "本趟 100 庭晶" not in card:
+                    return False
+                assert loaded and abs(latch) < 1 and abs(lid) < 1, casket(worker)
+            elif phase == 8:
+                if tilt > -35:
+                    return False
+                assert "本趟 100 庭晶" in card and latch < -60 and lid > 55, card
+            elif phase == 9:
+                if loaded or "本趟 0 庭晶" not in card:
+                    return False
+                assert abs(tilt) < 1 and abs(lid) < 1 and latch < -60
+                ue.log("GARDEN PIE passed, guest soul cart delivery and host privacy")
+                return True
+            ue.log(f"GARDEN SoulCart phase {phase} age={age:.2f} lid={lid:.1f} chest={tilt:.1f} lock={latch:.1f}")
         elif pack_test:
             def panniers(unit):
                 meshes = unit.get_components_by_class(ue.StaticMeshComponent)
