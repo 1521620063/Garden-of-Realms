@@ -302,6 +302,24 @@ bool FRealmRiflemanView::RunTest(const FString& Parameters)
 	return StartRecognitionView(this, TEXT("FED_U03"));
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFalconView, "GardenOfRealms.Art.FalconViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFalconView::RunTest(const FString& Parameters)
+{
+	return StartRecognitionView(this, TEXT("FED_U10"));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBomberView, "GardenOfRealms.Art.BomberViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBomberView::RunTest(const FString& Parameters)
+{
+	return StartRecognitionView(this, TEXT("FED_U11"));
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDroneView, "GardenOfRealms.Art.DroneViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

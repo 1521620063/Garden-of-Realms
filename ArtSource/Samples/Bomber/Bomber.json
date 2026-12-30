@@ -1,0 +1,85 @@
+{
+  "MeshKey": "FED_U11_Mesh",
+  "Source": "FED_U11_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "BombBay": [
+      0,
+      0,
+      0.15
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.8
+      ],
+      [
+        5.45,
+        1.57,
+        1.15
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    607.71,
+    860.0,
+    213.39
+  ],
+  "Triangles": 2176,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0
+    ],
+    "Bomb": [
+      0,
+      0,
+      0.19
+    ],
+    "WingL": [
+      0,
+      0.61,
+      0.91
+    ],
+    "FlapL": [
+      0,
+      2.12,
+      1.4
+    ],
+    "DoorL": [
+      0,
+      0.62,
+      0.24
+    ],
+    "WingR": [
+      0,
+      -0.61,
+      0.91
+    ],
+    "FlapR": [
+      0,
+      -2.12,
+      1.4
+    ],
+    "DoorR": [
+      0,
+      -0.62,
+      0.24
+    ]
+  }
+}

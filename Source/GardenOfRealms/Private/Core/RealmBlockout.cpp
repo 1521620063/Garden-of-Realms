@@ -336,6 +336,27 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
+		if (Id == TEXT("FED_U10") || Id == TEXT("FED_U11"))
+		{
+			const FString Key = Unit->MeshKey.ToString();
+			const FString Path = FString::Printf(TEXT("/Game/Civilizations/Federation/%s.%s"), *Key, *Key);
+			if (auto* Mesh = LoadObject<UStaticMesh>(nullptr, *Path))
+			{
+				if (!Entity->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("FixedWingHull")).IsEmpty())
+				{
+					return;
+				}
+				auto* Hull = NewObject<UStaticMeshComponent>(Entity);
+				Hull->SetupAttachment(Entity->GetRootComponent());
+				Hull->SetStaticMesh(Mesh);
+				Hull->SetMaterialByName(TEXT("lamp"), Color);
+				Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Hull->SetCanEverAffectNavigation(false);
+				Hull->ComponentTags.Add(TEXT("FixedWingHull"));
+				Hull->RegisterComponent();
+				return;
+			}
+		}
 		if (Id == TEXT("FED_U09"))
 		{
 			if (auto* Drone = URealmFactoryVisual::DroneMesh())

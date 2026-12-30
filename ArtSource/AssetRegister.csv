@@ -224,8 +224,8 @@ FED_U04,FED_U04_Mesh,/Game/Civilizations/Federation/FED_U04_Mesh,Accepted,ArtSou
 FED_U05,FED_U05_Mesh,/Game/Civilizations/Federation/FED_U05_Mesh,Accepted,ArtSource/Samples/Tracker/FED_U05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,防空导弹兵,双筒朝天
 FED_U07,FED_U07_Mesh,/Game/Civilizations/Federation/FED_U07_Mesh,Accepted,ArtSource/Samples/Escort/FED_U07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,轮式护卫车,外露大轮与短炮塔
 FED_U09,FED_U09_Mesh,/Game/Civilizations/Federation/FED_U09_Mesh,Accepted,ArtSource/Samples/Drone/FED_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,工程无人机,双维修臂与悬停影
-FED_U10,FED_U10_Mesh,,Planned,,,Remaining110,星隼战机,尖鼻后掠翼
-FED_U11,FED_U11_Mesh,,Planned,,,Remaining110,重型轰炸机,宽直翼与腹舱
+FED_U10,FED_U10_Mesh,/Game/Civilizations/Federation/FED_U10_Mesh,Accepted,ArtSource/Samples/Falcon/FED_U10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,星隼战机,尖鼻后掠翼
+FED_U11,FED_U11_Mesh,/Game/Civilizations/Federation/FED_U11_Mesh,Accepted,ArtSource/Samples/Bomber/FED_U11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,重型轰炸机,宽直翼与腹舱
 FED_U12,FED_U12_Mesh,,Planned,,,Remaining110,光学隐形机甲,薄肩板与腕炮
 FED_U13,FED_U13_Mesh,,Planned,,,Remaining110,电磁干扰车,高圆盘
 FED_U14,FED_U14_Mesh,,Planned,,,Remaining110,泰岳重型机甲,宽方肩和重炮
