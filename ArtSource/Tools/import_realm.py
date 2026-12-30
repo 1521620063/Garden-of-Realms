@@ -121,6 +121,7 @@ def import_sample(entry):
 
 
 assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart', 'WraithScout', 'BlackKnight', 'CorrosionCart', 'NightCourt', 'Rifleman', 'Lancer', 'Tracker', 'Escort', 'Drone', 'Falcon', 'Bomber', 'Optical', 'Jammer', 'Taiyue', 'SkyCarrier', 'Refinery', 'Barracks', 'Fusion', 'Sentry', 'ResearchLab', 'Airbase', 'SkyShield', 'Outpost', 'Quantum', 'Relay', 'Apprentice', 'FrostMage', 'StarMage', 'LightningWalker', 'Healer')
+assemblies += ('Griffin', 'Wyvern')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)

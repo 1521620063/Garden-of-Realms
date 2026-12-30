@@ -1,0 +1,90 @@
+{
+  "MeshKey": "ARC_U11_Mesh",
+  "Source": "ARC_U11_Mesh.blend",
+  "Folder": "Civilizations/Arcane",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Mouth": [
+      2.61,
+      0,
+      1.08
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.81
+      ],
+      [
+        2.13,
+        0.88,
+        0.86
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    626.15,
+    708.19,
+    215.51
+  ],
+  "Triangles": 1892,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0
+    ],
+    "Tail": [
+      -0.83,
+      0,
+      0.83
+    ],
+    "WingL": [
+      0.32,
+      0.35,
+      1.02
+    ],
+    "TipL": [
+      0.69,
+      1.52,
+      1.33
+    ],
+    "WingR": [
+      0.32,
+      -0.35,
+      1.02
+    ],
+    "TipR": [
+      0.69,
+      -1.52,
+      1.33
+    ],
+    "Neck": [
+      0.57,
+      0,
+      1.02
+    ],
+    "Head": [
+      1.9,
+      0,
+      1.56
+    ]
+  },
+  "Palette": {
+    "aerie_ink": "373259",
+    "aerie_wine": "93364A",
+    "aerie_gem": "915ADB"
+  }
+}
