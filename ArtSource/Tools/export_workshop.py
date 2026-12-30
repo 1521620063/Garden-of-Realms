@@ -51,5 +51,10 @@ for x in (-2.8, -1.2, 1.2, 2.8):
     rod((x-.11, 0, 0), (x+.11, 0, 0), .56, 'gold')
 m.part = 'Rope'
 rod((0, 0, 0), (0, 0, 1), .047, 'gold')
+# FBX conversion reverses Blender Y in Unreal.
+anchors = {'Exit': (0, -5.5, 0), 'Lift_L': (0, 2.72, 1.36), 'Lift_R': (0, -2.72, 1.36)}
 for name in m.parts:
-    export_piece(m, name, [name], (0, 0, 0), 'Workshop', 'EMR_B03_')
+    if '--deck-only' in sys.argv and name != 'Deck':
+        continue
+    export_piece(m, name, [name], (0, 0, 0), 'Workshop', 'EMR_B03_',
+                 sockets=anchors if name == 'Deck' else None)

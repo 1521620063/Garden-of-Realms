@@ -147,11 +147,17 @@ elif '-RealmCouncilParts' in ue.SystemLibrary.get_command_line():
         import_sample(dict(MeshKey='EMR_B01_' + part, Folder='Civilizations/Emerald/Council',
                            Bones=[], LOD=[1., .52, .23]))
     ue.log('GARDEN imported council parts')
-elif '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
+elif '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() or '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Workshop'
-    for part in ('Deck', 'Frame', 'Canvas', 'Ladder', 'Roll', 'Rope'):
-        import_sample(dict(MeshKey='EMR_B03_' + part, Folder='Civilizations/Emerald/Workshop',
-                           Bones=[], LOD=[1., .52, .23]))
+    parts = ('Deck',) if '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() else ('Deck', 'Frame', 'Canvas', 'Ladder', 'Roll', 'Rope')
+    for part in parts:
+        mesh = import_sample(dict(MeshKey='EMR_B03_' + part, Folder='Civilizations/Emerald/Workshop',
+                                  Bones=[], LOD=[1., .52, .23]))
+        if part == 'Deck':
+            for name in ('Exit', 'Lift_L', 'Lift_R'):
+                socket = mesh.find_socket(name)
+                assert socket, name
+                ue.log(f'GARDEN socket {name} {socket.get_editor_property("relative_location")}')
     ue.log('GARDEN imported workshop parts')
 elif '-RealmFactoryParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Factory'

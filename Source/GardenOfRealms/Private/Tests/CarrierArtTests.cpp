@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Buildings/RealmPlacement.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmBlockout.h"
@@ -43,6 +44,18 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	const auto& Definition = Data->GetCatalog().GetBuildings().FindChecked(TEXT("EMR_B03"));
+	auto ExitMatches = [&]()
+	{
+		return Ground->DoesSocketExist(TEXT("Exit")) && Ground->GetSocketLocation(TEXT("Exit")).Equals(
+			FRealmPlacement::ExitPoint(Definition, Shop->GetActorLocation(), false), .1);
+	};
+	TestTrue(TEXT("Deployed workshop exit matches production"), ExitMatches());
+	for (auto* Deck : {Ground, Load})
+	{
+		TestTrue(TEXT("Workshop deck has both lifting lugs"), Deck->DoesSocketExist(TEXT("Lift_L"))
+			&& Deck->DoesSocketExist(TEXT("Lift_R")));
+	}
 	TestTrue(TEXT("Empty saddle"), Ground->IsVisible() && !Load->IsVisible() && !Rope->IsVisible());
 	TestTrue(TEXT("Physical rig"), Skin->GetBoneIndex(TEXT("Workshop")) >= 0 && Skin->GetBoneIndex(TEXT("Winch_R")) >= 0);
 	for (ARealmEntity* Actor : {Shop, static_cast<ARealmEntity*>(Beast)})
@@ -85,6 +98,7 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 		const auto Start = Bone(I ? TEXT("Winch_R") : TEXT("Winch_L"));
 		const auto End = Ground->GetComponentTransform().TransformPosition({0., I ? 272. : -272., 136.});
 		TestTrue(TEXT("Both winches meet their lugs"), Cable && Cable->IsVisible()
+			&& Ground->GetSocketLocation(I ? TEXT("Lift_R") : TEXT("Lift_L")).Equals(End, .1)
 			&& Cable->GetComponentLocation().Equals(Start, .1)
 			&& Cable->GetComponentTransform().TransformPosition({0.,0.,100.}).Equals(End, .1));
 	}
@@ -143,6 +157,7 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	Step(120);
 	TestTrue(TEXT("Original workshop re-registered"), Shop == M.Registry->Find(ShopId) && Shop->IsVisibleTo(0)
 		&& Canvas->IsVisible() && !Load->IsVisible() && Ground->GetComponentLocation().Equals(Shop->GetActorLocation()));
+	TestTrue(TEXT("Exit follows deployed workshop"), ExitMatches());
 	TestTrue(TEXT("Same payment"), M.Wallet->GetBalance() == Balance && M.Lines->GetJobs(ShopId).Num() == 1);
 	Step(60);
 	TestTrue(TEXT("Queue resumes once"), M.Lines->GetJobs(ShopId).IsEmpty() && M.Wallet->GetBalance() == Balance - 50);

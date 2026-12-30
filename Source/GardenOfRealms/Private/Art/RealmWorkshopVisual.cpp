@@ -245,7 +245,7 @@ void URealmWorkshopVisual::Present(uint8 Phase, int32 Remaining, uint32 Workshop
 	{
 		auto* Rope = Ropes[I].Get();
 		const auto Start = Socket(I ? TEXT("Winch_R") : TEXT("Winch_L"));
-		const auto End = Cargo->GetComponentTransform().TransformPosition({0., I ? 272. : -272., 136.});
+		const auto End = Cargo->GetSocketLocation(I ? TEXT("Lift_R") : TEXT("Lift_L"));
 		const auto Span = End - Start;
 		Rope->SetVisibility(Progress >= .29 && Progress <= .98);
 		Rope->SetWorldLocationAndRotation(Start, FRotationMatrix::MakeFromZ(Span).ToQuat());
