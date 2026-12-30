@@ -72,6 +72,7 @@ relay_test = "-RealmRelayPIE" in ue.SystemLibrary.get_command_line()
 scholar_test = "-RealmScholarPIE" in ue.SystemLibrary.get_command_line()
 specialist_test = "-RealmSpecialistPIE" in ue.SystemLibrary.get_command_line()
 aerie_test = "-RealmAeriePIE" in ue.SystemLibrary.get_command_line()
+archmage_test = "-RealmArchmagePIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -114,6 +115,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
+            or (archmage_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -197,7 +199,73 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if aerie_test:
+    if archmage_test:
+        center = ue.Vector(-100, -11400, 0)
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestArchmages", host)
+            for pc in (guest, host):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            def find(pc, tag):
+                return next((u for u in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                             if (u.get_actor_location() - center).length() < 1350 and not u.get_editor_property("hidden")), None)
+
+            def piece(unit, tag):
+                mesh, = [p for p in unit.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+                return mesh
+
+            def state(pc):
+                ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.ReadArchmages", pc)
+                return ue.SystemLibrary.get_console_variable_int_value("Realm.ArchmageState")
+
+            pair = [find(pc, "ARC_U12_Mesh") for pc in (guest, host)]
+            masters = [find(pc, "ARC_U13_Mesh") for pc in (guest, host)]
+            own, other = state(guest), state(host)
+            assert time.monotonic() - start_age < 9, (phase, own, other, pair, masters, guest.get_selection_message())
+            if not all(pair + masters) or not own & 256 or not other & 256:
+                return False
+            assert not other & 1536 and not ability_bar(host)
+            assert not piece(pair[1], "ScholarExit").is_visible()
+            if phase == 6:
+                original = pair[0].get_actor_location()
+                select(original)
+            elif phase == 7:
+                if "折叠空间" not in ability_bar(guest):
+                    return False
+                assert guest.cast_element_at(screen(original + ue.Vector(0, 950, 0)))
+            elif phase == 8:
+                if not own & 512 or not piece(pair[0], "ScholarExit").is_visible():
+                    return False
+                if (pair[0].get_actor_location() - pair[1].get_actor_location()).length() > 2:
+                    return False
+                distance = (pair[0].get_actor_location() - original).length()
+                requested = screen(original + ue.Vector(0, 950, 0))
+                landed = screen(pair[0].get_actor_location())
+                error_px = ((landed.x - requested.x)**2 + (landed.y - requested.y)**2)**.5
+                assert 0 < distance <= 1200 and error_px <= 1.5, (distance, error_px)
+                ue.log(f"GARDEN archmage blink {distance:.1f} cm, error {error_px:.2f} px, both positions agree, owner endpoints only")
+                select(masters[0].get_actor_location())
+            elif phase == 9:
+                if "元素禁锢" not in ability_bar(guest):
+                    return False
+                assert guest.cast_element_at(screen(center + ue.Vector(350, 850, 0)))
+            elif phase == 10:
+                if not (own & 255 and other & 255 and own & 1024):
+                    return False
+                if piece(masters[0], "ScholarStaff").get_editor_property("relative_rotation").pitch > -27:
+                    return False
+                assert abs((own & 255) - (other & 255)) <= 3, (own, other)
+                assert piece(masters[1], "ScholarStaff").get_editor_property("relative_rotation").pitch > -25
+                ue.log(f"GARDEN visible bind steps guest={own & 255} host={other & 255}, private spell posture")
+            elif phase == 11:
+                if own & 255 or other & 255:
+                    return False
+                assert own == 1792 and other == 256, (own, other)
+                assert not piece(pair[0], "ScholarExit").is_visible()
+                ue.log("GARDEN PIE passed, both seats clear bind, private cooldowns and blink endpoints")
+                return True
+    elif aerie_test:
         center = ue.Vector(-100, -11400, 1200)
 
         def state(pc):

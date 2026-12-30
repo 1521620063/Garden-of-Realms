@@ -5244,6 +5244,308 @@ bool FRealmAerieView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArchmageView, "GardenOfRealms.Art.ArchmageViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FArchmageRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	bool bGate = false;
+	bool bBound = false;
+	bool bSpear = false;
+	bool bGather = false;
+	bool bKneel = false;
+	bool bHit = false;
+	bool bStagger = false;
+	bool bBroken = false;
+	bool bMoving[2] = {};
+	uint32 Near = 0;
+	uint32 Far = 0;
+	FVector StartPoint = FVector::ZeroVector;
+	FVector Landing = FVector::ZeroVector;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveArchmage, FAutomationTestBase*, Test, TSharedPtr<FArchmageRun>, Run);
+
+bool FObserveArchmage::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Archmage timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Ids[0])
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Spawn = Center + FVector(I ? 350. : -350.,-720.,0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Spawn, FRotator::ZeroRotator);
+			const FName Type = I ? TEXT("ARC_U13") : TEXT("ARC_U12");
+			Run->Ids[I] = Unit->Initialize(0, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmArchmageFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - FVector(0.,720.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Archmage phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("ArchmageRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking remains"), It->GetActorEnableCollision());
+			if (auto* Orbit = Part(*It,TEXT("ScholarOrbit")))
+			{
+				Run->bKneel |= Orbit->GetComponentLocation().Z < 28.;
+			}
+			if (auto* Crown = Part(*It,TEXT("ScholarCrown")))
+			{
+				Run->bBroken |= Crown->GetRelativeRotation().Yaw > 75.;
+			}
+		}
+		if (Age >= 37)
+		{
+			Test->TestTrue(TEXT("Rings drop, staff breaks, remains clear"), Run->bKneel && Run->bBroken && !Count);
+			for (uint32 Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Removed and deselected"), !Registry->Find(Id) && !Player->GetSelectedIds().Contains(Id));
+			}
+			Run->Timing.Report(Test,TEXT("ARC_U12-U13"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Space = Cast<ARealmUnit>(Registry->Find(Run->Ids[0]));
+	auto* Master = Cast<ARealmUnit>(Registry->Find(Run->Ids[1]));
+	if (!Test->TestTrue(TEXT("Live pair"), Space && Master))
+	{
+		return true;
+	}
+	const FVector Here = Space->GetActorLocation();
+	const FVector StaffAt = Master->GetActorLocation();
+	Camera->FocusGround((Here + StaffAt) * .5);
+	auto* Orbit = Part(Space,TEXT("ScholarOrbit"));
+	auto* Focus = Part(Space,TEXT("ScholarFocus"));
+	auto* Entry = Part(Space,TEXT("ScholarEntrance"));
+	auto* Exit = Part(Space,TEXT("ScholarExit"));
+	auto* Staff = Part(Master,TEXT("ScholarStaff"));
+	auto* Crown = Part(Master,TEXT("ScholarCrown"));
+	auto* Hand = Part(Master,TEXT("ScholarPalmL"));
+	const auto Stones = Master->GetComponentsByTag(UStaticMeshComponent::StaticClass(),TEXT("ScholarShard"));
+	if (!Test->TestTrue(TEXT("Staff joint and supporting hand remain seated"),Orbit && Focus && Entry && Exit && Staff && Crown && Hand
+		&& Stones.Num() == 3 && Crown->GetComponentLocation().Equals(Staff->GetSocketLocation(TEXT("Break")),.2)
+		&& Hand->GetComponentLocation().Equals(Staff->GetSocketLocation(TEXT("Support")),.2)))
+	{
+		return true;
+	}
+	auto Submit = [&](bool bBlink, FVector Goal)
+	{
+		FRealmOrder Order;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Run->Ids[bBlink ? 0 : 1]};
+		Order.DefinitionId = bBlink ? TEXT("ARC_A12") : TEXT("ARC_A13");
+		Order.Destination = Goal;
+		return Router->Submit(0,Order) == ERealmOrderResult::Accepted;
+	};
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(I ? StaffAt : Here, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (!Run->Phase && Age >= 33)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Goal = Center + FVector(I ? 350. : -350.,0.,0.);
+			Test->TestTrue(TEXT("March"), Pick(I) && Player->Issue(ERealmOrderKind::Move,Goal,0,false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto* Hem = Part(I ? Master : Space, TEXT("ScholarHem"));
+			Run->bMoving[I] |= Hem && Hem->GetRelativeRotation().Pitch < -19.;
+		}
+		if (Age >= 54)
+		{
+			Test->TestTrue(TEXT("Both hems lifted"), Run->bMoving[0] && Run->bMoving[1]);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 25)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select separately at three widths"), Pick(1) && Pick(0)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width[Run->Phase-2] * 50.,.1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 17)
+	{
+		Run->StartPoint = Here;
+		Run->Landing = Here + FVector(0.,1200.,0.);
+		Test->TestFalse(TEXT("Reject 1201 cm"),Submit(true,Here + FVector(0.,1201.,0.)));
+		Test->TestFalse(TEXT("Reject occupied destination"),Submit(true,StaffAt));
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		if (Age < 10)
+		{
+			Test->TestTrue(TEXT("Rejected casts keep gates dark"),!Entry->IsVisible() && !Exit->IsVisible() && Here.Equals(Run->StartPoint,.1));
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Blink 1200 cm"),Submit(true,Run->Landing));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bGate |= Entry->IsVisible() && Exit->IsVisible() && Entry->GetComponentLocation().Equals(Run->StartPoint,.5)
+			&& Exit->GetComponentLocation().Equals(Run->Landing,.5) && FMath::Abs(Orbit->GetRelativeRotation().Roll) < 10.;
+		if (Age >= 24)
+		{
+			Test->TestTrue(TEXT("Only endpoints then close"),Run->bGate && Here.Equals(Run->Landing,.5)
+				&& !Entry->IsVisible() && !Exit->IsVisible());
+			TArray<FString> Errors;
+			const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+			const FVector Aim = StaffAt + FVector(0.,840.,0.);
+			auto Victim = [&](double Offset)
+			{
+				auto* VictimUnit = World->SpawnActor<ARealmUnit>(Aim + FVector(Offset,0.,0.),FRotator::ZeroRotator);
+				const auto Id = VictimUnit->Initialize(1,TEXT("FED_U01"));
+				VictimUnit->SetMaxHealth(5000);
+				FRealmBlockout::Dress(VictimUnit,Data);
+				return Id;
+			};
+			Run->Near = Victim(-600.);
+			Run->Far = Victim(601.);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Test->TestTrue(TEXT("Bind"),Pick(1) && Submit(false,Aim));
+			Next();
+		}
+	}
+	else if (Run->Phase == 8)
+	{
+		const auto* Inside = Cast<ARealmUnit>(Registry->Find(Run->Near));
+		const auto* Outside = Cast<ARealmUnit>(Registry->Find(Run->Far));
+		if (!Test->TestTrue(TEXT("Both victims remain"),Inside && Outside))
+		{
+			return true;
+		}
+		Test->TestEqual(TEXT("Outside radius"),int32(Outside->BindSteps()),0);
+		Run->bBound |= Inside->BindSteps() && Staff->GetRelativeRotation().Pitch < -27.;
+		Run->bSpear |= FVector::Dist(Focus->GetComponentLocation(),Orbit->GetComponentLocation()) > 115.;
+		const FVector Tip = Staff->GetSocketLocation(TEXT("StaffTip"));
+		Run->bGather |= Stones.ContainsByPredicate([&](const UActorComponent* Stone)
+		{
+			return FVector::Dist(CastChecked<UStaticMeshComponent>(Stone)->GetComponentLocation(),Tip) < 35.;
+		});
+		Run->bStagger |= FMath::Abs(Orbit->GetAttachParent()->GetRelativeRotation().Roll) > 8.
+			&& FMath::Abs(Staff->GetAttachParent()->GetRelativeRotation().Roll) > 8.;
+		if (Age >= 45 && !Run->bHit)
+		{
+			for (auto Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Wound"),Combat->ScheduleImpact(1,Id,28,Step+1));
+				Run->bHit = true;
+			}
+		}
+		if (Age >= 68)
+		{
+			Test->TestTrue(TEXT("Bind at 600 cm expires"),Run->bBound && Inside->BindSteps() == 0);
+			Test->TestTrue(TEXT("Stagger"),Run->bStagger);
+			Test->TestTrue(TEXT("Crystal spear launched"),Run->bSpear);
+			Test->TestTrue(TEXT("Shoulder stones reach staff tip"),Run->bGather);
+			for (auto Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Lethal hit"),Combat->ScheduleImpact(1,Id,550,Step+1));
+			}
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmArchmageView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveArchmage(this, MakeShared<FArchmageRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpecialistView, "GardenOfRealms.Art.SpecialistViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

@@ -999,7 +999,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("ARC_U03") || Definition == TEXT("ARC_U04") || Definition == TEXT("ARC_U05")
 				|| Definition == TEXT("ARC_U06") || Definition == TEXT("ARC_U07")
 				|| Definition == TEXT("ARC_U08") || Definition == TEXT("ARC_U09")
-				|| Definition == TEXT("ARC_U10") || Definition == TEXT("ARC_U11")))
+				|| Definition == TEXT("ARC_U10") || Definition == TEXT("ARC_U11")
+				|| Definition == TEXT("ARC_U12") || Definition == TEXT("ARC_U13")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 				{

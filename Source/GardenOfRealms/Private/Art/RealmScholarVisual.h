@@ -24,6 +24,26 @@ private:
 	void PoseArms(double Release, double Spell);
 	void PoseSpecialist(double Swing, double Dash, double FallAmount);
 	void UpdateLink(uint32 Target);
+	void PoseRings(double Spell, double Release);
+	void PoseShards(double Spell, double Release);
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Focus;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Orbit;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Meridian;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Entrance;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Exit;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Crown;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Shards;
+	FVector From = FVector::ZeroVector;
+	FVector To = FVector::ZeroVector;
+	FVector SpearTarget = FVector::ZeroVector;
+	bool bLaunched = false;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Blades;
 	UPROPERTY()

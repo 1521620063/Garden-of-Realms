@@ -237,8 +237,8 @@ ARC_U07,ARC_U07_Mesh,/Game/Civilizations/Arcane/ARC_U07_Mesh,Accepted,ArtSource/
 ARC_U09,ARC_U09_Mesh,/Game/Civilizations/Arcane/ARC_U09_Mesh,Accepted,ArtSource/Samples/Healer/ARC_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,治愈术士,开页白书
 ARC_U10,ARC_U10_Mesh,/Game/Civilizations/Arcane/ARC_U10_Mesh,Accepted,ArtSource/Samples/Griffin/ARC_U10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,风暴狮鹫,钩喙和扇形羽尾
 ARC_U11,ARC_U11_Mesh,/Game/Civilizations/Arcane/ARC_U11_Mesh,Accepted,ArtSource/Samples/Wyvern/ARC_U11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,炽焰飞龙,三角膜翼与长颈
-ARC_U12,ARC_U12_Mesh,,Planned,,,Remaining110,空间法师,相交偏心双环
-ARC_U13,ARC_U13_Mesh,,Planned,,,Remaining110,大元素使,三枚肩晶
+ARC_U12,ARC_U12_Mesh,/Game/Civilizations/Arcane/ARC_U12_Mesh,Accepted,ArtSource/Samples/SpaceMage/ARC_U12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,空间法师,相交偏心双环
+ARC_U13,ARC_U13_Mesh,/Game/Civilizations/Arcane/ARC_U13_Mesh,Accepted,ArtSource/Samples/Elementalist/ARC_U13_Mesh.blend,Original Garden of Realms project geometry,Remaining110,大元素使,三枚肩晶
 ARC_U14,ARC_U14_Mesh,,Planned,,,Remaining110,守律巨像,一面巨圆盾
 ARC_U15,ARC_U15_Mesh,,Planned,,,Remaining110,奥术泰坦,空心胸腔与双冠环
 TAI_U03,TAI_U03_Mesh,,Planned,,,Remaining110,外门剑修,单剑平斜线

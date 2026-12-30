@@ -223,6 +223,77 @@ void ObserveWalker(UWorld* World)
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
 
+void StageArchmages(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	auto Spawn = [&](uint8 Seat, FName Code, FVector Offset)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset,FRotator::ZeroRotator);
+		Unit->Initialize(Seat,Code);
+		Unit->SetMaxHealth(Seat ? Data->GetCatalog().GetUnits().FindChecked(Code).Health : 5000);
+		FRealmBlockout::Dress(Unit,Data);
+	};
+	Spawn(1,TEXT("ARC_U12"),{-350.,0.,0.});
+	Spawn(1,TEXT("ARC_U13"),{350.,0.,0.});
+	Spawn(0,TEXT("FED_U01"),{350.,850.,0.});
+	auto* Watch = World->SpawnActor<ARealmBuilding>(Center + FVector(0.,2000.,0.),FRotator::ZeroRotator);
+	Watch->Initialize(0,TEXT("FED_B10"));
+	Watch->SetMaxHealth(1450);
+	FRealmBlockout::Dress(Watch,Data);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld ArchmageProbe(TEXT("Realm.TestArchmages"),TEXT("Stage two Arcane casters near a Federation harvester"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageArchmages));
+
+TAutoConsoleVariable<int32> ArchmageState(TEXT("Realm.ArchmageState"),-1,TEXT("Visible bind steps and own spell cooldowns"));
+
+void ReadArchmages(UWorld* World)
+{
+	ArchmageState.AsVariable()->Set(-1,ECVF_SetByCode);
+	if (!World || World->WorldType != EWorldType::PIE)
+	{
+		return;
+	}
+	if (const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController()))
+	{
+		int32 State = 0;
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.bRemembered || FVector::Dist2D(Row.Location,FVector(-100.,-11400.,0.)) > 1400.)
+			{
+				continue;
+			}
+			if (Row.Definition == TEXT("FED_U01"))
+			{
+				State |= 256 | Row.BindSteps;
+			}
+			if (Row.AbilityCooldown && Row.Definition == TEXT("ARC_U12"))
+			{
+				State |= 512;
+			}
+			if (Row.AbilityCooldown && Row.Definition == TEXT("ARC_U13"))
+			{
+				State |= 1024;
+			}
+		}
+		ArchmageState.AsVariable()->Set(State,ECVF_SetByCode);
+	}
+}
+
+FAutoConsoleCommandWithWorld ArchmageViewProbe(TEXT("Realm.ReadArchmages"),TEXT("Read visible archmage status for PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&ReadArchmages));
+
 void StageAerie(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)

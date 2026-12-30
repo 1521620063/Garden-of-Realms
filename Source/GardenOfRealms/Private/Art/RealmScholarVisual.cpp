@@ -44,11 +44,15 @@ URealmScholarVisual* URealmScholarVisual::Assemble(AActor* Owner, UMaterialInter
 	const bool bStorm = Type == TEXT("ARC_U05");
 	const bool bWalker = Type == TEXT("ARC_U07");
 	const bool bMedic = Type == TEXT("ARC_U09");
-	const auto* Folder = bWalker ? TEXT("LightningWalker") : bMedic ? TEXT("Healer") : bWater ? TEXT("Apprentice") : bStorm ? TEXT("StarMage") : TEXT("FrostMage");
+	const bool bSpace = Type == TEXT("ARC_U12");
+	const bool bMaster = Type == TEXT("ARC_U13");
+	const auto* Folder = bSpace ? TEXT("SpaceMage") : bMaster ? TEXT("Elementalist")
+		: bWalker ? TEXT("LightningWalker") : bMedic ? TEXT("Healer") : bWater ? TEXT("Apprentice")
+		: bStorm ? TEXT("StarMage") : TEXT("FrostMage");
 	const FString Key = Type.ToString();
 	const FString Path = FString::Printf(TEXT("/Game/Civilizations/Arcane/%s_Mesh.%s_Mesh"), *Key, *Key);
 	const auto* Hull = LoadObject<UStaticMesh>(nullptr, *Path);
-	const auto* Anchor = Hull ? Hull->FindSocket(bWalker ? TEXT("Hand_R") : bMedic ? TEXT("Book") : TEXT("Grip")) : nullptr;
+	const auto* Anchor = Hull ? Hull->FindSocket(bSpace ? TEXT("Focus") : bWalker ? TEXT("Hand_R") : bMedic ? TEXT("Book") : TEXT("Grip")) : nullptr;
 	if (!Anchor)
 	{
 		return nullptr;
@@ -88,12 +92,24 @@ URealmScholarVisual* URealmScholarVisual::Assemble(AActor* Owner, UMaterialInter
 			return nullptr;
 		}
 	}
+	else if (bSpace)
+	{
+		if (!Load(TEXT("Orbit")) || !Load(TEXT("Meridian")) || !Load(TEXT("Focus")) || !Load(TEXT("Gate")))
+		{
+			return nullptr;
+		}
+	}
 	else if (!Load(TEXT("Staff")) || (bWater && !Load(TEXT("Drop")))
+		|| (bMaster && (!Load(TEXT("Crown")) || !Load(TEXT("Shard0")) || !Load(TEXT("Shard1")) || !Load(TEXT("Shard2"))))
 		|| (bStorm && (!Load(TEXT("ForkL")) || !Load(TEXT("ForkR")))))
 	{
 		return nullptr;
 	}
 	auto* Rod = Assets.FindRef(TEXT("Staff"));
+	if (bMaster && !Rod->FindSocket(TEXT("Break")))
+	{
+		return nullptr;
+	}
 	if (Rod && (!Rod->FindSocket(TEXT("StaffTip")) || !Rod->FindSocket(TEXT("Grip"))
 		|| (!bWater && !Rod->FindSocket(TEXT("Support")))))
 	{
@@ -136,9 +152,34 @@ URealmScholarVisual* URealmScholarVisual::Assemble(AActor* Owner, UMaterialInter
 		Rig->Link->SetCastShadow(false);
 		Rig->Link->SetVisibility(false);
 	}
+	else if (bSpace)
+	{
+		Rig->Focus = Piece(Rig->Body,TEXT("Focus"),Rig->Grip);
+		Rig->Orbit = Piece(Rig->Body,TEXT("Orbit"),Rig->Grip);
+		Rig->Meridian = Piece(Rig->Body,TEXT("Meridian"),Rig->Grip);
+		Rig->Entrance = Piece(Rig,TEXT("Gate"),FVector::ZeroVector);
+		Rig->Exit = Piece(Rig,TEXT("Gate"),FVector::ZeroVector);
+		Rig->Entrance->ComponentTags.Add(TEXT("ScholarEntrance"));
+		Rig->Exit->ComponentTags.Add(TEXT("ScholarExit"));
+		for (auto* Gate : {Rig->Entrance.Get(),Rig->Exit.Get()})
+		{
+			Gate->SetCastShadow(false);
+			Gate->SetVisibility(false);
+		}
+	}
 	else
 	{
 		Rig->Staff = Piece(Rig->Body, TEXT("Staff"), Rig->Grip);
+		if (bMaster)
+		{
+			Rig->Crown = Piece(Rig->Staff,TEXT("Crown"),Rod->FindSocket(TEXT("Break"))->RelativeLocation);
+			for (auto* Name : {TEXT("Shard0"),TEXT("Shard1"),TEXT("Shard2")})
+			{
+				auto* Stone = Piece(Rig->Body,Name,FVector::ZeroVector);
+				Stone->ComponentTags.Add(TEXT("ScholarShard"));
+				Rig->Shards.Add(Stone);
+			}
+		}
 	}
 	if (bWater)
 	{
@@ -175,7 +216,12 @@ void URealmScholarVisual::PoseArms(double Release, double Spell)
 		const bool bFree = I && Drop;
 		const FVector Palm(51. - 22. * Speed, -48., 24. + 39. * Spell + 3. * FMath::Sin(Phase));
 		FVector Hold = Palm;
-		if (Spine)
+		if (Focus)
+		{
+			Hold = {43. + 11. * Recoil - 12. * Speed, Side * (53. - 23. * Spell),
+				44. + Side * 12. * FMath::Sin(Phase) + 22. * Spell};
+		}
+		else if (Spine)
 		{
 			Hold = Spine->GetRelativeTransform().TransformPosition(
 				Leaves[I]->GetRelativeTransform().TransformPosition({0.,Side * 42.,-8.}));
@@ -207,6 +253,69 @@ void URealmScholarVisual::PoseArms(double Release, double Spell)
 			Drop->SetRelativeScale3D(FVector(1. - .85 * Spell));
 		}
 	}
+}
+
+void URealmScholarVisual::PoseRings(double Spell, double Release)
+{
+	const double Tilt = 9. * FMath::Sin(Phase) + 17. * Speed;
+	const double Close = FMath::Max(Spell,FMath::SmoothStep(.48,.94,Recoil));
+	const double Open = 1. - Close;
+	const FVector Pivot = Grip + FVector(-14. * Speed,8. * FMath::Sin(Phase),6. * FMath::Cos(Phase));
+	// The landing poses are relative to the feet, independent of the torso's pitch.
+	auto Pose = [&](UStaticMeshComponent* Ring, double Side)
+	{
+		const FTransform Upright(FRotator(17. * Side * Open,Tilt,Side * (51. * Open + 14. * Flinch)),Pivot);
+		const FTransform Down(FRotator(0.,Side * 35.,0.),{75.,Side * 48.,12. + 8. * Side});
+		FTransform Orient;
+		Orient.Blend(Upright,Down.GetRelativeTransform(Body->GetRelativeTransform()),Release);
+		Ring->SetRelativeTransform(Orient);
+	};
+	Pose(Orbit,1.);
+	Pose(Meridian,-1.);
+	const double Flight = FMath::Clamp((.78 - Recoil) / .62,0.,1.);
+	if (bLaunched && Recoil > .16 && Release == 0.)
+	{
+		const FVector Origin = Orbit->GetComponentLocation();
+		const FQuat Direction = FQuat::FindBetweenNormals(FVector::UpVector,(SpearTarget - Origin).GetSafeNormal());
+		Focus->SetWorldLocationAndRotation(FMath::Lerp(Origin,SpearTarget,Flight),Direction);
+	}
+	else
+	{
+		bLaunched = false;
+		Focus->SetRelativeLocationAndRotation(Pivot,FRotator(0.,0.,12. * FMath::Sin(Phase)));
+	}
+	Focus->SetRelativeScale3D(FVector((1. - Release) * (1. - .65 * Spell)));
+	const bool bCast = SpellAge < .76 && !From.Equals(To,1.) && Fall < 0.;
+	Entrance->SetVisibility(bCast);
+	Exit->SetVisibility(bCast);
+	if (bCast)
+	{
+		const double T = SpellAge / .76;
+		Entrance->SetWorldLocationAndRotation(From,FRotator(0.,T * 148.,0.));
+		Exit->SetWorldLocationAndRotation(To,FRotator(0.,-T * 148.,0.));
+		Entrance->SetRelativeScale3D(FVector(1.35 * (1. - FMath::SmoothStep(.05,.85,T))));
+		Exit->SetRelativeScale3D(FVector(1.35 * FMath::Sin(T * UE_DOUBLE_PI)));
+	}
+}
+
+void URealmScholarVisual::PoseShards(double Spell, double Release)
+{
+	const FVector Tip = Staff->GetRelativeTransform().TransformPosition(
+		Staff->GetSocketTransform(TEXT("StaffTip"),RTS_Component).GetLocation());
+	const double Gather = FMath::SmoothStep(.6,1.,Recoil) * (1. - Spell);
+	for (int32 I = 0; I < Shards.Num(); ++I)
+	{
+		const double Angle = Phase - .62 * Speed + I * UE_DOUBLE_TWO_PI / 3.;
+		const double Wave = FMath::Sin(Angle);
+		const double Radius = 91. + 37. * Spell;
+		const FVector Float(-8.5 + Radius * FMath::Cos(Angle) - 22. * Speed, Radius * Wave,
+			108. + 18. * Wave - 45. * Spell + 26. * Flinch * FMath::Cos(Angle));
+		const FVector Floor = Body->GetRelativeTransform().InverseTransformPosition({-42. + I * 66.,-68. + I * 57.,22.});
+		const double Loss = FMath::SmoothStep(.12 * I,.76 + .12 * I,Release);
+		Shards[I]->SetRelativeLocationAndRotation(FMath::Lerp(FMath::Lerp(Float,Tip,Gather),Floor,Loss),
+			FRotator(12. * Wave + 96. * Loss,Angle * 57.29578,19. * Flinch));
+	}
+	Crown->SetRelativeRotation(FRotator(0.,82. * Release,0.));
 }
 
 void URealmScholarVisual::PoseSpecialist(double Swing, double Dash, double FallAmount)
@@ -265,6 +374,11 @@ void URealmScholarVisual::Present(float Seconds, int32 Cooldown, uint32 Target, 
 	}
 	const FVector Point = GetOwner()->GetActorLocation();
 	const FVector Travel = Point - Previous;
+	if (Focus && LastCooldown == 0 && Cooldown > 0)
+	{
+		From = Previous;
+		To = Point;
+	}
 	Previous = Point;
 	const double Distance = Travel.Size2D();
 	const bool bDash = !Blades.IsEmpty() && LastCooldown == 0 && Cooldown > 0;
@@ -289,6 +403,11 @@ void URealmScholarVisual::Present(float Seconds, int32 Cooldown, uint32 Target, 
 		if (const auto* Victim = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Target))
 		{
 			Heading = (Victim->GetActorLocation() - Point).Rotation().Yaw;
+			if (Focus)
+			{
+				SpearTarget = Victim->GetActorLocation() + FVector(0.,0.,85.);
+				bLaunched = true;
+			}
 		}
 		Recoil = 1.;
 		bOffHand = !bOffHand;
@@ -314,7 +433,17 @@ void URealmScholarVisual::Present(float Seconds, int32 Cooldown, uint32 Target, 
 	Head->SetRelativeRotation(FRotator(Forks.IsEmpty() ? 0. : 23. + 8. * Spell, 12. * FMath::Sin(Phase), 0.));
 	Hem->SetRelativeRotation(FRotator(-Speed * (27. + 6. * FMath::Sin(Stride * 2.)),0.,7. * Swing));
 	const double Idle = FMath::Sin(Phase);
-	if (Spine || !Blades.IsEmpty())
+	if (Focus)
+	{
+		PoseRings(Spell,0.);
+	}
+	else if (Crown)
+	{
+		Staff->SetRelativeLocationAndRotation(Grip + FVector(10. * Recoil,0.,14. * Speed - 12. * Spell),
+			FRotator(4. * Idle - 21. * Speed - 38. * Spell - 18. * Recoil,0.,14. * Flinch));
+		PoseShards(Spell,0.);
+	}
+	else if (Spine || !Blades.IsEmpty())
 	{
 		PoseSpecialist(Swing, Dash, 0.);
 	}
@@ -431,7 +560,7 @@ void URealmScholarVisual::Wreck()
 		Shell->Destroy();
 		return;
 	}
-	Shell->Tags.Add(Staff ? TEXT("ScholarRemnant") : TEXT("SpecialistRemnant"));
+	Shell->Tags.Add(Focus || Crown ? TEXT("ArchmageRemnant") : Staff ? TEXT("ScholarRemnant") : TEXT("SpecialistRemnant"));
 	Shell->SetLifeSpan(1.5f);
 	Rig->Heading = Heading;
 	Rig->Present(0.f, -1, 0, 1);
@@ -471,6 +600,15 @@ void URealmScholarVisual::Collapse(double Seconds)
 		FTransform Loose;
 		Loose.Blend(ReleasePose, Ground, Release);
 		Staff->SetRelativeTransform(Loose.GetRelativeTransform(Body->GetRelativeTransform()));
+		if (Crown)
+		{
+			PoseShards(0.,Release);
+		}
+		PoseArms(Release,0.);
+	}
+	else if (Focus)
+	{
+		PoseRings(0.,Release);
 		PoseArms(Release,0.);
 	}
 	else
