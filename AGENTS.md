@@ -52,6 +52,8 @@ Run PowerShell from the repository root. Adjust the engine path for your install
 
 On this workstation keep the main UE editor open for MCP when possible. Use `D:\dev\GOR-Verify` for the test project and `D:\dev\GOR-Tests` for local test tools and temporary files. Point test processes' `TEMP` and `TMP` at `D:\dev\GOR-Tests\Temp`. Keep packaged builds under `D:\dev\Garden-of-Realms\Packaged`.
 
+For local test builds, dot-source `D:\dev\GOR-Tests\Use-GardenTestEnvironment.ps1` and pass `@GardenBuildOptions` to Build.bat with `"-Project=$GardenTestProject"`. The script scopes the UE data cache to this process. The build options set `-UBARootDir=D:\dev\GOR-Tests\UBA` and `-Log=D:\dev\GOR-Tests\GardenBuild.log`.
+
 ```powershell
 $engine = 'D:\Epic Games\UE_5.9\Engine'
 $project = (Resolve-Path .\GardenOfRealms.uproject).Path
