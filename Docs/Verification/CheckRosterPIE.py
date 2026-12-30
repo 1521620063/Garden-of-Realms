@@ -1505,6 +1505,26 @@ def check():
             else:
                 guest.command_at(screen(point), False, False)
     elif field_test:
+        def bear_pose(active):
+            if "-RealmArmoredBearPIE" not in ue.SystemLibrary.get_command_line():
+                return True
+            actor, = [u for u in units if u.actor_has_tag("EMR_U06_Mesh")]
+            meshes = actor.get_components_by_class(ue.StaticMeshComponent)
+            assert sum(m.component_has_tag("ArmoredBearPaw") for m in meshes) == 4
+            head, = [m for m in meshes if m.component_has_tag("ArmoredBearHead")]
+            jaw, = [m for m in meshes if m.component_has_tag("ArmoredBearJaw")]
+            pitch = head.get_editor_property("relative_rotation").pitch
+            angle = jaw.get_editor_property("relative_rotation").pitch
+            if not ((pitch > 25 and angle < -25) if active else (pitch < 0 and abs(angle) < 0.1)):
+                return False
+            other, = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                      if u.actor_has_tag("EMR_U06_Mesh") and (u.get_actor_location() - actor.get_actor_location()).length() < 1]
+            assert other.get_editor_property("hidden")
+            assert all(abs(m.get_editor_property("relative_rotation").pitch) < 0.1
+                       for m in other.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("ArmoredBearJaw"))
+            ue.log(f"GARDEN bear guest active={active} head={pitch:.1f} jaw={angle:.1f}, host hidden")
+            return True
+
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
@@ -1531,6 +1551,8 @@ def check():
         elif phase == 14:
             message = guest.get_selection_message()
             assert "咆哮" in message and "剩余" in message, message
+            if not bear_pose(True):
+                return False
             ue.log("GARDEN field " + message)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 15:
@@ -1538,6 +1560,8 @@ def check():
                 return False
             message = guest.get_selection_message()
             assert "冷却" in message and "剩余" not in message, message
+            if not bear_pose(False):
+                return False
             ue.log("GARDEN field " + message)
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
         elif phase == 16:
@@ -1548,6 +1572,8 @@ def check():
         elif phase == 17:
             message = guest.get_selection_message()
             assert "咆哮" in message and "剩余" in message, message
+            if not bear_pose(True):
+                return False
             ue.log("GARDEN PIE passed, guest " + message)
             return True
     elif mobile_test:

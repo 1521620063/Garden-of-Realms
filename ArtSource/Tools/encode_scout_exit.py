@@ -19,6 +19,7 @@ def encode(prefix, log, output):
     puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
     elf = 'ElfScout phase' in report
+    bear = 'ArmoredBear phase' in report
     disciple = 'Disciple phase' in report
     swordmaster = 'Swordmaster phase' in report
     cannon = 'SwordCannon phase' in report
@@ -54,6 +55,11 @@ def encode(prefix, log, output):
         events = ['重肩    ·    五剑悬停', '踏地行进', '金丹护体    /    45 米', '金丹护体    /    100 米',
                   '金丹护体    /    180 米', '受击偏转    ·    护盾剩余 100', '掌推飞剑    ·    金丹绕身',
                   '破盾    ·    扣除 40 生命', '剑屏复位', '剑散人落    ·    单位已注销']
+    elif bear:
+        title, label, test = '铁甲巨熊', 'ArmoredBear', 'ArmoredBearViewport'
+        events = ['低头嗅闻', '四足错步', '咆哮    /    45 米', '咆哮    /    100 米',
+                  '咆哮    /    180 米', '肩铠受击    ·    减伤 15%', '前掌击地    ·    贴地冲波',
+                  '咆哮结束    ·    承受 100 伤害', '剩余 466 生命', '屈掌伏地    ·    单位已注销']
     elif elf:
         title, label, test = '精灵斥候', 'ElfScout', 'ElfScoutViewport'
         events = ['侧耳听声', '低身跳步    ·    高羽后掠', '鹰眼    /    45 米',
@@ -109,7 +115,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or puppet or elf or disciple or swordmaster or cannon:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or puppet or elf or bear or disciple or swordmaster or cannon:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -152,6 +158,8 @@ def encode(prefix, log, output):
                 center, half, detail = 322, 138, '轮架与剑匣'
             if swordmaster:
                 center, half, detail = 330, 110, '剑屏与金丹'
+            if bear:
+                center, half, detail = 312, 125, '肩铠与前掌'
             if elf:
                 center, half, detail = 322, 104, '高羽与短弓'
             if disciple:

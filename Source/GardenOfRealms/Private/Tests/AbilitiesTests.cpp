@@ -2161,6 +2161,21 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		const auto View = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
 		const auto* Row = View.Own(Type);
 		TestTrue(TEXT("Full cooldown"), Row && Row->AbilityCooldown == Case.Cooldown);
+		if (bRoar)
+		{
+			Spawn(1, TEXT("FED_U02"), FVector(0,500,0));
+			auto* Recipient = Spawn(0, Type, FVector(0,250,0));
+			auto* AllyCaster = Spawn(0, Type, FVector(0,100,0));
+			Fog->Advance();
+			TestTrue(TEXT("Mark another bear"), Activate(AllyCaster));
+			const auto Seen = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+			const auto* Caster = Seen.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Source->GetEntityId(); });
+			const auto* Ally = Seen.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Recipient->GetEntityId(); });
+			TestTrue(TEXT("Owner sees roar and time"), Row && Row->bRoaring && Row->FieldSteps == Case.Duration);
+			TestTrue(TEXT("Observer sees casting pose without private timers"), Caster && Caster->bRoaring
+				&& !Caster->FieldSteps && !Caster->AbilityCooldown);
+			TestTrue(TEXT("Protected bear does not echo roar"), Ally && Ally->FieldEffects && !Ally->bRoaring);
+		}
 		if (bFriendly)
 		{
 			auto* Second = Spawn(0, Type, FVector(100,0,0));

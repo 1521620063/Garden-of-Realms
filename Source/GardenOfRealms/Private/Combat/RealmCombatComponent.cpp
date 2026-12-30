@@ -6,6 +6,7 @@
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmElfScoutVisual.h"
+#include "Art/RealmArmoredBearVisual.h"
 #include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -941,7 +942,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		{
 			const FName Definition = Entity->GetDefinitionId();
 			if (Lethal.Contains(Id) && (Definition == TEXT("FED_U02") || Definition == TEXT("FED_U06")
-				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02")
+				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
 				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08")
 				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
@@ -974,6 +975,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Scout = Entity->FindComponentByClass<URealmElfScoutVisual>())
 				{
 					Scout->Wreck();
+				}
+				if (auto* Bear = Entity->FindComponentByClass<URealmArmoredBearVisual>())
+				{
+					Bear->Wreck();
 				}
 				if (auto* Disciple = Entity->FindComponentByClass<URealmDiscipleVisual>())
 				{
