@@ -68,6 +68,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRecognitionView, "GardenOfRealms.Art.Reco
 
 struct FRecognitionRun
 {
+	FName SingleUnit;
 	double Start = FPlatformTime::Seconds();
 	int32 Index = 0;
 	int32 Frames = 0;
@@ -143,7 +144,7 @@ bool FCaptureRecognition::Update()
 	}
 	const int32 Slot = Run->Index % Count;
 	const int32 Round = Run->Index / Count;
-	if (Round >= Variants)
+	if (Round >= Variants || (!Run->SingleUnit.IsNone() && Run->Index > 0))
 	{
 		return true;
 	}
@@ -158,7 +159,8 @@ bool FCaptureRecognition::Update()
 	{
 		TArray<FString> Errors;
 		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
-		const FString Name = Slot == 25 ? TEXT("EMR_B03") : FString::Printf(TEXT("%s_%s"), Factions[Faction], Roles[Role]);
+		const FString Name = !Run->SingleUnit.IsNone() ? Run->SingleUnit.ToString() :
+			Slot == 25 ? TEXT("EMR_B03") : FString::Printf(TEXT("%s_%s"), Factions[Faction], Roles[Role]);
 		const FName Id(*Name);
 		const FString MaterialPath = FString::Printf(TEXT("/Game/Practice/MI_%s.MI_%s"), Surfaces[Ground], Surfaces[Ground]);
 		auto* Material = LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
@@ -188,13 +190,13 @@ bool FCaptureRecognition::Update()
 		Run->Name = FString::Printf(TEXT("%s-v%d-s%d-g%d"), *Name, Round, Seat, Ground);
 		Run->Frames = 0;
 		int32 Visible = 0;
-		// Drop only the practice seat overrides. Restore each mesh's authored materials.
+		// Only the blind recognition set hides seat colors.
 		for (auto* Mesh : TInlineComponentArray<UMeshComponent*>(Actor))
 		{
 			for (int32 I = 0; I < Mesh->GetNumMaterials(); ++I)
 			{
 				const auto* Mat = Mesh->GetMaterial(I);
-				if (Mat && Mat->GetPathName().StartsWith(TEXT("/Game/Practice/MI_")))
+				if (Run->SingleUnit.IsNone() && Mat && Mat->GetPathName().StartsWith(TEXT("/Game/Practice/MI_")))
 				{
 					Mesh->SetMaterial(I, nullptr);
 				}
@@ -268,21 +270,36 @@ bool FClearRecognition::Update()
 	return true;
 }
 
-bool FRealmRecognitionView::RunTest(const FString& Parameters)
+static bool StartRecognitionView(FAutomationTestBase* Test, FName SingleUnit)
 {
 	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
 	{
 		return false;
 	}
 	auto Run = MakeShared<FRecognitionRun>();
+	Run->SingleUnit = SingleUnit;
 	FParse::Value(FCommandLine::Get(), TEXT("RealmRecognitionFrames="), Run->Prefix);
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 5));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(Test, FName(TEXT("FED")), 5));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
-	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRecognition(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRecognition(Test, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FClearRecognition(Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
+}
+
+bool FRealmRecognitionView::RunTest(const FString& Parameters)
+{
+	return StartRecognitionView(this, NAME_None);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRiflemanView, "GardenOfRealms.Art.RiflemanViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FRealmRiflemanView::RunTest(const FString& Parameters)
+{
+	return StartRecognitionView(this, TEXT("FED_U03"));
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSiegeGunView, "GardenOfRealms.Art.SiegeGunViewport",

@@ -330,6 +330,22 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
+		if (Id == TEXT("FED_U03"))
+		{
+			auto* Rifle = LoadObject<UStaticMesh>(nullptr,
+				TEXT("/Game/Civilizations/Federation/FED_U03_Mesh.FED_U03_Mesh"));
+			if (Rifle)
+			{
+				auto* Mesh = NewObject<UStaticMeshComponent>(Entity);
+				Mesh->SetupAttachment(Entity->GetRootComponent());
+				Mesh->SetStaticMesh(Rifle);
+				Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Mesh->SetCanEverAffectNavigation(false);
+				Mesh->SetMaterialByName(TEXT("lamp"), Color);
+				Mesh->RegisterComponent();
+				return;
+			}
+		}
 		if (Id == TEXT("FED_U09"))
 		{
 			if (auto* Drone = URealmFactoryVisual::DroneMesh())
