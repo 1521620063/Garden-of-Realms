@@ -1505,6 +1505,8 @@ def check():
             else:
                 guest.command_at(screen(point), False, False)
     elif field_test:
+        timber = "-RealmTimberBeastPIE" in ue.SystemLibrary.get_command_line()
+
         def bear_pose(active):
             if "-RealmArmoredBearPIE" not in ue.SystemLibrary.get_command_line():
                 return True
@@ -1534,11 +1536,45 @@ def check():
             click("EMR_B07")
             assert guest.confirm_building(screen(home + ue.Vector(0, -2600, 0)))
         elif phase == 11:
-            if len(buildings) < 6 or guest.observed_balance() < 470:
+            if len(buildings) < 6 or guest.observed_balance() < (680 if timber else 470):
                 return False
             select(home + ue.Vector(0, -2600, 0))
         elif phase == 12:
-            click("EMR_U06")
+            click("EMR_U08" if timber else "EMR_U06")
+        elif timber and phase in (13, 14):
+            beast = next((u for u in units if u.actor_has_tag("EMR_U08_Mesh")), None)
+            if not beast:
+                return False
+            point = beast.get_actor_location()
+            meshes = beast.get_components_by_class(ue.StaticMeshComponent)
+            assert sum(m.component_has_tag("TimberBeastHoof") for m in meshes) == 4
+            rock, = [m for m in meshes if m.component_has_tag("TimberBeastRock")]
+            assert rock.is_visible()
+            other, = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                      if u.actor_has_tag("EMR_U08_Mesh")]
+            assert other.get_editor_property("hidden")
+            if phase == 13:
+                select(point)
+                message = guest.get_selection_message()
+                assert "裂木弹" in message and "95" in message, message
+                ue.log("GARDEN timber " + message)
+                original = point
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                guest.command_at(screen(point + ue.Vector(800, 0, 0)), False, False)
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            else:
+                elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                arm, = [m for m in meshes if m.component_has_tag("TimberBeastArm")]
+                pitch = arm.get_editor_property("relative_rotation").pitch
+                height = max(m.get_editor_property("relative_location").z for m in meshes
+                             if m.component_has_tag("TimberBeastHoof"))
+                distance = (point - original).length()
+                ue.log(f"GARDEN timber travel={distance:.1f} pitch={pitch:.2f} hoof={height:.1f}")
+                if distance < 75 or height <= 152 or abs(pitch) >= 0.1:
+                    assert elapsed < 3.5, (distance, height, pitch)
+                    return False
+                ue.log("GARDEN PIE passed, guest timber loaded and walking, host hidden")
+                return True
         elif phase == 13:
             bear = next((u for u in units if u.actor_has_tag("EMR_U06_Mesh")), None)
             if not bear:

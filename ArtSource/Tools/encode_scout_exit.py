@@ -20,6 +20,7 @@ def encode(prefix, log, output):
     familiar = 'Familiar phase' in report
     elf = 'ElfScout phase' in report
     bear = 'ArmoredBear phase' in report
+    timber = 'TimberBeast phase' in report
     disciple = 'Disciple phase' in report
     swordmaster = 'Swordmaster phase' in report
     cannon = 'SwordCannon phase' in report
@@ -55,6 +56,11 @@ def encode(prefix, log, output):
         events = ['重肩    ·    五剑悬停', '踏地行进', '金丹护体    /    45 米', '金丹护体    /    100 米',
                   '金丹护体    /    180 米', '受击偏转    ·    护盾剩余 100', '掌推飞剑    ·    金丹绕身',
                   '破盾    ·    扣除 40 生命', '剑屏复位', '剑散人落    ·    单位已注销']
+    elif timber:
+        title, label, test = '巨木投石兽', 'TimberBeast', 'TimberBeastViewport'
+        events = ['投臂上弦', '负重慢步    ·    锁住投架', '投架    /    45 米', '投架    /    100 米',
+                  '投架    /    180 米', '受击    ·    梁端错位', '裂木弹    ·    建筑受损 393',
+                  '普通投石    ·    建筑受损 298', '投臂回扣', '投架侧折    ·    单位已注销']
     elif bear:
         title, label, test = '铁甲巨熊', 'ArmoredBear', 'ArmoredBearViewport'
         events = ['低头嗅闻', '四足错步', '咆哮    /    45 米', '咆哮    /    100 米',
@@ -115,7 +121,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or puppet or elf or bear or disciple or swordmaster or cannon:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or pack or puppet or elf or bear or timber or disciple or swordmaster or cannon:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -158,6 +164,8 @@ def encode(prefix, log, output):
                 center, half, detail = 322, 138, '轮架与剑匣'
             if swordmaster:
                 center, half, detail = 330, 110, '剑屏与金丹'
+            if timber:
+                center, half, detail = 316, 152, '配重与投臂'
             if bear:
                 center, half, detail = 312, 125, '肩铠与前掌'
             if elf:

@@ -13,6 +13,7 @@
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
+#include "Art/RealmTimberBeastVisual.h"
 #include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -248,6 +249,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Bear = Actor->FindComponentByClass<URealmArmoredBearVisual>())
 					{
 						Bear->Wreck();
+					}
+					if (auto* Beast = Actor->FindComponentByClass<URealmTimberBeastVisual>())
+					{
+						Beast->Wreck();
 					}
 					if (auto* Disciple = Actor->FindComponentByClass<URealmDiscipleVisual>())
 					{
