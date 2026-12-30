@@ -18,6 +18,7 @@ def encode(prefix, log, output):
     familiar = 'Familiar phase' in report
     disciple = 'Disciple phase' in report
     swordmaster = 'Swordmaster phase' in report
+    cannon = 'SwordCannon phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
     if sanctum:
@@ -35,6 +36,11 @@ def encode(prefix, log, output):
         events = ['待机    ·    石肩错位', '双足交替承重', '胸印点亮    /    45 米', '胸印点亮    /    100 米',
                   '胸印点亮    /    180 米', '首击扣甲    ·    剩余 533 生命', '减伤 20%    ·    合拳发射石楔',
                   '符文熄灭    ·    甲片复位', '石块内落    ·    单位已注销']
+    elif cannon:
+        title, label, test = '玄天剑炮', 'SwordCannon', 'SwordCannonViewport'
+        events = ['待机    ·    三列剑匣', '四轮行进    ·    收低剑匣', '长匣    /    45 米',
+                  '长匣    /    100 米', '长匣    /    180 米', '剑雨    ·    三列依次发射',
+                  '攻城    ·    三列齐发', '木架震颤    ·    剩余 249 生命', '剑匣归位', '折匣    ·    单位已注销']
     elif swordmaster:
         title, label, test = '金丹剑修', 'Swordmaster', 'SwordmasterViewport'
         events = ['重肩    ·    五剑悬停', '踏地行进', '金丹护体    /    45 米', '金丹护体    /    100 米',
@@ -86,7 +92,7 @@ def encode(prefix, log, output):
         frames[step] = (phase, path)
     if not all(s in frames for s in ends.values()):
         raise ValueError('Missing phase end')
-    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet or disciple or swordmaster:
+    if tank or siege or station or sanctum or collector or familiar or golem or pyromancer or puppet or disciple or swordmaster or cannon:
         for phase, width in enumerate((45, 100, 180), 2):
             # Phase-end requests can render after the next camera change.
             middle = (ends[phase - 1] + ends[phase]) / 2
@@ -125,6 +131,8 @@ def encode(prefix, log, output):
                 center, half, detail = 304, 146, '法台与火核'
             if golem:
                 center, half, detail = 325, 120, '魔像细节'
+            if cannon:
+                center, half, detail = 322, 138, '轮架与剑匣'
             if swordmaster:
                 center, half, detail = 330, 110, '剑屏与金丹'
             if disciple:

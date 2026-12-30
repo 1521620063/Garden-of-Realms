@@ -12,6 +12,8 @@ periodic_test = "-RealmPeriodicSkillsPIE" in ue.SystemLibrary.get_command_line()
 burst_test = "-RealmGroundBurstsPIE" in ue.SystemLibrary.get_command_line()
 direction_test = "-RealmDirectionalSkillsPIE" in ue.SystemLibrary.get_command_line()
 rain_test = "-RealmSwordRainPIE" in ue.SystemLibrary.get_command_line()
+cannon_test = rain_test and "-RealmSwordCannonPIE" in ue.SystemLibrary.get_command_line()
+cannon_launches = []
 salvo_test = rain_test or "-RealmGroundSalvosPIE" in ue.SystemLibrary.get_command_line()
 siege_test = "-RealmSiegeDeployPIE" in ue.SystemLibrary.get_command_line()
 sword_dash = "-RealmSwordDashPIE" in ue.SystemLibrary.get_command_line()
@@ -76,7 +78,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test) and phase >= 7)
-            or (pyromancer_test and phase >= 15))
+            or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
     if frames - last < (2 if fast else 20):
         return False
     if phase < 5:
@@ -1287,6 +1289,29 @@ def check():
         skill = "夜幕" if nightfall_test else "剑雨" if rain_test else "地毯轰炸"
         factory = guest_civ + ("_B07" if rain_test else "_B08")
         unit_id = guest_civ + ("_U08" if rain_test else "_U11")
+
+        def check_cannon(idle):
+            actor, = [u for u in units if u.actor_has_tag("TAI_U08_Mesh")]
+            meshes = actor.get_components_by_class(ue.StaticMeshComponent)
+            cases = [m for m in meshes if m.component_has_tag("SwordCannonCase")]
+            swords = [m for m in meshes if m.component_has_tag("SwordCannonVolley")]
+            assert len(cases) == len(swords) == 3
+            assert sum(m.component_has_tag("SwordCannonWheel") for m in meshes) == 4
+            host_actor, = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                           if u.actor_has_tag("TAI_U08_Mesh") and (u.get_actor_location() - actor.get_actor_location()).length() < 1]
+            assert host_actor.get_editor_property("hidden") and not host.observed_areas()
+            if idle:
+                assert all(abs(m.get_editor_property("relative_rotation").pitch) < 7 for m in cases)
+                assert all(m.is_visible() and m.get_editor_property("relative_location").x < 425 for m in swords)
+                return
+            for bundle in swords:
+                if bundle.is_visible() and bundle.get_editor_property("relative_location").x > 425:
+                    y = bundle.get_attach_parent().get_editor_property("relative_location").y
+                    slot = round(y / 63.7)
+                    if slot not in cannon_launches:
+                        cannon_launches.append(slot)
+                        ue.log(f"GARDEN cannon guest launched {slot}, host hidden")
+
         if phase == 9:
             click("Age2")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
@@ -1334,6 +1359,8 @@ def check():
                 assert "剑雨" in feedback and "32 米内" in feedback, feedback
                 assert "32 米内" not in host.get_selection_message()
                 assert "冷却剩余" not in ability_bar(guest)
+                if cannon_test:
+                    check_cannon(True)
             assert guest.cast_element_at(screen(ue.Vector(point.x + 450, point.y, 0)))
             if rain_test:
                 assert "请选择 32 米内" not in guest.get_selection_message()
@@ -1355,6 +1382,14 @@ def check():
             assert guest.observed_areas() == 1 and host.observed_areas() == 0
             ue.log("GARDEN nightfall active after five seconds")
         elif phase == 16:
+            if cannon_test:
+                elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                if elapsed < 1.8:
+                    check_cannon(False)
+                    return False
+                assert cannon_launches == [-1, 0, 1], cannon_launches
+                check_cannon(True)
+                ue.log("GARDEN cannon guest reloaded, host hidden")
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (6.5 if nightfall_test else 1.4):
                 return False
             assert not guest.observed_areas() and not host.observed_areas()

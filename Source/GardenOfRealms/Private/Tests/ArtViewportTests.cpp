@@ -2326,6 +2326,261 @@ bool FRealmPyromancerView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordCannonView, "GardenOfRealms.Art.SwordCannonViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSwordCannonRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FString Prefix;
+	uint32 Target = 0;
+	bool bRolling = false;
+	bool bRaised = false;
+	bool bHit = false;
+	bool bShot = false;
+	uint8 Fired = 0;
+	bool bFallen = false;
+	double Yaw = 0.;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSwordCannon, FAutomationTestBase*, Test, TSharedPtr<FSwordCannonRun>, Run);
+
+bool FObserveSwordCannon::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("SwordCannon timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("SwordCannon catalog"), Data))
+		{
+			return true;
+		}
+		auto* SwordCannon = World->SpawnActor<ARealmUnit>(Center - FVector(1400.,0.,0.), FRotator::ZeroRotator);
+		Run->Id = SwordCannon->Initialize(0, TEXT("TAI_U08"));
+		SwordCannon->SetMaxHealth(339);
+		FRealmBlockout::Dress(SwordCannon, Data);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSwordCannonFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(SwordCannon->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SwordCannon phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 9)
+	{
+		Test->TestTrue(TEXT("Loss removes unit and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("SwordCannonRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			for (auto* Part : It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SwordCannonBody")))
+			{
+				auto* Mesh = CastChecked<UStaticMeshComponent>(Part);
+				Run->bFallen |= Mesh->GetRelativeScale3D().Z < .7 && !It->GetActorEnableCollision()
+					&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+					&& FMath::IsNearlyEqual(Mesh->GetAttachParent()->GetRelativeRotation().Yaw, Run->Yaw, .1);
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Wreck keeps heading, collapses and clears"), Run->bFallen && !Remnants);
+			Run->Timing.Report(Test, TEXT("TAI_U08"));
+			Next();
+			Camera->SetActorTickEnabled(true);
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live sword cannon"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Part = [Unit](FName Tag)
+	{
+		auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	const auto* Body = Part(TEXT("SwordCannonBody"));
+	const auto* Wheel = Part(TEXT("SwordCannonWheel"));
+	const auto* Rack = Part(TEXT("SwordCannonCase"));
+	const auto Bundles = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("SwordCannonVolley"));
+	if (!Test->TestTrue(TEXT("Wheel, carriage and three sword cases"), Body && Wheel && Rack && Bundles.Num() == 3))
+	{
+		return true;
+	}
+	int32 Flying = 0;
+	int32 Loaded = 0;
+	for (auto* Item : Bundles)
+	{
+		const auto* Bundle = CastChecked<UStaticMeshComponent>(Item);
+		if (!Bundle->IsVisible())
+		{
+			continue;
+		}
+		if (Bundle->GetRelativeLocation().X > 425.)
+		{
+			++Flying;
+			if (Run->Phase == 5)
+			{
+				const double Side = Bundle->GetAttachParent()->GetRelativeLocation().Y;
+				Run->Fired |= Side < -1. ? 1 : Side > 1. ? 4 : 2;
+			}
+		}
+		else
+		{
+			++Loaded;
+		}
+	}
+	if (Run->Phase == 0 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Idle then move"), Loaded == 3 && Pick()
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRolling |= FMath::Abs(Wheel->GetRelativeRotation().Pitch) > 28. && Rack->GetRelativeRotation().Pitch < 1.;
+		if (Age >= 96)
+		{
+			Test->TestTrue(TEXT("Roll to destination with cases down"), Run->bRolling && FVector::Dist2D(Point, Center) < 120.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Three loaded cases and selectable chassis"), Pick() && Loaded == 3
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			FRealmOrder Order;
+			Order.Sequence = Router->LastConsumed(0) + 1;
+			Order.UnitIds = {Run->Id};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = TEXT("TAI_A08");
+			Order.Destination = Center + FVector(900.,0.,0.);
+			Test->TestTrue(TEXT("Cast sword rain"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bRaised |= Rack->GetRelativeRotation().Pitch > 32. && Flying == 1;
+		if (Age >= 37)
+		{
+			Test->TestTrue(TEXT("Three separate launches and reload during cooldown"), Run->bRaised && Run->Fired == 7
+				&& Loaded == 3 && Rack->GetRelativeRotation().Pitch < 7. && Unit->CombatSkillCooldown() > 0);
+			TArray<FString> Errors;
+			auto* Victim = World->SpawnActor<ARealmBuilding>(Center + FVector(950.,770.,0.), FRotator::ZeroRotator);
+			Run->Target = Victim->Initialize(1, TEXT("FED_B03"));
+			Victim->SetMaxHealth(3000);
+			FRealmBlockout::Dress(Victim, URealmCatalogAsset::LoadValidated(Errors));
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bShot |= Flying == 3;
+		if (Age >= 42)
+		{
+			const auto* Victim = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Simultaneous siege salvo damages target"), Run->bShot && Victim && Victim->GetHealth() < 3000);
+			Test->TestTrue(TEXT("Impact"), Combat->ScheduleImpact(1, Run->Id, 90, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= FMath::Abs(Body->GetRelativeRotation().Roll) > 2.;
+		if (Age >= 18)
+		{
+			Test->TestTrue(TEXT("Chassis rocks on hit"), Run->bHit && Unit->GetHealth() == 249);
+			Next();
+		}
+	}
+	else if (Run->Phase == 8 && Age >= 16)
+	{
+		Test->TestTrue(TEXT("Chassis settled"), FMath::Abs(Body->GetRelativeRotation().Roll) < .1 && Loaded == 3);
+		Run->Yaw = Body->GetAttachParent()->GetRelativeRotation().Yaw;
+		Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, 249, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmSwordCannonView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordCannon(this, MakeShared<FSwordCannonRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordmasterView, "GardenOfRealms.Art.SwordmasterViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
