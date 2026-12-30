@@ -1569,6 +1569,239 @@ bool FRealmMountainGateView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSkyShieldView, "GardenOfRealms.Art.SkyShieldViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSkyShieldRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Ground = 0;
+	uint32 Air = 0;
+	int32 Cycles = 0;
+	bool bFlying = false;
+	bool bAlternated = true;
+	bool bTilted = false;
+	bool bScanned = false;
+	FString Prefix;
+	bool bDropped = false;
+	bool bRising = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSkyShield, FAutomationTestBase*, Test, TSharedPtr<FSkyShieldRun>, Run);
+
+bool FObserveSkyShield::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("SkyShield timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("FED_B09"), Center, 1000);
+		auto* Ground = World->SpawnActor<ARealmUnit>(Center + FVector(-680.,0.,0.), FRotator::ZeroRotator);
+		Run->Ground = Ground->Initialize(1, TEXT("NGT_U01"));
+		Ground->SetMaxHealth(340);
+		FRealmBlockout::Dress(Ground, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSkyShieldFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SkyShield phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center + FVector(0.,240.,0.));
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SkyShieldRemnant")))
+			{
+				++Count;
+				auto* Rack = Part(*It, TEXT("SkyShieldRackL"));
+				Run->bDropped |= Rack && Rack->GetRelativeRotation().Pitch < -30. && Rack->GetRelativeLocation().Z < 69. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Launcher folded, wreck cleared and deselected"), Run->bDropped && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B09"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Mount = Part(Station, TEXT("SkyShieldMount"));
+	auto* Radar = Part(Station, TEXT("SkyShieldRadar"));
+	auto* Left = Part(Station, TEXT("SkyShieldRackL"));
+	auto* Right = Part(Station, TEXT("SkyShieldRackR"));
+	auto* Bolt = Part(Station, TEXT("SkyShieldBolt"));
+	auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+	if (!Test->TestTrue(TEXT("Live battery and ground target"), Mount && Radar && Left && Right && Bolt && Ground))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Mount->GetRelativeLocation().Z < 40. && Left->GetRelativeLocation().Z < 90.;
+		Run->bScanned |= Radar->GetRelativeRotation().Yaw > 35. && Radar->GetRelativeRotation().Pitch > 30.;
+		if (Age >= 66)
+		{
+			Test->TestTrue(TEXT("Standby sweep ignores ground"), Run->bRising && Run->bScanned && !Bolt->IsVisible()
+				&& Radar->GetRelativeRotation().Yaw < -20. && Ground->GetHealth() == 340 && Pick(45));
+			auto* Air = World->SpawnActor<ARealmUnit>(Center + FVector(0.,1120.,1200.), FRotator::ZeroRotator);
+			Run->Air = Air->Initialize(1, TEXT("ARC_U10"));
+			Air->SetMaxHealth(284);
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Air,URealmCatalogAsset::LoadValidated(Errors));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+		if (!Test->TestNotNull(TEXT("Aircraft"), Air))
+		{
+			return true;
+		}
+		if (Bolt->IsVisible() && !Run->bFlying)
+		{
+			const auto Offset = Bolt->GetComponentLocation() - Center;
+			const bool bRight = Run->Cycles % 2 != 0;
+			Run->bAlternated &= Offset.X * (bRight ? -1. : 1.) > 40. && Offset.Y > 50.
+				&& Offset.Z > 215. && FMath::Abs(Mount->GetRelativeRotation().Yaw - 90.) < 1.;
+			++Run->Cycles;
+		}
+		Run->bFlying = Bolt->IsVisible();
+		if (Age >= 54)
+		{
+			Test->AddInfo(FString::Printf(TEXT("SkyShield cycles %d ground HP %d air HP %d"), Run->Cycles, Ground->GetHealth(), Air->GetHealth()));
+			Test->TestTrue(TEXT("Left-right-left, air only"), Run->Cycles == 3 && Run->bAlternated && !Run->bFlying
+				&& Ground->GetHealth() == 340 && Air->GetHealth() == 77);
+			Air->SetActorLocation(Center + FVector(0.,3000.,1200.));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 40)
+	{
+		Test->TestTrue(TEXT("Sweep resumes without further shots"), FMath::Abs(Mount->GetRelativeRotation().Yaw) < 2.
+			&& !Bolt->IsVisible() && !Combat->RecentShots().ContainsByPredicate(
+				[&](const FRealmShot& Shot) { return Shot.Source == Run->Station; }));
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit skyshield"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bTilted |= Left->GetRelativeRotation().Roll > 10. && Right->GetRelativeRotation().Roll < -10.;
+		if (Age >= 35)
+		{
+			Test->TestTrue(TEXT("Damaged racks tilt apart"), Station->GetHealth() == 600 && Run->bTilted);
+			Test->TestTrue(TEXT("Destroy skyshield"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSkyShieldView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyShield(this, MakeShared<FSkyShieldRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSentryView, "GardenOfRealms.Art.SentryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

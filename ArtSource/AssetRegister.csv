@@ -281,7 +281,7 @@ FED_B05,FED_B05_Mesh,/Game/Civilizations/Federation/FED_B05_Mesh,Accepted,ArtSou
 FED_B06,FED_B06_Mesh,/Game/Civilizations/Federation/FED_B06_Mesh,Accepted,ArtSource/Samples/ResearchLab/FED_B06_Mesh.blend,Original Garden of Realms project geometry,Remaining110,科技中心,矩形通透中庭
 FED_B07,FED_B07_Mesh,/Game/Civilizations/Federation/FED_B07_Mesh,Accepted,ArtSource/Samples/FED_B07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,模块工厂,并列生产轨与横梁
 FED_B08,FED_B08_Mesh,/Game/Civilizations/Federation/FED_B08_Mesh,Accepted,ArtSource/Samples/Airbase/FED_B08_Mesh.blend,Original Garden of Realms project geometry,Remaining110,空天基地,长条机坪
-FED_B09,FED_B09_Mesh,,Planned,,,Remaining110,天盾系统,仰角弹架
+FED_B09,FED_B09_Mesh,/Game/Civilizations/Federation/FED_B09_Mesh,Accepted,ArtSource/Samples/SkyShield/FED_B09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,天盾系统,仰角弹架
 FED_B10,FED_B10_Mesh,,Planned,,,Remaining110,前进基地,四脚高桅
 FED_B11,FED_B11_Mesh,,Planned,,,Remaining110,量子工程厂,成对方框
 FED_B12,FED_B12_Mesh,,Planned,,,Remaining110,轨道中继器,向天分瓣天线

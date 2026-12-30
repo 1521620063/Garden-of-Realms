@@ -4,6 +4,10 @@
 #include "Buildings/RealmPlacement.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "Core/RealmBlockout.h"
+#include "Core/RealmCatalogAsset.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
+#include "Units/RealmUnit.h"
 
 namespace
 {
@@ -16,7 +20,8 @@ void FindGuestSite(const TArray<FString>& Args, UWorld* World)
 	GuestSiteY.AsVariable()->Set(-1, ECVF_SetByCode);
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
 		|| Args.Num() != 1 || (Args[0] != TEXT("FED_B03") && Args[0] != TEXT("FED_B04")
-			&& Args[0] != TEXT("FED_B05") && Args[0] != TEXT("FED_B06") && Args[0] != TEXT("FED_B08")))
+			&& Args[0] != TEXT("FED_B05") && Args[0] != TEXT("FED_B06")
+			&& Args[0] != TEXT("FED_B08") && Args[0] != TEXT("FED_B09")))
 	{
 		return;
 	}
@@ -50,6 +55,38 @@ void FindGuestSite(const TArray<FString>& Args, UWorld* World)
 
 FAutoConsoleCommandWithWorldAndArgs GuestSiteProbe(TEXT("Realm.TestGuestSite"), TEXT("Find a legal guest construction cell in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FindGuestSite));
+
+void StageHostAircraft(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("FED_B09"))
+		{
+			TArray<FString> Errors;
+			const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+			if (!Data)
+			{
+				return;
+			}
+			const FVector At = It->GetActorLocation() + FVector(0.,1120.,1200.);
+			if (auto* Plane = World->SpawnActor<ARealmUnit>(At, FRotator::ZeroRotator))
+			{
+				Plane->Initialize(0, TEXT("NGT_U10"));
+				Plane->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("NGT_U10")).Health);
+				FRealmBlockout::Dress(Plane, Data);
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			}
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld HostAircraftProbe(TEXT("Realm.TestHostAircraft"), TEXT("Stage an opposing aircraft near guest air defense in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageHostAircraft));
 }
 
 #endif
