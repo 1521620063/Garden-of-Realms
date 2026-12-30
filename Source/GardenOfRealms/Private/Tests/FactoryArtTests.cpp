@@ -8,6 +8,69 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/RealmOfflineWorld.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDroneArtTest, "GardenOfRealms.Art.FederationDrone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmDroneArtTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Data);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	auto* Drone = Battle.World->SpawnActor<ARealmUnit>(FVector(4200,5200,1200), FRotator::ZeroRotator);
+	Drone->Initialize(0, TEXT("FED_U09"));
+	Drone->SetMaxHealth(255);
+	FRealmBlockout::Dress(Drone, Data);
+	auto* Hull = Drone->FindComponentByClass<URealmDroneHull>();
+	auto Parts = [Drone](FName Tag)
+	{
+		return Drone->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+	};
+	const auto Fans = Parts(TEXT("DroneRotor"));
+	if (!TestTrue(TEXT("Four rotors, two tools and ground shadow"), Hull && Fans.Num() == 4
+		&& Parts(TEXT("DroneToolL")).Num() == 1 && Parts(TEXT("DroneToolR")).Num() == 1
+		&& Parts(TEXT("DroneShadow")).Num() == 1))
+	{
+		return false;
+	}
+	for (auto* Mesh : TInlineComponentArray<UStaticMeshComponent*>(Drone))
+	{
+		TestTrue(TEXT("Three levels of detail without collision"), Mesh->GetStaticMesh()
+			&& Mesh->GetStaticMesh()->GetNumLODs() == 3 && !Mesh->CanEverAffectNavigation()
+			&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	auto* L = CastChecked<UStaticMeshComponent>(Parts(TEXT("DroneToolL"))[0]);
+	auto* R = CastChecked<UStaticMeshComponent>(Parts(TEXT("DroneToolR"))[0]);
+	TestTrue(TEXT("Both moving welder sockets"), L->DoesSocketExist(TEXT("Tool_L")) && R->DoesSocketExist(TEXT("Tool_R")));
+	auto* Rotor = CastChecked<UStaticMeshComponent>(Fans[0]);
+	auto* Shadow = CastChecked<UStaticMeshComponent>(Parts(TEXT("DroneShadow"))[0]);
+	const auto Rest = Rotor->GetRelativeRotation();
+	Hull->TickComponent(.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Idle rotor and shadow on ground"), !Rest.Equals(Rotor->GetRelativeRotation(), 5.)
+		&& FMath::Abs(Shadow->GetComponentLocation().Z) < 10.);
+	Drone->AddActorWorldOffset({50.,0.,0.});
+	Hull->TickComponent(.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Bank into motion"), Hull->GetRelativeRotation().Pitch < -5.);
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		Hull->TickComponent(.01f, LEVELTICK_All, nullptr);
+		TestTrue(TEXT("Keep pitch between movement steps"), Hull->GetRelativeRotation().Pitch < -5.);
+	}
+	Hull->TickComponent(.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Brake with counter pitch"), Hull->GetRelativeRotation().Pitch > 3.);
+	Hull->TickComponent(.6f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Hover settles"), FMath::Abs(Hull->GetRelativeRotation().Pitch) < 2.
+		&& FMath::Abs(Hull->GetRelativeLocation().Z) < 16.);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFactoryArtTest, "GardenOfRealms.Art.Factory",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

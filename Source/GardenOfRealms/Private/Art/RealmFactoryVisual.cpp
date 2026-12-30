@@ -21,7 +21,7 @@ UStaticMesh* FactoryMesh(const TCHAR* Name)
 
 UStaticMesh* URealmFactoryVisual::DroneMesh()
 {
-	return FactoryMesh(TEXT("Drone"));
+	return LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Federation/Drone/FED_U09_Body.FED_U09_Body"));
 }
 
 bool URealmFactoryVisual::Attach(ARealmEntity* Plant, UMaterialInterface* Color)
@@ -34,7 +34,9 @@ bool URealmFactoryVisual::Attach(ARealmEntity* Plant, UMaterialInterface* Color)
 	for (const auto* Key : {TEXT("Shell"), TEXT("Crane"), TEXT("Light"), TEXT("Heavy"), TEXT("Gate"),
 		TEXT("HatchL"), TEXT("HatchR"), TEXT("Relay"), TEXT("Drone")})
 	{
-		auto* Mesh = FactoryMesh(Key);
+		auto* Mesh = FName(Key) == TEXT("Drone")
+			? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Federation/FED_U09_Mesh.FED_U09_Mesh"))
+			: FactoryMesh(Key);
 		if (!Mesh)
 		{
 			return false;
@@ -130,53 +132,6 @@ void URealmFactoryVisual::Present(bool bHeavy, bool bBoost, int32 Remaining, boo
 	Drone->SetVisibility(bAir && LeftToBuild <= 36.);
 	const double Lift = FMath::SmoothStep(0., 21., 36. - LeftToBuild);
 	Drone->SetRelativeLocation({-287., 0., 400. + 400. * Lift});
-}
-
-void URealmDroneHull::Launch(ARealmEntity* Unit, UStaticMesh* Mesh, UMaterialInterface* Color)
-{
-	auto* Hull = NewObject<URealmDroneHull>(Unit);
-	Hull->SetupAttachment(Unit->GetRootComponent());
-	Hull->SetStaticMesh(Mesh);
-	Hull->SetMaterialByName(TEXT("ceramic"), Color);
-	Hull->SetRelativeRotation(FRotator(0,90,0));
-	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Hull->SetCanEverAffectNavigation(false);
-	Hull->RegisterComponent();
-	const auto* Registry = Unit->GetWorld()->GetSubsystem<URealmEntityRegistry>();
-	const auto* Local = Cast<ARealmPlayerController>(Unit->GetWorld()->GetFirstPlayerController());
-	if (Unit->GetOwnerSeat() != (Local ? Local->GetSeatId() : 0))
-	{
-		return;
-	}
-	for (uint32 Id : Registry->OwnedIds(Unit->GetOwnerSeat()))
-	{
-		const auto* Factory = Registry->Find(Id)->FindComponentByClass<URealmFactoryVisual>();
-		if (Factory && Factory->ReadyForLaunch(Unit->GetActorLocation()))
-		{
-			Hull->Start = Factory->LaunchPosition();
-			Hull->SetWorldLocation(Hull->Start);
-			Hull->SetComponentTickEnabled(true);
-			break;
-		}
-	}
-}
-
-URealmDroneHull::URealmDroneHull()
-{
-	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.bStartWithTickEnabled = false;
-}
-
-void URealmDroneHull::TickComponent(float DeltaTime, ELevelTick Tick, FActorComponentTickFunction* Function)
-{
-	Super::TickComponent(DeltaTime, Tick, Function);
-	Elapsed += DeltaTime;
-	const double T = FMath::SmoothStep(0., .65, Elapsed);
-	SetWorldLocation(FMath::Lerp(Start, GetOwner()->GetActorLocation(), T));
-	if (T >= 1.)
-	{
-		SetComponentTickEnabled(false);
-	}
 }
 
 bool URealmFactoryVisual::ReadyForLaunch(FVector Location) const

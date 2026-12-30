@@ -588,6 +588,7 @@ def check():
 
         launchers = "-RealmLauncherExitPIE" in ue.SystemLibrary.get_command_line()
         escorts = "-RealmEscortExitPIE" in ue.SystemLibrary.get_command_line()
+        drones = "-RealmDroneExitPIE" in ue.SystemLibrary.get_command_line()
         rifle_exit = launchers or "-RealmRiflemanExitPIE" in ue.SystemLibrary.get_command_line()
 
         def launcher_pair(player):
@@ -595,10 +596,14 @@ def check():
                     for unit in ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)]
 
         def wrecks(player):
+            if drones:
+                return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "DroneRemnant")
             tag = "EscortRemnant" if escorts else "RiflemanRemnant" if rifle_exit else "ScoutRemnant"
             return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
 
         def seen():
+            if drones:
+                return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U09_Mesh"))
             if launchers:
                 return len(launcher_pair(guest))
             tag = "FED_U07_Mesh" if escorts else "FED_U03_Mesh" if rifle_exit else "FED_U02_Mesh"
@@ -741,6 +746,17 @@ def check():
                         assert any(p.is_visible() and p.component_has_tag(tag)
                                    for p in unit.get_components_by_class(ue.StaticMeshComponent))
                 ue.log("GARDEN both seats see the tube and launcher rack")
+            elif drones:
+                for player in (host, guest):
+                    pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U09_Mesh")
+                    assert len(pair) == 2
+                    for unit in pair:
+                        meshes = unit.get_components_by_class(ue.StaticMeshComponent)
+                        assert not unit.get_editor_property("hidden")
+                        assert sum(m.is_visible() and m.component_has_tag("DroneRotor") for m in meshes) == 4
+                        for side in ("L", "R"):
+                            assert any(m.is_visible() and m.component_has_tag("DroneTool" + side) for m in meshes)
+                ue.log("GARDEN both seats see both drones")
             elif escorts:
                 for player in (host, guest):
                     pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U07_Mesh")
@@ -782,7 +798,11 @@ def check():
                 for wreck in wrecks(player):
                     assert not wreck.get_actor_enable_collision()
                     meshes = wreck.get_components_by_class(ue.StaticMeshComponent)
-                    if escorts:
+                    if drones:
+                        hull = next(m for m in meshes if m.component_has_tag("DroneBody"))
+                        assert hull.get_editor_property("relative_rotation").roll > 30
+                        assert hull.get_editor_property("relative_location").z < -50
+                    elif escorts:
                         wheels = [m for m in meshes if m.component_has_tag("EscortWheel")]
                         assert len(wheels) == 4
                         assert sum(abs(w.get_editor_property("relative_location").y) < 90 for w in wheels) == 2
@@ -792,7 +812,7 @@ def check():
                     else:
                         body = next(p for p in meshes if p.component_has_tag("ScoutBody"))
                         assert body.get_editor_property("relative_rotation").roll > 8
-            kind = "escort" if escorts else "rifleman" if rifle_exit else "scout"
+            kind = "drone" if drones else "escort" if escorts else "rifleman" if rifle_exit else "scout"
             ue.log(f"GARDEN {kind} visible losses={counts}, sight loss clean")
         elif phase == 14:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.2:

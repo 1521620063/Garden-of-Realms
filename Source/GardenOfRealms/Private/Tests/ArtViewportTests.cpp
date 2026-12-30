@@ -302,6 +302,15 @@ bool FRealmRiflemanView::RunTest(const FString& Parameters)
 	return StartRecognitionView(this, TEXT("FED_U03"));
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDroneView, "GardenOfRealms.Art.DroneViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FRealmDroneView::RunTest(const FString& Parameters)
+{
+	return StartRecognitionView(this, TEXT("FED_U09"));
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEscortView, "GardenOfRealms.Art.EscortViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
@@ -5247,6 +5256,230 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmLancerView, "GardenOfRealms.Art.LancerVie
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTrackerView, "GardenOfRealms.Art.TrackerViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDroneMotion, "GardenOfRealms.Art.DroneMotionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FDroneFlight
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = 0;
+	uint32 Id = 0;
+	uint32 Patient = 0;
+	int32 Phase = 0;
+	FString Prefix;
+	bool bLean = false;
+	bool bBrake = false;
+	bool bHit = false;
+	bool bFell = false;
+	bool bWorked = false;
+	FVector Weld = FVector::ZeroVector;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveDrone, FAutomationTestBase*, Test, TSharedPtr<FDroneFlight>, Run);
+
+bool FObserveDrone::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 55.)
+	{
+		Test->AddError(FString::Printf(TEXT("Drone timeout at phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Run->Last == Step)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,1200.);
+	if (!Run->Id)
+	{
+		auto* Drone = World->SpawnActor<ARealmUnit>(Center - FVector(1000.,0.,0.), FRotator::ZeroRotator);
+		Run->Id = Drone->Initialize(0, TEXT("FED_U09"));
+		Drone->SetMaxHealth(255);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(Drone, URealmCatalogAsset::LoadValidated(Errors));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmDroneMotionFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Drone phase %d step %lld"), Run->Phase++, Step));
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("DroneRemnant")))
+			{
+				++Count;
+				const auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("DroneBody"));
+				if (Pieces.Num() == 1)
+				{
+					auto* Body = CastChecked<UStaticMeshComponent>(Pieces[0]);
+					Run->bFell |= Body->GetRelativeLocation().Z < -300. && Body->GetRelativeRotation().Roll > 35.
+						&& !It->GetActorEnableCollision();
+				}
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Spiral descent and cleanup"), Run->bFell && !Count && !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+			Run->Timing.Report(Test, TEXT("FED_U09"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live drone"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point + FVector(400.,0.,0.));
+	auto Part = [Unit](FName Tag)
+	{
+		const auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Hull = Part(TEXT("DroneBody"));
+	auto* Left = Part(TEXT("DroneToolL"));
+	auto* Right = Part(TEXT("DroneToolR"));
+	if (!Test->TestTrue(TEXT("Two welders"), Hull && Left && Right))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Select airborne drone"), Pick());
+		const auto Result = Player->Issue(ERealmOrderKind::Move, FVector(Center.X, Center.Y, 0.), 0, false);
+		Test->TestTrue(*FString::Printf(TEXT("Flight order result %d"), static_cast<int32>(Result)), Result == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bLean |= Hull->GetRelativeRotation().Pitch < -6.;
+		Run->bBrake |= Run->bLean && Hull->GetRelativeRotation().Pitch > 3. && FVector::Dist2D(Point, Center) < 100.;
+		if (Age >= 65)
+		{
+			Test->TestTrue(TEXT("Lean forward"), Run->bLean);
+			Test->TestTrue(TEXT("Counter pitch when arriving"), Run->bBrake);
+			Test->TestTrue(*FString::Printf(TEXT("Fly to destination at altitude %s"), *Point.ToString()),
+				FVector::Dist2D(Point, Center) < 100. && FMath::Abs(Point.Z - Center.Z) < 1.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 12)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Pick airborne unit"), Pick() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 10)
+	{
+		auto* Patient = World->SpawnActor<ARealmUnit>(Point + FVector(0.,430.,-Point.Z), FRotator::ZeroRotator);
+		Run->Patient = Patient->Initialize(0, TEXT("FED_U07"));
+		Patient->SetMaxHealth(310);
+		Patient->ApplyDamagePoints(30);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(Patient, URealmCatalogAsset::LoadValidated(Errors));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FRealmOrder Repair;
+		Repair.Kind = ERealmOrderKind::Ability;
+		Repair.DefinitionId = TEXT("FED_A09");
+		Repair.Sequence = Router->LastConsumed(0) + 1;
+		Repair.UnitIds = {Run->Id};
+		Repair.TargetEntityId = Run->Patient;
+		Test->TestTrue(TEXT("Repair accepted"), Router->Submit(0, Repair) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		const FVector Tip = Left->GetSocketLocation(TEXT("Tool_L"));
+		if (Age >= 8 && Age < 35)
+		{
+			if (Run->Weld.IsZero())
+			{
+				Run->Weld = Tip;
+			}
+			Run->bWorked |= FVector::Dist2D(Run->Weld, Tip) > 8. && Tip.Z < Point.Z - 110.
+				&& Right->GetSocketLocation(TEXT("Tool_R")).Z < Point.Z - 110.;
+		}
+		if (Age >= 52)
+		{
+			auto* Patient = Cast<ARealmUnit>(Registry->Find(Run->Patient));
+			Test->TestTrue(TEXT("Two welders work then fold at full health"), Run->bWorked && Patient && Patient->GetHealth() == 310
+				&& Router->GetQueue(Run->Id).IsEmpty() && Left->GetRelativeRotation().Quaternion().AngularDistance(
+					FRotator(-129.,0.,0.).Quaternion()) < .05);
+			Test->TestTrue(TEXT("Hit scheduled"), Combat->ScheduleImpact(1, Run->Id, 35, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= Hull->GetRelativeRotation().Roll > 10.;
+		if (Age >= 20)
+		{
+			Test->TestTrue(TEXT("Hit and recover"), Run->bHit && Unit->GetHealth() == 220 && FMath::Abs(Hull->GetRelativeRotation().Roll) < 1.);
+			Test->TestTrue(TEXT("Lethal impact"), Combat->ScheduleImpact(1, Run->Id, 220, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmDroneMotion::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveDrone(this, MakeShared<FDroneFlight>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEscortMotionView, "GardenOfRealms.Art.EscortMotionViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
