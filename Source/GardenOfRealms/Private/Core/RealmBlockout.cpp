@@ -6,6 +6,7 @@
 #include "Art/RealmSoulCartVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
@@ -330,21 +331,9 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
-		if (Id == TEXT("FED_U03"))
+		if (Id == TEXT("FED_U03") && URealmRiflemanVisual::Attach(Entity, Color))
 		{
-			auto* Rifle = LoadObject<UStaticMesh>(nullptr,
-				TEXT("/Game/Civilizations/Federation/FED_U03_Mesh.FED_U03_Mesh"));
-			if (Rifle)
-			{
-				auto* Mesh = NewObject<UStaticMeshComponent>(Entity);
-				Mesh->SetupAttachment(Entity->GetRootComponent());
-				Mesh->SetStaticMesh(Rifle);
-				Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				Mesh->SetCanEverAffectNavigation(false);
-				Mesh->SetMaterialByName(TEXT("lamp"), Color);
-				Mesh->RegisterComponent();
-				return;
-			}
+			return;
 		}
 		if (Id == TEXT("FED_U09"))
 		{

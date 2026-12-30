@@ -5227,6 +5227,217 @@ bool FRealmDiscipleView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRiflemanMotionView, "GardenOfRealms.Art.RiflemanMotionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FRiflemanMotionRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FString Prefix;
+	bool bRunning = false;
+	bool bFlinched = false;
+	bool bFired = false;
+	uint32 Target = 0;
+	bool bKneeling = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveRiflemanMotion, FAutomationTestBase*, Test, TSharedPtr<FRiflemanMotionRun>, Run);
+
+bool FObserveRiflemanMotion::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("RiflemanMotion timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Id)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center - FVector(1000.,0.,0.), FRotator::ZeroRotator);
+		Run->Id = Unit->Initialize(0, TEXT("FED_U03"));
+		Unit->SetMaxHealth(135);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(Unit, URealmCatalogAsset::LoadValidated(Errors));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmRiflemanMotionFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Unit->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("RiflemanMotion phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 8)
+	{
+		Test->TestTrue(TEXT("Loss removes unit and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("RiflemanRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("RiflemanBody"));
+			if (Pieces.Num() == 1)
+			{
+				auto* Mesh = CastChecked<UStaticMeshComponent>(Pieces[0]);
+				const auto Guns = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("RiflemanRifle"));
+				Run->bKneeling |= Guns.Num() == 1 && Mesh->GetRelativeLocation().Z < 60.
+					&& CastChecked<UStaticMeshComponent>(Guns[0])->GetComponentLocation().Z < It->GetActorLocation().Z + 20. && !It->GetActorEnableCollision()
+					&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Kneels, drops gun and clears"), Run->bKneeling && !Remnants);
+			Run->Timing.Report(Test, TEXT("FED_U03"));
+			Next();
+			Camera->SetActorTickEnabled(true);
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live rifleman"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Part = [Unit](FName Tag)
+	{
+		auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	const auto* Body = Part(TEXT("RiflemanBody"));
+	const auto* Gun = Part(TEXT("RiflemanRifle"));
+	const auto* Arm = Part(TEXT("RiflemanArmR"));
+	if (!Test->TestTrue(TEXT("Live rifleman"), Body && Gun && Arm))
+	{
+		return true;
+	}
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Select and move"), Pick()
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRunning |= Body->GetRelativeRotation().Pitch < -10.;
+		if (Age >= 65)
+		{
+			Test->TestTrue(TEXT("Run and settle"), Run->bRunning && FVector::Dist2D(Point, Center) < 120.
+				&& FMath::Abs(Body->GetRelativeRotation().Pitch) < 1.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 12)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Rifleman selectable at each zoom"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 10)
+	{
+		auto* Target = World->SpawnActor<ARealmUnit>(Point + FVector(650.,0.,0.), FRotator::ZeroRotator);
+		Run->Target = Target->Initialize(1, TEXT("FED_U01"));
+		Target->SetMaxHealth(5000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FRealmOrder Attack;
+		Attack.Sequence = Router->LastConsumed(0) + 1;
+		Attack.UnitIds = {Run->Id};
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.TargetEntityId = Run->Target;
+		Test->TestTrue(TEXT("Attack order"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bFired |= Gun->GetRelativeLocation().X < 1. && Arm->GetRelativeLocation().X < -3.;
+		if (Age >= 32)
+		{
+			auto* Victim = Cast<ARealmUnit>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Shoulder and stock recoil on a damaging shot"), Run->bFired && Victim && Victim->GetHealth() < 5000);
+			Test->TestTrue(TEXT("First impact"), Combat->ScheduleImpact(1, Run->Id, 35, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bFlinched |= Body->GetRelativeRotation().Roll > 12.;
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("Shoulder recoils then recovers"), Run->bFlinched && Unit->GetHealth() == 100
+				&& FMath::Abs(Body->GetRelativeRotation().Roll) < 1.);
+			Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, 100, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmRiflemanMotionView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveRiflemanMotion(this, MakeShared<FRiflemanMotionRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSoulCartView, "GardenOfRealms.Art.SoulCartViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

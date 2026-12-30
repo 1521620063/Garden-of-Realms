@@ -586,11 +586,15 @@ def check():
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestDetection " + action, player)
             return ue.SystemLibrary.get_console_variable_int_value("Realm.TestCloakSample")
 
+        rifle_exit = "-RealmRiflemanExitPIE" in ue.SystemLibrary.get_command_line()
+
         def wrecks(player):
-            return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "ScoutRemnant")
+            tag = "RiflemanRemnant" if rifle_exit else "ScoutRemnant"
+            return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
 
         def seen():
-            return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U02_Mesh"))
+            tag = "FED_U03_Mesh" if rifle_exit else "FED_U02_Mesh"
+            return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), tag))
 
         if phase == 5:
             scout = next((u for u in units if u.actor_has_tag(scout_mesh)), None)
@@ -721,6 +725,15 @@ def check():
         elif phase == 11:
             if seen() != 2:
                 return False
+            if rifle_exit:
+                for player in (host, guest):
+                    pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U03_Mesh")
+                    assert len(pair) == 2
+                    for soldier in pair:
+                        gun, = [part for part in soldier.get_components_by_class(ue.StaticMeshComponent)
+                                if part.component_has_tag("RiflemanRifle")]
+                        assert gun.is_visible() and not soldier.get_editor_property("hidden")
+                ue.log("GARDEN both seats see both rifles")
             assert sample(host, "Hide") == 1
         elif phase == 12:
             if seen() != 1:
@@ -736,10 +749,14 @@ def check():
             for player in (host, guest):
                 for wreck in wrecks(player):
                     assert not wreck.get_actor_enable_collision()
-                    body = next(p for p in wreck.get_components_by_class(ue.StaticMeshComponent)
-                                if p.component_has_tag("ScoutBody"))
-                    assert body.get_editor_property("relative_rotation").roll > 8
-            ue.log(f"GARDEN scout visible losses={counts}, sight loss clean")
+                    meshes = wreck.get_components_by_class(ue.StaticMeshComponent)
+                    if rifle_exit:
+                        body = next(p for p in meshes if p.component_has_tag("RiflemanBody"))
+                        assert body.get_editor_property("relative_location").z < 65
+                    else:
+                        body = next(p for p in meshes if p.component_has_tag("ScoutBody"))
+                        assert body.get_editor_property("relative_rotation").roll > 8
+            ue.log(f"GARDEN {'rifleman' if rifle_exit else 'scout'} visible losses={counts}, sight loss clean")
         elif phase == 14:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.2:
                 return False

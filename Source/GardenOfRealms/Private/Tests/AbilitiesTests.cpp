@@ -295,7 +295,8 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 					for (int32 Index = 0; Index < 2; ++Index)
 					{
 						auto* Car = World->SpawnActor<ARealmUnit>(It->GetActorLocation() + FVector(1450., Index * 480., 0.), FRotator::ZeroRotator);
-						Car->Initialize(0, TEXT("FED_U02"));
+						Car->Initialize(0, FParse::Param(FCommandLine::Get(), TEXT("RealmRiflemanExitPIE"))
+							? TEXT("FED_U03") : TEXT("FED_U02"));
 						Car->SetMaxHealth(5000);
 						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));
 						FRealmBlockout::Dress(Car, Data);

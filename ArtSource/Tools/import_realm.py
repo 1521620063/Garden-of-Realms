@@ -119,9 +119,10 @@ def import_sample(entry):
     return mesh
 
 
-assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart', 'WraithScout', 'BlackKnight', 'CorrosionCart', 'NightCourt')
+assemblies = ('Scout', 'RailTank', 'SiegeGun', 'Station', 'Collector', 'Familiar', 'Golem', 'Pyromancer', 'Sanctum', 'Puppet', 'Disciple', 'Swordmaster', 'SwordCannon', 'MountainGate', 'PackTrain', 'ElfScout', 'ArmoredBear', 'TimberBeast', 'SoulCart', 'WraithScout', 'BlackKnight', 'CorrosionCart', 'NightCourt', 'Rifleman')
 assembly = next((name for name in assemblies
-                if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()), None)
+                if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
+                or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
 if assembly:
     base = base / assembly
     entry = json.loads((base/(assembly+'.json')).read_text(encoding='utf-8'))
@@ -165,14 +166,6 @@ elif '-RealmFactoryParts' in ue.SystemLibrary.get_command_line():
         import_sample(dict(MeshKey='FED_B07_' + part, Folder='Civilizations/Federation/Factory',
                            Bones=[], LOD=[1., .52, .23]))
     ue.log('GARDEN imported factory parts')
-elif '-RealmRifleman' in ue.SystemLibrary.get_command_line():
-    base = base / 'Rifleman'
-    entry = json.loads((base / 'Rifleman.json').read_text(encoding='utf-8'))
-    mesh = import_sample(entry)
-    socket = mesh.find_socket('Muzzle')
-    assert socket
-    ue.log(f'GARDEN socket Muzzle {socket.get_editor_property("relative_location")}')
-    ue.log('GARDEN imported rifleman')
 elif '-RealmHaulerParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Hauler'
     for part in ('Chassis', 'Arm', 'Wheel', 'Hopper', 'Crystals'):
