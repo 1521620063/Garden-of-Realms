@@ -6,7 +6,7 @@
 constexpr int32 MaxRealmSeats = 5;
 constexpr int32 RealmRulesVersion = 52;
 // Seat snapshots include the visible carrier escort stance.
-constexpr int32 RealmLanRulesVersion = 61;
+constexpr int32 RealmLanRulesVersion = 62;
 constexpr int32 RealmContentRevision = 3;
 
 inline bool IsRealmCivilization(FName Id)

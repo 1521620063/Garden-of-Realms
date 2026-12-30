@@ -4,6 +4,8 @@
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
+#include "Combat/RealmCombatComponent.h"
+#include "Core/RealmGameState.h"
 #include "Commands/RealmPlayerController.h"
 #include "Core/RealmGameMode.h"
 #include "Economy/RealmEconomyComponent.h"
@@ -220,6 +222,98 @@ void ObserveWalker(UWorld* World)
 
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
+
+void StageAerie(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,1200.);
+	auto Spawn = [&](uint8 Seat, FName Code, FVector Offset)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+		Unit->Initialize(Seat,Code);
+		Unit->SetMaxHealth(Seat ? Data->GetCatalog().GetUnits().FindChecked(Code).Health : 5000);
+		FRealmBlockout::Dress(Unit, Data);
+	};
+	Spawn(1,TEXT("ARC_U10"),{-545.,0.,0.});
+	Spawn(1,TEXT("ARC_U11"),{545.,0.,0.});
+	Spawn(0,TEXT("FED_U09"),{-545.,950.,0.});
+	Spawn(0,TEXT("FED_U01"),{545.,800.,-1200.});
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld AerieProbe(TEXT("Realm.TestAerie"), TEXT("Stage Arcane flyers and visible Federation targets"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageAerie));
+
+TAutoConsoleVariable<int32> AerieState(TEXT("Realm.AerieState"), -1, TEXT("View of wyvern cooldown, breath heading and gust slow"));
+
+void ReadAerie(UWorld* World)
+{
+	AerieState.AsVariable()->Set(-1, ECVF_SetByCode);
+	if (World && World->WorldType == EWorldType::PIE)
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		if (!Player)
+		{
+			return;
+		}
+		int32 Flags = 0;
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.bRemembered || FVector::Dist2D(Row.Location,FVector(-100.,-11400.,0.)) > 1800.)
+			{
+				continue;
+			}
+			if (Row.Definition == TEXT("ARC_U11"))
+			{
+				Flags |= 1;
+				Flags |= Row.AbilityCooldown > 0 ? 2 : 0;
+				Flags |= Row.BreathHeading ? 4 : 0;
+			}
+			if (Row.Definition == TEXT("FED_U09") && Row.AirSlowPercent == 15)
+			{
+				Flags |= 8;
+			}
+		}
+		AerieState.AsVariable()->Set(Flags, ECVF_SetByCode);
+	}
+}
+
+FAutoConsoleCommandWithWorld AerieViewProbe(TEXT("Realm.ReadAerie"), TEXT("Read only this seat's flight observations"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&ReadAerie));
+
+void FinishAerie(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* State = World->GetGameState<ARealmGameState>();
+	if (Combat && State)
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && (It->GetDefinitionId() == TEXT("ARC_U10") || It->GetDefinitionId() == TEXT("ARC_U11"))
+				&& FVector::Dist2D(It->GetActorLocation(),FVector(-100.,-11400.,0.)) < 800.)
+			{
+				Combat->ScheduleImpact(0,It->GetEntityId(),600,State->Step()+1);
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld AerieFinishProbe(TEXT("Realm.FinishAerie"), TEXT("Destroy the staged flyers in sight of both seats"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishAerie));
 
 void StageSpecialists(UWorld* World)
 {

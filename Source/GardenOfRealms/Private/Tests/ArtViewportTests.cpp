@@ -4957,6 +4957,293 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCollectorView, "GardenOfRealms.Art.Collec
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAerieView, "GardenOfRealms.Art.AerieViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FAerieRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	bool bMoving[2] = {};
+	bool bStruck[2] = {};
+	bool bStorm = false;
+	bool bFlame = false;
+	bool bRecoil[2] = {};
+	bool bFell[2] = {};
+	uint32 Air = 0;
+	uint32 Ground = 0;
+	uint32 Outside = 0;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveAerie, FAutomationTestBase*, Test, TSharedPtr<FAerieRun>, Run);
+
+bool FObserveAerie::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Aerie timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,1200.);
+	if (!Run->Ids[0])
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Spawn = Center + FVector(I ? 545. : -545.,-1100.,0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Spawn, FRotator::ZeroRotator);
+			const FName Type = I ? TEXT("ARC_U11") : TEXT("ARC_U10");
+			Run->Ids[I] = Unit->Initialize(0, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmAerieFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - FVector(0.,1100.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Aerie phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("AerieRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking remains"), It->GetActorEnableCollision());
+			auto* Body = Part(*It,TEXT("AerieBody"));
+			auto* Tip = Part(*It,TEXT("AerieTipR"));
+			if (Body && Tip && Body->GetComponentLocation().Z < 820. && Tip->GetRelativeRotation().Roll > 75.)
+			{
+				Run->bFell[Part(*It,TEXT("AerieNeck")) ? 1 : 0] = true;
+			}
+		}
+		if (Age >= 37)
+		{
+			Test->TestTrue(TEXT("Both curl and fall, remains clear"), Run->bFell[0] && Run->bFell[1] && !Count);
+			for (uint32 Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Removed and deselected"), !Registry->Find(Id) && !Player->GetSelectedIds().Contains(Id));
+			}
+			Run->Timing.Report(Test,TEXT("ARC_U10-U11"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	ARealmUnit* Pair[] = {Cast<ARealmUnit>(Registry->Find(Run->Ids[0])),Cast<ARealmUnit>(Registry->Find(Run->Ids[1]))};
+	for (int32 I = 0; I < 2; ++I)
+	{
+		auto* Flyer = Pair[I];
+		if (!Test->TestNotNull(TEXT("Live flyer"), Flyer))
+		{
+			return true;
+		}
+		auto* Wing = Part(Flyer,TEXT("AerieWingR"));
+		auto* Tip = Part(Flyer,TEXT("AerieTipR"));
+		auto* Body = Part(Flyer,TEXT("AerieBody"));
+		if (!Test->TestTrue(TEXT("Wingtip pinned to wrist"), Wing && Tip && Body
+			&& Wing->GetSocketLocation(TEXT("Wrist")).Equals(Tip->GetComponentLocation(),.2)))
+		{
+			return true;
+		}
+		if (Run->Phase == 1)
+		{
+			Run->bMoving[I] |= FMath::Abs(Wing->GetRelativeRotation().Roll) > 21.
+				&& FMath::Abs(Tip->GetRelativeRotation().Roll) > 3.;
+		}
+		if (Run->Phase == 8)
+		{
+			Run->bRecoil[I] |= Body->GetRelativeRotation().Roll < -6.;
+		}
+	}
+	const FVector Here = Pair[0]->GetActorLocation();
+	const FVector There = Pair[1]->GetActorLocation();
+	Camera->FocusGround((Here + There) * .5 + FVector(855.,0.,0.));
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Pair[I]->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (!Run->Phase && Age >= 30)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Goal(Center.X + (I ? 545. : -545.),Center.Y,0.);
+			Test->TestTrue(TEXT("Fly"),Pick(I) && Player->Issue(ERealmOrderKind::Move,Goal,0,false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1 && Age >= 53)
+	{
+		Test->TestTrue(TEXT("Independent wing beats while flying"),Run->bMoving[0] && Run->bMoving[1]
+			&& FMath::Abs(Here.Y - Center.Y) < 100. && FMath::Abs(There.Y - Center.Y) < 100.
+			&& FMath::Abs(Here.Z - 1200.) < 1. && FMath::Abs(There.Z - 1200.) < 1.);
+		Next();
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select separately at three widths"),Pick(1) && Pick(0)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width[Run->Phase-2] * 50.,.1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 16)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Victim = [&](FVector Location, FName Type)
+		{
+			auto* Target = World->SpawnActor<ARealmUnit>(Location,FRotator::ZeroRotator);
+			const uint32 Id = Target->Initialize(1,Type);
+			Target->SetMaxHealth(5000);
+			FRealmBlockout::Dress(Target,Data);
+			return Id;
+		};
+		Run->Air = Victim(Here + FVector(-370.,840.,0.),TEXT("FED_U09"));
+		const FVector Base(There.X,There.Y,0.);
+		Run->Ground = Victim(Base + FVector(1000.,0.,0.),TEXT("FED_U01"));
+		Run->Outside = Victim(Base + FVector(0.,1001.,0.),TEXT("FED_U01"));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FRealmOrder Skill;
+		Skill.Kind = ERealmOrderKind::Ability;
+		Skill.DefinitionId = TEXT("ARC_A11");
+		Skill.Sequence = Router->LastConsumed(0) + 1;
+		Skill.UnitIds = {Run->Ids[1]};
+		Skill.Destination = Base + FVector(540.,0.,0.);
+		Test->TestTrue(TEXT("Cast east"),Router->Submit(0,Skill) == ERealmOrderResult::Accepted);
+		FRealmOrder Attack;
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.Sequence = Router->LastConsumed(0) + 1;
+		Attack.UnitIds = {Run->Ids[0]};
+		Attack.TargetEntityId = Run->Air;
+		Test->TestTrue(TEXT("Intercept"),Router->Submit(0,Attack) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6 || Run->Phase == 7)
+	{
+		auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+		auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+		auto* Outside = Cast<ARealmUnit>(Registry->Find(Run->Outside));
+		if (!Test->TestTrue(TEXT("Targets alive"), Air && Ground && Outside))
+		{
+			return true;
+		}
+		const auto* Feet = Part(Pair[0],TEXT("AerieTalons"));
+		const auto* Neck = Part(Pair[1],TEXT("AerieNeck"));
+		auto Trails = [](AActor* Actor)
+		{
+			int32 Count = 0;
+			for (auto* Trail : Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),TEXT("AerieTrail")))
+			{
+				Count += CastChecked<UStaticMeshComponent>(Trail)->IsVisible() ? 1 : 0;
+			}
+			return Count;
+		};
+		Run->bStruck[0] |= Feet && Feet->GetRelativeRotation().Pitch > 30. && Trails(Pair[0]) == 2;
+		Run->bStruck[1] |= Neck && Neck->GetRelativeRotation().Pitch < -25. && Trails(Pair[1]) == 5;
+		Run->bStorm |= Air->AirSlowPercent() == 15 && Air->AirSlowSteps() > 0 && Air->GetHealth() < 5000;
+		Run->bFlame |= Ground->GetHealth() <= 4880 && Outside->GetHealth() == 5000;
+		if (Run->Phase == 6 && Age >= 26)
+		{
+			Test->TestTrue(TEXT("Gust and breath motions"),Run->bStruck[0] && Run->bStruck[1]);
+			Test->TestTrue(TEXT("Gust slow and cone damage"),Run->bStorm && Run->bFlame);
+			Test->TestTrue(TEXT("Breath clears and cooldown holds"),!Trails(Pair[1]) && !Combat->VisibleBreath(Run->Ids[1],0)
+				&& Pair[1]->CombatSkillCooldown() > 0);
+			Next();
+		}
+		else if (Run->Phase == 7 && Age >= 26)
+		{
+			Test->TestTrue(TEXT("Slow expires before next gust"),Air->AirSlowPercent() == 0 && Pair[0]->CombatSkillCooldown() > 0);
+			Air->Destroy();
+			Ground->Destroy();
+			Outside->Destroy();
+			for (auto Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Wound flyer"),Combat->ScheduleImpact(1,Id,50,Step+1));
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Both lose balance"),Run->bRecoil[0] && Run->bRecoil[1]);
+		for (auto Id : Run->Ids)
+		{
+			Test->TestTrue(TEXT("Lethal hit"),Combat->ScheduleImpact(1,Id,550,Step+1));
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmAerieView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveAerie(this, MakeShared<FAerieRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpecialistView, "GardenOfRealms.Art.SpecialistViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

@@ -71,6 +71,7 @@ quantum_test = "-RealmQuantumPIE" in ue.SystemLibrary.get_command_line()
 relay_test = "-RealmRelayPIE" in ue.SystemLibrary.get_command_line()
 scholar_test = "-RealmScholarPIE" in ue.SystemLibrary.get_command_line()
 specialist_test = "-RealmSpecialistPIE" in ue.SystemLibrary.get_command_line()
+aerie_test = "-RealmAeriePIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -112,6 +113,7 @@ def check():
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
+            or (aerie_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -195,7 +197,84 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if specialist_test:
+    if aerie_test:
+        center = ue.Vector(-100, -11400, 1200)
+
+        def state(pc):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.ReadAerie", pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.AerieState")
+
+        def flyer(pc, tag):
+            actors = ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+            return next((u for u in actors if u.actor_has_tag(tag)
+                         and (u.get_actor_location() - center).length() < 800), None)
+
+        def trails(unit):
+            return sum(m.is_visible() for m in unit.get_components_by_class(ue.StaticMeshComponent)
+                       if m.component_has_tag("AerieTrail"))
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestAerie", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            pcs = [guest, host]
+            wyverns = [flyer(pc, "ARC_U11_Mesh") for pc in pcs]
+            griffins = [flyer(pc, "ARC_U10_Mesh") for pc in pcs]
+            flags = [state(pc) for pc in pcs]
+            assert time.monotonic() - start_age < 9, (phase, flags, guest.get_selection_message())
+            assert not flags[1] & 2, flags
+            if phase >= 11:
+                remains = [[a for a in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.Actor)
+                            if a.actor_has_tag("AerieRemnant")] for pc in pcs]
+                if phase == 11:
+                    counts = [len(items) for items in remains]
+                    if original != counts:
+                        ue.log(f"GARDEN falling counts guest and host {counts} states {flags}")
+                        original = counts
+                    if not all(len(items) == 2 for items in remains):
+                        return False
+                    ue.log("GARDEN both seats observe both falling creatures")
+                    phase += 1
+                    last = frames
+                    return False
+                if any(remains) or any(griffins + wyverns):
+                    return False
+                assert flags == [0, 0] and not guest.get_selection_count()
+                ue.log("GARDEN PIE passed, both seats clear fallen flyers and effects")
+                return True
+            if not all(griffins + wyverns) or not all(mask & 1 for mask in flags):
+                return False
+            if phase == 6:
+                if not all(mask & 8 for mask in flags):
+                    return False
+                ue.log(f"GARDEN both seats see gust slow {flags}")
+                select(wyverns[0].get_actor_location())
+            elif phase == 7:
+                if "龙息" not in guest.get_selection_message():
+                    return False
+                assert guest.cast_element_at(screen(ue.Vector(445, -10850, 0)))
+            elif phase == 8:
+                if not all(mask & 4 for mask in flags):
+                    return False
+                assert flags[0] & 2
+                ue.log(f"GARDEN cast visible to both, private cooldown {flags}")
+            elif phase == 9:
+                if not all(trails(u) == 5 for u in wyverns):
+                    return False
+                for unit in wyverns:
+                    body, = [p for p in unit.get_components_by_class(ue.StaticMeshComponent)
+                             if p.component_has_tag("AerieBody")]
+                    assert abs(body.get_world_rotation().yaw - 90) < 3, body.get_world_rotation()
+                ue.log("GARDEN both views show one northward sweep")
+            elif phase == 10:
+                if any(mask & 12 for mask in flags) or any(trails(u) for u in wyverns):
+                    return False
+                assert flags == [3, 1], flags
+                ue.log("GARDEN both views clear wind slow and fire, guest cooldown only")
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishAerie", host)
+    elif specialist_test:
         center = ue.Vector(-100, -11400, 0)
         if phase == 5:
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestSpecialists", host)

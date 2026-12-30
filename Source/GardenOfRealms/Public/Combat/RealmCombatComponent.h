@@ -77,8 +77,18 @@ public:
 	bool CaptureCombat(TArray<uint8>& Out) const;
 	bool RestoreCombat(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	const TArray<FRealmShot>& RecentShots() const { return Shots; }
+	// Zero is idle. A visible cast carries only its heading in hundredths of a degree plus one.
+	uint16 VisibleBreath(uint32 Source, uint8 Seat) const;
 
 private:
+	struct FBreathCue
+	{
+		uint32 Source;
+		int64 Step;
+		uint16 Heading;
+		uint8 Witnesses;
+	};
+	TArray<FBreathCue> Breaths;
 	UPROPERTY()
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	UPROPERTY()

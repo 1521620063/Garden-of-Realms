@@ -231,6 +231,13 @@ void ARealmGameMode::HandleStartingNewPlayer_Implementation(APlayerController* N
 FRealmSeatView ARealmGameMode::BuildSeatView(uint8 SeatId) const
 {
 	auto View = FRealmSeatView::Build(SeatId, *Harvest, *Production);
+	for (auto& Row : View.Entities)
+	{
+		if (!Row.bRemembered && Row.Definition == TEXT("ARC_U11"))
+		{
+			Row.BreathHeading = Combat->VisibleBreath(Row.Id, SeatId);
+		}
+	}
 	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 	for (const auto& Shot : Combat->RecentShots())
 	{
