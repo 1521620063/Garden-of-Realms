@@ -16,6 +16,7 @@
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
 #include "UI/RealmBootMenu.h"
 #include "UI/RealmMatchSetup.h"
 #include "Camera/RealmCameraPawn.h"
@@ -58,6 +59,229 @@ bool FStartBattleView::Update()
 	auto* Setup = Menus.Num() == 1 ? Cast<URealmMatchSetup>(Menus[0]) : nullptr;
 	Test->TestTrue(TEXT("Launch BAY"), Setup && Setup->SelectBattle(TEXT("BAY"), Seats, Faction, 0)
 		&& Setup->LaunchSelected());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRecognitionView, "GardenOfRealms.Art.RecognitionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FRecognitionRun
+{
+	double Start = FPlatformTime::Seconds();
+	int32 Index = 0;
+	int32 Frames = 0;
+	TWeakObjectPtr<AHUD> HUD;
+	TWeakObjectPtr<ARealmCameraPawn> Camera;
+	bool bShowHUD = false;
+	TWeakObjectPtr<ARealmEntity> Subject;
+	TWeakObjectPtr<AStaticMeshActor> Floor;
+	FString Prefix;
+	FString Name;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCaptureRecognition, FAutomationTestBase*, Test, TSharedPtr<FRecognitionRun>, Run);
+
+bool FCaptureRecognition::Update()
+{
+	if (FPlatformTime::Seconds() - Run->Start > 160.)
+	{
+		Test->AddError(TEXT("Timed out while collecting the recognition set"));
+		return true;
+	}
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	if (!Camera || !Player->GetHUD() || !Player->GetProduction() || FScreenshotRequest::IsScreenshotRequested())
+	{
+		return false;
+	}
+	int32 Width, Height;
+	Player->GetViewportSize(Width, Height);
+	const FVector2D ScreenCenter(Width * .5, Height * .5);
+	// Clear the BAY road and its raised lane markings, keeping the same camera scale.
+	const FVector Center(-100., -11400., 45.);
+	constexpr int32 Count = 26;
+	constexpr int32 Variants = 5;
+	if (!Run->Floor.IsValid())
+	{
+		if (!Run->Prefix.IsEmpty() && !Test->TestTrue(TEXT("Native recognition viewport"), Width == 1280 && Height == 722))
+		{
+			return true;
+		}
+		Run->Camera = Camera;
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(180);
+		Camera->FocusGround(Center);
+		auto* Floor = World->SpawnActor<AStaticMeshActor>();
+		Run->Floor = Floor;
+		auto* Plane = Floor->GetStaticMeshComponent();
+		Plane->SetMobility(EComponentMobility::Movable);
+		Plane->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Plane->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Plane->SetCanEverAffectNavigation(false);
+		Plane->SetWorldScale3D({32.,32.,.1});
+		Floor->SetActorLocation(Center - FVector(0.,0.,5.));
+		return false;
+	}
+	if (!UGameplayStatics::IsGamePaused(World))
+	{
+		// Let the camera manager update the projection before freezing the scene.
+		FVector2D Projected = FVector2D::ZeroVector;
+		if (!Player->ProjectWorldLocationToScreen(Center, Projected) || !Projected.Equals(ScreenCenter, 3.))
+		{
+			return false;
+		}
+		if (!Test->TestTrue(TEXT("Pause recognition stage"), UGameplayStatics::SetGamePaused(World, true)))
+		{
+			return true;
+		}
+		// Keep fog strips and selection indicators out of this paused test camera.
+		Run->HUD = Player->GetHUD();
+		Run->bShowHUD = Player->GetHUD()->bShowHUD;
+		Player->GetHUD()->bShowHUD = false;
+	}
+	const int32 Slot = Run->Index % Count;
+	const int32 Round = Run->Index / Count;
+	if (Round >= Variants)
+	{
+		return true;
+	}
+	const TCHAR* Factions[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
+	const TCHAR* Roles[] = {TEXT("U01"), TEXT("U02"), TEXT("U06"), TEXT("U08"), TEXT("B01")};
+	const TCHAR* Surfaces[] = {TEXT("Road"), TEXT("Grass"), TEXT("Tile"), TEXT("Rock"), TEXT("Moss")};
+	const int32 Faction = Slot / 5;
+	const int32 Role = Slot % 5;
+	const uint8 Seat = (Faction + Role + Round) % 5;
+	const int32 Ground = (Faction + 2 * Role + 3 * Round) % 5;
+	if (!Run->Subject.IsValid())
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		const FString Name = Slot == 25 ? TEXT("EMR_B03") : FString::Printf(TEXT("%s_%s"), Factions[Faction], Roles[Role]);
+		const FName Id(*Name);
+		const FString MaterialPath = FString::Printf(TEXT("/Game/Practice/MI_%s.MI_%s"), Surfaces[Ground], Surfaces[Ground]);
+		auto* Material = LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
+		if (!Test->TestTrue(TEXT("Catalog and surface loaded"), Data && Material))
+		{
+			return true;
+		}
+		Run->Floor->GetStaticMeshComponent()->SetMaterial(0, Material);
+		ARealmEntity* Actor = nullptr;
+		if (Name.Contains(TEXT("_B")))
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+			Building->Initialize(Seat, Id);
+			Building->SetMaxHealth(6500);
+			Actor = Building;
+		}
+		else
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Id);
+			Unit->SetMaxHealth(100);
+			Actor = Unit;
+		}
+		FRealmBlockout::Dress(Actor, Data);
+		Actor->SetActorHiddenInGame(false);
+		Run->Subject = Actor;
+		Run->Name = FString::Printf(TEXT("%s-v%d-s%d-g%d"), *Name, Round, Seat, Ground);
+		Run->Frames = 0;
+		int32 Visible = 0;
+		// Drop only the practice seat overrides. Restore each mesh's authored materials.
+		for (auto* Mesh : TInlineComponentArray<UMeshComponent*>(Actor))
+		{
+			for (int32 I = 0; I < Mesh->GetNumMaterials(); ++I)
+			{
+				const auto* Mat = Mesh->GetMaterial(I);
+				if (Mat && Mat->GetPathName().StartsWith(TEXT("/Game/Practice/MI_")))
+				{
+					Mesh->SetMaterial(I, nullptr);
+				}
+			}
+			if (Mesh->IsVisible())
+			{
+				++Visible;
+				if (const auto* Static = Cast<UStaticMeshComponent>(Mesh))
+				{
+					if (!Test->TestTrue(*Name, Static->GetStaticMesh()
+						&& Static->GetStaticMesh()->GetPathName().StartsWith(TEXT("/Game/Civilizations/"))))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		if (!Test->TestTrue(TEXT("Production rig loaded"), Visible > 0 && Actor->GetEntityId() != 0))
+		{
+			return true;
+		}
+		return false;
+	}
+	if (++Run->Frames < 8)
+	{
+		return false;
+	}
+	if (Run->Frames == 8)
+	{
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Test->TestTrue(*Run->Name, !Run->Subject->IsHidden() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, 9000., .01)
+			&& Player->ProjectWorldLocationToScreen(Center, Pixel) && Pixel.Equals(ScreenCenter, 3.)))
+		{
+			Test->AddError(FString::Printf(TEXT("Camera center %s"), *Pixel.ToString()));
+			return true;
+		}
+		Test->AddInfo(FString::Printf(TEXT("Recognition %s"), *Run->Name));
+		if (!Run->Prefix.IsEmpty())
+		{
+			FScreenshotRequest::RequestScreenshot(Run->Prefix + Run->Name + TEXT(".png"), false, false);
+		}
+		return false;
+	}
+	Run->Subject->Destroy();
+	Run->Subject.Reset();
+	++Run->Index;
+	return false;
+}
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FClearRecognition, TSharedPtr<FRecognitionRun>, Run);
+
+bool FClearRecognition::Update()
+{
+	if (Run->Subject.IsValid())
+	{
+		Run->Subject->Destroy();
+	}
+	if (Run->Floor.IsValid())
+	{
+		Run->Floor->Destroy();
+	}
+	if (Run->HUD.IsValid())
+	{
+		Run->HUD->bShowHUD = Run->bShowHUD;
+		UGameplayStatics::SetGamePaused(Run->HUD->GetWorld(), false);
+	}
+	if (Run->Camera.IsValid())
+	{
+		Run->Camera->SetActorTickEnabled(true);
+	}
+	return true;
+}
+
+bool FRealmRecognitionView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	auto Run = MakeShared<FRecognitionRun>();
+	FParse::Value(FCommandLine::Get(), TEXT("RealmRecognitionFrames="), Run->Prefix);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 5));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRecognition(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FClearRecognition(Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
 

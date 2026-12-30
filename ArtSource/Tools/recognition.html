@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>白鹭湾 · 远景辨识｜万象之庭</title>
+<style>
+:root{color-scheme:dark;--ink:#ebeee7;--teal:#91dbc7;--gold:#ecc787;--line:#35494c;--dim:#acbebe}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 75% 0,#20393d 0,transparent 55%),#0e191e;color:var(--ink);font:16px/1.65 "Microsoft YaHei",sans-serif;min-height:100vh}
+main{max-width:890px;margin:auto;padding:30px 22px 60px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{letter-spacing:.12em;color:var(--gold);font-size:14px;padding:0 0 16px;border-bottom:1px solid var(--line)}
+header small{letter-spacing:.06em;color:var(--dim)}
+h1{font:600 clamp(26px,5vw,39px)/1.3 "SimSun",serif;margin:30px 0 14px}
+h2{font-size:19px;margin:12px 0;color:var(--teal)}
+p,footer{color:var(--dim)}
+.guide{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:24px 0}
+article,.panel{background:#17262ce8;border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+article:last-child{grid-column:1/-1}
+article b{color:var(--gold);display:block;margin-bottom:4px}
+article span{font-size:15px}
+button,select,input{border:1px solid #4e6268;background:#1a3036;color:var(--ink);padding:10px 14px;border-radius:7px;cursor:pointer;font:inherit}
+button:hover,select:hover{border-color:var(--teal)}
+button[aria-pressed=true],.primary{color:#082421;background:var(--teal);font-weight:bold}
+button:disabled{cursor:default;opacity:.38}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+input{width:100%;cursor:text}
+fieldset{border:0;margin:12px 0 18px;padding:0}
+legend{padding:0 0 7px;color:var(--dim);font-size:14px}
+.choices{display:flex;gap:7px;flex-wrap:wrap}
+.choices button{flex:1;white-space:nowrap;padding:8px}
+figure{margin:24px 0 14px;padding:22px 0;background:#101d22;display:grid;place-items:center;border-radius:10px;border:1px solid var(--line)}
+img{display:block;width:176px;height:136px;box-shadow:0 0 0 1px #4a646a}
+progress{width:100%;accent-color:var(--teal);height:7px}
+footer{margin-top:22px;font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:10px 7px}
+td{overflow-wrap:anywhere}
+.bad{color:#ffbe98}
+.good{color:var(--teal)}
+[hidden]{display:none!important}
+@media(max-width:600px){.guide{grid-template-columns:1fr}main{padding:16px}article,.panel{padding:12px}}
+</style>
+<main>
+<header><span>万象之庭　/　白鹭湾</span><small>首轮评图　·　180 米　·　55°</small></header>
+<section id="intro">
+<h1>远景中的五支军队</h1>
+<p>先熟悉五方徽记与造型，再凭第一眼判断画面中的用途和文明。每轮 26 张，所有图像保留相同的像素比例。请在电脑上用浏览器 100% 缩放查看。</p>
+<div class="guide">
+<article><b>曙光联邦</b><span>双轨穿过六角接头与船坞环。车体用银白陶瓷、钛灰骨架，橙漆标出夹点。</span></article>
+<article><b>奥术议会</b><span>六芒星盘套着倾斜经圈。象牙石托起靛紫釉瓦，古金机械环绕宝石。</span></article>
+<article><b>太虚仙盟</b><span>开口玉环下承双云，金线穿过中央。青玉、月白、墨瓦和上翘的檐角相映。</span></article>
+<article><b>翡翠王庭</b><span>七叶围着偏心年轮。树皮、绿叶、篷布与兽背搭架常出现在同一轮廓中。</span></article>
+<article><b>永夜帝国</b><span>断冠与交叉骨笔之间点着长明灯。黑紫重甲衬着骨白边缘，锈红铰链连接尖拱与铠片。</span></article>
+</div>
+<div class="row"><label>轮换组　<select id="variant"><option value="0">A 组</option><option value="1">B 组</option><option value="2">C 组</option><option value="3">D 组</option><option value="4">E 组</option></select></label><button class="primary" id="start">打乱顺序，开始评图</button></div>
+<p>每位评图者只用一组记录首次成绩。不同组轮换地面和席位。看不清可选“不确定”。提交每张后不能改答，全部完成后可导出记录。刷新页面会清空本轮。</p>
+</section>
+<section id="quiz" hidden>
+<h2 id="number" aria-live="polite"></h2><progress max="26" value="0" id="progress"></progress>
+<figure><img id="sample" alt="匿名战场样本" width="176" height="136"></figure>
+<fieldset><legend>它在战场上承担什么职责？</legend><div class="choices" id="role"></div></fieldset>
+<fieldset><legend>它属于哪个文明？</legend><div class="choices" id="civ"></div></fieldset>
+<label for="memo">第一眼看到的轮廓或疑似对象（选填）</label>
+<input type="text" id="memo" maxlength="140" autocomplete="off" placeholder="写下最先注意到的形状">
+<footer><span>无名称、徽记和席位色　/　原始像素</span><button class="primary" disabled id="next">确认，下一张</button></footer>
+</section>
+<section id="result" hidden>
+<h1 id="summary"></h1><div id="totals" class="panel"></div>
+<p>用途和文明各至少 18/20，五座核心均须认准用途与文明，核心和工坊之间不能混淆。工坊需认准用途，单独记录。</p>
+<div class="row"><button class="primary" id="save">导出本轮 JSON</button><button id="again">返回造型说明</button></div>
+<h2>逐项核对</h2>
+<table><thead><tr><th>序号</th><th>实际对象</th><th>你的判断</th><th>第一印象</th></tr></thead><tbody id="answers"></tbody></table>
+</section>
+</main>
+<script>
+const cards = /*CARDS*/[];
+const roles = {U01:'采集',U02:'侦察',U06:'主战',U08:'攻城',B01:'固定核心',B03:'可搬工坊','?':'不确定'};
+const civs = {FED:'曙光联邦',ARC:'奥术议会',TAI:'太虚仙盟',EMR:'翡翠王庭',NGT:'永夜帝国','?':'不确定'};
+function score(subjects, answers) {
+  if (subjects.length !== 26 || answers.length !== subjects.length) throw Error('需要完整的一轮记录');
+  let roles=0,civs=0,cores=0,confusion=0,workshop=false;
+  subjects.forEach((c,i)=>{
+    const a=answers[i];
+    if (c.role==='B01') {
+      cores+=Number(a.role===c.role && a.civ===c.civ);
+      confusion+=Number(a.role==='B03');
+    } else if (c.role==='B03') {
+      workshop=a.role==='B03';
+      confusion+=Number(a.role==='B01');
+    } else {
+      roles+=Number(a.role===c.role);
+      civs+=Number(a.civ===c.civ);
+    }
+  });
+  return {roles,civs,cores,confusion,workshop,pass:workshop && roles>=18 && civs>=18 && cores===5 && confusion===0};
+}
+function shuffle(subjects) {
+  const deck=subjects.slice();
+  for(let i=deck.length-1;i>0;--i){
+    const j=Math.floor(Math.random()*(i+1));
+    [deck[i],deck[j]]=[deck[j],deck[i]];
+  }
+  return deck;
+}
+// Browser controls
+const el=id=>document.getElementById(id);
+let deck=[], answers=[], choice={}, variant=0, report=null;
+function page(id) {
+  for(const p of ['intro','quiz','result']) el(p).hidden=p!==id;
+  window.scrollTo(0,0);
+}
+function options(group, labels) {
+  for(const [key,label] of Object.entries(labels)){
+    const button=document.createElement('button');
+    button.textContent=label;
+    button.onclick=()=>{
+      choice[group]=key;
+      for(const b of el(group).children) b.setAttribute('aria-pressed',String(b===button));
+      el('next').disabled=!(choice.role && choice.civ);
+    };
+    el(group).append(button);
+  }
+}
+options('role',roles);
+options('civ',civs);
+function show() {
+  const i=answers.length;
+  el('number').textContent='样本　'+String(i+1).padStart(2,'0')+' / 26';
+  el('progress').value=i;
+  el('sample').src=deck[i].variants[variant].src;
+  choice={};
+  for(const group of ['role','civ']) for(const b of el(group).children) b.setAttribute('aria-pressed','false');
+  el('next').disabled=true;
+  el('memo').value='';
+  el('next').textContent=i===25?'提交并查看结果':'确认，下一张';
+}
+el('start').onclick=()=>{
+  variant=Number(el('variant').value);
+  deck=shuffle(cards);
+  answers=[];
+  show();
+  page('quiz');
+};
+el('next').onclick=()=>{
+  if(!choice.role || !choice.civ || answers.length>=deck.length) return;
+  answers.push({...choice,note:el('memo').value.trim()});
+  if(answers.length<deck.length){show();return;}
+  const tally=score(deck,answers);
+  const group='ABCDE'[variant];
+  el('summary').textContent=group+' 组　'+(tally.pass?'达到首轮目标':'仍有轮廓需要复核');
+  el('totals').textContent='单位用途 '+tally.roles+'/20　　单位文明 '+tally.civs+'/20　　核心 '+tally.cores+'/5　　核心与工坊混淆 '+tally.confusion+' 次　　工坊用途 '+(tally.workshop?'正确':'待复核');
+  el('answers').replaceChildren();
+  const records=deck.map((c,i)=>{
+    const a=answers[i], image=c.variants[variant];
+    const correct=c.role===a.role && c.civ===a.civ;
+    const row=document.createElement('tr');
+    row.className=correct?'good':'bad';
+    for(const label of [i+1,c.name+' · '+roles[c.role]+' · '+civs[c.civ],roles[a.role]+' · '+civs[a.civ],a.note||'—']){
+      const cell=document.createElement('td');
+      cell.textContent=label;
+      row.append(cell);
+    }
+    el('answers').append(row);
+    return {index:i+1,id:c.id,name:c.name,seat:image.seat,ground:image.ground,role:c.role,civ:c.civ,answer:a,correct};
+  });
+  report={group,completedAt:new Date().toISOString(),tally,records};
+  page('result');
+};
+el('again').onclick=()=>page('intro');
+el('save').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download='BAY-'+report.group+'-'+Date.now()+'.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+</script>
+</html>

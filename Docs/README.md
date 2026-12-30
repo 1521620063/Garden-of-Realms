@@ -47,6 +47,8 @@
 | [电脑对手与玩家体验](superpowers/plans/2026-12-26-ai-development.md) | A01–A07 | 三档 AI、设置、百科、单机存读档与战报 |
 | [测试与发布](superpowers/plans/2026-12-26-testing-release.md) | Q01–Q08 | 功能、配置、平衡、多机、性能、长稳、打包与发布验收 |
 
+[白鹭湾远景评图](Verification/M07-Recognition.html)可离线使用。五组各 26 张，详见[采样和计分记录](Verification/M07.md#首批远景盲辨材料)。
+
 ## 查数据
 
 | 策划表 | 条目 | 用途 |
