@@ -3,6 +3,7 @@
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Core/RealmGameMode.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -158,6 +159,10 @@ void StageQuantumWorks(UWorld* World)
 			const auto Id = Facility->Initialize(1, Type);
 			Facility->SetMaxHealth(Data->GetCatalog().FindBuilding(Type)->Health);
 			FRealmBlockout::Dress(Facility, Data);
+			if (Type == TEXT("FED_B12") && Lines->Civilization.IsValid())
+			{
+				Lines->Civilization->Abilities.Register(Facility, false);
+			}
 			return Id;
 		};
 		Harvest->GetEconomy(1)->Refund(20000);
@@ -176,8 +181,9 @@ void StageQuantumWorks(UWorld* World)
 		}
 		Build(TEXT("FED_B11"), {1700.,900.,0.});
 		Build(TEXT("FED_B12"), {-1700.,900.,0.});
-		// Observe the works from beyond the jammer's 16 m range without moving a harvesting unit.
-		auto* Watch = World->SpawnActor<ARealmBuilding>(Home + FVector(3700.,900.,0.), FRotator::ZeroRotator);
+		// Keep the observed facility in sight without moving a harvesting unit.
+		const double WatchX = FParse::Param(FCommandLine::Get(), TEXT("RealmRelayPIE")) ? -3700. : 3700.;
+		auto* Watch = World->SpawnActor<ARealmBuilding>(Home + FVector(WatchX,900.,0.), FRotator::ZeroRotator);
 		Watch->Initialize(0, TEXT("NGT_B10"));
 		Watch->SetMaxHealth(Data->GetCatalog().FindBuilding(TEXT("NGT_B10"))->Health);
 		FRealmBlockout::Dress(Watch, Data);

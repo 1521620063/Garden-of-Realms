@@ -35,6 +35,7 @@
 #include "Art/RealmSentryVisual.h"
 #include "Art/RealmOutpostVisual.h"
 #include "Art/RealmQuantumVisual.h"
+#include "Art/RealmRelayVisual.h"
 #include "Art/RealmSkyShieldVisual.h"
 #include "Art/RealmAirbaseVisual.h"
 #include "Art/RealmResearchLabVisual.h"
@@ -223,6 +224,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("FED_B11") && URealmQuantumVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("FED_B12") && URealmRelayVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

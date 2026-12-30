@@ -2035,6 +2035,233 @@ bool FRealmSentryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRelayView, "GardenOfRealms.Art.RelayViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FRelayRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	bool bFocusing = false;
+	bool bOpening = false;
+	FString Prefix;
+	bool bSealed = false;
+	bool bRising = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveRelay, FAutomationTestBase*, Test, TSharedPtr<FRelayRun>, Run);
+
+bool FObserveRelay::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 120.)
+	{
+		Test->AddError(FString::Printf(TEXT("Relay timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Building = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Station = Building->Initialize(0, TEXT("FED_B12"));
+		Building->SetMaxHealth(2200);
+		auto& Abilities = Lines->Civilization->Abilities;
+		Abilities.Register(Building, false);
+		Test->TestEqual(TEXT("Full initial charge"), Abilities.Remaining(Run->Station), 3600);
+		// Advance the entire match, including vision and combat, before sampling frames.
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		for (int32 I = 0; I < 3280; ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestEqual(TEXT("Charge before presentation"), Abilities.Remaining(Run->Station), 320);
+		FRealmBlockout::Dress(Building, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmRelayFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Nav->SimulationStep();
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Relay phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center);
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 7)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("RelayRemnant")))
+			{
+				++Count;
+				auto* Mast = Part(*It, TEXT("RelayMast"));
+				auto* Panel = Part(*It, TEXT("RelayPetal0"));
+				auto* Line = Part(*It, TEXT("RelayCalibration"));
+				Run->bSealed |= Mast && Panel && Line && !Line->IsVisible() && !It->GetActorEnableCollision()
+					&& Panel->GetRelativeRotation().Pitch > 35. && Mast->GetRelativeScale3D().Z < .2;
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Fold and retract"), Run->bSealed);
+			Test->TestEqual(TEXT("Remnants cleared"), Count, 0);
+			Test->TestTrue(TEXT("Relay removed and deselected"), !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			auto* Replacement = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+			const auto Id = Replacement->Initialize(0, TEXT("FED_B12"));
+			Lines->Civilization->Abilities.Register(Replacement, false);
+			Test->TestEqual(TEXT("Rebuilding requires full charge"), Lines->Civilization->AbilityCooldown(*Replacement), 3600);
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B12"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Mast = Part(Station, TEXT("RelayMast"));
+	auto* Head = Part(Station, TEXT("RelayHead"));
+	auto* Line = Part(Station, TEXT("RelayCalibration"));
+	auto* Panel = Part(Station, TEXT("RelayPetal0"));
+	if (!Test->TestTrue(TEXT("Relay assembly"), Mast && Head && Line && Panel))
+	{
+		return true;
+	}
+	const double Pitch = Panel->GetRelativeRotation().Pitch;
+	const double Lift = Mast->GetRelativeScale3D().Z;
+	for (int32 I = 1; I < 6; ++I)
+	{
+		auto* Other = Part(Station, *FString::Printf(TEXT("RelayPetal%d"), I));
+		if (!Test->TestTrue(TEXT("Six synchronized panels"), Other
+			&& FMath::IsNearlyEqual(Other->GetRelativeRotation().Pitch,Pitch,.1)
+			&& FMath::IsNearlyEqual(Other->GetRelativeLocation().Z,Head->GetRelativeLocation().Z,.1)))
+		{
+			return true;
+		}
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const int32 Charge = Lines->Civilization->AbilityCooldown(*Station);
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Lift < .85 && Pitch > 35.;
+		Run->bOpening |= Lift > .99 && Pitch > 8. && Pitch < 32.;
+		if (Age >= 56)
+		{
+			Test->TestTrue(TEXT("Raise before unfolding"), Run->bRising && Run->bOpening && Line->IsVisible()
+				&& FMath::Abs(Pitch) < 3.1 && Head->GetSocketLocation(TEXT("Emitter")).Z > 989.);
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 2 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Next();
+	}
+	else if (Run->Phase == 3)
+	{
+		Run->bFocusing |= Charge > 40 && Charge < 100 && Pitch > 5. && Pitch < 21.;
+		if (Charge == 0)
+		{
+			Test->TestTrue(TEXT("Progressive focus"), Run->bFocusing && Pitch > 21.8);
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		FVector2D Pixel;
+		Test->TestTrue(TEXT("Launch orbital strike"), Pick(45) && Player->ProjectWorldLocationToScreen(Center, Pixel)
+			&& Player->CastElementAt(Pixel));
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Warning, recharge and release"), Player->ObservedAreas() == 1
+			&& Charge > 3500 && FMath::Abs(Pitch) < 3.1);
+		Test->TestTrue(TEXT("Hit relay"), Combat->ScheduleImpact(1,Run->Station,500,Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 32)
+	{
+		Test->TestTrue(TEXT("Calibration lost"), Station->GetHealth() == 1700 && !Line->IsVisible());
+		Test->TestTrue(TEXT("Destroy relay"), Combat->ScheduleImpact(1,Run->Station,2200,Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmRelayView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveRelay(this, MakeShared<FRelayRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmOutpostView, "GardenOfRealms.Art.OutpostViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

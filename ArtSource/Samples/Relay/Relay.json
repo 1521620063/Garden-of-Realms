@@ -1,0 +1,83 @@
+{
+  "MeshKey": "FED_B12_Mesh",
+  "Source": "FED_B12_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Emitter": [
+      0,
+      0,
+      9.9
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.04
+      ],
+      [
+        8.88,
+        8.88,
+        2.08
+      ]
+    ],
+    [
+      [
+        0,
+        0,
+        4.8
+      ],
+      [
+        2.2,
+        2.2,
+        5.5
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    964.0,
+    964.0,
+    990.0
+  ],
+  "Triangles": 7232,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Mast": [
+      0,
+      0,
+      2.12
+    ],
+    "Head": [
+      0,
+      0,
+      7.6
+    ],
+    "Calibration": [
+      0,
+      0,
+      2.12
+    ],
+    "Petal": [
+      0.83,
+      0,
+      7.6
+    ]
+  },
+  "PanelCount": 6
+}

@@ -68,6 +68,7 @@ airbase_test = "-RealmAirbasePIE" in ue.SystemLibrary.get_command_line()
 skyshield_test = "-RealmSkyShieldPIE" in ue.SystemLibrary.get_command_line()
 outpost_test = "-RealmOutpostPIE" in ue.SystemLibrary.get_command_line()
 quantum_test = "-RealmQuantumPIE" in ue.SystemLibrary.get_command_line()
+relay_test = "-RealmRelayPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -85,7 +86,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test:
+if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -190,7 +191,54 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if quantum_test:
+    if relay_test:
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestQuantumWorks", host)
+        else:
+            site = next((b for b in buildings if b.actor_has_tag("FED_B12_Mesh")), None)
+            if not site:
+                return False
+            center = site.get_actor_location()
+            server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                          if (b.get_actor_location() - center).length() < 1)
+
+            def tilt(actor):
+                panels = [m.get_editor_property("relative_rotation").pitch
+                          for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("RelayPetal")]
+                assert len(panels) == 6 and max(panels) - min(panels) < .1, panels
+                return panels[0]
+
+            if phase == 6:
+                for pc in (guest, host):
+                    ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            elif phase == 7:
+                select(center)
+            else:
+                assert not server.get_editor_property("hidden") and abs(tilt(server)) < 3.1, tilt(server)
+                if phase == 8:
+                    message = guest.get_selection_message()
+                    assert "轨道天基打击" in message and "充能剩余" in message, message
+                    ue.log("GARDEN relay " + message)
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
+                elif phase == 9:
+                    if "已就绪" not in guest.get_selection_message() or tilt(site) < 21.9:
+                        return False
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                    assert host.observed_areas() == guest.observed_areas() == 0
+                    ue.log(f"GARDEN relay ready guest={tilt(site)} host={tilt(server)}")
+                    assert guest.cast_element_at(screen(center))
+                elif phase == 10:
+                    if host.observed_areas() != 1 or guest.observed_areas() != 1 or abs(tilt(site)) > 3.1:
+                        return False
+                    assert "充能剩余" in guest.get_selection_message()
+                    assert "敌方预警 8 秒" in ability_bar(guest) and not ability_bar(host)
+                    ue.log(f"GARDEN relay public warning, reset guest={tilt(site)} host={tilt(server)}")
+                elif phase == 11:
+                    if host.observed_areas() or guest.observed_areas():
+                        return False
+                    ue.log("GARDEN PIE passed, relay charge private and public warning cleared")
+                    return True
+    elif quantum_test:
         if phase == 5:
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestQuantumWorks", host)
         else:
