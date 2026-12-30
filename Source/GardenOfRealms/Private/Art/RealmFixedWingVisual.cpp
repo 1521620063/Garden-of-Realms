@@ -1,5 +1,8 @@
 #include "Art/RealmFixedWingVisual.h"
 
+#include "Art/RealmAirbaseVisual.h"
+#include "Buildings/RealmBuilding.h"
+#include "EngineUtils.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Combat/RealmAbilityResolver.h"
 #include "Commands/RealmPlayerController.h"
@@ -19,8 +22,28 @@ URealmFixedWingVisual::URealmFixedWingVisual()
 
 bool URealmFixedWingVisual::Attach(ARealmEntity* Plane, UMaterialInterface* Color)
 {
-	return Plane->FindComponentByClass<URealmFixedWingVisual>()
-		|| Assemble(Plane, Plane->GetDefinitionId() == TEXT("FED_U11"), Color);
+	if (Plane->FindComponentByClass<URealmFixedWingVisual>())
+	{
+		return true;
+	}
+	auto* Rig = Assemble(Plane, Plane->GetDefinitionId() == TEXT("FED_U11"), Color);
+	const auto* Player = Cast<ARealmPlayerController>(Plane->GetWorld()->GetFirstPlayerController());
+	if (Rig && Player && Player->GetSeatId() == Plane->GetOwnerSeat())
+	{
+		for (TActorIterator<ARealmBuilding> It(Plane->GetWorld()); It; ++It)
+		{
+			auto* Base = It->FindComponentByClass<URealmAirbaseVisual>();
+			if (Base && It->GetOwnerSeat() == Plane->GetOwnerSeat()
+				&& Base->BeginTakeoff(Plane->GetActorLocation(), Rig->TakeoffStart))
+			{
+				Rig->TakeoffAge = 0.;
+				Rig->Heading = 90.;
+				Rig->SetWorldLocationAndRotation(Rig->TakeoffStart, FRotator(0.,90.,0.));
+				break;
+			}
+		}
+	}
+	return Rig != nullptr;
 }
 
 URealmFixedWingVisual* URealmFixedWingVisual::Assemble(AActor* Owner, bool bBomber, UMaterialInterface* Color)
@@ -183,6 +206,22 @@ void URealmFixedWingVisual::Present(double Seconds, bool bBoost, int32 Cooldown,
 		BombRun(Seconds, Cooldown, Target && Target != LastTarget);
 	}
 	SetRelativeRotation(FRotator(0.,Heading,Bank * (1. - Bay)));
+	if (TakeoffAge >= 0.)
+	{
+		TakeoffAge += Seconds;
+		const double T = FMath::Min(1.,TakeoffAge / 1.45);
+		const double Climb = FMath::SmoothStep(.28,1.,T);
+		const double Turn = FMath::SmoothStep(.55,1.,T);
+		FVector Track = FMath::Lerp(TakeoffStart, Point, T * T);
+		Track.Z = FMath::Lerp(TakeoffStart.Z, Point.Z, Climb);
+		SetWorldLocationAndRotation(Track, FRotator(18. * FMath::Sin(Climb * UE_DOUBLE_PI),
+			90. + Turn * FMath::FindDeltaAngleDegrees(90.,Heading), Bank * Turn));
+		if (T >= 1.)
+		{
+			TakeoffAge = -1.;
+			SetRelativeLocation(FVector::ZeroVector);
+		}
+	}
 	for (int32 I = 0; I < 2; ++I)
 	{
 		const double Side = I ? 1. : -1.;

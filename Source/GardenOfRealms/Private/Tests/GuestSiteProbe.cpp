@@ -16,7 +16,7 @@ void FindGuestSite(const TArray<FString>& Args, UWorld* World)
 	GuestSiteY.AsVariable()->Set(-1, ECVF_SetByCode);
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
 		|| Args.Num() != 1 || (Args[0] != TEXT("FED_B03") && Args[0] != TEXT("FED_B04")
-			&& Args[0] != TEXT("FED_B05") && Args[0] != TEXT("FED_B06")))
+			&& Args[0] != TEXT("FED_B05") && Args[0] != TEXT("FED_B06") && Args[0] != TEXT("FED_B08")))
 	{
 		return;
 	}

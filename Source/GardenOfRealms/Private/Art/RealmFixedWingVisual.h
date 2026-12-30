@@ -48,6 +48,8 @@ private:
 	FVector LaunchFrom[2] = {};
 	FVector LaunchTo[2] = {};
 	FVector Previous = FVector::ZeroVector;
+	FVector TakeoffStart = FVector::ZeroVector;
+	double TakeoffAge = -1.;
 	uint32 LastTarget = 0;
 	int32 LastHealth = 0;
 	int32 LastCooldown = 0;

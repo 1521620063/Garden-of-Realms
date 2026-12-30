@@ -2233,6 +2233,306 @@ bool FRealmFusionView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAirbaseView, "GardenOfRealms.Art.AirbaseViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FAirbaseRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Blocker = 0;
+	FString Prefix;
+	bool bFolded = false;
+	bool bDeck = false;
+	bool bRoll = false;
+	bool bClimb = false;
+	double MinLight = 1000.;
+	double MaxLight = -1000.;
+	double Gap = 1000.;
+	TOptional<double> PausedPose;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveAirbase, FAutomationTestBase*, Test, TSharedPtr<FAirbaseRun>, Run);
+
+bool FObserveAirbase::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 82.)
+	{
+		Test->AddError(FString::Printf(TEXT("Airbase timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Harvest || !Lines || !Combat || Harvest->GetWorkers(0).Num() < 2)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Site)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(FVector(-100.,-11400.,0.), FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0, TEXT("FED_B08"));
+		Site->SetMaxHealth(1700);
+		FRealmBlockout::Dress(Site, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		auto* Lab = World->SpawnActor<ARealmBuilding>(FVector(-2900.,-11200.,0.), FRotator::ZeroRotator);
+		Lines->Queue(0, Lab->Initialize(0, TEXT("FED_B06")), TEXT("Age2"));
+		for (int32 I = 0; I < 1200; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		if (!Test->TestEqual(TEXT("Second age"), Lines->Age(0), 2))
+		{
+			return true;
+		}
+		Harvest->GetEconomy(0)->Refund(300);
+		auto* Drone = World->SpawnActor<ARealmUnit>(FRealmPlacement::ExitPoint(*Data->GetCatalog().FindBuilding(TEXT("FED_B08")),
+			Site->GetActorLocation(), true), FRotator::ZeroRotator);
+		Run->Blocker = Drone->Initialize(0, TEXT("FED_U09"));
+		FRealmBlockout::Dress(Drone, Data);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmAirbaseFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Airbase phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto Part = [](AActor* Target, FName Tag)
+	{
+		const auto Pieces = Target->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("AirbaseRemnant")))
+			{
+				++Count;
+				const auto* Shield = Part(*It, TEXT("AirbaseDeflector"));
+				Run->bFolded |= Shield && Shield->GetRelativeLocation().Z < 13. && FMath::Abs(Shield->GetRelativeRotation().Roll) < 1. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
+				&& !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B08"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Starting airbase"), Site))
+	{
+		return true;
+	}
+	const auto Center = Site->GetActorLocation();
+	Camera->FocusGround(Center + FVector(0.,140.,0.));
+	auto* Left = Part(Site, TEXT("AirbaseRoofL"));
+	auto* Right = Part(Site, TEXT("AirbaseRoofR"));
+	auto* Shield = Part(Site, TEXT("AirbaseDeflector"));
+	auto* Lights = Part(Site, TEXT("AirbaseLights"));
+	auto* Deck = Part(Site, TEXT("AirbaseDeck"));
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Hangar assembled"), Left && Right && Shield && Lights && Deck && Blocker))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Target)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Target->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Target->GetEntityId());
+	};
+	const FVector Exit = Center + FVector(0.,750.,1200.);
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const double Width = Left->GetRelativeScale3D().X;
+	const double Angle = Shield->GetRelativeRotation().Roll;
+	auto Prepare = [&](FName Type, int32 Steps)
+	{
+		if (!Test->TestTrue(*Type.ToString(), Lines->Queue(0, Run->Site, Type) != 0))
+		{
+			return false;
+		}
+		// Skip only the inactive portion. Run the entire opening and launch at normal speed.
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		return true;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bDeck |= Deck->GetRelativeScale3D().Y < .75;
+		if (Lights->IsVisible())
+		{
+			Run->MinLight = FMath::Min(Run->MinLight,Lights->GetRelativeLocation().Y);
+			Run->MaxLight = FMath::Max(Run->MaxLight,Lights->GetRelativeLocation().Y);
+		}
+		if (Age >= 68)
+		{
+			Test->TestTrue(TEXT("Apron assembled, lights travel, roof closed"), Run->bDeck
+				&& Deck->GetRelativeScale3D().Y > .99 && Run->MaxLight - Run->MinLight > 350. && Width > .99);
+			if (!Prepare(TEXT("FED_U10"),430))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Width < .65)
+	{
+		Test->TestTrue(TEXT("Leading roof movement before deflector"), Width > .15 && Angle < 1.);
+		Test->TestTrue(TEXT("Pause production"), Lines->SetPaused(0, Run->Site, true));
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		if (Age >= 4 && !Run->PausedPose.IsSet())
+		{
+			Run->PausedPose = Width;
+		}
+		if (Age >= 23)
+		{
+			Test->TestTrue(TEXT("Both halves hold"), Run->PausedPose.IsSet() && FMath::IsNearlyEqual(Width, Run->PausedPose.GetValue(), .001)
+				&& FMath::IsNearlyEqual(Width, Right->GetRelativeScale3D().X, .001));
+			Test->TestTrue(TEXT("Resume production"), Lines->SetPaused(0, Run->Site, false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 45)
+	{
+		Test->TestTrue(TEXT("Blocked exit holds launch pose"), Jobs.Num() == 1 && Jobs[0].Steps == Jobs[0].Duration
+			&& Width < .04 && Angle > 70. && Shield->Bounds.GetBox().Max.Z > 145.);
+		Blocker->SetActorLocation(Center + FVector(2150.,900.,1200.));
+		Next();
+	}
+	else if (Run->Phase == 4 || Run->Phase == 5)
+	{
+		const bool bHeavy = Run->Phase == 5;
+		const FName Type = bHeavy ? TEXT("FED_U11") : TEXT("FED_U10");
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Plane = Registry->Find(Id);
+			if (!Plane || Plane->GetDefinitionId() != Type)
+			{
+				continue;
+			}
+			auto* Body = Part(Plane, TEXT("FlightBody"));
+			auto* WingL = Part(Plane, TEXT("FlightWingL"));
+			auto* WingR = Part(Plane, TEXT("FlightWingR"));
+			if (!Test->TestTrue(TEXT("Flight rig at rule exit"), Body && WingL && WingR && Plane->GetActorLocation().Equals(Exit,1.)))
+			{
+				return true;
+			}
+			const auto Pos = Body->GetComponentLocation() - Center;
+			if (Pos.Z < 230.)
+			{
+				Run->bRoll |= Pos.Y < 110. && Angle > 70.;
+				const FBox Span = WingL->Bounds.GetBox() + WingR->Bounds.GetBox();
+				const double Clearance = FMath::Min(Span.Min.X - Left->Bounds.GetBox().Max.X,
+					Right->Bounds.GetBox().Min.X - Span.Max.X);
+				Run->Gap = FMath::Min(Run->Gap, Clearance);
+			}
+			Run->bClimb |= Pos.Z > 300. && Pos.Z < 1080. && Pos.Y > 0. && Pos.Y < 750.;
+			if (Jobs.IsEmpty() && Width > .99 && Age > 40)
+			{
+				Test->AddInfo(FString::Printf(TEXT("Airbase %s roof clearance %.1f cm"), *Type.ToString(), Run->Gap));
+				Test->TestTrue(TEXT("Roll, climb, reach exit, reset"), Run->bRoll && Run->bClimb && Run->Gap > 0.
+					&& Body->GetComponentLocation().Equals(Exit,.2) && Angle < 1.);
+				Plane->SetActorLocation(Center + FVector(bHeavy ? 2000. : -2000.,1300.,1200.));
+				if (!bHeavy)
+				{
+					Run->bRoll = Run->bClimb = false;
+					Run->Gap = 1000.;
+					if (!Prepare(TEXT("FED_U11"),550))
+					{
+						return true;
+					}
+				}
+				else
+				{
+					Test->TestTrue(TEXT("Pick at 45 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,2250.,.1));
+					Camera->SetViewWidth(100);
+				}
+				Next();
+			}
+			break;
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,5000.,.1));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,9000.,.1));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1, Run->Site, 900, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("Runway lights off after damage"), Site->GetHealth() == 800 && !Lights->IsVisible());
+		Test->TestTrue(TEXT("Destroy airbase"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmAirbaseView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveAirbase(this, MakeShared<FAirbaseRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBarracksView, "GardenOfRealms.Art.BarracksViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

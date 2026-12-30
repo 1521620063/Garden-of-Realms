@@ -64,6 +64,7 @@ barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
 lab_test = "-RealmResearchLabPIE" in ue.SystemLibrary.get_command_line()
+airbase_test = "-RealmAirbasePIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -80,7 +81,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test:
+if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or airbase_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -99,6 +100,7 @@ def check():
             or (barracks_test and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
+            or (airbase_test and phase >= 13)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -415,7 +417,7 @@ def check():
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
-    elif lab_test or sentry_test:
+    elif lab_test or sentry_test or airbase_test:
         def place(kind):
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestGuestSite " + kind, host)
             x = ue.SystemLibrary.get_console_variable_int_value("Realm.GuestSiteX")
@@ -425,11 +427,79 @@ def check():
             assert guest.confirm_building(screen(ue.Vector(x, y, 0)))
             ue.log(f"GARDEN guest build {kind} at {x}, {y}")
 
-        if lab_test:
+        if airbase_test and phase >= 8:
+            if phase == 8:
+                lab = next((b for b in buildings if b.actor_has_tag("FED_B06_Mesh")), None)
+                if not lab:
+                    return False
+                select(lab.get_actor_location())
+            elif phase == 9:
+                click("Age2")
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            elif phase == 10:
+                if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 65 or guest.observed_balance() < 950:
+                    return False
+                place("FED_B08")
+            else:
+                base = next((b for b in buildings if b.actor_has_tag("FED_B08_Mesh")), None)
+                if not base or (phase == 11 and guest.observed_balance() < 720):
+                    return False
+                center = base.get_actor_location()
+                server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                              if (b.get_actor_location() - center).length() < 1)
+
+                def part(actor, tag):
+                    mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(tag)]
+                    return mesh
+
+                def roof(actor):
+                    return part(actor, "AirbaseRoofL").get_editor_property("relative_scale3d").x
+
+                assert roof(server) > .99
+                if phase == 11:
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                    select(center)
+                    miner = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                                 if u.actor_has_tag("NGT_U01_Mesh"))
+                    miner.set_actor_location(center + ue.Vector(0, 750, 0), False, True)
+                elif phase == 12:
+                    if server.get_editor_property("hidden"):
+                        return False
+                    click("FED_U11")
+                else:
+                    assert not server.get_editor_property("hidden")
+                    bomber = next((u for u in units if u.actor_has_tag("FED_U11_Mesh")), None)
+                    if phase == 13:
+                        assert not bomber
+                        if roof(base) > .04:
+                            return False
+                        ue.log(f"GARDEN airbase roof guest {roof(base):.3f} host {roof(server):.3f}")
+                    elif phase == 14:
+                        if not bomber:
+                            return False
+                        body = part(bomber, "FlightBody")
+                        altitude = body.get_world_location().z - center.z
+                        assert altitude < 300 and roof(base) < .04, altitude
+                        ue.log(f"GARDEN guest bomber launches at {altitude:.1f} cm")
+                    elif phase == 15:
+                        if roof(base) < .99:
+                            return False
+                        assert bomber and (part(bomber, "FlightBody").get_world_location() - bomber.get_actor_location()).length() < 1
+                        ue.log("GARDEN PIE passed, guest bomber reached exit and visible enemy hangar stayed closed")
+                        return True
+        elif lab_test or airbase_test:
             assert host.observed_studies() == 0
             if phase == 5:
                 if len(buildings) != 2 or len(units) != 3:
                     return False
+                if airbase_test:
+                    core = next(b for b in buildings if b.actor_has_tag("FED_B01_Mesh"))
+                    mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
+                    mine = min(mines, key=lambda m: (m.get_actor_location() - core.get_actor_location()).length())
+                    for worker in units:
+                        if worker.actor_has_tag("FED_U01_Mesh"):
+                            select(worker.get_actor_location())
+                            guest.command_at(screen(mine.get_actor_location()), False, False)
                 ue.GameplayStatics.set_global_time_dilation(host.get_world(), 4.0)
                 place("FED_B03")
             elif phase == 6:
