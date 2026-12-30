@@ -276,7 +276,7 @@ NGT_U14,NGT_U14_Mesh,,Planned,,,Remaining110,深渊骨巨人,突起脊柱与双�
 NGT_U15,NGT_U15_Mesh,,Planned,,,Remaining110,远古骸骨巨龙,透空肋骨与锯齿骨翼
 FED_B02,FED_B02_Mesh,/Game/Civilizations/Federation/FED_B02_Mesh,Accepted,ArtSource/Samples/Refinery/FED_B02_Mesh.blend,Original Garden of Realms project geometry,Remaining110,庭晶精炼站,斜坡和高料斗
 FED_B03,FED_B03_Mesh,/Game/Civilizations/Federation/FED_B03_Mesh,Accepted,ArtSource/Samples/Barracks/FED_B03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,联邦兵营,横向集结棚
-FED_B04,FED_B04_Mesh,,Planned,,,Remaining110,聚变供能站,双环和单个配电臂
+FED_B04,FED_B04_Mesh,/Game/Civilizations/Federation/FED_B04_Mesh,Accepted,ArtSource/Samples/Fusion/FED_B04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,聚变供能站,双环和单个配电臂
 FED_B05,FED_B05_Mesh,,Planned,,,Remaining110,哨戒炮台,低位单管
 FED_B06,FED_B06_Mesh,,Planned,,,Remaining110,科技中心,矩形通透中庭
 FED_B07,FED_B07_Mesh,/Game/Civilizations/Federation/FED_B07_Mesh,Accepted,ArtSource/Samples/FED_B07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,模块工厂,并列生产轨与横梁

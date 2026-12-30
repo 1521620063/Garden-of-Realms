@@ -61,6 +61,7 @@ restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
+fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -77,7 +78,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test:
+if station_test or refinery_test or barracks_test or fusion_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -410,6 +411,53 @@ def check():
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
+    elif fusion_test:
+        if phase == 5:
+            core = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
+            if not core or len(units) != 3:
+                return False
+            home = core.get_actor_location()
+            click("FED_B04")
+            assert guest.confirm_building(screen(school_site("B04")))
+        else:
+            plant = next((b for b in buildings if b.actor_has_tag("FED_B04_Mesh")), None)
+            if not plant:
+                return False
+            center = plant.get_actor_location()
+            server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                          if (b.get_actor_location() - center).length() < 1)
+
+            def relay(building):
+                arm, = [m for m in building.get_components_by_class(ue.StaticMeshComponent)
+                        if m.component_has_tag("FusionArm")]
+                return arm.get_socket_location("Relay") - building.get_actor_location()
+
+            remote = relay(server)
+            assert remote.x > 260 and abs(remote.y) < 1, remote
+            if phase == 6:
+                click("FED_B03")
+                assert guest.confirm_building(screen(school_site("B03")))
+            else:
+                load = next((b for b in buildings if b.actor_has_tag("FED_B03_Mesh")), None)
+                if not load:
+                    return False
+                tip = relay(plant)
+                if phase == 7:
+                    assert tip.x > 260 and abs(tip.y) < 1, tip
+                    select(center)
+                elif phase == 8:
+                    assert "电力调度" in ability_bar(guest)
+                    guest.command_at(screen(load.get_actor_location()), False, False)
+                    start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+                elif phase == 9:
+                    elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                    if elapsed < 1.5:
+                        return False
+                    assert "冷却剩余" in ability_bar(guest), ability_bar(guest)
+                    assert tip.x < -260 and abs(tip.y) < 1, tip
+                    ue.log(f"GARDEN fusion guest relay {tip}, host {remote}")
+                    ue.log("GARDEN PIE passed, guest routes power and host sees idle relay")
+                    return True
     elif barracks_test:
         if phase == 5:
             core = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)

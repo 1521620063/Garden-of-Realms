@@ -1569,6 +1569,208 @@ bool FRealmMountainGateView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFusionView, "GardenOfRealms.Art.FusionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FFusionRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Load = 0;
+	FString Prefix;
+	bool bSealed = false;
+	bool bRising = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveFusion, FAutomationTestBase*, Test, TSharedPtr<FFusionRun>, Run);
+
+bool FObserveFusion::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("Fusion timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto& Grid = Lines->Civilization->Power;
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("FED_B04"), Center, 950);
+		Run->Load = Spawn(TEXT("FED_B03"), Center + FVector(0.,1050.,0.), 1100);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmFusionFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Fusion phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center + FVector(0.,240.,0.));
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("FusionRemnant")))
+			{
+				++Count;
+				auto* Core = Part(*It, TEXT("FusionChamber"));
+				auto* Cap = Part(*It, TEXT("FusionUpper"));
+				Run->bSealed |= Core && Cap && Core->GetRelativeScale3D().Z < .52
+					&& Cap->GetRelativeLocation().Z < 220. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Chamber sealed, cleared and deselected"), Run->bSealed && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B04"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Top = Part(Station, TEXT("FusionUpper"));
+	auto* Bottom = Part(Station, TEXT("FusionLower"));
+	auto* Arm = Part(Station, TEXT("FusionArm"));
+	auto* Core = Part(Station, TEXT("FusionChamber"));
+	if (!Test->TestTrue(TEXT("Assembly"), Top && Bottom && Arm && Core))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const auto Tip = Arm->GetSocketLocation(TEXT("Relay")) - Center;
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Core->GetRelativeScale3D().Z < .8 && Top->GetRelativeLocation().Z < 300.;
+		if (Age >= 58)
+		{
+			Test->TestTrue(TEXT("Two counter-rotating rings lock around the chamber"), Run->bRising
+				&& Core->GetRelativeScale3D().Z > .99 && Top->GetRelativeLocation().Z > 350.
+				&& Top->GetRelativeRotation().Yaw < -20. && Bottom->GetRelativeRotation().Yaw > 20.);
+			Test->TestTrue(TEXT("Standby relay and 45 m selection"), Tip.X > 260. && Pick(45));
+			Test->TestTrue(TEXT("Assign barracks"), Grid.Assign(Run->Station, Run->Load));
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 44)
+	{
+		Test->TestTrue(TEXT("Relay points at boosted barracks"), Tip.Y > 260. && FMath::Abs(Tip.X) < 1.
+			&& Grid.Rate(Run->Load) > 1.f);
+		Test->TestTrue(TEXT("Destroy powered target"), Combat->ScheduleImpact(1, Run->Load, 2000, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 2 && Age >= 44)
+	{
+		Test->TestTrue(TEXT("Loss disconnects and centers the arm"), !Registry->Find(Run->Load)
+			&& !Grid.Links().Contains(Run->Station) && Tip.X > 260. && FMath::Abs(Tip.Y) < 1.);
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit reactor"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 35)
+	{
+		for (auto* Ring : {Top, Bottom})
+		{
+			const int32 Slot = Ring->GetMaterialIndex(TEXT("ceramic"));
+			Test->TestTrue(TEXT("Damaged cooling tiles darken"), Station->GetHealth() == 550 && Slot != INDEX_NONE
+				&& Ring->GetMaterial(Slot) != Ring->GetStaticMesh()->GetMaterial(Slot));
+		}
+		Test->TestTrue(TEXT("Destroy station"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmFusionView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveFusion(this, MakeShared<FFusionRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBarracksView, "GardenOfRealms.Art.BarracksViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
