@@ -981,6 +981,9 @@ struct FSanctumRun
 {
 	FArtFrameSample Timing;
 	bool bMountain = false;
+	bool bCourt = false;
+	bool bLeftFell = false;
+	bool bRightFell = false;
 	double Start = FPlatformTime::Seconds();
 	double Since = 0.;
 	uint32 Core = 0;
@@ -1027,7 +1030,8 @@ bool FObserveSanctum::Update()
 	}
 	Run->Last = Frame;
 	const bool bGate = Run->bMountain;
-	const FName Recruit = bGate ? TEXT("TAI_U02") : TEXT("ARC_U02");
+	const bool bCourt = Run->bCourt;
+	const FName Recruit = bCourt ? TEXT("NGT_U02") : bGate ? TEXT("TAI_U02") : TEXT("ARC_U02");
 	const FVector Center(-100,-11400,0);
 	const int32 Widths[] = {45,100,180};
 	if (!Run->Core)
@@ -1038,7 +1042,7 @@ bool FObserveSanctum::Update()
 		{
 			return true;
 		}
-		FParse::Value(FCommandLine::Get(), bGate ? TEXT("RealmMountainGateFrames=") : TEXT("RealmSanctumFrames="), Run->Prefix);
+		FParse::Value(FCommandLine::Get(), bCourt ? TEXT("RealmNightCourtFrames=") : bGate ? TEXT("RealmMountainGateFrames=") : TEXT("RealmSanctumFrames="), Run->Prefix);
 		Run->Core = Harvest->GetCore(0);
 		auto* Core = Registry->Find(Run->Core);
 		Core->SetActorLocation(Center);
@@ -1057,7 +1061,7 @@ bool FObserveSanctum::Update()
 	const double Age = Now - Run->Since;
 	auto Next = [&]()
 	{
-		Test->AddInfo(FString::Printf(TEXT("%s phase %d step %d"), bGate ? TEXT("MountainGate") : TEXT("Sanctum"), Run->Phase, Frame));
+		Test->AddInfo(FString::Printf(TEXT("%s phase %d step %d"), bCourt ? TEXT("NightCourt") : bGate ? TEXT("MountainGate") : TEXT("Sanctum"), Run->Phase, Frame));
 		++Run->Phase;
 		Run->Since = Now;
 	};
@@ -1084,17 +1088,17 @@ bool FObserveSanctum::Update()
 	}
 	if (Run->Phase < 2)
 	{
-		auto* Door = Part(Core, bGate ? TEXT("MountainGateDoor") : TEXT("SanctumDoor"));
-		auto* Pet = Part(Core, bGate ? TEXT("MountainGateDisciple") : TEXT("SanctumFamiliar"));
-		auto* Ring = Part(Core, bGate ? TEXT("MountainGateBell") : TEXT("SanctumRing"));
-		auto* Scribe = Part(Core, bGate ? TEXT("MountainGateSweeper") : TEXT("SanctumScribe"));
+		auto* Door = Part(Core, bCourt ? TEXT("NightCourtDoor") : bGate ? TEXT("MountainGateDoor") : TEXT("SanctumDoor"));
+		auto* Pet = Part(Core, bCourt ? TEXT("NightCourtWraithScout") : bGate ? TEXT("MountainGateDisciple") : TEXT("SanctumFamiliar"));
+		auto* Ring = Part(Core, bCourt ? TEXT("NightCourtPage") : bGate ? TEXT("MountainGateBell") : TEXT("SanctumRing"));
+		auto* Scribe = Part(Core, bCourt ? TEXT("NightCourtKeeper") : bGate ? TEXT("MountainGateSweeper") : TEXT("SanctumScribe"));
 		if (!Test->TestTrue(TEXT("Launch assembly"), Door && Pet && Ring && Scribe))
 		{
 			return true;
 		}
 		if (Run->Phase == 0)
 		{
-			const double Swing = bGate ? Ring->GetRelativeRotation().Roll : Ring->GetRelativeRotation().Yaw;
+			const double Swing = (bGate || bCourt) ? Ring->GetRelativeRotation().Roll : Ring->GetRelativeRotation().Yaw;
 			if (Age < .25)
 			{
 				Run->FirstYaw = Swing;
@@ -1119,7 +1123,7 @@ bool FObserveSanctum::Update()
 			Lit += CastChecked<UStaticMeshComponent>(Light)->IsVisible();
 		}
 		Run->bStaggered |= Lit > 0 && Lit < 6 && !Pet->IsVisible();
-		const bool bClear = FMath::Abs(Door->GetRelativeLocation().Y) > 170. && (bGate || Lit == 6);
+		const bool bClear = FMath::Abs(Door->GetRelativeLocation().Y) > 170. && (bGate || bCourt || Lit == 6);
 		Run->bOpened |= bClear && Pet->IsVisible();
 		Run->bSlid |= bClear && Pet->IsVisible() && Pet->GetRelativeLocation().X > 500.;
 		if (Age > 8.9)
@@ -1135,7 +1139,7 @@ bool FObserveSanctum::Update()
 			}
 			Test->TestTrue(TEXT("Gate opens, scout exits and gate closes"), Run->bOpened && Run->bSlid
 				&& !Pet->IsVisible() && FMath::Abs(Door->GetRelativeLocation().Y) < 60.
-				&& (bGate || Run->bStaggered) && !Lit && Run->Scout);
+				&& (bGate || bCourt || Run->bStaggered) && !Lit && Run->Scout);
 			Next();
 		}
 	}
@@ -1153,9 +1157,9 @@ bool FObserveSanctum::Update()
 	}
 	else if (Run->Phase == 5 && Age > 1.2)
 	{
-		const auto* Beacon = Part(Core, bGate ? TEXT("MountainGateBeacon") : TEXT("SanctumBeacon"));
-		const auto* Crack = Part(Core, bGate ? TEXT("MountainGateCrack") : TEXT("SanctumCrack"));
-		Test->TestTrue(TEXT("Roof cracks while beacon stays lit"), Core->GetHealth() == 2000
+		const auto* Beacon = Part(Core, bCourt ? TEXT("NightCourtBeacon") : bGate ? TEXT("MountainGateBeacon") : TEXT("SanctumBeacon"));
+		const auto* Crack = Part(Core, bCourt ? TEXT("NightCourtCrack") : bGate ? TEXT("MountainGateCrack") : TEXT("SanctumCrack"));
+		Test->TestTrue(TEXT("Structure cracks while beacon stays lit"), Core->GetHealth() == 2000
 			&& Crack && Crack->IsVisible() && Beacon && Beacon->IsVisible());
 		Test->TestTrue(TEXT("Destroy core"), Combat->ScheduleImpact(1, Run->Core, 2000, State->Step() + 1));
 		Next();
@@ -1165,7 +1169,7 @@ bool FObserveSanctum::Update()
 		Test->TestTrue(TEXT("Eliminated"), State->Eliminated(0));
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (It->ActorHasTag(bGate ? TEXT("MountainGateRemnant") : TEXT("SanctumRemnant")))
+			if (It->ActorHasTag(bCourt ? TEXT("NightCourtRemnant") : bGate ? TEXT("MountainGateRemnant") : TEXT("SanctumRemnant")))
 			{
 				Run->Remnant = *It;
 			}
@@ -1176,13 +1180,39 @@ bool FObserveSanctum::Update()
 		}
 		Next();
 	}
+	else if (Run->Phase == 7 && bCourt && Age <= 2.)
+	{
+		auto* Prop = Run->Remnant.Get();
+		if (!Test->TestNotNull(TEXT("Court remnant"), Prop))
+		{
+			return true;
+		}
+		const auto Wings = Prop->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("NightCourtArch"));
+		const auto* Hall = Part(Prop, TEXT("NightCourtHall"));
+		if (!Test->TestTrue(TEXT("Three vaults"), Hall && Wings.Num() == 2))
+		{
+			return true;
+		}
+		const double Left = CastChecked<UStaticMeshComponent>(Wings[0])->GetRelativeLocation().Z;
+		const double Right = CastChecked<UStaticMeshComponent>(Wings[1])->GetRelativeLocation().Z;
+		Run->bLeftFell |= Left < 0. && Right > 75.;
+		Run->bRightFell |= Run->bLeftFell && Right < 0. && Hall->GetRelativeLocation().Z > 75.;
+	}
 	else if (Run->Phase == 7 && Age > 2.)
 	{
 		auto* Prop = Run->Remnant.Get();
-		const auto* Beacon = Prop ? Part(Prop, bGate ? TEXT("MountainGateBeacon") : TEXT("SanctumBeacon")) : nullptr;
+		const auto* Beacon = Prop ? Part(Prop, bCourt ? TEXT("NightCourtBeacon") : bGate ? TEXT("MountainGateBeacon") : TEXT("SanctumBeacon")) : nullptr;
 		const auto* Ring = Prop ? Part(Prop, bGate ? TEXT("MountainGateBell") : TEXT("SanctumRing")) : nullptr;
 		const auto* Dome = Prop ? Part(Prop, bGate ? TEXT("MountainGateUpper") : TEXT("SanctumDome")) : nullptr;
-		if (bGate)
+		if (bCourt)
+		{
+			const auto* Glass = Prop ? Part(Prop, TEXT("NightCourtGlass")) : nullptr;
+			const auto* Hall = Prop ? Part(Prop, TEXT("NightCourtHall")) : nullptr;
+			Test->TestTrue(TEXT("Window lost, arches descend in order and crown goes dark"),
+				Run->bLeftFell && Run->bRightFell && Hall && Hall->GetRelativeLocation().Z < -400.
+				&& Glass && !Glass->IsVisible() && Beacon && !Beacon->IsVisible());
+		}
+		else if (bGate)
 		{
 			const auto* Front = Prop ? Part(Prop, TEXT("MountainGateLower")) : nullptr;
 			const auto* Cord = Prop ? Part(Prop, TEXT("MountainGateThread")) : nullptr;
@@ -1201,7 +1231,7 @@ bool FObserveSanctum::Update()
 	{
 		Test->TestFalse(TEXT("Cleared"), Run->Remnant.IsValid());
 		Camera->SetActorTickEnabled(true);
-		Run->Timing.Report(Test, bGate ? TEXT("TAI_B01") : TEXT("ARC_B01"));
+		Run->Timing.Report(Test, bCourt ? TEXT("NGT_B01") : bGate ? TEXT("TAI_B01") : TEXT("ARC_B01"));
 		Next();
 		return true;
 	}
@@ -1218,6 +1248,26 @@ bool FRealmSanctumView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 3));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, MakeShared<FSanctumRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightCourtView, "GardenOfRealms.Art.NightCourtViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FRealmNightCourtView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 3));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	auto Run = MakeShared<FSanctumRun>();
+	Run->bCourt = true;
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

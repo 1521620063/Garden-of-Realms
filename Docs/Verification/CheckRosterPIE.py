@@ -61,6 +61,7 @@ restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
+court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
 collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
 pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
@@ -70,7 +71,7 @@ if cart_test:
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
-if wraith_test:
+if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
@@ -89,7 +90,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test) and phase >= 7)
+    fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -347,9 +348,9 @@ def check():
                 ue.log("GARDEN PIE passed, guest collector delivery and host privacy")
                 return True
             ue.log(f"GARDEN collector phase {phase} age={age:.2f} arc={height:.1f} case={radius:.1f}")
-    elif sanctum_test or mountain_test:
-        prefix = "MountainGate" if mountain_test else "Sanctum"
-        scout = "Disciple" if mountain_test else "Familiar"
+    elif sanctum_test or mountain_test or court_test:
+        prefix = "NightCourt" if court_test else "MountainGate" if mountain_test else "Sanctum"
+        scout = "WraithScout" if court_test else "Disciple" if mountain_test else "Familiar"
         sanctum = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B01_Mesh")), None)
         if not sanctum:
             return False
@@ -378,7 +379,7 @@ def check():
             click(guest_civ + "_U02")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 7:
-            if not pet.is_visible() or min(offsets) < 170 or (not mountain_test and lit != 6):
+            if not pet.is_visible() or min(offsets) < 170 or (sanctum_test and lit != 6):
                 return False
             assert all(u.get_name() in original for u in familiars)
             ue.log(f"GARDEN {prefix} doors {offsets}")
@@ -402,7 +403,8 @@ def check():
             if max(offsets) > 60 or lit:
                 return False
             assert not pet.is_visible() and guest.get_selection_count() == 1
-            ue.log("GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
+            ue.log("GARDEN PIE passed, guest court launch and host privacy" if court_test else
+                   "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
     elif station_test:

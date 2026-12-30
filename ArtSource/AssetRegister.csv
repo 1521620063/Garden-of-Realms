@@ -23,7 +23,7 @@ FED_B01,FED_B01_Mesh,/Game/Civilizations/Federation/FED_B01_Mesh,Accepted,ArtSou
 ARC_B01,ARC_B01_Mesh,/Game/Civilizations/Arcane/ARC_B01_Mesh,Accepted,ArtSource/Samples/Sanctum/ARC_B01_Mesh.blend,Original Garden of Realms project geometry,First25,律典圣殿,大穹顶与斜星仪
 TAI_B01,TAI_B01_Mesh,/Game/Civilizations/Taixu/TAI_B01_Mesh,Accepted,ArtSource/Samples/MountainGate/TAI_B01_Mesh.blend,Original Garden of Realms project geometry,First25,太虚山门,双层翘檐与空庭
 EMR_B01,EMR_B01_Mesh,/Game/Civilizations/Emerald/EMR_B01_Mesh,Accepted,ArtSource/Samples/EMR_B01_Mesh.blend,Original Garden of Realms project geometry,First25,古树议厅,不等大林冠、扎地根和固定环席
-NGT_B01,NGT_B01_Mesh,,Planned,,,First25,永夜皇庭,三尖拱与核心冠标
+NGT_B01,NGT_B01_Mesh,/Game/Civilizations/EternalNight/NGT_B01_Mesh,Accepted,ArtSource/Samples/NightCourt/NGT_B01_Mesh.blend,Original Garden of Realms project geometry,First25,永夜皇庭,三尖拱与核心冠标
 FED_U01,FED_U01_Icon,,Planned,,,Icons,采晶车,
 FED_U02,FED_U02_Icon,,Planned,,,Icons,侦察车,
 FED_U03,FED_U03_Icon,,Planned,,,Icons,联邦步枪兵,

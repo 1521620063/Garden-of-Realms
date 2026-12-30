@@ -26,7 +26,7 @@ bool URealmSanctumVisual::Attach(ARealmBuilding* Site, UMaterialInterface* Color
 	{
 		return true;
 	}
-	auto* Visual = Assemble(Site, Color, Site->GetDefinitionId() == TEXT("TAI_B01"));
+	auto* Visual = Assemble(Site, Color, Site->GetDefinitionId());
 	if (Visual)
 	{
 		Visual->Present(Site->GetHealth(), Site->GetMaxHealth(), {});
@@ -34,37 +34,45 @@ bool URealmSanctumVisual::Attach(ARealmBuilding* Site, UMaterialInterface* Color
 	return Visual != nullptr;
 }
 
-URealmSanctumVisual* URealmSanctumVisual::Assemble(AActor* Owner, UMaterialInterface* Color, bool bMountain)
+URealmSanctumVisual* URealmSanctumVisual::Assemble(AActor* Owner, UMaterialInterface* Color, FName CoreType)
 {
-	const auto* Hull = LoadObject<UStaticMesh>(nullptr, bMountain
-		? TEXT("/Game/Civilizations/Taixu/TAI_B01_Mesh.TAI_B01_Mesh") : TEXT("/Game/Civilizations/Arcane/ARC_B01_Mesh.ARC_B01_Mesh"));
+	const bool bMountain = CoreType == TEXT("TAI_B01");
+	const bool bCourt = CoreType == TEXT("NGT_B01");
+	const FString Folder = bCourt ? TEXT("EternalNight") : bMountain ? TEXT("Taixu") : TEXT("Arcane");
+	const FString Prefix = bCourt ? TEXT("NightCourt") : bMountain ? TEXT("MountainGate") : TEXT("Sanctum");
+	const FString BasePath = TEXT("/Game/Civilizations/") + Folder + TEXT("/");
+	const FString Core = CoreType.ToString();
+	auto Load = [&](const FString& Path, const FString& Name)
+	{
+		return LoadObject<UStaticMesh>(nullptr, *(Path + Name + TEXT(".") + Name));
+	};
+	const auto* Hull = Load(BasePath, Core + TEXT("_Mesh"));
 	const auto* Gate = Hull ? Hull->FindSocket(TEXT("Exit")) : nullptr;
 	const auto* Crest = Hull ? Hull->FindSocket(TEXT("Beacon")) : nullptr;
-	auto* Pet = LoadObject<UStaticMesh>(nullptr, bMountain
-		? TEXT("/Game/Civilizations/Taixu/TAI_U02_Mesh.TAI_U02_Mesh") : TEXT("/Game/Civilizations/Arcane/ARC_U02_Mesh.ARC_U02_Mesh"));
+	auto* Pet = Load(BasePath, Core.Left(3) + TEXT("_U02_Mesh"));
 	if (!Gate || !Crest || !Pet)
 	{
 		return nullptr;
 	}
 	TMap<FName, UStaticMesh*> Assets;
-	const TArray<FString> Parts = bMountain
+	const TArray<FString> Parts = bCourt
+		? TArray<FString>{TEXT("Base"), TEXT("Hall"), TEXT("Arch"), TEXT("Glass"), TEXT("Door"), TEXT("Beacon"),
+			TEXT("Keeper"), TEXT("Page"), TEXT("Crack")}
+		: bMountain
 		? TArray<FString>{TEXT("Base"), TEXT("Upper"), TEXT("Lower"), TEXT("Door"), TEXT("Bell"), TEXT("Sweeper"),
 			TEXT("Jade"), TEXT("Beacon"), TEXT("Crack"), TEXT("Thread")}
 		: TArray<FString>{TEXT("Base"), TEXT("Dome"), TEXT("Door"), TEXT("Step"), TEXT("Beacon"), TEXT("Ring"),
 			TEXT("Crack"), TEXT("Scribe")};
 	for (const FString& Name : Parts)
 	{
-		const FString Path = bMountain
-			? FString::Printf(TEXT("/Game/Civilizations/Taixu/MountainGate/TAI_B01_%s.TAI_B01_%s"), *Name, *Name)
-			: FString::Printf(TEXT("/Game/Civilizations/Arcane/Sanctum/ARC_B01_%s.ARC_B01_%s"), *Name, *Name);
-		auto* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+		auto* Mesh = Load(BasePath + Prefix + TEXT("/"), Core + TEXT("_") + Name);
 		if (!Mesh)
 		{
 			return nullptr;
 		}
 		Assets.Add(FName(*Name), Mesh);
 	}
-	const TCHAR* Recruit = bMountain ? TEXT("Disciple") : TEXT("Familiar");
+	const TCHAR* Recruit = bCourt ? TEXT("WraithScout") : bMountain ? TEXT("Disciple") : TEXT("Familiar");
 	Assets.Add(Recruit, Pet);
 	auto* Root = NewObject<URealmSanctumVisual>(Owner);
 	Root->SetupAttachment(Owner->GetRootComponent());
@@ -79,7 +87,7 @@ URealmSanctumVisual* URealmSanctumVisual::Assemble(AActor* Owner, UMaterialInter
 		Mesh->SetStaticMesh(Assets.FindChecked(Name));
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCanEverAffectNavigation(false);
-		Mesh->ComponentTags.Add(FName(*(FString(bMountain ? TEXT("MountainGate") : TEXT("Sanctum")) + Name)));
+		Mesh->ComponentTags.Add(FName(*(Prefix + Name)));
 		Mesh->SetRelativeLocation(Location);
 		Mesh->RegisterComponent();
 		return Mesh;
@@ -93,6 +101,25 @@ URealmSanctumVisual* URealmSanctumVisual::Assemble(AActor* Owner, UMaterialInter
 		auto* Door = Piece(Root, TEXT("Door"), {314., Side * 59., bMountain ? 246. : 213.});
 		Door->SetRelativeScale3D({1., -Side, 1.});
 		Root->Doors.Add(Door);
+	}
+	if (bCourt)
+	{
+		const FVector Pivot(-265.,0.,86.);
+		Root->Base->SetMaterialByName(TEXT("lamp"), Color);
+		Root->Hall = Piece(Root, TEXT("Hall"), Pivot);
+		Root->Beacon = Piece(Root->Hall, TEXT("Beacon"), Crest->RelativeLocation - Pivot);
+		Root->Beacon->SetMaterialByName(TEXT("lamp"), Color);
+		Root->Glass = Piece(Root->Hall, TEXT("Glass"), {141.,0.,319.});
+		Root->Crack = Piece(Root->Hall, TEXT("Crack"), FVector::ZeroVector);
+		Root->Keeper = Piece(Root, TEXT("Keeper"), {16.,-228.,92.});
+		Root->Page = Piece(Root, TEXT("Page"), {83.,-228.,194.});
+		for (double Side : {-1., 1.})
+		{
+			auto* Arch = Piece(Root, TEXT("Arch"), {-155.,346. * Side,86.});
+			Arch->SetRelativeScale3D({1.,-Side,1.});
+			Root->Arches.Add(Arch);
+		}
+		return Root;
 	}
 	if (bMountain)
 	{
@@ -135,7 +162,7 @@ void URealmSanctumVisual::Present(int32 Health, int32 MaxHealth, const TArray<FR
 	const double Now = GetWorld()->GetTimeSeconds();
 	bDamaged = MaxHealth > 0 && Health <= MaxHealth / 2;
 	const auto* Job = Jobs.IsEmpty() ? nullptr : &Jobs[0];
-	const FName Recruit = Upper ? TEXT("TAI_U02") : TEXT("ARC_U02");
+	const FName Recruit = Hall ? TEXT("NGT_U02") : Upper ? TEXT("TAI_U02") : TEXT("ARC_U02");
 	const int32 Left = Job && Job->Definition == Recruit && Job->Duration > 0 ? Job->Duration - Job->Steps : 100;
 	if (Left <= 44)
 	{
@@ -176,7 +203,16 @@ void URealmSanctumVisual::Present(int32 Health, int32 MaxHealth, const TArray<FR
 		const double Hop = (Upper ? 8. : 29.) * FMath::Abs(FMath::Sin(Progress * 3. * UE_DOUBLE_PI));
 		const double Ground = Upper ? FMath::Clamp((586. - X) / 252., 0., 1.) * 120.
 			: 124. * (1. - FMath::SmoothStep(335., 608., X));
-		Preview->SetRelativeLocation({X,0.,Ground + Hop});
+		if (Hall)
+		{
+			const double Drift = 1. - FMath::SmoothStep(231., 545., X);
+			const double Height = 92. * (1. - FMath::SmoothStep(370., 602., X));
+			Preview->SetRelativeLocation({X,48. * Drift,Height + 12. * FMath::Sin(Progress * UE_DOUBLE_PI)});
+		}
+		else
+		{
+			Preview->SetRelativeLocation({X,0.,Ground + Hop});
+		}
 	}
 	Animate(Now);
 }
@@ -191,6 +227,11 @@ void URealmSanctumVisual::Animate(double Time)
 	for (int32 I = 0; I < Doors.Num(); ++I)
 	{
 		Doors[I]->SetRelativeLocation({314.,(I ? 1. : -1.) * (59. + 122. * Opening),Upper ? 246. : 213.});
+	}
+	if (Hall)
+	{
+		AnimateCourt(Time, Fall);
+		return;
 	}
 	if (Upper)
 	{
@@ -215,6 +256,28 @@ void URealmSanctumVisual::Animate(double Time)
 	{
 		Base->SetMaterialByName(TEXT("lamp"), Dark);
 	}
+}
+
+void URealmSanctumVisual::AnimateCourt(double Time, double Fall)
+{
+	const double Turn = .5 + .5 * FMath::Sin(Time * 2.8);
+	Page->SetRelativeRotation(FRotator(0.,0.,155. * Turn));
+	Keeper->SetRelativeRotation(FRotator(-5. * Turn, 17. * FMath::Sin(Time * 2.8 - .6), 0.));
+	Keeper->SetVisibility(CollapseTime < 0.);
+	Page->SetVisibility(CollapseTime < 0.);
+	Crack->SetVisibility(bDamaged && Fall < .2);
+	Glass->SetRelativeScale3D(FVector(1. - FMath::SmoothStep(.01, .2, Fall)));
+	Glass->SetVisibility(Fall < .2);
+	for (int32 I = 0; I < Arches.Num(); ++I)
+	{
+		const double Drop = FMath::SmoothStep(.05 + .24 * I, .55 + .24 * I, Fall);
+		const double Side = I ? 1. : -1.;
+		Arches[I]->SetRelativeLocationAndRotation({-155.,346. * Side,86. - 447. * Drop},
+			FRotator(0.,0.,-Side * 14. * Drop));
+	}
+	const double Sink = FMath::SmoothStep(.51, 1., Fall);
+	Hall->SetRelativeLocationAndRotation({-265.,0.,86. - 535. * Sink}, FRotator(-12. * Sink,0.,0.));
+	Beacon->SetVisibility(Fall < .78);
 }
 
 void URealmSanctumVisual::AnimateMountain(double Time, double Fall)
@@ -281,13 +344,13 @@ void URealmSanctumVisual::Extinguish()
 	Anchor->RegisterComponent();
 	Prop->SetActorTransform(GetOwner()->GetActorTransform());
 	Prop->SetActorEnableCollision(false);
-	auto* Visual = Assemble(Prop, Team, Upper != nullptr);
+	auto* Visual = Assemble(Prop, Team, CastChecked<ARealmBuilding>(GetOwner())->GetDefinitionId());
 	if (!Visual)
 	{
 		Prop->Destroy();
 		return;
 	}
-	Prop->Tags.Add(Upper ? TEXT("MountainGateRemnant") : TEXT("SanctumRemnant"));
+	Prop->Tags.Add(Hall ? TEXT("NightCourtRemnant") : Upper ? TEXT("MountainGateRemnant") : TEXT("SanctumRemnant"));
 	Prop->SetLifeSpan(2.6f);
 	Visual->CollapseTime = GetWorld()->GetTimeSeconds();
 	Visual->bDamaged = true;

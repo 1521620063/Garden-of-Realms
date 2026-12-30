@@ -13,7 +13,8 @@ def encode(prefix, log, output):
     siege = 'Siege gun phase' in report
     station = 'Station phase' in report
     mountain = 'MountainGate phase' in report
-    sanctum = 'Sanctum phase' in report or mountain
+    court = 'NightCourt phase' in report
+    sanctum = 'Sanctum phase' in report or mountain or court
     collector = 'Collector phase' in report
     pack = 'PackTrain phase' in report
     cart = 'SoulCart phase' in report
@@ -30,7 +31,12 @@ def encode(prefix, log, output):
     cannon = 'SwordCannon phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
-    if mountain:
+    if court:
+        title, label, test = '永夜皇庭', 'NightCourt', 'NightCourtViewport'
+        events = ['守名人翻阅《明日》', '侧廊开启    ·    幽魂出发', '皇庭与幽魂    /    45 米',
+                  '皇庭与幽魂    /    100 米', '皇庭与幽魂    /    180 米', '花窗开裂    ·    剩余 2000 生命',
+                  '核心被毁', '三拱依次下沉    ·    熄冠', '残骸清理']
+    elif mountain:
         title, label, test = '太虚山门', 'MountainGate', 'MountainGateViewport'
         events = ['待机    ·    檐铃与扫阶弟子', '门扇开启    ·    御风弟子出发', '山门与弟子    /    45 米',
                   '山门与弟子    /    100 米', '山门与弟子    /    180 米', '瓦脊开裂    ·    剩余 2000 生命',
@@ -221,9 +227,9 @@ def encode(prefix, log, output):
             if sanctum:
                 left, side = 890, 360
                 if phase in (1, 2):
-                    x, center, half, detail = 513, 338, 151, '石阶与弟子' if mountain else '悬阶与使魔'
+                    x, center, half, detail = 513, 338, 151, '侧廊与幽魂' if court else '石阶与弟子' if mountain else '悬阶与使魔'
                 else:
-                    x, center, half, detail = 684, 317, 101 if phase in (3, 4) else 165, '双檐与空庭' if mountain else '穹顶与星仪'
+                    x, center, half, detail = 684, 317, 101 if phase in (3, 4) else 165, '三拱与花窗' if court else '双檐与空庭' if mountain else '穹顶与星仪'
             if not (station or sanctum) or phase < 8:
                 board.paste(scene.crop((x-half, center-half, x+half, center+half)).resize((side, side)), (left, 71))
                 draw.rectangle((left-1, 70, left+side, 71+side), outline='#e6bc7e', width=2)

@@ -154,7 +154,7 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			FRealmBlockout::Dress(Actor, Data);
 		}
 		Actor->SetActorLocation(Item.Location);
-		if (Item.Definition == TEXT("ARC_B01") || Item.Definition == TEXT("TAI_B01"))
+		if (Item.Definition == TEXT("ARC_B01") || Item.Definition == TEXT("TAI_B01") || Item.Definition == TEXT("NGT_B01"))
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmSanctumVisual>())
 			{

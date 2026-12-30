@@ -21,11 +21,22 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
 
 private:
-	static URealmSanctumVisual* Assemble(AActor* Owner, UMaterialInterface* Color, bool bMountain);
+	static URealmSanctumVisual* Assemble(AActor* Owner, UMaterialInterface* Color, FName CoreType);
+	void AnimateCourt(double Time, double Fall);
 	void AnimateMountain(double Time, double Fall);
 	void Animate(double Time);
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Base;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Hall;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Glass;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Page;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Keeper;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Arches;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Dome;
 	UPROPERTY()

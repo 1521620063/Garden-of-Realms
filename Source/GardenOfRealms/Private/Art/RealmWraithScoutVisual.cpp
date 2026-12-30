@@ -1,6 +1,7 @@
 #include "Art/RealmWraithScoutVisual.h"
 
 #include "Art/RealmBridgeVisual.h"
+#include "Art/RealmSanctumVisual.h"
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Commands/RealmOrderRouter.h"
@@ -33,6 +34,20 @@ bool URealmWraithScoutVisual::Attach(ARealmEntity* Unit, UMaterialInterface* Col
 	auto* Rig = Assemble(Unit, Color);
 	if (Rig)
 	{
+		const auto* Registry = Unit->GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		for (uint32 Id : Registry->OwnedIds(Unit->GetOwnerSeat()))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == TEXT("NGT_B01"))
+			{
+				const auto* Sanctum = Site->FindComponentByClass<URealmSanctumVisual>();
+				if (Sanctum && Sanctum->LaunchPoint().Equals(Unit->GetActorLocation(), 1.))
+				{
+					Rig->Heading = Sanctum->GetComponentRotation().Yaw;
+				}
+				break;
+			}
+		}
 		Rig->Present(0.f, false, 0, 0);
 	}
 	return Rig != nullptr;
