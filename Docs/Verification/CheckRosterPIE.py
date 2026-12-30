@@ -66,6 +66,8 @@ sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
 lab_test = "-RealmResearchLabPIE" in ue.SystemLibrary.get_command_line()
 airbase_test = "-RealmAirbasePIE" in ue.SystemLibrary.get_command_line()
 skyshield_test = "-RealmSkyShieldPIE" in ue.SystemLibrary.get_command_line()
+outpost_test = "-RealmOutpostPIE" in ue.SystemLibrary.get_command_line()
+tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -82,7 +84,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or airbase_test or skyshield_test:
+if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -419,17 +421,71 @@ def check():
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
-    elif lab_test or sentry_test or airbase_test or skyshield_test:
-        def place(kind):
+    elif lab_test or sentry_test or tier_two_site:
+        def find_site(kind):
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestGuestSite " + kind, host)
             x = ue.SystemLibrary.get_console_variable_int_value("Realm.GuestSiteX")
             y = ue.SystemLibrary.get_console_variable_int_value("Realm.GuestSiteY")
             assert x != -1 and y != -1, (kind, x, y)
-            click(kind)
-            assert guest.confirm_building(screen(ue.Vector(x, y, 0)))
-            ue.log(f"GARDEN guest build {kind} at {x}, {y}")
+            return ue.Vector(x, y, 0)
 
-        if skyshield_test and phase >= 11:
+        def place(kind, point=None):
+            point = point if point is not None else find_site(kind)
+            click(kind)
+            assert guest.confirm_building(screen(point)), (kind, point)
+            ue.log(f"GARDEN guest build {kind} at {point}")
+
+        if outpost_test and phase >= 11:
+            if phase == 11:
+                if not any(u.actor_has_tag("FED_U02_Mesh") and (u.get_actor_location() - original).length() < 1000
+                           for u in units):
+                    return False
+                place("FED_B10", original)
+            else:
+                site = next((b for b in buildings if b.actor_has_tag("FED_B10_Mesh")), None)
+                if not site:
+                    return False
+                center = site.get_actor_location()
+                assert (center - original).length() < 1
+                server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                              if (b.get_actor_location() - center).length() < 1)
+
+                def outpost_part(actor, tag):
+                    mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(tag)]
+                    return mesh
+
+                if phase == 12:
+                    ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                    select(center)
+                    ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestOutpostContact 1200", host)
+                    # A worker sees only 11 m. Let a second worker observe the enemy site independently.
+                    spotter = next(u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                                   if u.actor_has_tag("NGT_U01_Mesh") and (u.get_actor_location() - center).length() > 1300)
+                    spotter.set_actor_location(center + ue.Vector(0, -800, 0), False, True)
+                    start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+                else:
+                    if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (2.2 if phase == 13 else 1):
+                        return False
+                    for actor, owner in ((server, False), (site, True)):
+                        assert not actor.get_editor_property("hidden"), owner
+                        assert outpost_part(actor, "OutpostBoundary").is_visible() == owner, owner
+                        assert outpost_part(actor, "OutpostMast").get_editor_property("relative_scale3d").z > .99
+                    contacts = [u for u in units if u.actor_has_tag("NGT_U01_Mesh")
+                                and (u.get_actor_location() - center - ue.Vector(1200, 0, 0)).length() < 10]
+                    assert any(u.actor_has_tag("NGT_U01_Mesh") and (u.get_actor_location() - center).length() < 810
+                               for u in units)
+                    if phase == 13:
+                        assert len(contacts) == 1 and abs((contacts[0].get_actor_location() - center).length() - 1200) < .5
+                        ue.log("GARDEN outpost owner boundary only, guest detected worker at 1200 cm")
+                        ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestOutpostContact 1201", host)
+                        start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+                    else:
+                        assert not contacts
+                        assert any(u.actor_has_tag("NGT_U01_Mesh") and abs((u.get_actor_location() - center).length() - 1201) < .5
+                                   for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit))
+                        ue.log("GARDEN PIE passed, guest lost concealed host worker at 1201 cm")
+                        return True
+        elif skyshield_test and phase >= 11:
             if phase == 11:
                 place("FED_B09")
             else:
@@ -468,7 +524,7 @@ def check():
                     assert original["host"] == original["guest"] == ["L", "R", "L"], original
                     ue.log("GARDEN PIE passed, host and guest saw alternating SkyShield volleys")
                     return True
-        elif (airbase_test or skyshield_test) and phase >= 8:
+        elif tier_two_site and phase >= 8:
             if phase == 8:
                 lab = next((b for b in buildings if b.actor_has_tag("FED_B06_Mesh")), None)
                 if not lab:
@@ -480,7 +536,11 @@ def check():
             elif phase == 10:
                 if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 65 or guest.observed_balance() < 950:
                     return False
-                if skyshield_test:
+                if outpost_test:
+                    original = find_site("FED_B10")
+                    ue.GameplayStatics.get_player_pawn(guest.get_world(), 0).focus_ground(original)
+                    click("TabBase")
+                elif skyshield_test:
                     click("TabDefense")
                 else:
                     place("FED_B08")
@@ -531,12 +591,12 @@ def check():
                         assert bomber and (part(bomber, "FlightBody").get_world_location() - bomber.get_actor_location()).length() < 1
                         ue.log("GARDEN PIE passed, guest bomber reached exit and visible enemy hangar stayed closed")
                         return True
-        elif lab_test or airbase_test or skyshield_test:
+        elif lab_test or tier_two_site:
             assert host.observed_studies() == 0
             if phase == 5:
                 if len(buildings) != 2 or len(units) != 3:
                     return False
-                if airbase_test or skyshield_test:
+                if tier_two_site:
                     core = next(b for b in buildings if b.actor_has_tag("FED_B01_Mesh"))
                     mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
                     mine = min(mines, key=lambda m: (m.get_actor_location() - core.get_actor_location()).length())

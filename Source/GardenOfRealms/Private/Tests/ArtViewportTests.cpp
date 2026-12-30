@@ -2034,6 +2034,211 @@ bool FRealmSentryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmOutpostView, "GardenOfRealms.Art.OutpostViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FOutpostRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	double InitialYaw = 0.;
+	bool bBraced = false;
+	FString Prefix;
+	bool bSealed = false;
+	bool bRising = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveOutpost, FAutomationTestBase*, Test, TSharedPtr<FOutpostRun>, Run);
+
+bool FObserveOutpost::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("Outpost timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("FED_B10"), Center, 1450);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmOutpostFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Outpost phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center);
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("OutpostRemnant")))
+			{
+				++Count;
+				auto* Mast = Part(*It, TEXT("OutpostMast"));
+				auto* Base = Part(*It, TEXT("OutpostBase"));
+				auto* Sensor = Part(*It, TEXT("OutpostSensor"));
+				if (Mast && Base && Sensor)
+				{
+					const auto Tip = Mast->GetComponentTransform().TransformPosition(FVector(0.,0.,261.));
+					Test->TestTrue(TEXT("Sensor follows the tilted mast during retraction"),
+						Sensor->GetComponentLocation().Equals(Tip, .5));
+					Run->bSealed |= Mast->GetRelativeScale3D().Z < .12 && Base->GetComponentLocation().Z < -160.
+						&& !It->GetActorEnableCollision();
+				}
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Mast retracted and base sank"), Run->bSealed);
+			Test->TestEqual(TEXT("Remnants cleared"), Count, 0);
+			Test->TestTrue(TEXT("Outpost removed and deselected"), !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B10"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Mast = Part(Station, TEXT("OutpostMast"));
+	auto* Sensor = Part(Station, TEXT("OutpostSensor"));
+	auto* Foot = Part(Station, TEXT("OutpostFoot0"));
+	auto* Ring = Part(Station, TEXT("OutpostBoundary"));
+	if (!Test->TestTrue(TEXT("Assembly"), Mast && Sensor && Foot && Ring))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const double Height = Sensor->GetSocketLocation(TEXT("Sensor")).Z - Center.Z;
+	if (Run->Phase == 0)
+	{
+		Run->bBraced |= Foot->GetRelativeScale3D().X > .93 && Height < 265.;
+		Run->bRising |= Foot->GetRelativeScale3D().X < .65 && Height < 260.;
+		if (Age >= 55)
+		{
+			Test->TestTrue(TEXT("Feet unfold before mast"), Run->bBraced && Run->bRising && Height > 474.
+				&& Sensor->IsVisible() && !Ring->IsVisible());
+			Run->InitialYaw = Sensor->GetRelativeRotation().Yaw;
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 33)
+	{
+		Test->TestTrue(TEXT("Sweep and selected boundary"), Ring->IsVisible()
+			&& FMath::Abs(FMath::FindDeltaAngleDegrees(Run->InitialYaw,Sensor->GetRelativeRotation().Yaw)) > 90.);
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 2 && Age >= 32)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 32)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Player->SelectScreen(FVector2D(50.,50.),FVector2D(50.,50.),false,false);
+		Camera->SetViewWidth(45);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 24)
+	{
+		Test->TestFalse(TEXT("Deselect hides boundary"), Ring->IsVisible());
+		Test->TestTrue(TEXT("Return to outpost"), Pick(45));
+		Test->TestTrue(TEXT("Hit mast"), Combat->ScheduleImpact(1,Run->Station,500,Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 45)
+	{
+		Test->TestTrue(TEXT("Sensor follows damaged mast"), Station->GetHealth() == 950
+			&& Mast->GetRelativeRotation().Roll > 14. && Sensor->GetRelativeLocation().Size2D() > 60.);
+		Test->TestTrue(TEXT("Destroy outpost"), Combat->ScheduleImpact(1,Run->Station,2000,Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmOutpostView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveOutpost(this, MakeShared<FOutpostRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchLabView, "GardenOfRealms.Art.ResearchLabViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
