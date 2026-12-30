@@ -105,4 +105,86 @@ bool FRealmRiflemanArt::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmLauncherArt, "GardenOfRealms.Art.FederationLaunchers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmLauncherArt::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FOfflineWorld Battle(*Data);
+	if (!TestTrue(TEXT("Start BAY"), Battle.Start(URealmMatchTravel::Duel(false, 0, 791))))
+	{
+		return false;
+	}
+	for (bool bAir : {false, true})
+	{
+		const FName Type = bAir ? TEXT("FED_U05") : TEXT("FED_U04");
+		auto* Soldier = Battle.World->SpawnActor<ARealmUnit>(FVector(4200, bAir ? 5200 : 5700, 0), FRotator::ZeroRotator);
+		Soldier->Initialize(0, Type);
+		FRealmBlockout::Dress(Soldier, Data);
+		auto* Rig = Soldier->FindComponentByClass<URealmRiflemanVisual>();
+		if (!TestNotNull(*Type.ToString(), Rig))
+		{
+			continue;
+		}
+		auto Part = [Soldier](FName Tag)
+		{
+			const auto Found = Soldier->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+			return Found.Num() == 1 ? Cast<UStaticMeshComponent>(Found[0]) : nullptr;
+		};
+		for (auto* Mesh : TInlineComponentArray<UStaticMeshComponent*>(Soldier))
+		{
+			TestTrue(TEXT("Selectable infantry"), Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetNumLODs() == 3
+				&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Mesh->CanEverAffectNavigation());
+		}
+		const uint32 Target = Battle.Match.Harvest.GetCore(1);
+		Rig->Present(.4f, 0, 115);
+		if (bAir)
+		{
+			auto* L = Part(TEXT("RiflemanRailL"));
+			auto* R = Part(TEXT("RiflemanRailR"));
+			if (!TestTrue(TEXT("Two separate tracking rails"), L && R && L->DoesSocketExist(TEXT("Rail_L"))
+				&& R->DoesSocketExist(TEXT("Rail_R")) && L->GetRelativeRotation().Yaw < R->GetRelativeRotation().Yaw))
+			{
+				continue;
+			}
+			const double Rest = L->GetRelativeRotation().Pitch;
+			Rig->Present(.01f, Target, 115);
+			TestTrue(TEXT("Left launches first"), L->GetRelativeRotation().Pitch > Rest + 10.
+				&& L->GetRelativeLocation().Z < R->GetRelativeLocation().Z - 4.);
+			Rig->Present(.5f, 0, 115);
+			Rig->Present(.01f, Target, 115);
+			TestTrue(TEXT("Next shot uses right rail"), R->GetRelativeLocation().Z < L->GetRelativeLocation().Z - 4.);
+		}
+		else
+		{
+			auto* Tube = Part(TEXT("RiflemanTube"));
+			auto* Bolt = Part(TEXT("RiflemanBolt"));
+			if (!TestTrue(TEXT("Long barrel and sliding bolt"), Tube && Bolt && Tube->DoesSocketExist(TEXT("Muzzle"))
+				&& Tube->GetSocketTransform(TEXT("Muzzle"), RTS_Component).GetLocation().X > 175.))
+			{
+				continue;
+			}
+			Soldier->AddActorWorldOffset({50.,0.,0.});
+			Rig->Present(.1f, 0, 125);
+			TestTrue(TEXT("Carry barrel high"), Tube->GetRelativeRotation().Pitch > 20.);
+			Rig->Present(.3f, 0, 125);
+			const FVector Rest = Tube->GetRelativeLocation();
+			const double Closed = Bolt->GetRelativeLocation().X;
+			Rig->Present(.01f, Target, 125);
+			TestTrue(TEXT("Shoulder absorbs launch"), Tube->GetRelativeLocation().X < Rest.X - 8.);
+			Rig->Present(.24f, 0, 125);
+			TestTrue(TEXT("Bolt slides back after launch"), Bolt->GetRelativeLocation().X < Closed - 10.);
+			Rig->Present(.6f, 0, 125);
+			TestTrue(TEXT("Breech closes"), FMath::IsNearlyEqual(Bolt->GetRelativeLocation().X, Closed, .1));
+		}
+	}
+	return true;
+}
+
 #endif

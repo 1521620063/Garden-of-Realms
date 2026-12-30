@@ -586,13 +586,20 @@ def check():
             ue.SystemLibrary.execute_console_command(player.get_world(), "Realm.TestDetection " + action, player)
             return ue.SystemLibrary.get_console_variable_int_value("Realm.TestCloakSample")
 
-        rifle_exit = "-RealmRiflemanExitPIE" in ue.SystemLibrary.get_command_line()
+        launchers = "-RealmLauncherExitPIE" in ue.SystemLibrary.get_command_line()
+        rifle_exit = launchers or "-RealmRiflemanExitPIE" in ue.SystemLibrary.get_command_line()
+
+        def launcher_pair(player):
+            return [unit for tag in ("FED_U04_Mesh", "FED_U05_Mesh")
+                    for unit in ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)]
 
         def wrecks(player):
             tag = "RiflemanRemnant" if rifle_exit else "ScoutRemnant"
             return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
 
         def seen():
+            if launchers:
+                return len(launcher_pair(guest))
             tag = "FED_U03_Mesh" if rifle_exit else "FED_U02_Mesh"
             return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), tag))
 
@@ -725,7 +732,15 @@ def check():
         elif phase == 11:
             if seen() != 2:
                 return False
-            if rifle_exit:
+            if launchers:
+                for player in (host, guest):
+                    pair = launcher_pair(player)
+                    assert len(pair) == 2 and all(not actor.get_editor_property("hidden") for actor in pair)
+                    for unit, tag in zip(pair, ("RiflemanTube", "RiflemanRailL")):
+                        assert any(p.is_visible() and p.component_has_tag(tag)
+                                   for p in unit.get_components_by_class(ue.StaticMeshComponent))
+                ue.log("GARDEN both seats see the tube and launcher rack")
+            elif rifle_exit:
                 for player in (host, guest):
                     pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U03_Mesh")
                     assert len(pair) == 2
@@ -746,6 +761,12 @@ def check():
                 return False
             counts = tuple(len(wrecks(p)) for p in (host, guest))
             assert counts == (2, 1), counts
+            if launchers:
+                for player, expected in ((host, [False, True]), (guest, [False])):
+                    racks = [any(m.component_has_tag("RiflemanRack") for m in actor.get_components_by_class(ue.StaticMeshComponent))
+                             for actor in wrecks(player)]
+                    assert sorted(racks) == expected, racks
+                ue.log("GARDEN host witnessed tube and rack, guest witnessed tube only")
             for player in (host, guest):
                 for wreck in wrecks(player):
                     assert not wreck.get_actor_enable_collision()

@@ -1,0 +1,76 @@
+{
+  "MeshKey": "FED_U05_Mesh",
+  "Source": "FED_U05_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Rail_L": [
+      -0.32,
+      0.63,
+      2.68
+    ],
+    "Rail_R": [
+      -0.32,
+      -0.63,
+      2.68
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.0
+      ],
+      [
+        0.76,
+        0.58,
+        1.9
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    133.76,
+    169.5,
+    303.0
+  ],
+  "Triangles": 2208,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Rack": [
+      -0.32,
+      0,
+      1.67
+    ],
+    "RailL": [
+      -0.32,
+      0.63,
+      1.67
+    ],
+    "RailR": [
+      -0.32,
+      -0.63,
+      1.67
+    ],
+    "RocketL": [
+      -0.32,
+      0.63,
+      2.68
+    ],
+    "RocketR": [
+      -0.32,
+      -0.63,
+      2.68
+    ]
+  },
+  "SharedBody": "FED_U03"
+}
