@@ -5,6 +5,7 @@
 #include "Art/RealmPackTrainVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -268,6 +269,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_U06") && URealmSwordmasterVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("EMR_U02") && URealmElfScoutVisual::Attach(Entity, Color))
 		{
 			return;
 		}

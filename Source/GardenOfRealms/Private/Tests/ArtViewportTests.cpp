@@ -3302,6 +3302,235 @@ bool FRealmFamiliarView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmElfScoutView, "GardenOfRealms.Art.ElfScoutViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FElfScoutRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FString Prefix;
+	bool bRunning = false;
+	bool bFlinched = false;
+	bool bFired = false;
+	uint32 Target = 0;
+	bool bProne = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveElfScout, FAutomationTestBase*, Test, TSharedPtr<FElfScoutRun>, Run);
+
+bool FObserveElfScout::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("ElfScout timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Id)
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Scout = Registry->Find(Id);
+			if (Scout && Scout->GetDefinitionId() == TEXT("EMR_U02"))
+			{
+				Run->Id = Id;
+				Scout->SetActorLocation(Center - FVector(1400.,0.,0.));
+				FParse::Value(FCommandLine::Get(), TEXT("RealmElfScoutFrames="), Run->Prefix);
+				Camera->SetActorTickEnabled(false);
+				Camera->SetViewWidth(45);
+				Camera->FocusGround(Scout->GetActorLocation());
+				Run->Timing.Start();
+				Run->Since = Step;
+				break;
+			}
+		}
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ElfScout phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 9)
+	{
+		Test->TestTrue(TEXT("Loss removes unit and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("ElfScoutRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ElfScoutBody"));
+			if (Pieces.Num() == 1)
+			{
+				auto* Mesh = CastChecked<UStaticMeshComponent>(Pieces[0]);
+				auto Bows = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ElfScoutBow"));
+				Run->bProne |= Bows.Num() == 1 && CastChecked<UStaticMeshComponent>(Bows[0])->GetRelativeRotation().Roll < -70.
+					&& Mesh->GetRelativeRotation().Pitch < -75. && !It->GetActorEnableCollision()
+					&& Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("Falls forward then clears"), Run->bProne && !Remnants);
+			Run->Timing.Report(Test, TEXT("EMR_U02"));
+			Next();
+			Camera->SetActorTickEnabled(true);
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live elf scout"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Part = [Unit](FName Tag)
+	{
+		auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Pieces[0]);
+	};
+	const auto* Plume = Part(TEXT("ElfScoutPlume"));
+	const auto* Body = Part(TEXT("ElfScoutBody"));
+	const auto* Arrow = Part(TEXT("ElfScoutArrow"));
+	if (!Test->TestTrue(TEXT("Live rig"), Plume && Body && Arrow))
+	{
+		return true;
+	}
+	const auto& Abilities = Router->Civilization->Abilities;
+	const bool bOpen = FMath::Abs(Plume->GetRelativeRotation().Pitch) < 3.;
+	if (Run->Phase == 0 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Idle then move"), !bOpen && Pick()
+			&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRunning |= Plume->GetRelativeRotation().Pitch > 50. && Body->GetRelativeRotation().Pitch < -10.;
+		if (Age >= 50)
+		{
+			Test->TestTrue(TEXT("Plume trails during a low sprint"), Run->bRunning && FVector::Dist2D(Point, Center) < 120.);
+			FRealmOrder Order;
+			Order.Sequence = Router->LastConsumed(0) + 1;
+			Order.UnitIds = {Run->Id};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = TEXT("EMR_A02");
+			Test->TestTrue(TEXT("Scan"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Scanning elf scout selectable"), Pick() && bOpen
+			&& Abilities.DetectionRadius(Run->Id) == 1300
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 5 && !Abilities.DetectionRadius(Run->Id))
+	{
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 18)
+	{
+		Test->TestTrue(TEXT("Crest folds after Eagle Eye"), !bOpen);
+		auto* Target = World->SpawnActor<ARealmUnit>(Point + FVector(650.,0.,0.), FRotator::ZeroRotator);
+		Run->Target = Target->Initialize(1, TEXT("FED_U01"));
+		Target->SetMaxHealth(5000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FRealmOrder Attack;
+		Attack.Sequence = Router->LastConsumed(0) + 1;
+		Attack.UnitIds = {Run->Id};
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.TargetEntityId = Run->Target;
+		Test->TestTrue(TEXT("Attack order"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bFired |= Arrow->IsVisible() && Arrow->GetRelativeLocation().X > 90.;
+		if (Age >= 32)
+		{
+			auto* Victim = Cast<ARealmUnit>(Registry->Find(Run->Target));
+			Test->TestTrue(TEXT("Arrow clears bow and target takes damage"), Run->bFired && Victim && Victim->GetHealth() < 5000);
+			Test->TestTrue(TEXT("First impact"), Combat->ScheduleImpact(1, Run->Id, 35, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 8)
+	{
+		Run->bFlinched |= Body->GetRelativeRotation().Roll > 12.;
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("Shoulder recoils then recovers"), Run->bFlinched && Unit->GetHealth() == 90
+				&& FMath::Abs(Body->GetRelativeRotation().Roll) < 1.);
+			Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, 90, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmElfScoutView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveElfScout(this, MakeShared<FElfScoutRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmDiscipleView, "GardenOfRealms.Art.DiscipleViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

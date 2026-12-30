@@ -113,7 +113,8 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		Item.Owner = Entity->GetOwnerSeat();
 		Item.bConcealed = Marker.bConcealed;
 		// Only the posture is public. The radius and timers stay in the owner's view.
-		Item.bIlluminating = Civ && (Item.Definition == TEXT("ARC_U02") || Item.Definition == TEXT("TAI_U02"))
+		Item.bIlluminating = Civ && (Item.Definition == TEXT("ARC_U02") || Item.Definition == TEXT("TAI_U02")
+			|| Item.Definition == TEXT("EMR_U02"))
 			&& Civ->Abilities.DetectionRadius(Item.Id) > 0;
 		Item.bInNightfall = Civ && (Entity->IsA<ARealmUnit>() || Item.bBuilding)
 			&& Civ->Abilities.InNightfall(Item.Owner, Item.Location, Item.Layer);

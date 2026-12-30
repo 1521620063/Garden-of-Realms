@@ -332,7 +332,8 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 	}
 	if (Args[0] == TEXT("Setup") && World->GetNetMode() == NM_ListenServer)
 	{
-		const FName ScoutId = FParse::Param(FCommandLine::Get(), TEXT("RealmDisciplePIE")) ? TEXT("TAI_U02") : TEXT("ARC_U02");
+		const FName ScoutId = FParse::Param(FCommandLine::Get(), TEXT("RealmElfScoutPIE")) ? TEXT("EMR_U02")
+			: FParse::Param(FCommandLine::Get(), TEXT("RealmDisciplePIE")) ? TEXT("TAI_U02") : TEXT("ARC_U02");
 		for (TActorIterator<ARealmUnit> It(World); It; ++It)
 		{
 			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == ScoutId)
@@ -1402,8 +1403,9 @@ bool FRealmDetectionTest::RunTest(const FString& Parameters)
 		const auto Enemy = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
 		const auto* Seen = Enemy.Entities.FindByPredicate([Scout](const auto& Row) { return Row.Id == Scout->Id; });
 		TestTrue(TEXT("Observer cannot inspect scan"), Seen && !Seen->ScanRadius && !Seen->ReconSteps && !Seen->AbilityCooldown);
-		const bool bPose = M.Type(TEXT("_U02")) == TEXT("ARC_U02") || M.Type(TEXT("_U02")) == TEXT("TAI_U02");
-		TestTrue(TEXT("Visible familiar and disciple broadcast only the scanning posture"),
+		const bool bPose = M.Type(TEXT("_U02")) == TEXT("ARC_U02") || M.Type(TEXT("_U02")) == TEXT("TAI_U02")
+			|| M.Type(TEXT("_U02")) == TEXT("EMR_U02");
+		TestTrue(TEXT("Visible scouts broadcast only supported scanning postures"),
 			Pulse && Seen && Pulse->bIlluminating == bPose && Seen->bIlluminating == bPose);
 		if (!Pulse)
 		{

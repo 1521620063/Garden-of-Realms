@@ -62,11 +62,12 @@ collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
 pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
+elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
 if station_test:
     guest_civ = "FED"
-if restoration_test or pack_test:
+if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -529,6 +530,7 @@ def check():
     elif scout_test:
         scout_mesh = guest_civ + "_U02_Mesh"
         skill, radius, duration, cooldown, summary = (
+            ("鹰眼", 13, 8, 28, "13 米反隐 8 秒") if elf_test else
             ("望气", 13, 7, 24, "13 米反隐持续 7 秒") if disciple_test
             else ("星辉照明", 12, 8, 26, "12 米反隐区 8 秒"))
 
@@ -590,6 +592,20 @@ def check():
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 8:
             elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if elf_test and (1 < elapsed < 4 or elapsed >= 8.4):
+                poses = []
+                for player in (host, guest):
+                    scout, = [actor for actor in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                              if actor.actor_has_tag(scout_mesh)]
+                    assert not scout.get_editor_property("hidden")
+                    meshes = scout.get_components_by_class(ue.StaticMeshComponent)
+                    crest, = [m for m in meshes if m.component_has_tag("ElfScoutPlume")]
+                    head = crest.get_attach_parent()
+                    pitch = head.get_editor_property("relative_rotation").pitch
+                    slope = crest.get_editor_property("relative_rotation").pitch
+                    poses.append((round(pitch, 1), round(slope, 1)))
+                    assert (pitch > 16 and abs(slope) < 3 if elapsed < 4 else pitch < 4 and slope > 35), poses
+                ue.log(f"GARDEN elf both seats elapsed={elapsed:.2f} poses={poses}")
             if disciple_test and (1 < elapsed < 4 or elapsed >= 8.1):
                 poses = []
                 for player in (host, guest):
@@ -620,7 +636,7 @@ def check():
                 assert parts
                 travel = max(abs(part.get_editor_property("relative_location").y) for part in parts)
                 assert (travel > 20 if elapsed < 4 else travel < .1), (elapsed, travel)
-            if elapsed < 8.1:
+            if elapsed < (8.4 if elf_test else 8.1):
                 return False
             message = guest.get_selection_message()
             assert "冷却" in message and "生效中" not in message, message

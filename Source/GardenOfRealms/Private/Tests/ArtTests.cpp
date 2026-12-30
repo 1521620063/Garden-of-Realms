@@ -184,7 +184,7 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	Report(TEXT("Omitted"), Omitted);
 	AddInfo(FString::Printf(TEXT("Art models %d/135 icons %d/195 first %d/25 package %s"), Models, BaseIcons,
 		FirstBatch, bAuditPackage ? TEXT("checked") : TEXT("unchecked")));
-	TestTrue(TEXT("Registered art intact"), Models >= 19 && FirstBatch >= 17 && Unlicensed.IsEmpty()
+	TestTrue(TEXT("Registered art intact"), Models >= 20 && FirstBatch >= 18 && Unlicensed.IsEmpty()
 		&& Unloadable.IsEmpty() && Missing.Num() == Owners.Num());
 	if (bAuditPackage || FParse::Param(FCommandLine::Get(), TEXT("RealmRequireReleaseArt")))
 	{
