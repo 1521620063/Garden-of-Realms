@@ -1,0 +1,100 @@
+{
+  "MeshKey": "EMR_U01_Mesh",
+  "Source": "EMR_U01_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Cargo_L": [
+      -0.18,
+      0.84,
+      1.81
+    ],
+    "Cargo_R": [
+      -0.18,
+      -0.84,
+      1.81
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.99
+      ],
+      [
+        2.55,
+        1.63,
+        1.87
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    411.41,
+    267.9,
+    262.27
+  ],
+  "Triangles": 2928,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      1.36
+    ],
+    "Head": [
+      0.98,
+      0,
+      1.66
+    ],
+    "Ear": [
+      1.32,
+      -0.23,
+      2.24
+    ],
+    "Thigh": [
+      0.78,
+      -0.36,
+      1.26
+    ],
+    "Hoof": [
+      0.78,
+      -0.36,
+      0.64
+    ],
+    "Bag": [
+      -0.18,
+      -0.84,
+      1.81
+    ],
+    "Buckle": [
+      -0.18,
+      -1.24,
+      1.6
+    ],
+    "Cargo": [
+      -0.18,
+      -0.84,
+      1.81
+    ],
+    "Tail": [
+      -1.08,
+      0,
+      1.58
+    ]
+  },
+  "Palette": {
+    "indigo": "42316C",
+    "rune": "B186FC",
+    "crystal": "8BDEFF"
+  }
+}

@@ -60,12 +60,13 @@ sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
+pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
 if station_test:
     guest_civ = "FED"
-if restoration_test:
+if restoration_test or pack_test:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -79,6 +80,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test) and phase >= 7)
+            or (pack_test and phase >= 6)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
     if frames - last < (2 if fast else 20):
         return False
@@ -160,8 +162,8 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if puppet_test:
-        workers = [u for u in units if u.actor_has_tag("TAI_U01_Mesh")]
+    if puppet_test or pack_test:
+        workers = [u for u in units if u.actor_has_tag(guest_civ + "_U01_Mesh")]
         if len(workers) != 2:
             return False
         worker = min(workers, key=lambda u: u.get_actor_location().x) if phase == 5 else next(
@@ -171,12 +173,46 @@ def check():
             home = worker.get_actor_location()
             select(home)
             server_workers = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
-                              if u.actor_has_tag("TAI_U01_Mesh")]
+                              if u.actor_has_tag(guest_civ + "_U01_Mesh")]
             original = next(u for u in server_workers if (u.get_actor_location() - home).length() < 1)
             mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
             mine = min(mines, key=lambda m: (m.get_actor_location() - home).length())
             guest.command_at(screen(mine.get_actor_location()), False, False)
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+        elif pack_test:
+            def panniers(unit):
+                meshes = unit.get_components_by_class(ue.StaticMeshComponent)
+                cargo = [m for m in meshes if m.component_has_tag("PackTrainCargo")]
+                buckles = [m for m in meshes if m.component_has_tag("PackTrainBuckle")]
+                assert len(cargo) == len(buckles) == 2
+                cargo.sort(key=lambda m: m.get_attach_parent().get_editor_property("relative_location").y)
+                return (cargo[0].is_visible(), cargo[1].is_visible(),
+                        max(abs(m.get_editor_property("relative_rotation").roll) for m in buckles))
+
+            left, right, angle = panniers(worker)
+            assert panniers(original) == (False, False, 0), panniers(original)
+            card = ability_bar(guest)
+            age = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            assert age < 24, (phase, age, card, panniers(worker))
+            if phase == 6:
+                if not left or right:
+                    return False
+                assert "本趟 0 庭晶" in card, card
+            elif phase == 7:
+                if "本趟 100 庭晶" not in card:
+                    return False
+                assert left and right and angle < 1
+            elif phase == 8:
+                if angle < 70:
+                    return False
+                assert "本趟 100 庭晶" in card, card
+            elif phase == 9:
+                if left or right or "本趟 0 庭晶" not in card:
+                    return False
+                assert angle < 1
+                ue.log("GARDEN PIE passed, guest pack train delivery and host privacy")
+                return True
+            ue.log(f"GARDEN PackTrain phase {phase} age={age:.2f} bags={left},{right} clasp={angle:.1f}")
         else:
             def pose(unit):
                 meshes = unit.get_components_by_class(ue.StaticMeshComponent)

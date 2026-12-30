@@ -3528,6 +3528,260 @@ bool FRealmDiscipleView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPackTrainView, "GardenOfRealms.Art.PackTrainViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FPackTrainRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	FVector Stop = FVector::ZeroVector;
+	FString Prefix;
+	double Idle = 0.;
+	int32 Raised = 0;
+	bool bFirstBag = false;
+	bool bSecondBag = false;
+	bool bCounterSwing = false;
+	bool bSwing = false;
+	bool bOpen = false;
+	bool bFallen = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObservePackTrain, FAutomationTestBase*, Test, TSharedPtr<FPackTrainRun>, Run);
+
+bool FObservePackTrain::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 70.)
+	{
+		Test->AddError(FString::Printf(TEXT("PackTrain timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Id)
+	{
+		Run->Id = Harvest->GetWorkers(0)[0];
+		FParse::Value(FCommandLine::Get(), TEXT("RealmPackTrainFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Registry->Find(Run->Id)->GetActorLocation());
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("PackTrain phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 5))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 8)
+	{
+		Test->TestTrue(TEXT("Defeat clears pack animal and selection"), !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("PackTrainRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PackTrainThigh"));
+			int32 Fallen = 0;
+			for (auto* Part : Pieces)
+			{
+				auto* Leg = CastChecked<UStaticMeshComponent>(Part);
+				Fallen += FMath::Abs(Leg->GetRelativeRotation().Pitch) > 50. && Leg->GetRelativeLocation().Z < 55.
+					&& Leg->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+			}
+			Run->bFallen |= Fallen == 4 && !It->GetActorEnableCollision();
+		}
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("All four legs fold before cleanup"), Run->bFallen && !Count);
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("EMR_U01"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live pack animal"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point);
+	const int32 Amount = Harvest->Cargo(Run->Id);
+	const int32 Progress = Harvest->HaulProgress(Run->Id);
+	auto Part = [Unit](FName Tag)
+	{
+		const auto Parts = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.IsEmpty() ? nullptr : Cast<UStaticMeshComponent>(Parts[0]);
+	};
+	const auto* Ear = Part(TEXT("PackTrainEar"));
+	const auto* Body = Part(TEXT("PackTrainBody"));
+	const auto* Buckle = Part(TEXT("PackTrainBuckle"));
+	const auto Feet = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PackTrainHoof"));
+	const auto Bags = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PackTrainBag"));
+	const auto Loads = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PackTrainCargo"));
+	if (!Test->TestTrue(TEXT("Pack train components"), Ear && Body && Buckle && Feet.Num() == 4 && Bags.Num() == 2 && Loads.Num() == 2))
+	{
+		return true;
+	}
+	const auto* Bag = CastChecked<UStaticMeshComponent>(Bags[0]);
+	const auto* Other = CastChecked<UStaticMeshComponent>(Bags[1]);
+	const int32 Loaded = Loads.FilterByPredicate([](auto* Piece) { return CastChecked<UStaticMeshComponent>(Piece)->IsVisible(); }).Num();
+	auto Select = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (!Run->Phase)
+	{
+		if (Age < 5)
+		{
+			Run->Idle = Ear->GetRelativeRotation().Yaw;
+		}
+		Run->bSwing |= FMath::Abs(Run->Idle - Ear->GetRelativeRotation().Yaw) > 1.;
+		if (Age >= 27)
+		{
+			Test->TestTrue(TEXT("Flicking ears and empty bags"), Run->bSwing && !Loaded);
+			Run->bSwing = false;
+			if (!Test->TestTrue(TEXT("Select starting pack animal"), Select()))
+			{
+				return true;
+			}
+			for (TActorIterator<ARealmDeposit> It(World); It; ++It)
+			{
+				FVector2D Pixel;
+				if (FVector::Dist2D(It->GetActorLocation(), Point) < 1200.
+					&& Player->ProjectWorldLocationToScreen(It->GetActorLocation(), Pixel)
+					&& Player->CommandAt(Pixel, false, false) == ERealmOrderResult::Accepted)
+				{
+					Next();
+					return false;
+				}
+			}
+			Test->AddError(TEXT("No nearby crystal deposit"));
+			return true;
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		for (int32 I = 0; I < Feet.Num(); ++I)
+		{
+			const auto* Foot = CastChecked<UStaticMeshComponent>(Feet[I]);
+			const FVector Sole = Foot->GetComponentTransform().TransformPosition({0.,0.,-64.});
+			if (Sole.Z > Point.Z + 10.)
+			{
+				Run->Raised |= 1 << I;
+			}
+		}
+		Run->bCounterSwing |= FMath::Abs(Bag->GetRelativeRotation().Pitch - Other->GetRelativeRotation().Pitch) > 9.;
+		Run->bFirstBag |= !Amount && Progress > 0 && Loaded == 1;
+		Run->bSecondBag |= Run->bFirstBag && !Amount && Progress > 50 && Loaded == 2;
+		if (Amount == 100 && !Progress)
+		{
+			Test->TestTrue(TEXT("All four hooves lift"), Run->Raised == 15);
+			Test->TestTrue(TEXT("Panniers swing in opposition"), Run->bCounterSwing);
+			Test->TestTrue(TEXT("Bags fill in sequence"), Run->bSecondBag && Loaded == 2);
+			Test->TestTrue(TEXT("Stop with crystals"), Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false)
+				== ERealmOrderResult::Accepted);
+			Run->Stop = Point;
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Held load and selectable at each width"), Amount == 100 && Point.Equals(Run->Stop, 1.)
+			&& Body->GetRelativeLocation().Z < 131. && Loaded == 2 && Select() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			const uint32 Station = Harvest->GetStation(0);
+			Test->TestTrue(TEXT("Deliver"), Station && Player->Issue(ERealmOrderKind::Interact,
+				Registry->Find(Station)->GetActorLocation(), Station, false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bOpen |= Amount && Progress >= 55 && FMath::Abs(Bag->GetRelativeRotation().Roll) > 42.
+			&& Buckle->GetRelativeRotation().Roll > 70.;
+		if (!Amount)
+		{
+			Test->TestTrue(TEXT("Release panniers before one 100 crystal delivery"), Run->bOpen && !Loaded
+				&& Buckle->GetRelativeRotation().IsNearlyZero() && Harvest->GetEconomy(0)->GetCollected() == 100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 16)
+	{
+		Test->TestTrue(TEXT("Hit pack animal"), Combat->ScheduleImpact(1, Run->Id, 90, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bSwing |= FMath::Abs(Bag->GetRelativeRotation().Roll) > 6.;
+		if (Age >= 21)
+		{
+			Test->TestTrue(TEXT("Panniers rock on impact then settle"), Run->bSwing && Unit->GetHealth() == 250
+				&& FMath::Abs(Bag->GetRelativeRotation().Roll) < 1.);
+			Test->TestTrue(TEXT("Finish pack animal"), Combat->ScheduleImpact(1, Run->Id, 250, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmPackTrainView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObservePackTrain(this, MakeShared<FPackTrainRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPuppetView, "GardenOfRealms.Art.PuppetViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

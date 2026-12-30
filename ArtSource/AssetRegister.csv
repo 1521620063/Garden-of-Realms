@@ -11,7 +11,7 @@ TAI_U01,TAI_U01_Mesh,/Game/Civilizations/Taixu/TAI_U01_Mesh,Accepted,ArtSource/S
 TAI_U02,TAI_U02_Mesh,/Game/Civilizations/Taixu/TAI_U02_Mesh,Accepted,ArtSource/Samples/Disciple/TAI_U02_Mesh.blend,Original Garden of Realms project geometry,First25,御风弟子,短披肩和高束发
 TAI_U06,TAI_U06_Mesh,/Game/Civilizations/Taixu/TAI_U06_Mesh,Accepted,ArtSource/Samples/Swordmaster/TAI_U06_Mesh.blend,Original Garden of Realms project geometry,First25,金丹剑修,扇形剑屏与重肩
 TAI_U08,TAI_U08_Mesh,/Game/Civilizations/Taixu/TAI_U08_Mesh,Accepted,ArtSource/Samples/SwordCannon/TAI_U08_Mesh.blend,Original Garden of Realms project geometry,First25,玄天剑炮,长匣扇形剑列
-EMR_U01,EMR_U01_Mesh,,Planned,,,First25,运晶驮队,双侧驮袋
+EMR_U01,EMR_U01_Mesh,/Game/Civilizations/Emerald/EMR_U01_Mesh,Accepted,ArtSource/Samples/PackTrain/EMR_U01_Mesh.blend,Original Garden of Realms project geometry,First25,运晶驮队,双侧驮袋
 EMR_U02,EMR_U02_Mesh,,Planned,,,First25,精灵斥候,短弓与高羽
 EMR_U06,EMR_U06_Mesh,,Planned,,,First25,铁甲巨熊,圆耳、宽肩铠与低前掌
 EMR_U08,EMR_U08_Mesh,,Planned,,,First25,巨木投石兽,高抛臂与配重兜
