@@ -216,6 +216,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 				const int32 Steps = Civ->Abilities.FieldSteps(Item.Id);
 				Item.bRoaring = Item.Definition == TEXT("EMR_U06") && Steps > 0;
 				Item.bJamming = Item.Definition == TEXT("FED_U13") && Steps > 0;
+				Item.bEscorting = Item.Definition == TEXT("FED_U15") && Steps > 0;
 				if (Item.Owner == SeatId)
 				{
 					Item.FieldSteps = Steps;

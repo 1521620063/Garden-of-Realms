@@ -1,0 +1,90 @@
+{
+  "MeshKey": "FED_U15_Mesh",
+  "Source": "FED_U15_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "GunTop": [
+      4.43,
+      0,
+      2.42
+    ],
+    "GunBottom": [
+      4.43,
+      0,
+      0.25
+    ],
+    "Hangar": [
+      0,
+      2.07,
+      1.31
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.26
+      ],
+      [
+        9.85,
+        3.72,
+        1.71
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    1167.75,
+    467.5,
+    368.5
+  ],
+  "Triangles": 6760,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Deck": [
+      0,
+      0,
+      0
+    ],
+    "Top": [
+      2.7,
+      0,
+      2.15
+    ],
+    "Bottom": [
+      2.7,
+      0,
+      0.52
+    ],
+    "Door": [
+      0,
+      2.07,
+      1.78
+    ],
+    "Engine": [
+      -4.36,
+      1.42,
+      1.23
+    ],
+    "Beacon": [
+      1.54,
+      2.03,
+      1.94
+    ],
+    "Light": [
+      0,
+      1.8,
+      1.31
+    ]
+  }
+}

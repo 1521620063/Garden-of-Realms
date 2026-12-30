@@ -5971,6 +5971,272 @@ bool FRealmJammerMotion::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSkyCarrierMotion, "GardenOfRealms.Art.SkyCarrierMotionViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSkyCarrierRun
+{
+	bool bLaunched = false;
+	bool bUpper = false;
+	bool bLower = false;
+	bool bRedirected = false;
+	int32 Units = 0;
+	uint32 Ground = 0;
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Since = 0;
+	int64 Last = 0;
+	uint32 Id = 0;
+	uint32 Target = 0;
+	int32 Phase = 0;
+	FString Prefix;
+	bool bBanked = false;
+	bool bLevel = false;
+	bool bHit = false;
+	bool bFell = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSkyCarrier, FAutomationTestBase*, Test, TSharedPtr<FSkyCarrierRun>, Run);
+
+bool FObserveSkyCarrier::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 55.)
+	{
+		Test->AddError(FString::Printf(TEXT("SkyCarrier timeout at phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Run->Last == Step)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,1200.);
+	const int32 Health = 2900;
+	const TCHAR* Key = TEXT("FED_U15");
+	if (!Run->Id)
+	{
+		auto* SkyCarrier = World->SpawnActor<ARealmUnit>(Center - FVector(0.,1500.,0.), FRotator::ZeroRotator);
+		Run->Id = SkyCarrier->Initialize(0, Key);
+		SkyCarrier->SetMaxHealth(Health);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(SkyCarrier, URealmCatalogAsset::LoadValidated(Errors));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSkyCarrierMotionFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("%s phase %d step %lld"), Key, Run->Phase++, Step));
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("CarrierRemnant")))
+			{
+				++Count;
+				const auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CarrierDeck"));
+				if (Pieces.Num() == 1)
+				{
+					auto* Body = CastChecked<UStaticMeshComponent>(Pieces[0]);
+					Run->bFell |= Body->GetAttachParent()->GetRelativeLocation().Z < -120.
+						&& Body->GetAttachParent()->GetRelativeRotation().Roll > 35. && !It->GetActorEnableCollision();
+				}
+			}
+		}
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Carrier roll and cleanup"), Run->bFell && !Count && !Unit && !Player->GetSelectedIds().Contains(Run->Id));
+			Run->Timing.Report(Test, Key);
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live carrier"), Unit))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	Camera->FocusGround(Point + FVector(400.,0.,0.));
+	auto Part = [Unit](FName Tag)
+	{
+		const auto Pieces = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Hull = Part(TEXT("CarrierDeck"));
+	auto* Top = Part(TEXT("CarrierTop"));
+	auto* Bottom = Part(TEXT("CarrierBottom"));
+	const auto Engines = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CarrierEngine"));
+	const auto Doors = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CarrierDoor"));
+	const auto Lights = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CarrierLight"));
+	if (!Test->TestTrue(TEXT("Deck assembly"), Hull && Top && Bottom && Engines.Num() == 2 && Doors.Num() == 2 && Lights.Num() == 6))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Select carrier"), Pick());
+		const auto Result = Player->Issue(ERealmOrderKind::Move, FVector(Center.X, Center.Y, 0.), 0, false);
+		Test->TestTrue(*FString::Printf(TEXT("Flight order result %d"), static_cast<int32>(Result)), Result == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		const double Left = CastChecked<UStaticMeshComponent>(Engines[0])->GetRelativeScale3D().X;
+		const double Right = CastChecked<UStaticMeshComponent>(Engines[1])->GetRelativeScale3D().X;
+		const FRotator Heading = Hull->GetAttachParent()->GetRelativeRotation();
+		Run->bBanked |= Left - Right > .28 && Heading.Yaw > 5. && Heading.Yaw < 75.;
+		Run->bLevel |= Run->bBanked && FMath::Abs(Heading.Roll) < 1. && FMath::Abs(Left - Right) < .05
+			&& FVector::Dist2D(Point, Center) < 100.;
+		if (Age >= 82)
+		{
+			Test->TestTrue(TEXT("Differential thrust through slow turn"), Run->bBanked);
+			Test->TestTrue(TEXT("Level at destination"), Run->bLevel && FMath::Abs(Point.Z - Center.Z) < 1.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 12)
+	{
+		const int32 Widths[] = {45,100,180};
+		Test->TestTrue(TEXT("Pick carrier"), Pick() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 10)
+	{
+		auto SpawnTarget = [&](FName Type, FVector Position)
+		{
+			auto* Victim = World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Victim->Initialize(1, Type);
+			Victim->SetMaxHealth(5000);
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Victim, URealmCatalogAsset::LoadValidated(Errors));
+			return Id;
+		};
+		Run->Target = SpawnTarget(TEXT("FED_U09"), Point + FVector(720.,760.,0.));
+		Run->Ground = SpawnTarget(TEXT("FED_U01"), Point + FVector(-720.,760.,-1200.));
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Run->Units = Registry->OwnedIds(0).Num();
+		FRealmOrder Skill;
+		Skill.UnitIds = {Run->Id};
+		Skill.Sequence = Router->LastConsumed(0) + 1;
+		Skill.Kind = ERealmOrderKind::Ability;
+		Skill.DefinitionId = TEXT("FED_A15");
+		Test->TestTrue(TEXT("Deploy escorts"), Router->Submit(0, Skill) == ERealmOrderResult::Accepted);
+		FRealmOrder Attack;
+		Attack.UnitIds = {Run->Id};
+		Attack.Sequence = Router->LastConsumed(0) + 1;
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.TargetEntityId = Run->Target;
+		Test->TestTrue(TEXT("Use upper turret"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		int32 Visible = 0;
+		for (const auto* Piece : Lights)
+		{
+			const auto* Light = CastChecked<UStaticMeshComponent>(Piece);
+			Visible += Light->IsVisible() && FMath::Abs(Light->GetRelativeLocation().Y) > 280.;
+		}
+		const double Open = FMath::Abs(CastChecked<UStaticMeshComponent>(Doors[0])->GetRelativeRotation().Roll);
+		Run->bLaunched |= Visible == 6 && Open > 85. && Router->Civilization->Abilities.FieldSteps(Run->Id) > 0;
+		Run->bUpper |= Top->GetRelativeRotation().Yaw < -25. && Bottom->GetRelativeRotation().IsNearlyZero(1.);
+		if (Age >= 35 && !Run->bRedirected)
+		{
+			FRealmOrder Attack;
+			Attack.UnitIds = {Run->Id};
+			Attack.Sequence = Router->LastConsumed(0) + 1;
+			Attack.Kind = ERealmOrderKind::Attack;
+			Attack.TargetEntityId = Run->Ground;
+			Test->TestTrue(TEXT("Use lower turret"), Router->Submit(0, Attack) == ERealmOrderResult::Accepted);
+			Run->bRedirected = true;
+		}
+		Run->bLower |= Bottom->GetRelativeRotation().Yaw > 25. && Bottom->GetRelativeRotation().Pitch < -25.
+			&& Top->GetRelativeRotation().Yaw < -25.;
+		if (Age >= 228)
+		{
+			const auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Target));
+			const auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+			Test->TestTrue(TEXT("Independent air and surface fire"), Run->bUpper && Run->bLower && Air && Ground
+				&& Air->GetHealth() <= 4550 && Ground->GetHealth() < 5000);
+			Test->TestTrue(TEXT("Both flights launched and returned"), Run->bLaunched && Open < 10.
+				&& !Lights.ContainsByPredicate([](const auto* Piece) { return CastChecked<UStaticMeshComponent>(Piece)->IsVisible(); }));
+			Test->TestEqual(TEXT("No extra controllable entities"), Registry->OwnedIds(0).Num(), Run->Units);
+			Test->TestTrue(TEXT("Side impact"), Combat->ScheduleImpact(1, Run->Id, 120, Step + 1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		int32 Lit = 0;
+		for (const auto* Piece : Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("CarrierBeacon")))
+		{
+			Lit += CastChecked<UStaticMeshComponent>(Piece)->IsVisible();
+		}
+		Run->bHit |= Lit == 4;
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("One pair of lights out"), Run->bHit && Unit->GetHealth() == Health - 120);
+			Test->TestTrue(TEXT("Final impact"), Combat->ScheduleImpact(1, Run->Id, Health - 120, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSkyCarrierMotion::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	auto Run = MakeShared<FSkyCarrierRun>();
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyCarrier(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFixedWingMotion, "GardenOfRealms.Art.FalconMotionViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

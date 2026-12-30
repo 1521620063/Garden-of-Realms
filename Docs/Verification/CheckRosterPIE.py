@@ -599,6 +599,7 @@ def check():
         mechs = "-RealmOpticalExitPIE" in ue.SystemLibrary.get_command_line()
         jammers = "-RealmJammerExitPIE" in ue.SystemLibrary.get_command_line()
         taiyue = "-RealmTaiyueExitPIE" in ue.SystemLibrary.get_command_line()
+        carriers = "-RealmSkyCarrierExitPIE" in ue.SystemLibrary.get_command_line()
 
         def wing_pair(player):
             return [unit for tag in ("FED_U10_Mesh", "FED_U11_Mesh")
@@ -610,6 +611,8 @@ def check():
                     for unit in ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)]
 
         def wrecks(player):
+            if carriers:
+                return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "CarrierRemnant")
             if taiyue:
                 return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "TaiyueRemnant")
             if jammers:
@@ -624,6 +627,8 @@ def check():
             return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
 
         def seen():
+            if carriers:
+                return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U15_Mesh"))
             if taiyue:
                 return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U14_Mesh"))
             if jammers:
@@ -769,6 +774,23 @@ def check():
         elif phase == 11:
             if seen() != 2:
                 return False
+            if carriers:
+                if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 1.25:
+                    return False
+                for player in (host, guest):
+                    ships = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U15_Mesh")
+                    counts = []
+                    for ship in ships:
+                        assert not ship.get_editor_property("hidden")
+                        pieces = ship.get_components_by_class(ue.StaticMeshComponent)
+                        lights = [m for m in pieces if m.component_has_tag("CarrierLight")]
+                        doors = [m for m in pieces if m.component_has_tag("CarrierDoor")]
+                        assert len(lights) == 6 and len(doors) == 2
+                        count = sum(m.is_visible() for m in lights)
+                        assert all((abs(m.get_editor_property("relative_rotation").roll) > 85) == bool(count) for m in doors)
+                        counts.append(count)
+                    assert sorted(counts) == [0, 6], counts
+                    ue.log(f"GARDEN carrier seat={player.battle_seat()} escorts={counts}")
             if taiyue or jammers:
                 if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < .85:
                     return False
@@ -849,7 +871,7 @@ def check():
             assert sample(host, "Wreck") == 2
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 13:
-            if seen() or ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (1.04 if taiyue else .55):
+            if seen() or ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (1.15 if carriers else 1.04 if taiyue else .55):
                 return False
             counts = tuple(len(wrecks(p)) for p in (host, guest))
             assert counts == (2, 1), counts
@@ -875,6 +897,11 @@ def check():
                     assert not wreck.get_actor_enable_collision()
                     meshes = wreck.get_components_by_class(ue.StaticMeshComponent)
                     if wings:
+                        continue
+                    if carriers:
+                        deck = next(m for m in meshes if m.component_has_tag("CarrierDeck"))
+                        assert deck.get_attach_parent().get_editor_property("relative_rotation").roll > 30
+                        assert not any(m.is_visible() and m.component_has_tag("CarrierLight") for m in meshes)
                         continue
                     if taiyue:
                         body = next(m for m in meshes if m.component_has_tag("TaiyueBody"))
@@ -905,7 +932,7 @@ def check():
                     else:
                         body = next(p for p in meshes if p.component_has_tag("ScoutBody"))
                         assert body.get_editor_property("relative_rotation").roll > 8
-            kind = ("taiyue" if taiyue else "jammer" if jammers else "optical" if mechs else "wing" if wings
+            kind = ("carrier" if carriers else "taiyue" if taiyue else "jammer" if jammers else "optical" if mechs else "wing" if wings
                     else "drone" if drones else "escort" if escorts else "rifleman" if rifle_exit else "scout")
             ue.log(f"GARDEN {kind} visible losses={counts}, sight loss clean")
         elif phase == 14:

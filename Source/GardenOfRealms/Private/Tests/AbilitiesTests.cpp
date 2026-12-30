@@ -300,31 +300,37 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmRiflemanExitPIE")) ? TEXT("FED_U03") : TEXT("FED_U02");
 						const bool bDrone = FParse::Param(FCommandLine::Get(), TEXT("RealmDroneExitPIE"));
 						const bool bWing = FParse::Param(FCommandLine::Get(), TEXT("RealmWingExitPIE"));
-						if (bDrone || bWing)
+						const bool bCarrier = FParse::Param(FCommandLine::Get(), TEXT("RealmSkyCarrierExitPIE"));
+						if (bDrone || bWing || bCarrier)
 						{
 							Car->AddActorWorldOffset({0.,0.,1200.});
 						}
 						const bool bJammer = FParse::Param(FCommandLine::Get(), TEXT("RealmJammerExitPIE"));
 						const bool bTaiyue = FParse::Param(FCommandLine::Get(), TEXT("RealmTaiyueExitPIE"));
-						Car->Initialize(0, bTaiyue ? TEXT("FED_U14") : bJammer ? TEXT("FED_U13")
+						Car->Initialize(0, bCarrier ? TEXT("FED_U15") : bTaiyue ? TEXT("FED_U14") : bJammer ? TEXT("FED_U13")
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmOpticalExitPIE")) ? TEXT("FED_U12")
 							: bWing ? (Index ? TEXT("FED_U11") : TEXT("FED_U10")) : bDrone ? TEXT("FED_U09")
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmEscortExitPIE")) ? TEXT("FED_U07") : Type);
 						Car->SetMaxHealth(5000);
 						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));
 						FRealmBlockout::Dress(Car, Data);
-						if ((bJammer || bTaiyue) && !Index)
+						if ((bJammer || bTaiyue || bCarrier) && !Index)
 						{
 							auto* Orders = World->GetSubsystem<URealmOrderRouter>();
 							FRealmOrder CastOrder;
 							CastOrder.Sequence = Orders->LastConsumed(0) + 1;
 							CastOrder.Kind = ERealmOrderKind::Ability;
-							CastOrder.DefinitionId = bTaiyue ? TEXT("FED_A14") : TEXT("FED_A13");
+							CastOrder.DefinitionId = bCarrier ? TEXT("FED_A15") : bTaiyue ? TEXT("FED_A14") : TEXT("FED_A13");
 							CastOrder.UnitIds = {Car->GetEntityId()};
 							if (Orders->Submit(0, CastOrder) != ERealmOrderResult::Accepted)
 							{
 								return;
 							}
+						}
+						if (bCarrier)
+						{
+							// Keep the guest's 125 HP ground spotter alive during the visibility probe.
+							Car->Stun(100);
 						}
 					}
 					World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
@@ -2131,6 +2137,56 @@ bool FRealmFieldSkills::RunTest(const FString& Parameters)
 		int32 Duration;
 		int32 Cooldown;
 	};
+	{
+		FResearchMatch M(Data, TEXT("FED"));
+		const FVector Origin(0.,-8000.,1200.);
+		auto Spawn = [&](uint8 Seat, FName Name, FVector Point)
+		{
+			auto* Unit = M.World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Name);
+			Unit->SetMaxHealth(30000);
+			return Unit;
+		};
+		auto* Ship = Spawn(0, TEXT("FED_U15"), Origin);
+		auto* Edge = Spawn(1, TEXT("FED_U09"), Origin + FVector(1200.,0.,0.));
+		auto* Outside = Spawn(1, TEXT("FED_U09"), Origin - FVector(1201.,0.,0.));
+		auto* Ground = Spawn(1, TEXT("FED_U01"), Origin - FVector(0.,500.,1200.));
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->Advance();
+		FRealmOrder Order;
+		Order.Sequence = 1;
+		Order.UnitIds = {Ship->GetEntityId()};
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("FED_A15");
+		TestTrue(TEXT("Launch escort"), M.Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		const auto Owner = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Own = Owner.Own(TEXT("FED_U15"));
+		const auto Visitor = FRealmSeatView::Build(1, *M.Harvest, *M.Lines);
+		const auto* Seen = Visitor.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Ship->GetEntityId(); });
+		TestTrue(TEXT("Owner sees escort and timers"), Own && Own->bEscorting && Own->FieldSteps == 200 && Own->AbilityCooldown == 1100);
+		TestTrue(TEXT("Enemy sees escort only"), Seen && Seen->bEscorting && !Seen->FieldSteps && !Seen->AbilityCooldown);
+		TestTrue(TEXT("Air target inside field"), M.Civ->Abilities.FieldEffects(*Edge) != 0);
+		TestEqual(TEXT("Air target outside radius unmarked"), int32(M.Civ->Abilities.FieldEffects(*Outside)), 0);
+		TestEqual(TEXT("Ground target unmarked"), int32(M.Civ->Abilities.FieldEffects(*Ground)), 0);
+		// Keep the deck guns silent so only the already deployed escorts can hit these targets.
+		Ship->Stun(205);
+		const auto* Registry = M.World->GetSubsystem<URealmEntityRegistry>();
+		const int32 Count = Registry->OwnedIds(0).Num();
+		for (int32 Step = 1; Step <= 201; ++Step)
+		{
+			M.Combat->ResolveStep(M.State->Step() + 1);
+			if (Step % 20 == 0)
+			{
+				TestEqual(TEXT("Exactly one escort hit per second at twelve metres"), Edge->GetHealth(), 30000 - 45 * (Step / 20));
+				TestEqual(TEXT("No new controllable fighters"), Registry->OwnedIds(0).Num(), Count);
+			}
+		}
+		const auto End = FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		const auto* Returned = End.Own(TEXT("FED_U15"));
+		TestTrue(TEXT("Escorts retire during cooldown"), Returned && !Returned->bEscorting && !Returned->FieldSteps && Returned->AbilityCooldown > 0);
+		TestEqual(TEXT("No eleventh escort hit"), Edge->GetHealth(), 29550);
+		TestEqual(TEXT("Air target one centimetre outside unharmed"), Outside->GetHealth(), 30000);
+		TestEqual(TEXT("Ground target unharmed"), Ground->GetHealth(), 30000);
+	}
 	const FCase Cases[] = {
 		{TEXT("FED_U13"), 800, 120, 640}, {TEXT("NGT_U13"), 700, 160, 700},
 		{TEXT("ARC_U14"), 800, 160, 700}, {TEXT("EMR_U06"), 600, 120, 480},
