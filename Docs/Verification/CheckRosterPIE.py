@@ -31,7 +31,8 @@ ultimate_test = "-RealmUltimatePIE" in ue.SystemLibrary.get_command_line()
 golem_test = "-RealmGolemPIE" in ue.SystemLibrary.get_command_line()
 pyromancer_test = "-RealmPyromancerPIE" in ue.SystemLibrary.get_command_line()
 rune_test = golem_test or pyromancer_test or "-RealmRunePIE" in ue.SystemLibrary.get_command_line()
-night_test = "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
+knight_test = "-RealmBlackKnightPIE" in ue.SystemLibrary.get_command_line()
+night_test = knight_test or "-RealmNightMilitaryPIE" in ue.SystemLibrary.get_command_line()
 canopy_test = "-RealmCanopyPIE" in ue.SystemLibrary.get_command_line()
 health_test = canopy_test or "-RealmHealthPIE" in ue.SystemLibrary.get_command_line()
 tempo_test = "-RealmTempoPIE" in ue.SystemLibrary.get_command_line()
@@ -2006,6 +2007,24 @@ def check():
             ue.log("GARDEN PIE passed, guest ARC_U06 558 to 513, seven second runes and eight metre binding")
             return True
     elif night_test:
+        def check_guard_pose(active):
+            for player in (guest, host):
+                knight_actor, = [u for u in ue.GameplayStatics.get_all_actors_of_class(player.get_world(), ue.RealmUnit)
+                                 if u.actor_has_tag("NGT_U06_Mesh")]
+                hidden = knight_actor.get_editor_property("hidden")
+                assert hidden == (player == host), (phase, player, hidden)
+                pieces = knight_actor.get_components_by_class(ue.StaticMeshComponent)
+                shield, = [m for m in pieces if m.component_has_tag("BlackKnightShield")]
+                ribs = [m for m in pieces if m.component_has_tag("BlackKnightRib")]
+                assert len(ribs) == 6
+                yaw = shield.get_editor_property("relative_rotation").yaw
+                spread = [abs(m.get_editor_property("relative_rotation").yaw) for m in ribs]
+                if active and player == guest:
+                    assert yaw > 35 and min(spread) > 40, (yaw, spread)
+                else:
+                    assert abs(yaw) < 1 and max(spread) < 1, (yaw, spread)
+                ue.log(f"GARDEN knight phase={phase} hidden={hidden} shield={yaw:.1f} ribs={max(spread):.1f}")
+
         if phase == 9:
             click("NGT_T04")
             click("Age2")
@@ -2027,6 +2046,8 @@ def check():
             if not knight:
                 return False
             soldier_name = knight.get_name()
+            if knight_test:
+                check_guard_pose(False)
             select(knight.get_actor_location())
             assert "160 点护盾" in guest.get_selection_message(), guest.get_selection_message()
             guest.command_at(screen(knight.get_actor_location()), False, False)
@@ -2051,8 +2072,13 @@ def check():
             ue.log("GARDEN guard " + guest.get_selection_message())
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 18:
-            if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 7.2:
+            elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+            if elapsed < 7.5:
+                if knight_test and 1 < elapsed < 5:
+                    check_guard_pose(True)
                 return False
+            if knight_test:
+                check_guard_pose(False)
             assert "黑甲守护冷却" in guest.get_selection_message(), guest.get_selection_message()
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)
             select(home + ue.Vector(-1900, 900, 0))

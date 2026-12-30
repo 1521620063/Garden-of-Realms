@@ -1,0 +1,101 @@
+{
+  "MeshKey": "NGT_U06_Mesh",
+  "Source": "NGT_U06_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Hand_R": [
+      0.57,
+      -0.55,
+      2.51
+    ],
+    "Shield": [
+      0.53,
+      1.08,
+      2.47
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.51
+      ],
+      [
+        3.6,
+        1.89,
+        3.02
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    480.41,
+    253.5,
+    399.87
+  ],
+  "Triangles": 3408,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      1.68
+    ],
+    "Neck": [
+      1.08,
+      0,
+      1.92
+    ],
+    "Rider": [
+      -0.12,
+      0,
+      2.22
+    ],
+    "Shield": [
+      0.53,
+      1.08,
+      2.47
+    ],
+    "Corner": [
+      1.04,
+      1.12,
+      3.04
+    ],
+    "Spike": [
+      1.09,
+      1.09,
+      2.55
+    ],
+    "Rib": [
+      0.16,
+      1.12,
+      2.49
+    ],
+    "Thigh": [
+      1.02,
+      0.48,
+      1.61
+    ],
+    "Hoof": [
+      1.02,
+      0.48,
+      0.65
+    ]
+  },
+  "Palette": {
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF"
+  }
+}
