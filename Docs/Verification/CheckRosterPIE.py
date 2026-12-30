@@ -69,6 +69,7 @@ skyshield_test = "-RealmSkyShieldPIE" in ue.SystemLibrary.get_command_line()
 outpost_test = "-RealmOutpostPIE" in ue.SystemLibrary.get_command_line()
 quantum_test = "-RealmQuantumPIE" in ue.SystemLibrary.get_command_line()
 relay_test = "-RealmRelayPIE" in ue.SystemLibrary.get_command_line()
+scholar_test = "-RealmScholarPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
@@ -108,6 +109,7 @@ def check():
             or (airbase_test and phase >= 13)
             or (skyshield_test and phase >= 13)
             or (quantum_test and phase >= 9)
+            or (scholar_test and phase >= 7)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -191,7 +193,53 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if relay_test:
+    if scholar_test:
+        center = ue.Vector(-100, -11400, 0)
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestScholars", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 3.0)
+        elif phase == 6:
+            if guest.observed_elements() < 15:
+                return False
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+        else:
+            index, action = divmod(phase - 7, 3)
+            tag = f"ARC_U0{index + 3}_Mesh"
+
+            def scholar(pc):
+                unit, = [u for u in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                         if u.actor_has_tag(tag) and (u.get_actor_location() - center).length() < 900]
+                assert not unit.get_editor_property("hidden")
+                return unit
+
+            def cast_pose(unit):
+                label = "ScholarPalmL" if index == 0 else "ScholarStaff"
+                piece, = [m for m in unit.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(label)]
+                if index == 1:
+                    return abs(piece.get_editor_property("relative_rotation").yaw) > 14
+                return piece.get_editor_property("relative_location").z > (53 if index == 0 else 31)
+
+            owner, observer = scholar(guest), scholar(host)
+            assert not cast_pose(observer) and not ability_bar(host)
+            if action == 0:
+                select(owner.get_actor_location())
+            elif action == 1:
+                if frames - last < 12:
+                    return False
+                assert ("雨幕", "寒霜刻印", "引雷")[index] in ability_bar(guest), ability_bar(guest)
+                assert guest.cast_element_at(screen(center + ue.Vector(0, 720, 0)))
+                start_age = time.monotonic()
+            else:
+                if not cast_pose(owner):
+                    assert time.monotonic() - start_age < 5, (tag, guest.get_selection_message())
+                    return False
+                ue.log(f"GARDEN scholar {tag} guest gesture, host sees unit without private gesture")
+                if index == 2:
+                    ue.log("GARDEN PIE passed, three Arcane gestures and element privacy")
+                    return True
+    elif relay_test:
         if phase == 5:
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestQuantumWorks", host)
         else:

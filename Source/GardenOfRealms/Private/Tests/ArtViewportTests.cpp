@@ -4957,6 +4957,274 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCollectorView, "GardenOfRealms.Art.Collec
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScholarView, "GardenOfRealms.Art.ScholarViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FScholarRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[3] = {};
+	uint32 Target = 0;
+	bool Running[3] = {};
+	bool Casting[3] = {};
+	bool Hit[3] = {};
+	bool bReleased = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveScholar, FAutomationTestBase*, Test, TSharedPtr<FScholarRun>, Run);
+
+bool FObserveScholar::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Scholar timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	auto& Elements = Router->Civilization->Elements;
+	auto Spawn = [&](FName Kind, uint8 Seat, FVector Position, int32 HP)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Kind);
+		Unit->SetMaxHealth(HP);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	auto Place = [&](int32 I) { return Center + FVector((I - 1) * 610.,0.,0.); };
+	if (!Run->Ids[0])
+	{
+		auto* Tower = World->SpawnActor<ARealmBuilding>(Center + FVector(-3400.,0.,0.), FRotator::ZeroRotator);
+		Tower->Initialize(0, TEXT("ARC_B04"));
+		Elements.RegisterTower(Tower);
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		for (int32 I = 0; I < 900; ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestTrue(TEXT("Reserve for three spells"), Elements.Energy(0) >= 15);
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Run->Ids[I] = Spawn(*FString::Printf(TEXT("ARC_U0%d"), I + 3), 0,
+				Place(I) - FVector(0.,720.,0.), 122 - 9 * I);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmScholarFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - FVector(0.,720.,0.));
+		Run->Timing.Start();
+		Run->Since = Nav->SimulationStep();
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Scholar phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		int32 Loose = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ScholarRemnant")))
+			{
+				++Count;
+				auto* Rod = Part(*It, TEXT("ScholarStaff"));
+				auto* Hand = Part(*It, TEXT("ScholarPalmR"));
+				if (Rod && Hand && !It->GetActorEnableCollision()
+					&& Rod->GetComponentLocation().Z < 37. && FVector::Dist(Hand->GetComponentLocation(),Rod->GetComponentLocation()) > 30.)
+				{
+					++Loose;
+				}
+			}
+		}
+		Run->bReleased |= Loose == 3;
+		if (Age >= 38)
+		{
+			Test->TestTrue(TEXT("All three release staves and clear"), Run->bReleased && !Count);
+			for (uint32 Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("No selection or blocking corpse"), !Registry->Find(Id) && !Player->GetSelectedIds().Contains(Id));
+			}
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("ARC_U03-U05"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Middle = Registry->Find(Run->Ids[1]);
+	if (!Middle)
+	{
+		Test->AddError(TEXT("Missing frost mage"));
+		return true;
+	}
+	Camera->FocusGround(Middle->GetActorLocation());
+	for (int32 I = 0; I < 3; ++I)
+	{
+		auto* Unit = Registry->Find(Run->Ids[I]);
+		if (!Test->TestNotNull(TEXT("Live scholar"), Unit))
+		{
+			return true;
+		}
+		auto* Staff = Part(Unit, TEXT("ScholarStaff"));
+		auto* Hand = Part(Unit, TEXT("ScholarPalmR"));
+		auto* Support = Part(Unit, TEXT("ScholarPalmL"));
+		auto* Body = Part(Unit, TEXT("ScholarBody"));
+		auto* Hem = Part(Unit, TEXT("ScholarHem"));
+		if (!Test->TestTrue(TEXT("Hold staff through movement, casting and damage"), Body && Staff && Hand && Support && Hem
+			&& Hand->GetComponentLocation().Equals(Staff->GetSocketLocation(TEXT("Grip")), .2)
+			&& (!I || Support->GetComponentLocation().Equals(Staff->GetSocketLocation(TEXT("Support")), .2))))
+		{
+			return true;
+		}
+		auto Pick = [&]()
+		{
+			FVector2D Pixel;
+			if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+			{
+				return false;
+			}
+			Player->SelectScreen(Pixel, Pixel, false, false);
+			return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+		};
+		if (!Run->Phase && Age >= 30)
+		{
+			Test->TestTrue(TEXT("March in separate lanes"), Pick()
+				&& Player->Issue(ERealmOrderKind::Move, Place(I),0,false) == ERealmOrderResult::Accepted);
+		}
+		if (Run->Phase == 1)
+		{
+			Run->Running[I] |= Hem->GetRelativeRotation().Pitch < -16.;
+			if (Age >= 64)
+			{
+				Test->TestTrue(TEXT("Robe trails and settles"), Run->Running[I] && FVector::Dist2D(Unit->GetActorLocation(), Place(I)) < 100.
+					&& FMath::Abs(Hem->GetRelativeRotation().Pitch) < 1.);
+			}
+		}
+		if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 24)
+		{
+			const int32 Width[] = {45,100,180};
+			Test->TestTrue(TEXT("Independent selection at each width"), Pick()
+				&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width[Run->Phase-2] * 50.,.1));
+		}
+		if (Run->Phase >= 5 && Run->Phase <= 7 && I == Run->Phase - 5)
+		{
+			if (Age >= 9 && !Elements.Cooldown(Run->Ids[I]))
+			{
+				FRealmOrder Order;
+				Order.Sequence = Router->LastConsumed(0) + 1;
+				Order.UnitIds = {Run->Ids[I]};
+				Order.Kind = ERealmOrderKind::Ability;
+				Order.DefinitionId = *FString::Printf(TEXT("ARC_A0%d"), I + 3);
+				if (I == 2)
+				{
+					Order.TargetEntityId = Run->Target;
+				}
+				else
+				{
+					Order.Destination = Center + FVector(0.,580.,0.);
+				}
+				if (!Test->TestTrue(TEXT("Element order accepted"), Router->Submit(0,Order) == ERealmOrderResult::Accepted))
+				{
+					return true;
+				}
+			}
+			if (Elements.Cooldown(Run->Ids[I]))
+			{
+				Run->Casting[I] |= I == 0 ? Support->GetRelativeLocation().Z > 53. :
+					I == 1 ? FMath::Abs(Staff->GetRelativeRotation().Yaw) > 15. : Staff->GetRelativeLocation().Z > 31.;
+			}
+			if (Age >= 38)
+			{
+				Test->TestTrue(TEXT("Distinct gesture after accepted spell"), Run->Casting[I]);
+			}
+		}
+		if (Run->Phase == 8)
+		{
+			Run->Hit[I] |= Body->GetRelativeRotation().Roll > 10.;
+			if (Age >= 25)
+			{
+				Test->TestTrue(TEXT("Recover from stagger before lethal hit"), Run->Hit[I]
+					&& FMath::Abs(Body->GetRelativeRotation().Roll) < 1. && Combat->ScheduleImpact(1,Run->Ids[I],500,Step + 1));
+			}
+		}
+	}
+	const int32 Durations[] = {30,64,24,24,24,38,38,38,25};
+	if (Age >= Durations[Run->Phase])
+	{
+		if (Run->Phase >= 2 && Run->Phase <= 4)
+		{
+			Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		}
+		if (Run->Phase == 6)
+		{
+			Run->Target = Spawn(TEXT("FED_U01"),1,Center + FVector(0.,580.,0.),1500);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		}
+		if (Run->Phase == 7)
+		{
+			for (auto Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Stagger"), Combat->ScheduleImpact(1, Id, 40, Step + 1));
+			}
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmScholarView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveScholar(this, MakeShared<FScholarRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmPyromancerView, "GardenOfRealms.Art.PyromancerViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

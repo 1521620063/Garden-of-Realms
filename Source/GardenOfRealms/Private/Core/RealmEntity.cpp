@@ -38,6 +38,7 @@
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
+#include "Art/RealmScholarVisual.h"
 #include "Art/RealmFactoryVisual.h"
 
 #include "Core/RealmTypes.h"
@@ -272,6 +273,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				{
 					Mage->Wreck();
 				}
+					if (auto* Scholar = Actor->FindComponentByClass<URealmScholarVisual>())
+					{
+						Scholar->Wreck();
+					}
 					if (auto* Golem = Actor->FindComponentByClass<URealmGolemVisual>())
 					{
 						Golem->Wreck();

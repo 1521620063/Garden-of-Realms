@@ -23,6 +23,7 @@
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
+#include "Art/RealmScholarVisual.h"
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmRefineryVisual.h"
 #include "Art/RealmBarracksVisual.h"
@@ -974,6 +975,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
 				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08")
 				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
+				|| Definition == TEXT("ARC_U03") || Definition == TEXT("ARC_U04") || Definition == TEXT("ARC_U05")
 				|| Definition == TEXT("ARC_U06") || Definition == TEXT("ARC_U08")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -983,6 +985,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 					{
 						Player->RecordVehicleLoss(Id);
 					}
+				}
+				if (auto* Scholar = Entity->FindComponentByClass<URealmScholarVisual>())
+				{
+					Scholar->Wreck();
 				}
 				if (auto* Mage = Entity->FindComponentByClass<URealmPyromancerVisual>())
 				{

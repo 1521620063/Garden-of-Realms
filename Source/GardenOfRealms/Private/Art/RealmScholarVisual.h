@@ -1,0 +1,64 @@
+#pragma once
+
+#include "Components/SceneComponent.h"
+#include "RealmScholarVisual.generated.h"
+
+class ARealmEntity;
+class UStaticMeshComponent;
+
+UCLASS()
+class URealmScholarVisual : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	URealmScholarVisual();
+	static bool Attach(ARealmEntity* Unit, UMaterialInterface* Color);
+	void Present(float Seconds, int32 Cooldown, uint32 Target, int32 Health);
+	void Wreck();
+	virtual void TickComponent(float Seconds, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
+
+private:
+	static URealmScholarVisual* Assemble(AActor* Owner, UMaterialInterface* Color, FName Type);
+	void Collapse(double Seconds);
+	void PoseArms(double Release, double Spell);
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Hem;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Drop;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Forks;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Hands;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Body;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Head;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Staff;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Arms;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Forearms;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Thighs;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Boots;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> Team;
+	FVector Previous = FVector::ZeroVector;
+	double Phase = 0.;
+	double Stride = 0.;
+	double Speed = 0.;
+	double Heading = 0.;
+	double Recoil = 0.;
+	double SpellAge = 2.;
+	int32 LastCooldown = -1;
+	FVector Grip = FVector::ZeroVector;
+	FTransform ReleasePose;
+	uint32 LastTarget = 0;
+	double Flinch = 0.;
+	double Fall = -1.;
+	int32 PreviousHealth = 0;
+	bool bReleased = false;
+};

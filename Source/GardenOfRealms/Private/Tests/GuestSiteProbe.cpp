@@ -195,6 +195,46 @@ void StageQuantumWorks(UWorld* World)
 FAutoConsoleCommandWithWorld QuantumProbe(TEXT("Realm.TestQuantumWorks"), TEXT("Stage third age guest production under observation in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&StageQuantumWorks));
 
+void StageScholars(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Lines || !Lines->Civilization.IsValid() || !Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	for (int32 I = 0; I < 3; ++I)
+	{
+		auto* Caster = World->SpawnActor<ARealmUnit>(Center + FVector((I-1)*610.,0.,0.), FRotator::ZeroRotator);
+		const FName Kind(*FString::Printf(TEXT("ARC_U0%d"), I + 3));
+		Caster->Initialize(1, Kind);
+		Caster->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Kind).Health);
+		FRealmBlockout::Dress(Caster, Data);
+		auto* Tower = World->SpawnActor<ARealmBuilding>(Center + FVector((I-1)*1000.,-2000.,0.), FRotator::ZeroRotator);
+		Tower->Initialize(1, TEXT("ARC_B04"));
+		Lines->Civilization->Elements.RegisterTower(Tower);
+	}
+	auto* Watch = World->SpawnActor<ARealmBuilding>(Center + FVector(0.,1950.,0.), FRotator::ZeroRotator);
+	Watch->Initialize(0, TEXT("FED_B10"));
+	Watch->SetMaxHealth(1450);
+	FRealmBlockout::Dress(Watch, Data);
+	auto* Target = World->SpawnActor<ARealmUnit>(Center + FVector(0.,720.,0.), FRotator::ZeroRotator);
+	Target->Initialize(0, TEXT("FED_U01"));
+	Target->SetMaxHealth(6000);
+	FRealmBlockout::Dress(Target, Data);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld ScholarsProbe(TEXT("Realm.TestScholars"), TEXT("Observe Arcane spell gestures from both sides in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageScholars));
+
 void StageHostAircraft(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)

@@ -230,9 +230,9 @@ FED_U12,FED_U12_Mesh,/Game/Civilizations/Federation/FED_U12_Mesh,Accepted,ArtSou
 FED_U13,FED_U13_Mesh,/Game/Civilizations/Federation/FED_U13_Mesh,Accepted,ArtSource/Samples/Jammer/FED_U13_Mesh.blend,Original Garden of Realms project geometry,Remaining110,电磁干扰车,高圆盘
 FED_U14,FED_U14_Mesh,/Game/Civilizations/Federation/FED_U14_Mesh,Accepted,ArtSource/Samples/Taiyue/FED_U14_Mesh.blend,Original Garden of Realms project geometry,Remaining110,泰岳重型机甲,宽方肩和重炮
 FED_U15,FED_U15_Mesh,/Game/Civilizations/Federation/FED_U15_Mesh,Accepted,ArtSource/Samples/SkyCarrier/FED_U15_Mesh.blend,Original Garden of Realms project geometry,Remaining110,天穹级空天母舰,长甲板与双侧舱
-ARC_U03,ARC_U03_Mesh,,Planned,,,Remaining110,元素学徒,短杖与圆帽
-ARC_U04,ARC_U04_Mesh,,Planned,,,Remaining110,破甲术士,前倾大菱晶
-ARC_U05,ARC_U05_Mesh,,Planned,,,Remaining110,追星法师,朝天双叉杖
+ARC_U03,ARC_U03_Mesh,/Game/Civilizations/Arcane/ARC_U03_Mesh,Accepted,ArtSource/Samples/Apprentice/ARC_U03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,元素学徒,短杖与圆帽
+ARC_U04,ARC_U04_Mesh,/Game/Civilizations/Arcane/ARC_U04_Mesh,Accepted,ArtSource/Samples/FrostMage/ARC_U04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,破甲术士,前倾大菱晶
+ARC_U05,ARC_U05_Mesh,/Game/Civilizations/Arcane/ARC_U05_Mesh,Accepted,ArtSource/Samples/StarMage/ARC_U05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,追星法师,朝天双叉杖
 ARC_U07,ARC_U07_Mesh,,Planned,,,Remaining110,闪电行者,两道外斜短刃
 ARC_U09,ARC_U09_Mesh,,Planned,,,Remaining110,治愈术士,开页白书
 ARC_U10,ARC_U10_Mesh,,Planned,,,Remaining110,风暴狮鹫,钩喙和扇形羽尾

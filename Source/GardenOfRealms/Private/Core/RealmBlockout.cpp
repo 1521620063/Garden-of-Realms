@@ -17,6 +17,7 @@
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
 #include "Art/RealmPyromancerVisual.h"
+#include "Art/RealmScholarVisual.h"
 #include "Art/RealmScoutVisual.h"
 #include "Art/RealmRailTankVisual.h"
 #include "Art/RealmSiegeGunVisual.h"
@@ -315,6 +316,11 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if ((Id == TEXT("FED_U02") || Id == TEXT("FED_U07")) && URealmScoutVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if ((Id == TEXT("ARC_U03") || Id == TEXT("ARC_U04") || Id == TEXT("ARC_U05"))
+			&& URealmScholarVisual::Attach(Entity, Color))
 		{
 			return;
 		}
