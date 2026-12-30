@@ -979,13 +979,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSanctumView, "GardenOfRealms.Art.SanctumV
 struct FSanctumRun
 {
 	FArtFrameSample Timing;
+	bool bMountain = false;
 	double Start = FPlatformTime::Seconds();
 	double Since = 0.;
 	uint32 Core = 0;
-	uint32 Familiar = 0;
+	uint32 Scout = 0;
 	bool bOpened = false;
 	bool bSlid = false;
 	bool bStaggered = false;
+	double MaxSwing = 0.;
+	double MaxSweep = 0.;
 	double FirstYaw = 0.;
 	double FirstScribe = 0.;
 	int32 Phase = 0;
@@ -1022,6 +1025,8 @@ bool FObserveSanctum::Update()
 		return false;
 	}
 	Run->Last = Frame;
+	const bool bGate = Run->bMountain;
+	const FName Recruit = bGate ? TEXT("TAI_U02") : TEXT("ARC_U02");
 	const FVector Center(-100,-11400,0);
 	const int32 Widths[] = {45,100,180};
 	if (!Run->Core)
@@ -1032,7 +1037,7 @@ bool FObserveSanctum::Update()
 		{
 			return true;
 		}
-		FParse::Value(FCommandLine::Get(), TEXT("RealmSanctumFrames="), Run->Prefix);
+		FParse::Value(FCommandLine::Get(), bGate ? TEXT("RealmMountainGateFrames=") : TEXT("RealmSanctumFrames="), Run->Prefix);
 		Run->Core = Harvest->GetCore(0);
 		auto* Core = Registry->Find(Run->Core);
 		Core->SetActorLocation(Center);
@@ -1051,7 +1056,7 @@ bool FObserveSanctum::Update()
 	const double Age = Now - Run->Since;
 	auto Next = [&]()
 	{
-		Test->AddInfo(FString::Printf(TEXT("Sanctum phase %d step %d"), Run->Phase, Frame));
+		Test->AddInfo(FString::Printf(TEXT("%s phase %d step %d"), bGate ? TEXT("MountainGate") : TEXT("Sanctum"), Run->Phase, Frame));
 		++Run->Phase;
 		Run->Since = Now;
 	};
@@ -1078,26 +1083,28 @@ bool FObserveSanctum::Update()
 	}
 	if (Run->Phase < 2)
 	{
-		auto* Door = Part(Core, TEXT("SanctumDoor"));
-		auto* Pet = Part(Core, TEXT("SanctumFamiliar"));
-		auto* Ring = Part(Core, TEXT("SanctumRing"));
-		auto* Scribe = Part(Core, TEXT("SanctumScribe"));
+		auto* Door = Part(Core, bGate ? TEXT("MountainGateDoor") : TEXT("SanctumDoor"));
+		auto* Pet = Part(Core, bGate ? TEXT("MountainGateDisciple") : TEXT("SanctumFamiliar"));
+		auto* Ring = Part(Core, bGate ? TEXT("MountainGateBell") : TEXT("SanctumRing"));
+		auto* Scribe = Part(Core, bGate ? TEXT("MountainGateSweeper") : TEXT("SanctumScribe"));
 		if (!Test->TestTrue(TEXT("Launch assembly"), Door && Pet && Ring && Scribe))
 		{
 			return true;
 		}
 		if (Run->Phase == 0)
 		{
+			const double Swing = bGate ? Ring->GetRelativeRotation().Roll : Ring->GetRelativeRotation().Yaw;
 			if (Age < .25)
 			{
-				Run->FirstYaw = Ring->GetRelativeRotation().Yaw;
+				Run->FirstYaw = Swing;
 				Run->FirstScribe = Scribe->GetRelativeRotation().Yaw;
 			}
+			Run->MaxSwing = FMath::Max(Run->MaxSwing, FMath::Abs(Run->FirstYaw - Swing));
+			Run->MaxSweep = FMath::Max(Run->MaxSweep, FMath::Abs(Run->FirstScribe - Scribe->GetRelativeRotation().Yaw));
 			if (Age >= 1.3)
 			{
-				Test->TestTrue(TEXT("Orbiting ring and moving scribe"), FMath::Abs(Run->FirstScribe - Scribe->GetRelativeRotation().Yaw) > 1.
-					&& FMath::Abs(Run->FirstYaw - Ring->GetRelativeRotation().Yaw) > 1.);
-				if (!Test->TestTrue(TEXT("Train familiar"), Player->GetProduction()->Queue(0, Run->Core, TEXT("ARC_U02")) != 0))
+				Test->TestTrue(TEXT("Both idle motions visible"), Run->MaxSwing > 1. && Run->MaxSweep > 1.);
+				if (!Test->TestTrue(TEXT("Train scout"), Player->GetProduction()->Queue(0, Run->Core, Recruit) != 0))
 				{
 					return true;
 				}
@@ -1111,7 +1118,7 @@ bool FObserveSanctum::Update()
 			Lit += CastChecked<UStaticMeshComponent>(Light)->IsVisible();
 		}
 		Run->bStaggered |= Lit > 0 && Lit < 6 && !Pet->IsVisible();
-		const bool bClear = FMath::Abs(Door->GetRelativeLocation().Y) > 170. && Lit == 6;
+		const bool bClear = FMath::Abs(Door->GetRelativeLocation().Y) > 170. && (bGate || Lit == 6);
 		Run->bOpened |= bClear && Pet->IsVisible();
 		Run->bSlid |= bClear && Pet->IsVisible() && Pet->GetRelativeLocation().X > 500.;
 		if (Age > 8.9)
@@ -1119,22 +1126,22 @@ bool FObserveSanctum::Update()
 			for (uint32 Id : Registry->OwnedIds(0))
 			{
 				auto* Actor = Registry->Find(Id);
-				if (Actor && Actor->GetDefinitionId() == TEXT("ARC_U02")
+				if (Actor && Actor->GetDefinitionId() == Recruit
 					&& Actor->GetActorLocation().Equals(Center - FVector(0.,850.,0.), 1.))
 				{
-					Run->Familiar = Id;
+					Run->Scout = Id;
 				}
 			}
-			Test->TestTrue(TEXT("Gate opens, familiar slides out and gate closes"), Run->bOpened && Run->bSlid
+			Test->TestTrue(TEXT("Gate opens, scout exits and gate closes"), Run->bOpened && Run->bSlid
 				&& !Pet->IsVisible() && FMath::Abs(Door->GetRelativeLocation().Y) < 60.
-				&& Run->bStaggered && !Lit && Run->Familiar);
+				&& (bGate || Run->bStaggered) && !Lit && Run->Scout);
 			Next();
 		}
 	}
 	else if (Run->Phase <= 4 && Age > .85)
 	{
-		Test->TestTrue(TEXT("Core and familiar independently selectable"), Pick(Core, Run->Core)
-			&& Pick(Registry->Find(Run->Familiar), Run->Familiar));
+		Test->TestTrue(TEXT("Core and scout independently selectable"), Pick(Core, Run->Core)
+			&& Pick(Registry->Find(Run->Scout), Run->Scout));
 		Test->TestTrue(TEXT("Width"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
 		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
 		if (Run->Phase == 4)
@@ -1145,9 +1152,9 @@ bool FObserveSanctum::Update()
 	}
 	else if (Run->Phase == 5 && Age > 1.2)
 	{
-		const auto* Beacon = Part(Core, TEXT("SanctumBeacon"));
-		const auto* Crack = Part(Core, TEXT("SanctumCrack"));
-		Test->TestTrue(TEXT("Dome cracks while beacon stays lit"), Core->GetHealth() == 2000
+		const auto* Beacon = Part(Core, bGate ? TEXT("MountainGateBeacon") : TEXT("SanctumBeacon"));
+		const auto* Crack = Part(Core, bGate ? TEXT("MountainGateCrack") : TEXT("SanctumCrack"));
+		Test->TestTrue(TEXT("Roof cracks while beacon stays lit"), Core->GetHealth() == 2000
 			&& Crack && Crack->IsVisible() && Beacon && Beacon->IsVisible());
 		Test->TestTrue(TEXT("Destroy core"), Combat->ScheduleImpact(1, Run->Core, 2000, State->Step() + 1));
 		Next();
@@ -1157,7 +1164,7 @@ bool FObserveSanctum::Update()
 		Test->TestTrue(TEXT("Eliminated"), State->Eliminated(0));
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (It->ActorHasTag(TEXT("SanctumRemnant")))
+			if (It->ActorHasTag(bGate ? TEXT("MountainGateRemnant") : TEXT("SanctumRemnant")))
 			{
 				Run->Remnant = *It;
 			}
@@ -1171,18 +1178,29 @@ bool FObserveSanctum::Update()
 	else if (Run->Phase == 7 && Age > 2.)
 	{
 		auto* Prop = Run->Remnant.Get();
-		const auto* Beacon = Prop ? Part(Prop, TEXT("SanctumBeacon")) : nullptr;
-		const auto* Ring = Prop ? Part(Prop, TEXT("SanctumRing")) : nullptr;
-		const auto* Dome = Prop ? Part(Prop, TEXT("SanctumDome")) : nullptr;
-		Test->TestTrue(TEXT("Dark beacon and sunken dome"), Beacon && !Beacon->IsVisible()
-			&& Dome && Dome->GetRelativeLocation().Z < 120. && Ring && Ring->GetRelativeLocation().Z < 145.);
+		const auto* Beacon = Prop ? Part(Prop, bGate ? TEXT("MountainGateBeacon") : TEXT("SanctumBeacon")) : nullptr;
+		const auto* Ring = Prop ? Part(Prop, bGate ? TEXT("MountainGateBell") : TEXT("SanctumRing")) : nullptr;
+		const auto* Dome = Prop ? Part(Prop, bGate ? TEXT("MountainGateUpper") : TEXT("SanctumDome")) : nullptr;
+		if (bGate)
+		{
+			const auto* Front = Prop ? Part(Prop, TEXT("MountainGateLower")) : nullptr;
+			const auto* Cord = Prop ? Part(Prop, TEXT("MountainGateThread")) : nullptr;
+			Test->TestTrue(TEXT("Both roofs lean inward, thread breaks and beacon extinguishes"),
+				Beacon && !Beacon->IsVisible() && Cord && !Cord->IsVisible()
+				&& Front && Front->GetRelativeRotation().Pitch > 30. && Dome && Dome->GetRelativeRotation().Pitch < -30.);
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Dark beacon and sunken dome"), Beacon && !Beacon->IsVisible()
+				&& Dome && Dome->GetRelativeLocation().Z < 120. && Ring && Ring->GetRelativeLocation().Z < 145.);
+		}
 		Next();
 	}
 	else if (Run->Phase == 8 && Age > .95)
 	{
 		Test->TestFalse(TEXT("Cleared"), Run->Remnant.IsValid());
 		Camera->SetActorTickEnabled(true);
-		Run->Timing.Report(Test, TEXT("ARC_B01"));
+		Run->Timing.Report(Test, bGate ? TEXT("TAI_B01") : TEXT("ARC_B01"));
 		Next();
 		return true;
 	}
@@ -1199,6 +1217,26 @@ bool FRealmSanctumView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 3));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, MakeShared<FSanctumRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMountainGateView, "GardenOfRealms.Art.MountainGateViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FRealmMountainGateView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 3));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	auto Run = MakeShared<FSanctumRun>();
+	Run->bMountain = true;
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

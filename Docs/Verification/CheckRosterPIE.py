@@ -57,10 +57,11 @@ elif night_dash:
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
+mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
-if puppet_test or disciple_test:
+if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
 if station_test:
     guest_civ = "FED"
@@ -77,7 +78,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test) and phase >= 7)
+    fast = ((factory_art and phase >= 17) or ((station_test or sanctum_test or mountain_test) and phase >= 7)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
     if frames - last < (2 if fast else 20):
         return False
@@ -264,8 +265,10 @@ def check():
                 ue.log("GARDEN PIE passed, guest collector delivery and host privacy")
                 return True
             ue.log(f"GARDEN collector phase {phase} age={age:.2f} arc={height:.1f} case={radius:.1f}")
-    elif sanctum_test:
-        sanctum = next((b for b in buildings if b.actor_has_tag("ARC_B01_Mesh")), None)
+    elif sanctum_test or mountain_test:
+        prefix = "MountainGate" if mountain_test else "Sanctum"
+        scout = "Disciple" if mountain_test else "Familiar"
+        sanctum = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B01_Mesh")), None)
         if not sanctum:
             return False
         home = sanctum.get_actor_location()
@@ -274,9 +277,9 @@ def check():
 
         def gate(site):
             meshes = site.get_components_by_class(ue.StaticMeshComponent)
-            preview, = [m for m in meshes if m.component_has_tag("SanctumFamiliar")]
+            preview, = [m for m in meshes if m.component_has_tag(prefix + scout)]
             doors = [abs(m.get_editor_property("relative_location").y)
-                    for m in meshes if m.component_has_tag("SanctumDoor")]
+                    for m in meshes if m.component_has_tag(prefix + "Door")]
             assert len(doors) == 2
             lights = sum(m.is_visible() for m in meshes if m.component_has_tag("SanctumStep"))
             return preview, doors, lights
@@ -284,23 +287,23 @@ def check():
         remote, closed, hidden_lights = gate(server)
         assert not remote.is_visible() and max(closed) < 60 and not hidden_lights, "Private launch visible on host"
         pet, offsets, lit = gate(sanctum)
-        familiars = [u for u in units if u.actor_has_tag("ARC_U02_Mesh")]
+        familiars = [u for u in units if u.actor_has_tag(guest_civ + "_U02_Mesh")]
         if phase == 5:
             original = {u.get_name() for u in familiars}
             assert not pet.is_visible() and max(offsets) < 60 and not lit
             select(home)
         elif phase == 6:
-            click("ARC_U02")
+            click(guest_civ + "_U02")
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 7:
-            if not pet.is_visible() or min(offsets) < 170 or lit != 6:
+            if not pet.is_visible() or min(offsets) < 170 or (not mountain_test and lit != 6):
                 return False
             assert all(u.get_name() in original for u in familiars)
-            ue.log(f"GARDEN sanctum doors {offsets}")
+            ue.log(f"GARDEN {prefix} doors {offsets}")
         elif phase == 8:
             if not pet.is_visible() or pet.get_editor_property("relative_location").x <= 500:
                 return False
-            ue.log(f"GARDEN sanctum sliding {pet.get_editor_property('relative_location')}")
+            ue.log(f"GARDEN {prefix} sliding {pet.get_editor_property('relative_location')}")
         elif phase == 9:
             new = [u for u in familiars if u.get_name() not in original]
             if not new:
@@ -309,15 +312,16 @@ def check():
             assert 7.9 <= elapsed < 9 and not pet.is_visible() and len(new) == 1, elapsed
             assert (new[0].get_actor_location() - home - ue.Vector(0, -850, 0)).length() < 1
             body = next(m for m in new[0].get_components_by_class(ue.StaticMeshComponent)
-                        if m.component_has_tag("FamiliarBody"))
+                        if m.component_has_tag(scout + "Body"))
             assert abs(body.get_world_rotation().yaw + 90) < 1
             select(new[0].get_actor_location())
-            ue.log(f"GARDEN sanctum familiar after {elapsed:.2f}s " + guest.get_selection_message())
+            ue.log(f"GARDEN {prefix} {scout} after {elapsed:.2f}s " + guest.get_selection_message())
         elif phase == 10:
             if max(offsets) > 60 or lit:
                 return False
             assert not pet.is_visible() and guest.get_selection_count() == 1
-            ue.log("GARDEN PIE passed, guest sanctum launch and host privacy")
+            ue.log("GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
+                   "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
     elif station_test:
         station = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)

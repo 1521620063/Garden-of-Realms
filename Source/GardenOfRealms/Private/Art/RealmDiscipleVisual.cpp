@@ -1,4 +1,5 @@
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmSanctumVisual.h"
 
 #include "Art/RealmBridgeVisual.h"
 #include "Civilizations/RealmCivilizationComponent.h"
@@ -33,6 +34,20 @@ bool URealmDiscipleVisual::Attach(ARealmEntity* Unit, UMaterialInterface* Color)
 	auto* Rig = Assemble(Unit, Color);
 	if (Rig)
 	{
+		const auto* Registry = Unit->GetWorld()->GetSubsystem<URealmEntityRegistry>();
+		for (uint32 Id : Registry->OwnedIds(Unit->GetOwnerSeat()))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == TEXT("TAI_B01"))
+			{
+				const auto* Sanctum = Site->FindComponentByClass<URealmSanctumVisual>();
+				if (Sanctum && Sanctum->LaunchPoint().Equals(Unit->GetActorLocation(), 1.))
+				{
+					Rig->Heading = Sanctum->GetComponentRotation().Yaw;
+				}
+				break;
+			}
+		}
 		Rig->Present(0.f, false, 0, 0);
 	}
 	return Rig != nullptr;

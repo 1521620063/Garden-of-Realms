@@ -182,7 +182,8 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	if (const auto* Building = Data->GetCatalog().FindBuilding(Id))
 	{
 		Entity->Tags.AddUnique(Building->MeshKey);
-		if (Id == TEXT("ARC_B01") && URealmSanctumVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		if ((Id == TEXT("ARC_B01") || Id == TEXT("TAI_B01"))
+			&& URealmSanctumVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

@@ -1,0 +1,117 @@
+{
+  "MeshKey": "TAI_B01_Mesh",
+  "Source": "TAI_B01_Mesh.blend",
+  "Folder": "Civilizations/Taixu",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Exit": [
+      8.5,
+      0,
+      0
+    ],
+    "Beacon": [
+      -3,
+      0,
+      6.92
+    ]
+  },
+  "Collision": [
+    [
+      [
+        -0.48,
+        0,
+        0.58
+      ],
+      [
+        8.34,
+        8.68,
+        1.16
+      ]
+    ],
+    [
+      [
+        -3,
+        0,
+        3.17
+      ],
+      [
+        2.74,
+        7.28,
+        3.97
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    1153.91,
+    1127.89,
+    780.0
+  ],
+  "Triangles": 7960,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Upper": [
+      -3,
+      0,
+      2
+    ],
+    "Lower": [
+      2.6,
+      0,
+      1.2
+    ],
+    "Door": [
+      3.14,
+      0.59,
+      2.46
+    ],
+    "Bell": [
+      3.81,
+      3.52,
+      4.3
+    ],
+    "Sweeper": [
+      0.35,
+      2.21,
+      1.2
+    ],
+    "Jade": [
+      0,
+      0,
+      0.73
+    ],
+    "Beacon": [
+      -3,
+      0,
+      6.92
+    ],
+    "Crack": [
+      -3,
+      0,
+      2
+    ],
+    "Thread": [
+      0,
+      0,
+      1
+    ]
+  },
+  "Palette": {
+    "patina": "396963",
+    "silk": "EEE9D7",
+    "lacquer": "AC5343"
+  }
+}

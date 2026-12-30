@@ -12,7 +12,8 @@ def encode(prefix, log, output):
     tank = 'Rail tank phase' in report
     siege = 'Siege gun phase' in report
     station = 'Station phase' in report
-    sanctum = 'Sanctum phase' in report
+    mountain = 'MountainGate phase' in report
+    sanctum = 'Sanctum phase' in report or mountain
     collector = 'Collector phase' in report
     puppet = 'Puppet phase' in report
     familiar = 'Familiar phase' in report
@@ -21,7 +22,12 @@ def encode(prefix, log, output):
     cannon = 'SwordCannon phase' in report
     golem = 'Golem phase' in report
     pyromancer = 'Pyromancer phase' in report
-    if sanctum:
+    if mountain:
+        title, label, test = '太虚山门', 'MountainGate', 'MountainGateViewport'
+        events = ['待机    ·    檐铃与扫阶弟子', '门扇开启    ·    御风弟子出发', '山门与弟子    /    45 米',
+                  '山门与弟子    /    100 米', '山门与弟子    /    180 米', '瓦脊开裂    ·    剩余 2000 生命',
+                  '核心被毁', '双檐内塌    ·    熄冠', '残骸清理']
+    elif sanctum:
         title, label, test = '律典圣殿', 'Sanctum', 'SanctumViewport'
         events = ['待机    ·    斜星仪与抄写员', '悬阶依次点亮    ·    放行使魔', '圣殿与使魔    /    45 米',
                   '圣殿与使魔    /    100 米', '圣殿与使魔    /    180 米', '穹顶开裂    ·    剩余 2000 生命',
@@ -153,9 +159,9 @@ def encode(prefix, log, output):
             if sanctum:
                 left, side = 890, 360
                 if phase in (1, 2):
-                    x, center, half, detail = 513, 338, 151, '悬阶与使魔'
+                    x, center, half, detail = 513, 338, 151, '石阶与弟子' if mountain else '悬阶与使魔'
                 else:
-                    x, center, half, detail = 684, 317, 101 if phase in (3, 4) else 165, '穹顶与星仪'
+                    x, center, half, detail = 684, 317, 101 if phase in (3, 4) else 165, '双檐与空庭' if mountain else '穹顶与星仪'
             if not (station or sanctum) or phase < 8:
                 board.paste(scene.crop((x-half, center-half, x+half, center+half)).resize((side, side)), (left, 71))
                 draw.rectangle((left-1, 70, left+side, 71+side), outline='#e6bc7e', width=2)
