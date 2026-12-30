@@ -598,6 +598,7 @@ def check():
         wings = "-RealmWingExitPIE" in ue.SystemLibrary.get_command_line()
         mechs = "-RealmOpticalExitPIE" in ue.SystemLibrary.get_command_line()
         jammers = "-RealmJammerExitPIE" in ue.SystemLibrary.get_command_line()
+        taiyue = "-RealmTaiyueExitPIE" in ue.SystemLibrary.get_command_line()
 
         def wing_pair(player):
             return [unit for tag in ("FED_U10_Mesh", "FED_U11_Mesh")
@@ -609,6 +610,8 @@ def check():
                     for unit in ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)]
 
         def wrecks(player):
+            if taiyue:
+                return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "TaiyueRemnant")
             if jammers:
                 return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "JammerRemnant")
             if mechs:
@@ -621,6 +624,8 @@ def check():
             return ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
 
         def seen():
+            if taiyue:
+                return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U14_Mesh"))
             if jammers:
                 return len(ue.GameplayStatics.get_all_actors_with_tag(guest.get_world(), "FED_U13_Mesh"))
             if mechs:
@@ -764,19 +769,22 @@ def check():
         elif phase == 11:
             if seen() != 2:
                 return False
-            if jammers:
+            if taiyue or jammers:
                 if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < .85:
                     return False
                 for player in (host, guest):
-                    pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), "FED_U13_Mesh")
+                    tag = "FED_U14_Mesh" if taiyue else "FED_U13_Mesh"
+                    pair = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), tag)
                     tilts = []
                     for unit in pair:
                         meshes = unit.get_components_by_class(ue.StaticMeshComponent)
-                        dish, = [m for m in meshes if m.component_has_tag("JammerDish")]
-                        assert dish.is_visible() and not unit.get_editor_property("hidden")
-                        tilts.append(abs(dish.get_editor_property("relative_rotation").pitch))
+                        part_tag = "TaiyuePlateR" if taiyue else "JammerDish"
+                        part, = [m for m in meshes if m.component_has_tag(part_tag)]
+                        assert part.is_visible() and not unit.get_editor_property("hidden")
+                        angle = part.get_editor_property("relative_rotation")
+                        tilts.append(abs(angle.yaw if taiyue else angle.pitch))
                     assert len(tilts) == 2 and min(tilts) < 2 and max(tilts) > 75, tilts
-                    ue.log(f"GARDEN jammer seat={player.battle_seat()} dish={tilts}")
+                    ue.log(f"GARDEN {part_tag} seat={player.battle_seat()} angles={tilts}")
             if launchers:
                 for player in (host, guest):
                     pair = launcher_pair(player)
@@ -841,7 +849,7 @@ def check():
             assert sample(host, "Wreck") == 2
             start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
         elif phase == 13:
-            if seen() or ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < .55:
+            if seen() or ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < (1.04 if taiyue else .55):
                 return False
             counts = tuple(len(wrecks(p)) for p in (host, guest))
             assert counts == (2, 1), counts
@@ -868,6 +876,11 @@ def check():
                     meshes = wreck.get_components_by_class(ue.StaticMeshComponent)
                     if wings:
                         continue
+                    if taiyue:
+                        body = next(m for m in meshes if m.component_has_tag("TaiyueBody"))
+                        assert body.get_editor_property("relative_rotation").pitch < -55
+                        assert body.get_editor_property("relative_location").z < 120
+                        continue
                     if jammers:
                         antenna = next(m for m in meshes if m.component_has_tag("JammerAntenna"))
                         assert antenna.get_editor_property("relative_rotation").pitch > 65
@@ -892,7 +905,8 @@ def check():
                     else:
                         body = next(p for p in meshes if p.component_has_tag("ScoutBody"))
                         assert body.get_editor_property("relative_rotation").roll > 8
-            kind = "jammer" if jammers else "optical" if mechs else "wing" if wings else "drone" if drones else "escort" if escorts else "rifleman" if rifle_exit else "scout"
+            kind = ("taiyue" if taiyue else "jammer" if jammers else "optical" if mechs else "wing" if wings
+                    else "drone" if drones else "escort" if escorts else "rifleman" if rifle_exit else "scout")
             ue.log(f"GARDEN {kind} visible losses={counts}, sight loss clean")
         elif phase == 14:
             if ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 2.2:

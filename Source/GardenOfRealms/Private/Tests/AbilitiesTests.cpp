@@ -305,20 +305,21 @@ void ProbeDetection(const TArray<FString>& Args, UWorld* World)
 							Car->AddActorWorldOffset({0.,0.,1200.});
 						}
 						const bool bJammer = FParse::Param(FCommandLine::Get(), TEXT("RealmJammerExitPIE"));
-						Car->Initialize(0, bJammer ? TEXT("FED_U13")
+						const bool bTaiyue = FParse::Param(FCommandLine::Get(), TEXT("RealmTaiyueExitPIE"));
+						Car->Initialize(0, bTaiyue ? TEXT("FED_U14") : bJammer ? TEXT("FED_U13")
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmOpticalExitPIE")) ? TEXT("FED_U12")
 							: bWing ? (Index ? TEXT("FED_U11") : TEXT("FED_U10")) : bDrone ? TEXT("FED_U09")
 							: FParse::Param(FCommandLine::Get(), TEXT("RealmEscortExitPIE")) ? TEXT("FED_U07") : Type);
 						Car->SetMaxHealth(5000);
 						Car->Tags.Add(Index ? TEXT("HiddenScoutTest") : TEXT("VisibleScoutTest"));
 						FRealmBlockout::Dress(Car, Data);
-						if (bJammer && !Index)
+						if ((bJammer || bTaiyue) && !Index)
 						{
 							auto* Orders = World->GetSubsystem<URealmOrderRouter>();
 							FRealmOrder CastOrder;
 							CastOrder.Sequence = Orders->LastConsumed(0) + 1;
 							CastOrder.Kind = ERealmOrderKind::Ability;
-							CastOrder.DefinitionId = TEXT("FED_A13");
+							CastOrder.DefinitionId = bTaiyue ? TEXT("FED_A14") : TEXT("FED_A13");
 							CastOrder.UnitIds = {Car->GetEntityId()};
 							if (Orders->Submit(0, CastOrder) != ERealmOrderResult::Accepted)
 							{

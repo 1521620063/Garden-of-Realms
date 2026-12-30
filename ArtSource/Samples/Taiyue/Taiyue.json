@@ -1,0 +1,115 @@
+{
+  "MeshKey": "FED_U14_Mesh",
+  "Source": "FED_U14_Mesh.blend",
+  "Folder": "Civilizations/Federation",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Muzzle": [
+      2.69,
+      -1.38,
+      2.91
+    ],
+    "Shield": [
+      0.91,
+      0,
+      3.19
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        2.18
+      ],
+      [
+        1.66,
+        2.15,
+        4.3
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    387.75,
+    458.0,
+    452.0
+  ],
+  "Triangles": 4428,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      2.16
+    ],
+    "ShoulderL": [
+      0,
+      1.38,
+      3.59
+    ],
+    "PlateL": [
+      0.71,
+      1.98,
+      3.72
+    ],
+    "GunL": [
+      0,
+      1.38,
+      2.91
+    ],
+    "ThighL": [
+      0,
+      0.59,
+      2.16
+    ],
+    "ShinL": [
+      0.32,
+      0.59,
+      1.25
+    ],
+    "FootL": [
+      0,
+      0.59,
+      0.34
+    ],
+    "ShoulderR": [
+      0,
+      -1.38,
+      3.59
+    ],
+    "PlateR": [
+      0.71,
+      -1.98,
+      3.72
+    ],
+    "GunR": [
+      0,
+      -1.38,
+      2.91
+    ],
+    "ThighR": [
+      0,
+      -0.59,
+      2.16
+    ],
+    "ShinR": [
+      0.32,
+      -0.59,
+      1.25
+    ],
+    "FootR": [
+      0,
+      -0.59,
+      0.34
+    ]
+  }
+}
