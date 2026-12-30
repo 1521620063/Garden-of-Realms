@@ -60,6 +60,7 @@ elif night_dash:
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
+barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
 mountain_test = "-RealmMountainGatePIE" in ue.SystemLibrary.get_command_line()
 court_test = "-RealmNightCourtPIE" in ue.SystemLibrary.get_command_line()
@@ -76,7 +77,7 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 if puppet_test or disciple_test or mountain_test:
     guest_civ = "TAI"
-if station_test or refinery_test:
+if station_test or refinery_test or barracks_test:
     guest_civ = "FED"
 if restoration_test or pack_test or elf_test:
     guest_civ = "EMR"
@@ -92,6 +93,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
+            or (barracks_test and phase >= 8)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
             or (pyromancer_test and phase >= 15) or (cannon_test and phase >= 15))
@@ -408,6 +410,67 @@ def check():
                    "GARDEN PIE passed, guest mountain launch and host privacy" if mountain_test else
                    "GARDEN PIE passed, guest sanctum launch and host privacy")
             return True
+    elif barracks_test:
+        if phase == 5:
+            core = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
+            if not core or len(units) != 3:
+                return False
+            home = core.get_actor_location()
+            original = {u.get_name() for u in units}
+            click("FED_B03")
+            assert guest.confirm_building(screen(school_site("B03")))
+        else:
+            site = next((b for b in buildings if b.actor_has_tag("FED_B03_Mesh")), None)
+            if not site:
+                return False
+            center = site.get_actor_location()
+            server = next(b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                          if (b.get_actor_location() - center).length() < 1)
+
+            def drill(building):
+                meshes = building.get_components_by_class(ue.StaticMeshComponent)
+
+                def pivot(part):
+                    piece, = [m for m in meshes if m.component_has_tag("Barracks" + part)]
+                    return piece.get_editor_property("relative_location")
+
+                return -pivot("DoorL").x, pivot("DoorR").x, pivot("Target").z
+
+            left, right, target = drill(site)
+            remote = drill(server)
+            assert max(remote[:2]) < 80 and remote[2] < 100, remote
+            if phase == 6:
+                select(center)
+            elif phase == 7:
+                click("FED_U03")
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            elif phase == 8:
+                if target < 210:
+                    return False
+                ue.log(f"GARDEN drill target {target:.1f}, host {remote}")
+            elif phase == 9:
+                if left < 125:
+                    return False
+                assert right < 82, (left, right)
+                ue.log(f"GARDEN first door {left:.1f}, second {right:.1f}")
+            elif phase == 10:
+                if min(left, right) < 220:
+                    return False
+                ue.log(f"GARDEN both doors open, host {remote}")
+            elif phase == 11:
+                recruits = [u for u in units if u.actor_has_tag("FED_U03_Mesh") and u.get_name() not in original]
+                if not recruits:
+                    return False
+                assert len(recruits) == 1 and (recruits[0].get_actor_location() - center - ue.Vector(0, 550, 0)).length() < 1
+                select(recruits[0].get_actor_location())
+                elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
+                ue.log(f"GARDEN barracks delivery at 550 cm after {elapsed:.2f}s")
+            elif phase == 12:
+                if max(left, right) > 80 or target > 100:
+                    return False
+                assert guest.get_selection_count() == 1
+                ue.log("GARDEN PIE passed, guest barracks launch and host privacy")
+                return True
     elif refinery_test:
         site = next((b for b in buildings if b.actor_has_tag("FED_B02_Mesh")), None)
         if not site:

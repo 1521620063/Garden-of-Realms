@@ -1569,6 +1569,277 @@ bool FRealmMountainGateView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBarracksView, "GardenOfRealms.Art.BarracksViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBarracksRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Blocker = 0;
+	FString Prefix;
+	bool bFolded = false;
+	bool bStaggered = false;
+	bool bTrained = false;
+	int32 Lights = 0;
+	TOptional<FVector> PausedPose;
+	int32 PausedSteps = 0;
+	int32 Recruits = 0;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBarracks, FAutomationTestBase*, Test, TSharedPtr<FBarracksRun>, Run);
+
+bool FObserveBarracks::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 82.)
+	{
+		Test->AddError(FString::Printf(TEXT("Barracks timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Harvest || !Lines || !Combat || Harvest->GetWorkers(0).Num() < 2)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Site)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(FVector(-100.,-11400.,0.), FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0, TEXT("FED_B03"));
+		Site->SetMaxHealth(1100);
+		FRealmBlockout::Dress(Site, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Run->Blocker = Harvest->GetWorkers(0)[1];
+		FParse::Value(FCommandLine::Get(), TEXT("RealmBarracksFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Barracks phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto Part = [](AActor* Target, FName Tag)
+	{
+		const auto Pieces = Target->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("BarracksRemnant")))
+			{
+				++Count;
+				const auto* Roof = Part(*It, TEXT("BarracksRoof"));
+				Run->bFolded |= Roof && Roof->GetRelativeRotation().Roll > 35. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
+				&& !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("FED_B03"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Starting barracks"), Site))
+	{
+		return true;
+	}
+	const auto Center = Site->GetActorLocation();
+	Camera->FocusGround(Center + FVector(0.,240.,0.));
+	auto* Left = Part(Site, TEXT("BarracksDoorL"));
+	auto* Right = Part(Site, TEXT("BarracksDoorR"));
+	auto* Target = Part(Site, TEXT("BarracksTarget"));
+	auto* Wall = Part(Site, TEXT("BarracksWallL"));
+	auto* Roof = Part(Site, TEXT("BarracksRoof"));
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Training shed assembled"), Left && Right && Target && Wall && Roof && Blocker))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Target)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Target->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Target->GetEntityId());
+	};
+	const FVector Exit = Center + FVector(0.,550.,0.);
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const double L = -Left->GetRelativeLocation().X;
+	const double R = Right->GetRelativeLocation().X;
+	if (Run->Phase == 0)
+	{
+		const auto Lamps = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("BarracksLamp"));
+		for (int32 I = 0; I < Lamps.Num(); ++I)
+		{
+			if (CastChecked<UStaticMeshComponent>(Lamps[I])->IsVisible() && Age > 29)
+			{
+				Run->Lights |= 1 << I;
+			}
+		}
+		if (Age >= 65)
+		{
+			Test->TestTrue(TEXT("Muster lights rotate after assembly"), Run->Lights == 15
+				&& Roof->GetRelativeLocation().Z > 290. && Wall->GetRelativeRotation().IsNearlyZero());
+			Blocker->SetActorLocation(Exit);
+			for (FName Unit : {FName(TEXT("FED_U03")), FName(TEXT("FED_U04")), FName(TEXT("FED_U05"))})
+			{
+				if (!Test->TestTrue(*Unit.ToString(), Lines->Queue(0, Run->Site, Unit) != 0))
+				{
+					return true;
+				}
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && !Jobs.IsEmpty())
+	{
+		Run->bTrained |= Target->GetRelativeLocation().Z > 210.;
+		if (L > 128. && R < 82.)
+		{
+			Test->TestTrue(TEXT("Target raised during drill"), Run->bTrained);
+			Run->PausedSteps = Jobs[0].Steps;
+			Test->TestTrue(TEXT("Pause during first leaf"), Lines->SetPaused(0, Run->Site, true));
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Age > 0)
+	{
+		Test->TestEqual(TEXT("Paused queue length"), Jobs.Num(), 3);
+		if (Jobs.IsEmpty())
+		{
+			return true;
+		}
+		Test->TestEqual(TEXT("Training stays paused"), Jobs[0].Steps, Run->PausedSteps);
+		// The post-physics rig can still be displaying the preceding step when SetPaused runs.
+		const FVector Pose(L, R, Target->GetRelativeLocation().Z);
+		if (!Run->PausedPose.IsSet())
+		{
+			Test->TestTrue(TEXT("First leaf open and second closed"), L > 128. && R < 82.);
+			Run->PausedPose = Pose;
+			return false;
+		}
+		Test->TestTrue(TEXT("Both doors and target hold while paused"), Pose.Equals(Run->PausedPose.GetValue(), .1));
+		if (Age < 16)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Resume"), Lines->SetPaused(0, Run->Site, false));
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 43)
+	{
+		Test->TestTrue(TEXT("Both leaves open while lane blocked"), Jobs.Num() == 3 && Jobs[0].Steps == Jobs[0].Duration
+			&& L > 227. && R > 227.);
+		Blocker->SetActorLocation(Center + FVector(1300.,500.,0.));
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		const FName Types[] = {TEXT("FED_U03"),TEXT("FED_U04"),TEXT("FED_U05")};
+		Run->bStaggered |= L > 128. && R < 82.;
+		if (Run->Recruits < 3)
+		{
+			for (uint32 Id : Registry->OwnedIds(0))
+			{
+				auto* Recruit = Registry->Find(Id);
+				if (Recruit && Recruit->GetDefinitionId() == Types[Run->Recruits] && Recruit->GetActorLocation().Equals(Exit,1.))
+				{
+					Test->TestTrue(TEXT("Recruit selectable at exit"), Pick(Recruit));
+					Test->TestTrue(TEXT("Each production opens in sequence"), !Run->Recruits || Run->bStaggered);
+					Run->bStaggered = false;
+					Recruit->SetActorLocation(Center + FVector(550. * (Run->Recruits - 1),1050.,0.));
+					++Run->Recruits;
+					break;
+				}
+			}
+		}
+		if (Run->Recruits == 3 && L < 80. && R < 80.)
+		{
+			Test->TestTrue(TEXT("Three recruits and pick at 45 m"), Jobs.IsEmpty() && Pick(Site)
+				&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,2250.,.1));
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 5 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,5000.,.1));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,9000.,.1));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Damaged fence tilts"), Wall->GetRelativeRotation().Pitch < -10. && Site->GetHealth() == 700);
+			Test->TestTrue(TEXT("Destroy"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmBarracksView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(this, MakeShared<FBarracksRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRefineryView, "GardenOfRealms.Art.RefineryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
