@@ -51,6 +51,7 @@
 #include "Art/RealmElderCouncilVisual.h"
 #include "Art/RealmBeastPenVisual.h"
 #include "Art/RealmEagleNestVisual.h"
+#include "Art/RealmWindTreeVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -326,6 +327,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("EMR_B08") && URealmEagleNestVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("EMR_B09") && URealmWindTreeVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

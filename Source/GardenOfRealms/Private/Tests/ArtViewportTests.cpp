@@ -7,6 +7,7 @@
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmSwordWardVisual.h"
 #include "Art/RealmVineTowerVisual.h"
+#include "Art/RealmWindTreeVisual.h"
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmQuantumVisual.h"
@@ -3862,6 +3863,283 @@ bool FRealmArcTowersView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("ARC")),2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveArcTowers(this,MakeShared<FArcTowersRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWindTreeView, "GardenOfRealms.Art.WindTreeViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FWindTreeRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Ground = 0;
+	uint32 Air = 0;
+	int32 Cycles = 0;
+	bool bDraw = false;
+	bool bRelease = false;
+	bool bSplit = false;
+	bool bShook = false;
+	bool bTurn = false;
+	FString Prefix;
+	bool bDropped = false;
+	bool bFolded = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveWindTree, FAutomationTestBase*, Test, TSharedPtr<FWindTreeRun>, Run);
+
+bool FObserveWindTree::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("WindTree timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("EMR_B09"), Center, 1000);
+		auto* Ground = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-670.,0.), FRotator::ZeroRotator);
+		Run->Ground = Ground->Initialize(1, TEXT("NGT_U01"));
+		Ground->SetMaxHealth(340);
+		FRealmBlockout::Dress(Ground,Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmWindTreeFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("WindTree phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center + FVector(300.,230.,0.));
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("WindRemnant")))
+			{
+				++Count;
+				const auto* Vane = Part(*It,TEXT("WindVane"));
+				const auto* Top = Part(*It,TEXT("WindUpper"));
+				const auto* Bottom = Part(*It,TEXT("WindLower"));
+				Run->bDropped |= Vane && Vane->GetRelativeLocation().Z < 100. && !It->GetActorEnableCollision();
+				Run->bSplit |= Top && Bottom && FVector::Dist(Top->GetComponentLocation(),Bottom->GetComponentLocation()) > 165.;
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Bow splits, vane falls, wreck clears and deselects"), Run->bDropped && Run->bSplit && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("EMR_B09"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Grip = Part(Station,TEXT("WindGrip"));
+	auto* Vane = Part(Station,TEXT("WindVane"));
+	auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+	auto* Upper = Part(Station,TEXT("WindUpper"));
+	auto* Lower = Part(Station,TEXT("WindLower"));
+	auto* Arrow = Part(Station,TEXT("WindArrow"));
+	if (!Test->TestTrue(TEXT("Bow and nearby ground unit"),Grip && Vane && Ground && Upper && Lower && Arrow))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const FVector Tip = Grip->GetSocketLocation(TEXT("Muzzle")) - Center;
+	const FVector Nock = Arrow->GetComponentLocation();
+	const FVector Pivot = Grip->GetComponentLocation();
+	const double Draw = FVector::Dist(Pivot,Nock);
+	const double Span = FVector::Dist(Upper->GetSocketLocation(TEXT("Notch")),Lower->GetSocketLocation(TEXT("Notch")));
+	if (Grip->IsVisible())
+	{
+		for (const auto* End : {TEXT("Upper"),TEXT("Lower")})
+		{
+			const auto* Cord = Part(Station,*FString::Printf(TEXT("WindString%s"),End));
+			const auto* Limb = FName(End) == TEXT("Upper") ? Upper : Lower;
+			if (!Test->TestTrue(TEXT("Moving cord follows its notch and the arrow nock"), Cord
+				&& Cord->GetComponentLocation().Equals(Nock,.2)
+				&& Cord->GetComponentTransform().TransformPosition({0.,0.,100.}).Equals(Limb->GetSocketLocation(TEXT("Notch")),.2)))
+			{
+				return true;
+			}
+		}
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bFolded |= Grip->IsVisible() && !Vane->IsVisible();
+		Run->bTurn |= Age > 34 && FMath::Abs(Vane->GetRelativeRotation().Yaw) > 45.;
+		if (Age >= 66)
+		{
+			Test->TestTrue(TEXT("Raise bow before turning vane and ignore ground"),Run->bFolded && Run->bTurn
+				&& Ground->GetHealth() == 340 && Tip.Equals({185.,0.,440.},.1) && Pick(45));
+			auto* Air = World->SpawnActor<ARealmUnit>(Center + FVector(0.,1120.,1200.),FRotator::ZeroRotator);
+			Run->Air = Air->Initialize(1,TEXT("ARC_U10"));
+			Air->SetMaxHealth(1200);
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Air,URealmCatalogAsset::LoadValidated(Errors));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+		if (!Test->TestNotNull(TEXT("Airborne target"),Air))
+		{
+			return true;
+		}
+		if (Tip.Y > 145. && Tip.Z > 528. && Draw > 134. && Span < 295. && Arrow->IsVisible()
+			&& Grip->GetForwardVector().Equals((Air->GetActorLocation() - Pivot).GetSafeNormal(),.012))
+		{
+			if (Run->Cycles >= 3)
+			{
+				Test->AddInfo(FString::Printf(TEXT("WindTree cycles %d ground HP %d air HP %d draw %.2f span %.2f"),
+					Run->Cycles,Ground->GetHealth(),Air->GetHealth(),Draw,Span));
+				Test->TestTrue(TEXT("Only aircraft take damage"),Ground->GetHealth() == 340 && Air->GetHealth() < 1200);
+				auto* Rig = Station->FindComponentByClass<URealmWindTreeVisual>();
+				if (!Test->TestNotNull(TEXT("Wind rig"),Rig))
+				{
+					return true;
+				}
+				Station->SetActorHiddenInGame(true);
+				Rig->TickComponent(.01f,LEVELTICK_All,nullptr);
+				Station->SetActorHiddenInGame(false);
+				Test->TestTrue(TEXT("Hidden source clears aim immediately"),Grip->GetForwardVector().Equals(FVector::ForwardVector,.01)
+					&& Arrow->IsVisible() && Arrow->GetComponentLocation().Equals(Center + FVector(-80.,0.,440.),.1));
+				Air->SetActorLocation(Center + FVector(0.,2650.,1200.));
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				Next();
+				return false;
+			}
+			Run->bDraw = true;
+		}
+		Run->bRelease |= Run->bDraw && !Arrow->IsVisible() && Draw < 90. && Span > 323.;
+		if (Run->bRelease && Arrow->IsVisible() && FMath::Abs(Draw - 80.) < .2)
+		{
+			Run->bDraw = Run->bRelease = false;
+			++Run->Cycles;
+		}
+		if (Age >= 160)
+		{
+			Test->AddError(FString::Printf(TEXT("Missing wind cycles %d ground %d air %d draw %.1f span %.1f"),
+				Run->Cycles,Ground->GetHealth(),Air->GetHealth(),Draw,Span));
+			return true;
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 40)
+	{
+		Test->TestTrue(TEXT("Reset once the target leaves range"), Tip.Equals({185.,0.,440.},.1) && Arrow->IsVisible()
+			&& Ground->GetHealth() == 340 && !Combat->RecentShots().ContainsByPredicate(
+				[&](const FRealmShot& Shot) { return Shot.Source == Run->Station; }));
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit tree"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bShook |= Vane->GetUpVector().Size2D() > .08;
+		if (Age >= 35)
+		{
+			Test->TestTrue(TEXT("Damaged vane shakes then settles"), Station->GetHealth() == 600 && Run->bShook
+				&& Vane->GetUpVector().Size2D() < .05);
+			Test->TestTrue(TEXT("Destroy tree"),Combat->ScheduleImpact(1,Run->Station,2000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmWindTreeView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveWindTree(this, MakeShared<FWindTreeRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	FinishRealmArtSession(this);
 	return true;

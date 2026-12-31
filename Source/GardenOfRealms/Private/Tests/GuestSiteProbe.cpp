@@ -425,6 +425,65 @@ void ThunderArrayProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs ThunderArrayCommand(TEXT("Realm.ThunderArrayProbe"),TEXT("PIE test of anti-air tracking"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ThunderArrayProbe));
 
+void WindTreeProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmWindTreePIE")))
+	{
+		return;
+	}
+	const FVector Center(0.,-11500.,0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
+		Site->Initialize(1,TEXT("EMR_B09"));
+		Site->SetMaxHealth(1000);
+		FRealmBlockout::Dress(Site,Data);
+		auto* Observer = World->SpawnActor<ARealmUnit>(Center + FVector(0.,1050.,1200.),FRotator::ZeroRotator);
+		Observer->Initialize(0,TEXT("FED_U10"));
+		Observer->SetMaxHealth(5000);
+		FRealmBlockout::Dress(Observer,Data);
+		auto* Scout = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-850.,0.),FRotator::ZeroRotator);
+		Scout->Initialize(0,TEXT("FED_U01"));
+		Scout->SetMaxHealth(5000);
+		FRealmBlockout::Dress(Scout,Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	if (Args[0] == TEXT("Withdraw"))
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Plane = Registry->Find(Id);
+			if (Plane && Plane->GetDefinitionId() == TEXT("FED_U10") && FVector::Dist2D(Plane->GetActorLocation(),Center) < 1200.)
+			{
+				Plane->SetActorLocation(Center + FVector(0.,2600.,1200.));
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				return;
+			}
+		}
+	}
+	if (Args[0] == TEXT("Destroy"))
+	{
+		for (uint32 Id : Registry->OwnedIds(1))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == TEXT("EMR_B09") && Site->GetActorLocation().Equals(Center,1.))
+			{
+				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+				Combat->ScheduleImpact(0,Id,1250,World->GetGameState<ARealmGameState>()->Step()+1);
+				return;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs WindTreeCommand(TEXT("Realm.WindTreeProbe"),TEXT("PIE test of anti-air tracking"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WindTreeProbe));
+
 void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
