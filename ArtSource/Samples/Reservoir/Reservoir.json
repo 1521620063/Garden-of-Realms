@@ -1,0 +1,124 @@
+{
+  "MeshKey": "ARC_B04_Mesh",
+  "Source": "ARC_B04_Mesh.blend",
+  "Folder": "Civilizations/Arcane",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Reservoir": [
+      0,
+      0,
+      4.22
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.925
+      ],
+      [
+        5.62,
+        5.62,
+        1.85
+      ]
+    ],
+    [
+      [
+        0,
+        0,
+        4.06
+      ],
+      [
+        3.15,
+        3.15,
+        4.44
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    586.41,
+    586.41,
+    883.91
+  ],
+  "Triangles": 8064,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Dial": [
+      0,
+      0,
+      4.22
+    ],
+    "Gauge": [
+      1.92,
+      0,
+      4.22
+    ],
+    "Ring0": [
+      0,
+      0,
+      2.13
+    ],
+    "Ring1": [
+      0,
+      0,
+      4.22
+    ],
+    "Ring2": [
+      0,
+      0,
+      6.31
+    ],
+    "Mirror0": [
+      1.0042103753008296e-16,
+      -1.64,
+      7.79
+    ],
+    "Mirror1": [
+      1.4202816622064793,
+      0.8199999999999997,
+      7.79
+    ],
+    "Mirror2": [
+      -1.4202816622064791,
+      0.8200000000000005,
+      7.79
+    ],
+    "Drop": [
+      0,
+      0,
+      0
+    ],
+    "Bolt": [
+      0,
+      0,
+      0
+    ],
+    "Frost": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Palette": {
+    "indigo": "42316C",
+    "rune": "B186FC",
+    "crystal": "8BDEFF"
+  },
+  "MirrorTiltRadians": -0.78,
+  "SymbolOffsetCm": 22
+}

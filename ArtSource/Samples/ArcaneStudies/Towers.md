@@ -1,0 +1,9 @@
+# 元素高塔与魔法棱塔
+
+[议会能源与防御建筑参考图](ARC-B04-B05.png)于 2026 年 12 月 31 日由 PixelWeave MCP 的 `generate_image` 生成。提供方为 `codex-images`，模型为 `gpt-image-2.6-sunburst`，质量为 `high`，纯文字输入，1536 × 1024。供内部建模参考，发布前按 Q08 复核使用范围。
+
+按[建筑表](../../../Docs/Data/Buildings.csv)和[动作表](../../../Docs/Data/AnimationBriefs.csv)，元素高塔占 3 × 3 格。三面顶镜向上倾斜，便于俯视镜头看清水滴、闪电和雪晶。储量刻度与石圈分离。魔法棱塔占 2 × 2 格，用低矮的三角截面晶体区分地防炮座和储能塔。棱镜前端沿本地正 X 轴出射，转座和镜片分别运动。
+
+## 生成输入
+
+Original Garden of Realms, Arcane Council strategy game. Architectural miniature model sheet of exactly two entirely separate, complete buildings, side by side, generous gap, each centered over its own compact square stone plinth. Same scale and orthographic high three-quarter camera, ivory voussoirs and white cut stone, indigo glazed ceramic inlays and aged brass pivots, restrained luminous crystal. Painted game miniatures on pale warm gray seamless studio background, graphic clean silhouettes readable even as tiny grayscale icons. LEFT is a tall element reservoir tower: stacked graduated stone rings encircling an indigo energy column with a visible graduated brass dial, crowned by THREE distinct outward-facing upright round mirrors set at 120 degree intervals in separate elegant brass frames. Each mirror face has a simple different geometric inlay of a blue water drop, golden lightning bolt or ice snowflake. RIGHT is a squat anti-ground magical prism gun turret, only half the total height of the left building and two thirds the width, a single broad triangular glass prism with faceted cyan faces mounted upright inside an articulated brass swivel yoke over a very low circular stone turntable. A horizontal forward firing facet catches the light. Avoid guns, barrels, spikes, people, text, labels, borders, extra views, additional objects, watermarks or scenery. Present both buildings in full including foundations, restrained shadows, crisp bevels, bright warm directional light.
