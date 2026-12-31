@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Art/RealmEmeraldInfantryVisual.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmBlockout.h"
 #include "Engine/StaticMesh.h"
@@ -84,6 +85,156 @@ bool FRealmEmeraldInfantryAssets::RunTest(const FString& Parameters)
 					&& Plume->GetBoundingBox().GetSize().Z > 110. && Weapon->GetBoundingBox().GetSize().Z > 165.
 					&& Weapon->GetBoundingBox().GetSize().X > 95.);
 			}
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldInfantryRig, "GardenOfRealms.Art.EmeraldInfantryRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmEmeraldInfantryRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("EMR"));
+	for (int32 Kind = 3; Kind <= 5; ++Kind)
+	{
+		const FName Id(*FString::Printf(TEXT("EMR_U0%d"), Kind));
+		auto* Unit = Match.World->SpawnActor<ARealmUnit>(FVector(400. * Kind, -6500., 0.), FRotator::ZeroRotator);
+		Unit->Initialize(0, Id);
+		Unit->SetMaxHealth(125);
+		FRealmBlockout::Dress(Unit, Data);
+		FRealmBlockout::Dress(Unit, Data);
+		auto Find = [&](const TCHAR* Name) -> UStaticMeshComponent*
+		{
+			const FString Tag = FString(TEXT("Emerald")) + Name;
+			const auto Parts = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), FName(*Tag));
+			if (!TestEqual(Id.ToString() + TEXT(" ") + Tag, Parts.Num(), 1))
+			{
+				return nullptr;
+			}
+			auto* Mesh = CastChecked<UStaticMeshComponent>(Parts[0]);
+			TestTrue(Tag + TEXT(" visual only"), Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+				&& !Mesh->CanEverAffectNavigation() && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetNumLODs() == 3);
+			return Mesh;
+		};
+		const auto* Body = Find(TEXT("Body"));
+		if (!Body)
+		{
+			continue;
+		}
+		const int32 Slot = Body->GetMaterialIndex(TEXT("lamp"));
+		TestTrue(TEXT("Seat colour on mantle"), Slot >= 0 && Body->GetMaterial(Slot)
+			&& Body->GetMaterial(Slot) != Body->GetStaticMesh()->GetMaterial(Slot));
+		for (const TCHAR* Name : {TEXT("Head"), TEXT("ThighL"), TEXT("ThighR"), TEXT("BootL"), TEXT("BootR"),
+			TEXT("ArmL"), TEXT("ArmR"), TEXT("BracerL"), TEXT("BracerR"), TEXT("Arrow")})
+		{
+			Find(Name);
+		}
+		if (Kind == 4)
+		{
+			const auto* Shield = Find(TEXT("Shield"));
+			const auto* Bolt = Find(TEXT("Crossbow"));
+			const auto* Left = Find(TEXT("RootL"));
+			const auto* Right = Find(TEXT("RootR"));
+			TestTrue(TEXT("Root claws retracted while free to move"), Shield && Bolt && Left && Right
+				&& Shield->DoesSocketExist(TEXT("Root")) && Bolt->DoesSocketExist(TEXT("Muzzle"))
+				&& !Left->IsVisible() && !Right->IsVisible());
+		}
+		else
+		{
+			const auto* Bow = Find(TEXT("Bow"));
+			const auto* A = Find(TEXT("StringA"));
+			const auto* B = Find(TEXT("StringB"));
+			TestTrue(TEXT("Two cords share a nock"), A && B && Bow && Bow->DoesSocketExist(TEXT("Arrow"))
+				&& A->GetComponentLocation().Equals(B->GetComponentLocation(), .1));
+			if (Kind == 5)
+			{
+				Find(TEXT("Plume"));
+			}
+		}
+		auto* Rig = Unit->FindComponentByClass<URealmEmeraldInfantryVisual>();
+		auto* Arrow = Find(TEXT("Arrow"));
+		auto* Leg = Find(TEXT("ThighL"));
+		auto* Wrist = Find(TEXT("BracerR"));
+		if (!TestNotNull(TEXT("Pose driver"), Rig) || !Arrow || !Leg || !Wrist)
+		{
+			continue;
+		}
+		Unit->AddActorWorldOffset({0., 78., 0.});
+		Rig->Present(.05f, 125, false, 0, {});
+		TestTrue(TEXT("Leg swings along travel"), Leg->GetRelativeRotation().Pitch < -25.
+			&& Rig->GetForwardVector().Equals(FVector::RightVector, .01));
+		Rig->Present(.3f, 125, Kind == 4, 0, {});
+		const FVector Aim(-600., 800., Kind == 5 ? 1000. : 0.);
+		const FVector Other(-800., 600., 0.);
+		const uint32 Second = Kind == 3 ? 42 : 0;
+		Rig->Present(0.f, 125, Kind == 4, 41, Aim, Second, Other);
+		Rig->Present(.15f, 125, Kind == 4, 41, Aim, Second, Other);
+		const auto* Weapon = Arrow->GetAttachParent();
+		const FVector Axis = Kind == 5 ? FRotator(34., 0., 0.).Vector() : FVector::ForwardVector;
+		if (Kind == 4)
+		{
+			const auto* Left = Find(TEXT("RootL"));
+			const auto* Right = Find(TEXT("RootR"));
+			TestTrue(TEXT("Root claws spread outwards"), Left && Right && Left->IsVisible() && Right->IsVisible()
+				&& Left->GetRelativeRotation().Yaw < -20. && Right->GetRelativeRotation().Yaw > 20.);
+		}
+		else
+		{
+			const FVector Brace = Axis * (Kind == 5 ? -32. : -39.);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				const auto* Cord = Find(I ? TEXT("StringB") : TEXT("StringA"));
+				const FVector Tip = Kind == 5 ? FRotator(34., 0., 0.).RotateVector({0., 0., I ? -96. : 96.})
+					: FVector(0., I ? 143. : -143., 0.);
+				const FVector Palm = Kind == 5 ? FVector(22.47, -61., 2.11) : FVector(10., -61., 20.);
+				TestTrue(TEXT("Draw hand, arrow and cord meet while each bow tip stays fixed"), Cord
+					&& Cord->GetRelativeLocation().Size() > 63.
+					&& Cord->GetRelativeTransform().TransformPosition(Tip).Equals(Brace + Tip, .1)
+					&& Arrow->GetComponentTransform().TransformPosition(Brace).Equals(Cord->GetComponentLocation(), .1)
+					&& Wrist->GetComponentTransform().TransformPosition(Palm).Equals(Cord->GetComponentLocation(), .1));
+			}
+			TestTrue(TEXT("Bow aimed before release"), Weapon->GetComponentQuat().RotateVector(Axis).Equals(Aim.GetSafeNormal(), .01));
+		}
+		Rig->Present(.18f, 105, Kind == 4, 0, {});
+		TestTrue(Id.ToString() + TEXT(" released shaft follows aim through recoil"), Arrow->IsVisible()
+			&& Arrow->GetRelativeLocation().Size() > 150.
+			&& Arrow->GetComponentQuat().RotateVector(Axis).Equals(Aim.GetSafeNormal(), .01));
+		if (Kind == 3)
+		{
+			const auto* Extra = Find(TEXT("Extra"));
+			TestTrue(TEXT("Second arrow diverges"), Extra && Extra->IsVisible() && Extra->GetForwardVector().Equals(Other.GetSafeNormal(), .01));
+		}
+		if (Kind == 4)
+		{
+			const auto* Shield = Find(TEXT("Shield"));
+			TestTrue(TEXT("Shield absorbs hit while planted"), Shield && Shield->GetRelativeScale3D().X < .65
+				&& Body->GetRelativeRotation().IsNearlyZero());
+		}
+		else
+		{
+			TestTrue(TEXT("Shoulder recoils"), Body->GetRelativeRotation().Roll > 15.);
+		}
+		Rig->Present(.25f, 105, false, 0, {});
+		TestFalse(TEXT("Spent arrow hidden"), Arrow->IsVisible());
+		if (Kind == 4)
+		{
+			const auto* Root = Find(TEXT("RootL"));
+			TestTrue(TEXT("Released guard retracts claws"), Root && !Root->IsVisible());
+		}
+		Rig->Present(.42f, 105, false, 41, Aim);
+		Rig->Present(.35f, 105, false, 0, {});
+		TestTrue(TEXT("Can fire again at same target"), Arrow->IsVisible() && Arrow->GetRelativeLocation().Size() > 200.);
+		if (Kind == 3)
+		{
+			const auto* Extra = Find(TEXT("Extra"));
+			TestTrue(TEXT("Ordinary shot after volley has no extra arrow"), Extra && !Extra->IsVisible());
 		}
 	}
 	return true;

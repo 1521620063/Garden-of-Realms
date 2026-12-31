@@ -1402,6 +1402,134 @@ FAutoConsoleCommandWithWorld ArchmageViewProbe(TEXT("Realm.ReadArchmages"),TEXT(
 
 TAutoConsoleVariable<int32> TaixuSample(TEXT("Realm.TaixuSample"), -1, TEXT("Per-seat Taixu cast and status flags"));
 
+TAutoConsoleVariable<int32> EmeraldSample(TEXT("Realm.EmeraldSample"), 0, TEXT("Visible Emerald infantry state in PIE"));
+
+void EmeraldInfantryProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmEmeraldInfantryPIE")))
+	{
+		return;
+	}
+	const FVector Center(-100., -11400., 0.);
+	const FName Types[] = {TEXT("EMR_U03"), TEXT("EMR_U04"), TEXT("EMR_U05")};
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			const auto& Rows = Player->BattleView().Entities;
+			for (const auto& Row : Rows)
+			{
+				if (Row.bRemembered || FVector::Dist2D(Row.Location, Center) > 1600.)
+				{
+					continue;
+				}
+				if (Row.Owner == 2 && Row.Definition == TEXT("NGT_U01"))
+				{
+					Flags |= 128;
+				}
+				for (int32 I = 0; I < 3; ++I)
+				{
+					if (Row.Definition != Types[I])
+					{
+						continue;
+					}
+					Flags |= 1 << I;
+					Flags |= Row.AbilityCooldown > 0 ? 8 << I : 0;
+					Flags |= I == 1 && Row.RootSteps > 0 ? 64 : 0;
+					int32 Visible = 0;
+					for (uint32 Id : Row.ShotTargets)
+					{
+						const auto* Victim = Rows.FindByPredicate([Id](const auto& Item) { return Item.Id == Id && !Item.bRemembered; });
+						if (!Victim)
+						{
+							Flags |= 256;
+						}
+						else if (!I && Victim->Owner == 2)
+						{
+							++Visible;
+						}
+					}
+					Flags |= Visible == 2 ? 512 : 0;
+				}
+			}
+		}
+		EmeraldSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Offset)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(5000);
+			Unit->Tags.Add(TEXT("EmeraldProbe"));
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit;
+		};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const double X = (I - 1) * 740.;
+			Spawn(1, Types[I], {X, 0., 0.});
+			Spawn(0, I == 2 ? TEXT("FED_U09") : TEXT("FED_U01"), {X, -740., I == 2 ? 1200. : 0.});
+		}
+		Spawn(2, TEXT("NGT_U01"), {-740., 990., 0.})->Tags.Add(TEXT("EmeraldPrimary"));
+		Spawn(2, TEXT("NGT_U01"), {-995., 990., 0.});
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	uint32 Primary = 0;
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("EmeraldPrimary")))
+		{
+			Primary = It->GetEntityId();
+		}
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("EmeraldProbe")) || It->GetOwnerSeat() != 1)
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Cast") && It->GetDefinitionId() != Types[2] && Primary)
+		{
+			const bool bVolley = It->GetDefinitionId() == Types[0];
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {It->GetEntityId()};
+			Order.DefinitionId = bVolley ? TEXT("EMR_A03") : TEXT("EMR_A04");
+			Order.TargetEntityId = bVolley ? Primary : 0;
+			const auto Result = Router->Submit(1, Order);
+			UE_LOG(LogTemp, Display, TEXT("Emerald guest %s result %d"), *Order.DefinitionId.ToString(), int32(Result));
+		}
+		else if (Args[0] == TEXT("Destroy") && Combat && State)
+		{
+			Combat->ScheduleImpact(0, It->GetEntityId(), 10000, State->Step() + 1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs EmeraldProbeCommand(TEXT("Realm.EmeraldProbe"), TEXT("Exercise Emerald infantry in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldInfantryProbe));
+
 void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)

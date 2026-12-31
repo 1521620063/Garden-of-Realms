@@ -20,6 +20,7 @@
 #include "Art/RealmTaiyue.h"
 #include "Art/RealmSkyCarrier.h"
 #include "Art/RealmElfScoutVisual.h"
+#include "Art/RealmEmeraldInfantryVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
 #include "Art/RealmTimberBeastVisual.h"
@@ -1025,6 +1026,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("FED_B10") || Definition == TEXT("FED_B09") || Definition == TEXT("FED_B08") || Definition == TEXT("FED_B06")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
+				|| Definition == TEXT("EMR_U03") || Definition == TEXT("EMR_U04") || Definition == TEXT("EMR_U05")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
 				|| Definition == TEXT("TAI_U03") || Definition == TEXT("TAI_U04") || Definition == TEXT("TAI_U05")
 				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08") || Definition == TEXT("TAI_U11") || Definition == TEXT("TAI_U15")
@@ -1085,6 +1087,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Scout = Entity->FindComponentByClass<URealmElfScoutVisual>())
 				{
 					Scout->Wreck();
+				}
+				if (auto* Infantry = Entity->FindComponentByClass<URealmEmeraldInfantryVisual>())
+				{
+					Infantry->Wreck();
 				}
 				if (auto* Scout = Entity->FindComponentByClass<URealmWraithScoutVisual>())
 				{

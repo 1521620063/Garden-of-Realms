@@ -119,7 +119,8 @@ if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_rid
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
-if restoration_test or pack_test or elf_test:
+emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
+if restoration_test or pack_test or elf_test or emerald_infantry:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -143,7 +144,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or (archmage_test and phase >= 6)
+            or ((emerald_infantry or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -1236,6 +1237,58 @@ def check():
                     if any(counts) or any(flags) or any(tips + boards):
                         return False
                     ue.log("GARDEN PIE passed, taixu riders dash, guard stance and loss cleanup")
+                    return True
+    elif emerald_infantry:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def probe(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.EmeraldProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.EmeraldSample")
+
+        def visible_parts(pc, tag):
+            return [m for a in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    if (a.get_actor_location() - center).length() < 850 and not a.get_editor_property("hidden")
+                    for m in a.get_components_by_class(ue.StaticMeshComponent)
+                    if m.component_has_tag(tag) and m.is_visible()]
+
+        if phase == 5:
+            probe(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [False, False]
+        else:
+            flags = [probe(pc, "Read") for pc in pcs]
+            assert time.monotonic() - start_age < 12, (phase, flags, original)
+            assert not flags[1] & (56 | 128 | 256 | 512) and not flags[0] & 256, flags
+            assert not visible_parts(host, "EmeraldExtra"), "hidden shot leaked to host"
+            if phase == 6:
+                if flags[0] & 135 != 135 or flags[1] != 7 or any(len(visible_parts(pc, "EmeraldBody")) != 3 for pc in pcs):
+                    return False
+                probe(host, "Cast")
+                ue.log(f"GARDEN emerald infantry present, only guest sees flanking targets {flags}")
+            elif phase == 7:
+                original[0] |= bool(flags[0] & 512)
+                original[1] |= bool(visible_parts(guest, "EmeraldExtra"))
+                if not all(original) or flags[0] & 95 != 95 or flags[1] != 71:
+                    return False
+                if any(len(visible_parts(pc, "EmeraldRootL")) != 1 for pc in pcs):
+                    return False
+                ue.log(f"GARDEN emerald private volley, private cooldowns and shared roots {flags}")
+                probe(host, "Destroy")
+            else:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "EmeraldInfantryRemnant"))
+                          for pc in pcs]
+                original = counts
+                if phase == 8:
+                    if counts != [3, 3]:
+                        return False
+                    ue.log(f"GARDEN emerald visible fallen infantry {counts}")
+                else:
+                    if any(counts) or any(f & 7 for f in flags):
+                        return False
+                    ue.log("GARDEN PIE passed, emerald infantry shared roots, hidden volley and cleanup")
                     return True
     elif taixu_infantry:
         center = ue.Vector(-100, -11400, 0)

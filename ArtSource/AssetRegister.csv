@@ -252,9 +252,9 @@ TAI_U12,TAI_U12_Mesh,/Game/Civilizations/Taixu/TAI_U12_Mesh,Accepted,ArtSource/S
 TAI_U13,TAI_U13_Mesh,/Game/Civilizations/Taixu/TAI_U13_Mesh,Accepted,ArtSource/Samples/FormationMaster/TAI_U13_Mesh.blend,Original Garden of Realms project geometry,Remaining110,阵法宗师,八角大盘
 TAI_U14,TAI_U14_Mesh,/Game/Civilizations/Taixu/TAI_U14_Mesh,Accepted,ArtSource/Samples/SwordLord/TAI_U14_Mesh.blend,Original Garden of Realms project geometry,Remaining110,化神剑尊,竖直巨剑与展开剑翼
 TAI_U15,TAI_U15_Mesh,/Game/Civilizations/Taixu/TAI_U15_Mesh,Accepted,ArtSource/Samples/SkyDragon/TAI_U15_Mesh.blend,Original Garden of Realms project geometry,Remaining110,太古真龙,长曲脊与分叉龙角
-EMR_U03,EMR_U03_Mesh,,Planned,,,Remaining110,长弓精灵,横张大弓
-EMR_U04,EMR_U04_Mesh,,Planned,,,Remaining110,藤桥卫士,方藤盾与锚足
-EMR_U05,EMR_U05_Mesh,,Planned,,,Remaining110,猎鹰射手,仰角反曲弓与长羽
+EMR_U03,EMR_U03_Mesh,/Game/Civilizations/Emerald/EMR_U03_Mesh,Accepted,ArtSource/Samples/LongbowElf/EMR_U03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,长弓精灵,横张大弓
+EMR_U04,EMR_U04_Mesh,/Game/Civilizations/Emerald/EMR_U04_Mesh,Accepted,ArtSource/Samples/VineGuard/EMR_U04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,藤桥卫士,方藤盾与锚足
+EMR_U05,EMR_U05_Mesh,/Game/Civilizations/Emerald/EMR_U05_Mesh,Accepted,ArtSource/Samples/HawkArcher/EMR_U05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,猎鹰射手,仰角反曲弓与长羽
 EMR_U07,EMR_U07_Mesh,,Planned,,,Remaining110,兽人骑兵,前伸长矛与低骑姿
 EMR_U09,EMR_U09_Mesh,/Game/Civilizations/Emerald/EMR_U09_Mesh,Accepted,ArtSource/Samples/EMR_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,驮城巨兽,高背平台与装载篷顶
 EMR_U10,EMR_U10_Mesh,,Planned,,,Remaining110,鹰骑士,骑手长枪与窄翼
