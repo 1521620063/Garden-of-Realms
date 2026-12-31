@@ -30,6 +30,7 @@
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmTaixuInfantryVisual.h"
 #include "Art/RealmSwordRiderVisual.h"
+#include "Art/RealmSkyJunkVisual.h"
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmAerieVisual.h"
 #include "Art/RealmColossusVisual.h"
@@ -422,6 +423,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Rifleman = Actor->FindComponentByClass<URealmRiflemanVisual>())
 					{
 						Rifleman->Wreck();
+					}
+					if (auto* Ship = Actor->FindComponentByClass<URealmSkyJunkVisual>())
+					{
+						Ship->Wreck();
 					}
 					if (auto* Rider = Actor->FindComponentByClass<URealmSwordRiderVisual>())
 					{

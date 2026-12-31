@@ -968,6 +968,95 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> SkyJunkSample(TEXT("Realm.SkyJunkSample"), -1, TEXT("PIE visibility of sky junk"));
+
+void SkyJunkProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || Row.Definition != TEXT("TAI_U11") || Row.Owner != 1
+					|| FVector::Dist2D(Row.Location, Center) > 120.)
+				{
+					continue;
+				}
+				Flags |= 1;
+				Flags |= Row.AbilityCooldown ? 2 : 0;
+				Flags |= Row.CastHeading == 9001 ? 4 : 0;
+				Flags |= !Row.ShotTargets.IsEmpty() ? 8 : 0;
+			}
+		}
+		SkyJunkSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + (I ? FVector(0., 720., 1200.) : FVector(0.,0.,1200.)),
+				FRotator::ZeroRotator);
+			Unit->Initialize(I ? 0 : 1, I ? TEXT("FED_U09") : TEXT("TAI_U11"));
+			Unit->SetMaxHealth(471);
+			Unit->Tags.Add(TEXT("SkyJunkProbe"));
+			FRealmBlockout::Dress(Unit,Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	uint32 Source = 0;
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() == 1 && It->ActorHasTag(TEXT("SkyJunkProbe")))
+		{
+			Source = It->GetEntityId();
+		}
+	}
+	if (Args[0] == TEXT("Cast"))
+	{
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.Sequence = Router->LastConsumed(1) + 1;
+		Order.UnitIds = {Source};
+		Order.Destination = Center + FVector(0., 720., 0.);
+		Order.DefinitionId = TEXT("TAI_A11");
+		const auto Result = Router->Submit(1,Order);
+		UE_LOG(LogTemp, Display, TEXT("SkyJunk result %d"), int32(Result));
+	}
+	else if (Args[0] == TEXT("Destroy"))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		auto* State = World->GetGameState<ARealmGameState>();
+		if (Combat && State)
+		{
+			Combat->ScheduleImpact(0,Source,600,State->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs SkyJunkProbeCommand(TEXT("Realm.SkyJunkProbe"), TEXT("Check sky junk in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SkyJunkProbe));
+
 TAutoConsoleVariable<int32> HerbalistSample(TEXT("Realm.HerbalistSample"), -1, TEXT("PIE visibility of medicine"));
 
 void HerbalistProbe(const TArray<FString>& Args, UWorld* World)

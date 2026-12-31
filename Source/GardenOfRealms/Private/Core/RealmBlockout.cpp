@@ -8,6 +8,7 @@
 #include "Art/RealmDiscipleVisual.h"
 #include "Art/RealmTaixuInfantryVisual.h"
 #include "Art/RealmSwordRiderVisual.h"
+#include "Art/RealmSkyJunkVisual.h"
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
@@ -368,6 +369,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_U08") && URealmSwordCannonVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("TAI_U11") && URealmSkyJunkVisual::Attach(Entity, Color))
 		{
 			return;
 		}
