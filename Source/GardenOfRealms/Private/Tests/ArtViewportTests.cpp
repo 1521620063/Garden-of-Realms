@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "AI/RealmAIStrategyComponent.h"
+#include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmQuantumVisual.h"
 #include "Tests/BridgeMarch.h"
@@ -1799,6 +1801,345 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyShield(this, MakeShared<FSkyShieldRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcTowersView, "GardenOfRealms.Art.ArcaneTowersViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FArcTowersRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Store = 0;
+	uint32 Prism = 0;
+	uint32 Air = 0;
+	uint32 Ground = 0;
+	uint32 Casters[3] = {};
+	int32 Cycles = 0;
+	bool bBeam = false;
+	bool bAssembling = false;
+	bool bSweep = false;
+	double PeakLens = 0.;
+	double PeakMirror = 0.;
+	bool bDropped = false;
+	bool bSplit = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveArcTowers, FAutomationTestBase*, Test, TSharedPtr<FArcTowersRun>, Run);
+
+bool FObserveArcTowers::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 75.)
+	{
+		Test->AddError(FString::Printf(TEXT("Towers timeout phase %d"),Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto& Field = Router->Civilization->Elements;
+	const FVector Center(-100.,-11400.,0.);
+	const FVector Gun = Center + FVector(490.,0.,0.);
+	auto Spawn = [&](FName Type, uint8 Seat, FVector At, int32 Health)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(At,FRotator::ZeroRotator);
+		Unit->Initialize(Seat,Type);
+		Unit->SetMaxHealth(Health);
+		TArray<FString> Errors;
+		FRealmBlockout::Dress(Unit,URealmCatalogAsset::LoadValidated(Errors));
+		return Unit->GetEntityId();
+	};
+	if (!Run->Store)
+	{
+		auto Building = [&](FName Type, FVector At, int32 Health)
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(At,FRotator::ZeroRotator);
+			Site->Initialize(0,Type);
+			Site->SetMaxHealth(Health);
+			Field.RegisterTower(Site);
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Site,URealmCatalogAsset::LoadValidated(Errors));
+			return Site->GetEntityId();
+		};
+		Run->Store = Building(TEXT("ARC_B04"), Center - FVector(490.,0.,0.), 950);
+		Run->Prism = Building(TEXT("ARC_B05"), Gun, 820);
+		// Keep every simulation clock aligned during charging, but exclude AI patrol orders from this scene.
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		for (int32 I = 0; I < 900; ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestEqual(TEXT("One tower stores fifteen points after 45 s"), Field.Energy(0),15);
+		Run->Air = Spawn(TEXT("FED_U10"),1,Gun + FVector(0.,-820.,0.),284);
+		Fog->RefreshCurrent();
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(0.,130.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmTowersFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Nav->SimulationStep();
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Towers phase %d step %lld reserve %d"),Run->Phase,Step,Field.Energy(0)));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor,FName Tag)
+	{
+		const auto Found = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Found.Num() == 1 ? Cast<UStaticMeshComponent>(Found[0]) : nullptr;
+	};
+	auto* Store = Registry->Find(Run->Store);
+	auto* Prism = Registry->Find(Run->Prism);
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ReservoirRemnant")) || It->ActorHasTag(TEXT("PrismRemnant")))
+			{
+				++Count;
+				auto* Top = Part(*It,TEXT("ReservoirRing2"));
+				auto* Shard = Part(*It,TEXT("PrismFacet1"));
+				Run->bDropped |= Top && Top->GetRelativeLocation().Z < 215. && !It->GetActorEnableCollision();
+				Run->bSplit |= Shard && Shard->GetRelativeLocation().X < -172. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("Rings fall and prism separates"),Run->bDropped && Run->bSplit);
+			Test->TestTrue(TEXT("Clear both and remove reserve"), !Count && !Store && !Prism
+				&& !Player->GetSelectedIds().Contains(Run->Prism) && !Field.Capacity(0) && !Field.Energy(0));
+			Run->Timing.Report(Test,TEXT("ARC_B04_B05"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("Both towers present"), Store && Prism))
+	{
+		return true;
+	}
+	auto* Ring = Part(Store,TEXT("ReservoirRing2"));
+	auto* Mirror = Part(Store,TEXT("ReservoirMirror0"));
+	auto* Dial = Part(Store,TEXT("ReservoirDial"));
+	auto* Mount = Part(Prism,TEXT("PrismTurntable"));
+	auto* Beam = Part(Prism,TEXT("PrismBeam"));
+	auto* Lens = Part(Prism,TEXT("PrismLens"));
+	if (!Test->TestTrue(TEXT("Tower assemblies"),Ring && Mirror && Dial && Mount && Beam && Lens))
+	{
+		return true;
+	}
+	for (const auto& Shot : Combat->RecentShots())
+	{
+		if (Shot.Source == Run->Prism)
+		{
+			Test->TestEqual(TEXT("Only fire at the staged ground unit"),Shot.Target,Run->Ground);
+		}
+	}
+	auto Lit = [&]()
+	{
+		int32 Count = 0;
+		for (auto* PartEntry : Store->GetComponentsByTag(UStaticMeshComponent::StaticClass(),TEXT("ReservoirGauge")))
+		{
+			Count += CastChecked<UStaticMeshComponent>(PartEntry)->IsVisible();
+		}
+		return Count;
+	};
+	auto Pick = [&](ARealmEntity* Target)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Target->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Target->GetEntityId());
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bAssembling |= Ring->GetRelativeLocation().Z < 250. && Mount->GetRelativeScale3D().Z < .75;
+		Run->bSweep |= Mount->GetRelativeRotation().Yaw > 40.;
+		if (Age >= 71)
+		{
+			auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+			Test->TestTrue(TEXT("Assemble and sweep without shooting aircraft"), Run->bAssembling && Run->bSweep
+				&& Air && Air->GetHealth() == 284 && !Beam->IsVisible() && Mount->GetRelativeRotation().Yaw < -20.);
+			Test->TestTrue(TEXT("Raised crown and advancing dial"), Ring->GetRelativeLocation().Z > 630.
+				&& Dial->GetRelativeRotation().Yaw > 20. && Lit() == 16 && Field.Energy(0) == 16);
+			if (Air)
+			{
+				Air->SetActorLocation(Center + FVector(-5400.,0.,0.));
+			}
+			Run->Ground = Spawn(TEXT("FED_U01"),1,Gun + FVector(0.,1120.,0.),340);
+			Fog->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+		if (!Test->TestNotNull(TEXT("Ground target"),Ground))
+		{
+			return true;
+		}
+		if (Beam->IsVisible() && !Run->bBeam)
+		{
+			const FVector Tip = Lens->GetSocketLocation(TEXT("Muzzle"));
+			const FVector Hit = Beam->GetComponentTransform().TransformPosition({100.,0.,0.});
+			Test->TestTrue(TEXT("Ray starts at moving optic and ends at visible ground target"),
+				Beam->GetComponentLocation().Equals(Tip,1.) && (Tip - Gun).Y > 135.
+				&& Hit.Equals(Ground->GetActorLocation() + FVector(0.,0.,95.),1.));
+			++Run->Cycles;
+			if (Run->Cycles == 3)
+			{
+				// Hide the firing site mid-pulse, before the next visibility refresh.
+				auto* Rig = Prism->FindComponentByClass<URealmArcaneTowerVisual>();
+				if (!Test->TestNotNull(TEXT("Prism visual"),Rig))
+				{
+					return true;
+				}
+				Prism->SetActorHiddenInGame(true);
+				Rig->TickComponent(.01f,LEVELTICK_All,&Rig->PrimaryComponentTick);
+				Prism->SetActorHiddenInGame(false);
+				Rig->TickComponent(.01f,LEVELTICK_All,&Rig->PrimaryComponentTick);
+				Test->TestFalse(TEXT("No residual beam when the tower reappears"),Beam->IsVisible());
+			}
+		}
+		Run->bBeam = Beam->IsVisible();
+		if (Age >= 54)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Towers pulses %d HP %d"),Run->Cycles,Ground->GetHealth()));
+			Test->TestTrue(TEXT("Three pulses, 35 per hit"), Run->Cycles == 3 && Ground->GetHealth() == 235);
+			Ground->SetActorLocation(Center + FVector(-2340.,0.,0.));
+			for (int32 I = 0; I < 3; ++I)
+			{
+				Run->Casters[I] = Spawn(*FString::Printf(TEXT("ARC_U0%d"),I + 3),0,
+					Center + FVector(-930.,(I - 1)*490.,0.),122 - I * 9);
+			}
+			Fog->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4)
+	{
+		const int32 Index = Run->Phase - 2;
+		const FName Ability(*FString::Printf(TEXT("ARC_A0%d"),Index + 3));
+		if (Age >= 10 && !Field.Cooldown(Run->Casters[Index]))
+		{
+			FRealmOrder Order;
+			Order.Sequence = Router->LastConsumed(0) + 1;
+			Order.UnitIds = {Run->Casters[Index]};
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.DefinitionId = Ability;
+			if (Index == 2)
+			{
+				Order.TargetEntityId = Run->Ground;
+			}
+			else
+			{
+				Order.Destination = Center + FVector(-1100.,430.,0.);
+			}
+			if (!Test->TestTrue(TEXT("Real spell order"),Router->Submit(0,Order) == ERealmOrderResult::Accepted))
+			{
+				return true;
+			}
+		}
+		if (Age >= 39)
+		{
+			const FName Names[] = {TEXT("ARC_B04_Drop"),TEXT("ARC_B04_Frost"),TEXT("ARC_B04_Bolt")};
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const auto* Sign = Part(Store,FName(*FString::Printf(TEXT("ReservoirSymbol%d"),I)));
+				Test->TestTrue(TEXT("All three mirrors show last cast"), Sign && Sign->GetStaticMesh()->GetFName() == Names[Index]);
+			}
+			Test->AddInfo(FString::Printf(TEXT("Towers after %s: gauge %d, reserve %d, beam %d, bearing %.2f"),
+				*Ability.ToString(), Lit(), Field.Energy(0), Beam->IsVisible(), Mount->GetRelativeRotation().Yaw));
+			Test->TestEqual(TEXT("Last cast recorded"),Field.LastElement(0),Ability);
+			Test->TestEqual(TEXT("Reserve matches dial"),Lit(),Field.Energy(0));
+			Test->TestFalse(TEXT("No beam at distant target"),Beam->IsVisible());
+			Test->TestTrue(TEXT("Scan within arc"), FMath::Abs(FRotator::NormalizeAxis(Mount->GetRelativeRotation().Yaw)) <= 63.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 5 && Run->Phase <= 7 && Age >= 22)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Pick towers independently"), Pick(Store) && Pick(Prism)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width[Run->Phase-5] * 50.,.1));
+		if (Run->Phase == 7)
+		{
+			Test->TestTrue(TEXT("Hit towers"), Combat->ScheduleImpact(1,Run->Store,240,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Prism,230,Step+1));
+		}
+		Camera->SetViewWidth(Width[(Run->Phase - 4) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 8)
+	{
+		Run->PeakMirror = FMath::Max(Run->PeakMirror,FMath::Abs(Mirror->GetRelativeRotation().Roll));
+		Run->PeakLens = FMath::Max(Run->PeakLens,FMath::Abs(Lens->GetRelativeRotation().Yaw));
+		if (Age >= 27)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Towers mirror/lens peaks %.2f %.2f final %.3f %.3f HP %d %d"),
+				Run->PeakMirror,Run->PeakLens,Mirror->GetRelativeRotation().Roll,Lens->GetRelativeRotation().Yaw,
+				CastChecked<ARealmBuilding>(Store)->GetHealth(),CastChecked<ARealmBuilding>(Prism)->GetHealth()));
+			Test->TestEqual(TEXT("Store took the scheduled hit"),CastChecked<ARealmBuilding>(Store)->GetHealth(),710);
+			Test->TestEqual(TEXT("Prism took the scheduled hit"),CastChecked<ARealmBuilding>(Prism)->GetHealth(),590);
+			Test->TestTrue(TEXT("Mirror shakes and settles"),Run->PeakMirror > 2. && Mirror->GetRelativeRotation().IsNearlyZero());
+			Test->TestTrue(TEXT("Lens deflects and settles"),Run->PeakLens > 2. && Lens->GetRelativeRotation().IsNearlyZero());
+			Test->TestTrue(TEXT("Lethal impact"),Combat->ScheduleImpact(1,Run->Store,2000,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Prism,2000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmArcTowersView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("ARC")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveArcTowers(this,MakeShared<FArcTowersRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

@@ -224,6 +224,46 @@ void ObserveWalker(UWorld* World)
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
 
+void StageArcTowers(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Lines || !Lines->Civilization.IsValid() || !Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	auto Building = [&](uint8 Seat,FName Type,FVector Offset,int32 Health)
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center+Offset,FRotator::ZeroRotator);
+		Site->Initialize(Seat,Type);
+		Site->SetMaxHealth(Health);
+		Lines->Civilization->Elements.RegisterTower(Site);
+		FRealmBlockout::Dress(Site,Data);
+	};
+	Building(1,TEXT("ARC_B04"),{-490.,0.,0.},950);
+	Building(1,TEXT("ARC_B05"),{490.,0.,0.},820);
+	Building(0,TEXT("FED_B10"),{0.,2000.,0.},1450);
+	auto* Target = World->SpawnActor<ARealmUnit>(Center + FVector(490.,1050.,0.),FRotator::ZeroRotator);
+	Target->Initialize(0,TEXT("FED_U01"));
+	Target->SetMaxHealth(6000);
+	FRealmBlockout::Dress(Target,Data);
+	auto* Mage = World->SpawnActor<ARealmUnit>(Center + FVector(-980.,450.,0.),FRotator::ZeroRotator);
+	Mage->Initialize(1,TEXT("ARC_U03"));
+	Mage->SetMaxHealth(122);
+	FRealmBlockout::Dress(Mage,Data);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld ArcTowersProbe(TEXT("Realm.TestArcTowers"), TEXT("Place visible guest towers in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageArcTowers));
+
 void ObserveCampus(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
@@ -253,7 +293,7 @@ void ObserveCampus(UWorld* World)
 FAutoConsoleCommandWithWorld CampusWatchProbe(TEXT("Realm.ObserveCampus"), TEXT("Reveal the guest's campus to the host in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveCampus));
 
-void FinishCampus(UWorld* World)
+void FinishGuestSites(UWorld* World, FName First, FName Second)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
 	{
@@ -265,7 +305,7 @@ void FinishCampus(UWorld* World)
 	{
 		for (TActorIterator<ARealmBuilding> It(World); It; ++It)
 		{
-			if (It->GetOwnerSeat() == 1 && (It->GetDefinitionId() == TEXT("ARC_B02") || It->GetDefinitionId() == TEXT("ARC_B03")))
+			if (It->GetOwnerSeat() == 1 && (It->GetDefinitionId() == First || It->GetDefinitionId() == Second))
 			{
 				Combat->ScheduleImpact(0,It->GetEntityId(),5000,State->Step()+1);
 			}
@@ -274,7 +314,10 @@ void FinishCampus(UWorld* World)
 }
 
 FAutoConsoleCommandWithWorld CampusFinishProbe(TEXT("Realm.FinishCampus"), TEXT("Destroy both visible guest sites in PIE"),
-	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishCampus));
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B02")), FName(TEXT("ARC_B03"))));
+
+FAutoConsoleCommandWithWorld ArcTowersFinishProbe(TEXT("Realm.FinishArcTowers"), TEXT("Destroy both visible towers in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B04")), FName(TEXT("ARC_B05"))));
 
 void StageColossi(UWorld* World)
 {

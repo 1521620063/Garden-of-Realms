@@ -74,6 +74,7 @@ specialist_test = "-RealmSpecialistPIE" in ue.SystemLibrary.get_command_line()
 aerie_test = "-RealmAeriePIE" in ue.SystemLibrary.get_command_line()
 archmage_test = "-RealmArchmagePIE" in ue.SystemLibrary.get_command_line()
 campus_test = "-RealmCampusPIE" in ue.SystemLibrary.get_command_line()
+towers_test = "-RealmTowersPIE" in ue.SystemLibrary.get_command_line()
 colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
@@ -118,7 +119,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
-            or (campus_test and phase >= 6)
+            or ((campus_test or towers_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
@@ -203,7 +204,74 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if campus_test:
+    if towers_test:
+        center = ue.Vector(-100, -11400, 0)
+
+        def find_tower_actor(pc, tag):
+            return next((actor for actor in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                         if (actor.get_actor_location() - center).length() < 1400 and not actor.get_editor_property("hidden")), None)
+
+        def parts(actor, tag):
+            return [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(tag)]
+
+        def dial(actor):
+            ticks = parts(actor, "ReservoirGauge")
+            assert len(ticks) == 30
+            return sum(tick.is_visible() for tick in ticks)
+
+        def light(gun):
+            ray, = parts(gun, "PrismBeam")
+            return ray.is_visible()
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestArcTowers", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        elif phase >= 11:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag))
+                      for pc in (guest, host) for tag in ("ReservoirRemnant", "PrismRemnant")]
+            assert time.monotonic() - start_age < 7, (phase, counts)
+            if phase == 11:
+                if counts != [1, 1, 1, 1]:
+                    return False
+                ue.log("GARDEN both players see falling rings and prism fragments")
+            elif phase == 12:
+                if any(counts) or guest.observed_elements():
+                    return False
+                assert all(not find_tower_actor(pc, tag) for pc in (guest, host) for tag in ("ARC_B04_Mesh", "ARC_B05_Mesh"))
+                ue.log("GARDEN PIE passed, towers reserve privacy, spell mirrors, shared ray and wrecks")
+                return True
+        else:
+            assert time.monotonic() - start_age < 32, (phase, guest.get_selection_message(), guest.observed_elements())
+            stores = [find_tower_actor(pc, "ARC_B04_Mesh") for pc in (guest, host)]
+            guns = [find_tower_actor(pc, "ARC_B05_Mesh") for pc in (guest, host)]
+            if not all(stores + guns):
+                return False
+            assert not dial(stores[1]), "Observer sees guest energy"
+            if phase == 6:
+                if not all(light(gun) for gun in guns):
+                    return False
+                ue.log("GARDEN both seats see a beam to the host collector")
+            elif phase == 7:
+                if guest.observed_elements() < 4 or dial(stores[0]) != guest.observed_elements():
+                    return False
+                ue.log(f"GARDEN owner divisions {dial(stores[0])}, observer {dial(stores[1])}")
+                select(find_tower_actor(guest, "ARC_U03_Mesh").get_actor_location())
+            elif phase == 8:
+                if frames - last < 15:
+                    return False
+                assert guest.cast_element_at(screen(center + ue.Vector(-500, 600, 0)))
+            elif phase == 9:
+                signs = [parts(site, f"ReservoirSymbol{i}")[0].get_editor_property("static_mesh").get_name()
+                         for site in stores for i in range(3)]
+                if signs != ["ARC_B04_Drop"] * 6 or dial(stores[0]) or guest.observed_elements():
+                    return False
+                ue.log("GARDEN water mirrors on both sides, four points spent")
+            elif phase == 10:
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishArcTowers", host)
+                start_age = time.monotonic()
+    elif campus_test:
         def find(pc, tag):
             return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
                          if not a.get_editor_property("hidden")), None)
