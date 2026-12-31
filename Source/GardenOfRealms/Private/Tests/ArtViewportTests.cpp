@@ -10,6 +10,7 @@
 #include "Tests/BridgeMarch.h"
 #include "Tests/SpiritCircleScenario.h"
 #include "Tests/SpiritForgeScenario.h"
+#include "Tests/TaixuProductionScenario.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -4450,6 +4451,307 @@ bool FRealmOutpostView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveOutpost(this, MakeShared<FOutpostRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordPeakView, "GardenOfRealms.Art.SwordPeakViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSwordPeakRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Guard = 0;
+	uint32 Job = 0;
+	int32 PaidSteps = 0;
+	double StoppedZ = 0.;
+	int32 Delivered = 0;
+	TSet<uint32> Seen;
+	bool bRock = false;
+	bool bBind = false;
+	bool bBridge = false;
+	bool bOrbit = false;
+	bool bCrack = false;
+	bool bSink = false;
+	double Yaw = 0.;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSwordPeak, FAutomationTestBase*, Test, TSharedPtr<FSwordPeakRun>, Run);
+
+bool FObserveSwordPeak::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 165.)
+	{
+		Test->AddError(FString::Printf(TEXT("Peak timeout in phase %d after %d deliveries"),Run->Phase,Run->Delivered));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center = TaixuProductionScenario::Center;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Advance to age two and stage a blocked peak"),
+			TaixuProductionScenario::Stage(World,0,Run->Site,Run->Guard,true)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(240.,180.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmSwordPeakFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SwordPeak phase %d step %lld"),Run->Phase,Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("PeakRemnant")))
+			{
+				++Count;
+				const auto* Outer = Part(*It,TEXT("PeakSpan2"));
+				const auto* Inner = Part(*It,TEXT("PeakSpan0"));
+				const auto* Deck = Part(*It,TEXT("PeakDeck"));
+				Run->bCrack |= Outer && Inner && !It->GetActorEnableCollision()
+					&& Outer->GetRelativeLocation().Z + 65. < Inner->GetRelativeLocation().Z;
+				Run->bSink |= Deck && Deck->GetRelativeLocation().Z < 110.;
+			}
+		}
+		if (Age >= 47)
+		{
+			Test->TestTrue(TEXT("Bridge breaks before the peak sinks and clears"),Run->bCrack && Run->bSink
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test,TEXT("TAI_B08"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Peak still present"),Site))
+	{
+		return true;
+	}
+	auto* Base = Part(Site,TEXT("PeakBase"));
+	auto* Lower = Part(Site,TEXT("PeakLower"));
+	auto* Upper = Part(Site,TEXT("PeakUpper"));
+	auto* Jade = Part(Site,TEXT("PeakJade"));
+	auto* Deck = Part(Site,TEXT("PeakDeck"));
+	auto* Threads = Part(Site,TEXT("PeakThreads"));
+	auto* Inner = Part(Site,TEXT("PeakSpan0"));
+	auto* Middle = Part(Site,TEXT("PeakSpan1"));
+	auto* Outer = Part(Site,TEXT("PeakSpan2"));
+	auto* Left = Part(Site,TEXT("PeakCloudL"));
+	auto* Right = Part(Site,TEXT("PeakCloudR"));
+	if (!Test->TestTrue(TEXT("Complete flight platform"),Base && Lower && Upper && Jade && Deck
+		&& Threads && Inner && Middle && Outer && Left && Right))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center,Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width * 50.,.1);
+	};
+	const FVector Exit = Center + FVector(0.,750.,1200.);
+	const double Z = Deck->GetRelativeLocation().Z;
+	const double Yaw = Left->GetRelativeRotation().Yaw;
+	const double Gap = FMath::UnwindDegrees(Yaw - Right->GetRelativeRotation().Yaw);
+	const bool bReady = Z > 848. && Gap > 68.;
+	const bool bRest = FMath::Abs(Z - 694.) < .1 && FMath::Abs(Gap) < .1;
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const FName Types[] = {TEXT("TAI_U10"),TEXT("TAI_U11")};
+	if (!Test->TestTrue(TEXT("Lift leaves the launch socket fixed"),Base->GetSocketLocation(TEXT("AirExit")).Equals(Exit,.1)))
+	{
+		return true;
+	}
+	if (Age > 60 || Run->Phase > 0)
+	{
+		const FTransform T = Threads->GetRelativeTransform();
+		if (!Test->TestTrue(TEXT("Suspension stays pinned at both ends and the bridge follows the deck"),
+			FMath::Abs(T.TransformPosition({0.,0.,39.}).Z - 595.) < .2
+			&& FMath::Abs(T.TransformPosition({0.,0.,156.}).Z - Z - 18.) < .2
+			&& FMath::Abs(Outer->GetRelativeLocation().Z - Z - 46.) < .2))
+		{
+			return true;
+		}
+	}
+	auto Recruit = [&](FName Type) -> ARealmUnit*
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Id != Run->Guard && Unit && !Run->Seen.Contains(Id) && Unit->GetDefinitionId() == Type)
+			{
+				return Unit;
+			}
+		}
+		return nullptr;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRock |= Lower->GetRelativeScale3D().Z > .25 && !Upper->IsVisible();
+		Run->bBind |= Jade->IsVisible() && Threads->IsVisible() && !Inner->IsVisible();
+		Run->bBridge |= Inner->IsVisible() && Middle->IsVisible() && !Outer->IsVisible();
+		if (Age <= 55)
+		{
+			Run->Yaw = Yaw;
+		}
+		Run->bOrbit |= Age > 65 && FMath::Abs(FMath::UnwindDegrees(Yaw - Run->Yaw)) > 6.;
+		if (Age >= 80)
+		{
+			Test->TestTrue(TEXT("Stack, suspend, extend in order and orbit"),Run->bRock && Run->bBind && Run->bBridge
+				&& Run->bOrbit && Outer->IsVisible() && Outer->GetRelativeScale3D().Y > .99 && bRest);
+			Test->TestTrue(TEXT("Pick at 45 m"),Pick(45));
+			Run->Job = Lines->Queue(0,Run->Site,Types[0]);
+			if (!Test->TestTrue(TEXT("Queue guard"),Run->Job != 0))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Z > 745.)
+	{
+		Test->TestTrue(TEXT("Pause during lift"),Z < 830. && Lines->SetPaused(0,Run->Site,true));
+		Run->PaidSteps = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		if (Age <= 6)
+		{
+			Run->StoppedZ = Z;
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Paused lift and paid steps hold"), !Jobs.IsEmpty() && Jobs[0].bPaused
+				&& Jobs[0].Steps == Run->PaidSteps && FMath::Abs(Z - Run->StoppedZ) < .1);
+			Test->TestTrue(TEXT("Cancel before launch"),Lines->Cancel(Run->Job));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 29)
+	{
+		Test->TestTrue(TEXT("Deck settles without deploying"),Jobs.IsEmpty() && bRest && !Recruit(Types[0]));
+		Test->TestTrue(TEXT("Restart guard"),Lines->Queue(0,Run->Site,Types[0]) != 0);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 505)
+	{
+		auto* Blocker = Registry->Find(Run->Guard);
+		if (!Test->TestTrue(TEXT("Occupied air lane holds completed guard and split clouds"),Blocker && bReady
+			&& !Recruit(Types[0]) && Jobs.Num() == 1 && Jobs[0].Steps == 480 && Jobs[0].Duration == 480))
+		{
+			return true;
+		}
+		Blocker->SetActorLocation(Center + FVector(0.,1810.,1200.));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (auto* Unit = Recruit(Types[Run->Delivered]))
+		{
+			Test->AddInfo(FString::Printf(TEXT("Peak delivered %s step %lld offset %s deck %.2f gap %.2f"),
+				*Unit->GetDefinitionId().ToString(),Step,*(Unit->GetActorLocation() - Center).ToString(),Z,Gap));
+			Test->TestTrue(TEXT("One delivery at fixed flight altitude"),Jobs.IsEmpty() && Z > 810. && Gap > 54.
+				&& Unit->GetActorLocation().Equals(Exit,5.));
+			Run->Seen.Add(Unit->GetEntityId());
+			Unit->SetActorLocation(Center + FVector(-1020. + 1220. * Run->Delivered,1190.,1200.));
+			if (++Run->Delivered == 2)
+			{
+				Next();
+			}
+			else
+			{
+				Test->TestTrue(TEXT("Queue sky junk"),Lines->Queue(0,Run->Site,Types[1]) != 0);
+			}
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("Both launched, platform and cloud gap reset"),Run->Seen.Num() == 2 && bRest);
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"),Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"),Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Damage bridge"),Combat->ScheduleImpact(1,Run->Site,600,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Outer span tilts on hit"),Site->GetHealth() == 1100 && Outer->GetRelativeRotation().Roll > 10.);
+		Test->TestTrue(TEXT("Destroy peak"),Combat->ScheduleImpact(1,Run->Site,3000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmSwordPeakView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("TAI")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordPeak(this,MakeShared<FSwordPeakRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

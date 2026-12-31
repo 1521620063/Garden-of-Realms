@@ -18,6 +18,7 @@
 #include "Core/RealmBlockout.h"
 #include "Tests/SpiritCircleScenario.h"
 #include "Tests/SpiritForgeScenario.h"
+#include "Tests/TaixuProductionScenario.h"
 #include "Core/RealmCatalogAsset.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Units/RealmUnit.h"
@@ -26,6 +27,62 @@ namespace
 {
 TAutoConsoleVariable<int32> GuestSiteX(TEXT("Realm.GuestSiteX"), -1, TEXT("PIE build point X in cm"));
 TAutoConsoleVariable<int32> GuestSiteY(TEXT("Realm.GuestSiteY"), -1, TEXT("PIE build point Y in cm"));
+
+void SwordPeakProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(),TEXT("RealmSwordPeakPIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Peak = 0;
+		uint32 Guard = 0;
+		if (TaixuProductionScenario::Stage(World,1,Peak,Guard,true))
+		{
+			Registry->Find(Peak)->Tags.Add(TEXT("PeakSiteProbe"));
+			Registry->Find(Guard)->Tags.Add(TEXT("PeakBlockerProbe"));
+		}
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (!Lines)
+	{
+		return;
+	}
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("PeakBlockerProbe")) && Args[0] == TEXT("Clear"))
+		{
+			Entity->SetActorLocation(TaixuProductionScenario::Center + FVector(0.,1810.,1200.));
+			return;
+		}
+		if (!Entity || !Entity->ActorHasTag(TEXT("PeakSiteProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Queue"))
+		{
+			Lines->Queue(1,Id,TEXT("TAI_U10"));
+		}
+		else if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			Lines->SetPaused(1,Id,Args[0] == TEXT("Pause"));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0,Id,3000,World->GetGameState<ARealmGameState>()->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs SwordPeakCommand(TEXT("Realm.SwordPeakProbe"),TEXT("PIE test of hidden peak production"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SwordPeakProbe));
 
 void SpiritForgeProbe(const TArray<FString>& Args, UWorld* World)
 {

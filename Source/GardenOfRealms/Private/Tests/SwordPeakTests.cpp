@@ -2,6 +2,9 @@
 
 #include "Buildings/RealmPlacement.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Tests/RealmResearchMatch.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
@@ -67,6 +70,71 @@ bool FRealmSwordPeakAssets::RunTest(const FString& Parameters)
 		const auto* Span = Load(FString::Printf(TEXT("Span%d"),Index));
 		TestTrue(TEXT("Narrow bridge sections that can break away separately"), Span
 			&& Span->GetBoundingBox().GetSize().X < 230. && Span->GetBoundingBox().GetSize().Y > 115.);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordPeakRig, "GardenOfRealms.Art.SwordPeakRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSwordPeakRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	const FVector Center(4300.,-7100.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B08"));
+	Site->SetMaxHealth(1700);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	auto Find = [&](FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(*Tag.ToString(), Parts.Num(), 1))
+		{
+			return nullptr;
+		}
+		auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Visual only"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->CanEverAffectNavigation());
+		return Part;
+	};
+	const auto* Base = Find(TEXT("PeakBase"));
+	if (!Base)
+	{
+		return false;
+	}
+	const int32 Stripe = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat color"), Stripe != INDEX_NONE && Base->GetMaterial(Stripe)
+		&& Base->GetMaterial(Stripe) != Base->GetStaticMesh()->GetMaterial(Stripe));
+	const auto* Spec = Data->GetCatalog().FindBuilding(TEXT("TAI_B08"));
+	TestTrue(TEXT("Deployment matches the air lane"), Spec && Base->GetSocketLocation(TEXT("AirExit")).Equals(
+		FRealmPlacement::ExitPoint(*Spec,Center,true),.1));
+	const auto* Lower = Find(TEXT("PeakLower"));
+	const auto* Upper = Find(TEXT("PeakUpper"));
+	const auto* Deck = Find(TEXT("PeakDeck"));
+	const auto* Jade = Find(TEXT("PeakJade"));
+	const auto* Threads = Find(TEXT("PeakThreads"));
+	TestTrue(TEXT("Stacked crags and suspension anchors"), Lower && Upper && Deck && Jade && Threads
+		&& Lower->GetRelativeLocation().Equals({0.,-136.,60.},.1)
+		&& Upper->GetRelativeLocation().Equals({0.,-136.,317.},.1)
+		&& Jade->GetRelativeLocation().Equals({0.,-136.,542.},.1)
+		&& Threads->GetRelativeLocation().Equals({0.,-136.,556.},.1)
+		&& Deck->GetRelativeLocation().Equals({0.,-136.,694.},.1));
+	for (const TCHAR* Name : {TEXT("PeakCloudL"),TEXT("PeakCloudR")})
+	{
+		const auto* Bank = Find(Name);
+		TestTrue(TEXT("Clouds share a single orbit"), Bank && Bank->GetRelativeLocation().Equals({0.,-63.,526.},.1));
+	}
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const auto* Span = Find(*FString::Printf(TEXT("PeakSpan%d"),I));
+		TestTrue(TEXT("Each section starts at the previous joint"), Span && Span->GetRelativeLocation().Equals(
+			{0.,46. + 145. * I,740.},.1));
 	}
 	return true;
 }

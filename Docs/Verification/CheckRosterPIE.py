@@ -66,6 +66,7 @@ circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
+peak_test = "-RealmSwordPeakPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
@@ -110,7 +111,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test or hall_test or forge_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test or hall_test or forge_test or peak_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -128,7 +129,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or ward_test or hall_test or forge_test) and phase >= 6)
+            or ((kiln_test or circle_test or ward_test or hall_test or forge_test or peak_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -224,7 +225,102 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if forge_test:
+    if peak_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def peak_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.SwordPeakProbe " + action, host)
+
+        def peak_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("TAI_B08_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("Peak" + name)]
+                return mesh
+
+            return (part("Deck").get_editor_property("relative_location").z,
+                    part("CloudL").get_editor_property("relative_rotation").yaw,
+                    part("CloudR").get_editor_property("relative_rotation").yaw,
+                    part("Span2").get_editor_property("relative_scale3d").y,
+                    (part("Base").get_socket_location("AirExit") - center - ue.Vector(0, 750, 1200)).length())
+
+        def delivered(pc):
+            point = center + ue.Vector(0, 750, 1200)
+            return sum(1 for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if unit.actor_has_tag("TAI_U10_Mesh") and not unit.get_editor_property("hidden")
+                       and (unit.get_actor_location() - point).length() < 10)
+
+        if phase == 5:
+            peak_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [peak_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "PeakRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 55, (phase, poses, remains)
+            if phase < 12 and not all(poses):
+                assert phase == 6, (phase, poses)
+                return False
+            if poses[1]:
+                z, left, right, span, offset = poses[1]
+                assert abs(z-694) < .1 and abs(left-right) < .1 and offset < .2, poses
+            if poses[0]:
+                z, left, right, span, offset = poses[0]
+                assert offset < .2, poses
+            if phase == 6:
+                if span < .99:
+                    return False
+                peak_command("Queue")
+            elif phase == 7:
+                if z < 748:
+                    return False
+                ue.log(f"GARDEN peak lift guest and host {poses}")
+                peak_command("Pause")
+                start_age = time.monotonic()
+                original = None
+            elif phase == 8:
+                if time.monotonic() - start_age < .4:
+                    return False
+                if original is None:
+                    original = z
+                if time.monotonic() - start_age < 1.2:
+                    return False
+                assert abs(z-original) < .1 and z < 848, poses
+                ue.log(f"GARDEN peak paused {poses}")
+                peak_command("Resume")
+            elif phase == 9:
+                if z < 849 or left-right < 68:
+                    return False
+                ue.log(f"GARDEN peak resumed {poses}")
+                start_age = time.monotonic()
+            elif phase == 10:
+                if time.monotonic() - start_age < 1.2:
+                    return False
+                assert z > 849 and left-right > 68 and not delivered(guest), poses
+                ue.log(f"GARDEN peak blocked {poses}")
+                peak_command("Clear")
+            elif phase == 11:
+                if z > 694.1 or delivered(guest) != 1:
+                    return False
+                ue.log(f"GARDEN peak guard at exit {delivered(guest)}")
+                peak_command("Destroy")
+            elif phase == 12:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN peak remains {remains}")
+            elif phase == 13:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest peak production private and destruction witnessed")
+                return True
+    elif forge_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 
