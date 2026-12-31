@@ -1,0 +1,90 @@
+{
+  "MeshKey": "TAI_U11_Mesh",
+  "Source": "TAI_U11_Mesh.blend",
+  "Folder": "Civilizations/Taixu",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "GunBow": [
+      3.12,
+      0,
+      2.15
+    ],
+    "GunSide": [
+      0.16,
+      -2.0,
+      1.31
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.87
+      ],
+      [
+        6.94,
+        1.79,
+        1.52
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    925.44,
+    400.0,
+    606.3
+  ],
+  "Triangles": 6908,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Hull": [
+      0,
+      0,
+      0.92
+    ],
+    "Sail": [
+      -0.72,
+      0,
+      1.6
+    ],
+    "Top": [
+      -0.72,
+      0,
+      3.49
+    ],
+    "Pennant": [
+      -0.72,
+      0,
+      5.64
+    ],
+    "Rudder": [
+      -3.44,
+      0,
+      1.07
+    ],
+    "Bow": [
+      2.14,
+      0,
+      2.15
+    ],
+    "Lid": [
+      3.19,
+      0,
+      2.35
+    ],
+    "Side": [
+      0.16,
+      -0.99,
+      1.31
+    ]
+  }
+}
