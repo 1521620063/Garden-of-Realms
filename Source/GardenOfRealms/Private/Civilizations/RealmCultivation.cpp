@@ -373,6 +373,7 @@ bool FRealmCultivation::CastSwordSkill(const FRealmOrder& Order, ARealmEntity& S
 			return false;
 		}
 		Target->BreakArmor(Production->HasTechnology(Seat, TEXT("TAI_T05")));
+		Combat->RecordCastHeading(Source, Target->GetActorLocation() - Origin);
 	}
 	else
 	{
@@ -382,6 +383,7 @@ bool FRealmCultivation::CastSwordSkill(const FRealmOrder& Order, ARealmEntity& S
 		{
 			return false;
 		}
+		Combat->RecordCastHeading(Source, Direction);
 		// The click sets direction. Resolve the entire eight-metre path in stable order.
 		struct FContact
 		{

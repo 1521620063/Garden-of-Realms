@@ -233,9 +233,10 @@ FRealmSeatView ARealmGameMode::BuildSeatView(uint8 SeatId) const
 	auto View = FRealmSeatView::Build(SeatId, *Harvest, *Production);
 	for (auto& Row : View.Entities)
 	{
-		if (!Row.bRemembered && Row.Definition == TEXT("ARC_U11"))
+		if (!Row.bRemembered && (Row.Definition == TEXT("ARC_U11") || Row.Definition == TEXT("TAI_U03")
+			|| Row.Definition == TEXT("TAI_U04") || Row.Definition == TEXT("TAI_U05")))
 		{
-			Row.BreathHeading = Combat->VisibleBreath(Row.Id, SeatId);
+			Row.CastHeading = Combat->VisibleCastHeading(Row.Id, SeatId);
 		}
 	}
 	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();

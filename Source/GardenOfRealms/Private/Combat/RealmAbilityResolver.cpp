@@ -531,6 +531,14 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		else
 		{
 			Target->SlowFlight(AbilityId == TEXT("TAI_A05"));
+			if (AbilityId == TEXT("TAI_A05"))
+			{
+				const auto* Civ = Production->Civilization.Get();
+				if (Civ && Civ->Combat.IsValid())
+				{
+					Civ->Combat->RecordCastHeading(*Unit, Target->GetActorLocation() - Unit->GetActorLocation());
+				}
+			}
 		}
 		Unit->StartCombatCooldown(Cooldown);
 		return R::Accepted;

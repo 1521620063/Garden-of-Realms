@@ -6,6 +6,7 @@
 #include "Art/RealmSoulCartVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmTaixuInfantryVisual.h"
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmFactoryVisual.h"
 #include "Art/RealmAerieVisual.h"
@@ -177,9 +178,28 @@ bool URealmCombatComponent::QueueHit(uint8 Seat, uint32 Target, const FRealmHit&
 	return true;
 }
 
-uint16 URealmCombatComponent::VisibleBreath(uint32 Source, uint8 Seat) const
+void URealmCombatComponent::RecordCastHeading(const ARealmEntity& Source, FVector Direction)
 {
-	const auto* Cue = Breaths.FindByPredicate([Source](const auto& Event) { return Event.Source == Source; });
+	if (!State || State->IsFinished())
+	{
+		return;
+	}
+	const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	uint8 Witnesses = 0;
+	for (uint8 Viewer = 0; Viewer < MaxRealmSeats; ++Viewer)
+	{
+		if (State->IsAlive(Viewer) && Fog->CanObserve(Viewer, Source.GetEntityId()))
+		{
+			Witnesses |= 1u << Viewer;
+		}
+	}
+	const auto Yaw = FRotator::ClampAxis(Direction.Rotation().Yaw);
+	CastCues.Add({Source.GetEntityId(), State->Step(), uint16(FMath::RoundToInt(Yaw * 100.) % 36000 + 1), Witnesses});
+}
+
+uint16 URealmCombatComponent::VisibleCastHeading(uint32 Source, uint8 Seat) const
+{
+	const auto* Cue = CastCues.FindByPredicate([Source](const auto& Event) { return Event.Source == Source; });
 	return Cue && Seat < MaxRealmSeats && (Cue->Witnesses & (1u << Seat)) ? Cue->Heading : 0;
 }
 
@@ -196,16 +216,7 @@ bool URealmCombatComponent::GroundBurst(const ARealmEntity& Source, const FRealm
 	const uint8 Layer = Nav->GetLayer(Source.GetEntityId());
 	if (Burst.Skill == TEXT("ARC_A11") && Source.GetDefinitionId() == TEXT("ARC_U11"))
 	{
-		uint8 Witnesses = 0;
-		for (uint8 Viewer = 0; Viewer < MaxRealmSeats; ++Viewer)
-		{
-			if (State->IsAlive(Viewer) && Fog->CanObserve(Viewer, Source.GetEntityId()))
-			{
-				Witnesses |= 1u << Viewer;
-			}
-		}
-		const auto Yaw = FRotator::ClampAxis(Forward.Rotation().Yaw);
-		Breaths.Add({Source.GetEntityId(), State->Step(), uint16(FMath::RoundToInt(Yaw * 100.) % 36000 + 1), Witnesses});
+		RecordCastHeading(Source, Forward);
 	}
 	for (uint32 Id : Registry->VisibleIds(Seat))
 	{
@@ -657,7 +668,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 	}
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	Shots.RemoveAll([Step](const auto& Shot) { return Step - Shot.Step >= 4; });
-	Breaths.RemoveAll([Step](const auto& Cue) { return Step - Cue.Step >= 6; });
+	CastCues.RemoveAll([Step](const auto& Cue) { return Step - Cue.Step >= 6; });
 	if (auto* Civ = Production->Civilization.Get())
 	{
 		Civ->Abilities.Advance(*this, Step);
@@ -1001,6 +1012,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
+				|| Definition == TEXT("TAI_U03") || Definition == TEXT("TAI_U04") || Definition == TEXT("TAI_U05")
 				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08")
 				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
 				|| Definition == TEXT("ARC_U03") || Definition == TEXT("ARC_U04") || Definition == TEXT("ARC_U05")
@@ -1167,6 +1179,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				{
 					Rifleman->Wreck();
 				}
+				if (auto* Infantry = Entity->FindComponentByClass<URealmTaixuInfantryVisual>())
+				{
+					Infantry->Wreck();
+				}
 				if (auto* Disciple = Entity->FindComponentByClass<URealmDiscipleVisual>())
 				{
 					Disciple->Wreck();
@@ -1220,7 +1236,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 		}
 		Impacts.Reset();
 		Shots.Reset();
-		Breaths.Reset();
+		CastCues.Reset();
 		Production->EndMatch();
 		Construction.EndMatch();
 		GetWorld()->GetSubsystem<URealmOrderRouter>()->EndMatch();

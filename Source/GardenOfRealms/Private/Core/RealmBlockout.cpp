@@ -6,6 +6,7 @@
 #include "Art/RealmSoulCartVisual.h"
 #include "Art/RealmFamiliarVisual.h"
 #include "Art/RealmDiscipleVisual.h"
+#include "Art/RealmTaixuInfantryVisual.h"
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
@@ -394,6 +395,11 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("EMR_U08") && URealmTimberBeastVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if ((Id == TEXT("TAI_U03") || Id == TEXT("TAI_U04") || Id == TEXT("TAI_U05"))
+			&& URealmTaixuInfantryVisual::Attach(Entity, Color))
 		{
 			return;
 		}

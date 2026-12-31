@@ -78,17 +78,18 @@ public:
 	bool RestoreCombat(int64 ExpectedStep, const TArray<uint8>& Bytes);
 	const TArray<FRealmShot>& RecentShots() const { return Shots; }
 	// Zero is idle. A visible cast carries only its heading in hundredths of a degree plus one.
-	uint16 VisibleBreath(uint32 Source, uint8 Seat) const;
+	uint16 VisibleCastHeading(uint32 Source, uint8 Seat) const;
+	void RecordCastHeading(const ARealmEntity& Source, FVector Direction);
 
 private:
-	struct FBreathCue
+	struct FCastCue
 	{
 		uint32 Source;
 		int64 Step;
 		uint16 Heading;
 		uint8 Witnesses;
 	};
-	TArray<FBreathCue> Breaths;
+	TArray<FCastCue> CastCues;
 	UPROPERTY()
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	UPROPERTY()

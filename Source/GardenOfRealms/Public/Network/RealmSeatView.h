@@ -173,7 +173,7 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	TArray<uint32> ShotTargets;
 	UPROPERTY()
-	uint16 BreathHeading = 0;
+	uint16 CastHeading = 0;
 	UPROPERTY()
 	TArray<FRealmProductionJob> Jobs;
 };

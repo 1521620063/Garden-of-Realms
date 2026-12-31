@@ -95,7 +95,8 @@ elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
 if wraith_test or court_test:
     guest_civ = "NGT"
-if puppet_test or disciple_test or mountain_test:
+taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
+if puppet_test or disciple_test or mountain_test or taixu_infantry:
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -121,7 +122,7 @@ def check():
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
-            or (aerie_test and phase >= 6)
+            or ((aerie_test or taixu_infantry) and phase >= 6)
             or (archmage_test and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
@@ -208,7 +209,58 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if observatory_test:
+    if taixu_infantry:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def probe(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.TaixuProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.TaixuSample")
+
+        if phase == 5:
+            probe(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            flags = [probe(pc, "Read") for pc in pcs]
+            assert time.monotonic() - start_age < 10, (phase, flags, original)
+            assert not flags[1] & 56, flags
+            if phase == 6:
+                if flags != [7, 7]:
+                    return False
+                probe(host, "Cast")
+                ue.log("GARDEN taixu infantry visible to both")
+            elif phase == 7:
+                if flags != [2047, 1991]:
+                    return False
+                ue.log(f"GARDEN taixu three headings, private cooldowns, armor and airborne slow {flags}")
+            elif phase == 8:
+                for pc in pcs:
+                    actors = ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    bodies = [m for a in actors if (a.get_actor_location() - center).length() < 850
+                              for m in a.get_components_by_class(ue.StaticMeshComponent)
+                              if m.component_has_tag("TaixuBody")]
+                    if len(bodies) != 3 or any(abs(m.get_world_rotation().yaw - 90) > 3 for m in bodies):
+                        return False
+                if flags != [1599, 1543]:
+                    return False
+                ue.log(f"GARDEN both views turn north and clear cast cues {flags}")
+                probe(host, "Destroy")
+            else:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "TaixuInfantryRemnant"))
+                          for pc in pcs]
+                original = counts
+                if phase == 9:
+                    if counts != [3, 3]:
+                        return False
+                    ue.log(f"GARDEN taixu visible fallen infantry {counts}")
+                else:
+                    if any(counts) or any(f & 511 for f in flags):
+                        return False
+                    ue.log("GARDEN PIE passed, taixu infantry shared motion and cleanup")
+                    return True
+    elif observatory_test:
         center = ue.Vector(-100, -11400, 0)
 
         def observatory(pc):

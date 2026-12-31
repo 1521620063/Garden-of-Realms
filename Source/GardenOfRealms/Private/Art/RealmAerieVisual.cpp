@@ -301,13 +301,13 @@ void URealmAerieVisual::TickComponent(float Seconds, ELevelTick Tick, FActorComp
 		{
 			return Item.Source == Id && Fog->CanObserve(Player->GetSeatId(),Item.Target);
 		}) : nullptr;
-		Present(Seconds,Unit->GetHealth(),Shot ? Shot->Target : 0,Combat ? Combat->VisibleBreath(Id,Player->GetSeatId()) : 0);
+		Present(Seconds,Unit->GetHealth(),Shot ? Shot->Target : 0,Combat ? Combat->VisibleCastHeading(Id,Player->GetSeatId()) : 0);
 		return;
 	}
 	const auto* Row = Player->BattleView().Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
 	if (Row && !Row->bRemembered)
 	{
-		Present(Seconds,Row->Health,Row->ShotTargets.IsEmpty() ? 0 : Row->ShotTargets[0],Row->BreathHeading);
+		Present(Seconds,Row->Health,Row->ShotTargets.IsEmpty() ? 0 : Row->ShotTargets[0],Row->CastHeading);
 	}
 }
 

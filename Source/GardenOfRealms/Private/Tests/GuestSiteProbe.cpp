@@ -848,6 +848,126 @@ void ReadArchmages(UWorld* World)
 FAutoConsoleCommandWithWorld ArchmageViewProbe(TEXT("Realm.ReadArchmages"),TEXT("Read visible archmage status for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ReadArchmages));
 
+TAutoConsoleVariable<int32> TaixuSample(TEXT("Realm.TaixuSample"), -1, TEXT("Per-seat Taixu cast and status flags"));
+
+void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	const FName Types[] = {TEXT("TAI_U03"), TEXT("TAI_U04"), TEXT("TAI_U05")};
+	const FName Targets[] = {TEXT("FED_U01"), TEXT("FED_U06"), TEXT("FED_U09")};
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || FVector::Dist2D(Row.Location, Center) > 1600.)
+				{
+					continue;
+				}
+				for (int32 I = 0; I < 3; ++I)
+				{
+					if (Row.Definition == Types[I])
+					{
+						Flags |= 1 << I;
+						Flags |= Row.AbilityCooldown > 0 ? 8 << I : 0;
+						Flags |= Row.CastHeading == 9001 ? 64 << I : 0;
+					}
+				}
+				Flags |= Row.Definition == Targets[1] && Row.ArmorBreakSteps ? 512 : 0;
+				Flags |= Row.Definition == Targets[2] && Row.AirSlowPercent == 40 && Row.Location.Z == 1200. ? 1024 : 0;
+			}
+		}
+		TaixuSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		for (int32 I = 0; I < 3; ++I)
+		{
+			for (int32 Seat : {0,1})
+			{
+				const FVector Offset((I - 1) * 740., Seat ? 0. : 700., !Seat && I == 2 ? 1200. : 0.);
+				auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset,FRotator::ZeroRotator);
+				const FName Code = Seat ? Types[I] : Targets[I];
+				Unit->Initialize(Seat,Code);
+				Unit->SetMaxHealth(5000);
+				Unit->Tags.Add(TEXT("TaixuProbe"));
+				FRealmBlockout::Dress(Unit,Data);
+			}
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	for (int32 I = 0; I < 3; ++I)
+	{
+		ARealmUnit* Source = nullptr;
+		ARealmUnit* Target = nullptr;
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("TaixuProbe")))
+			{
+				if (It->GetDefinitionId() == Types[I])
+				{
+					Source = *It;
+				}
+				if (It->GetDefinitionId() == Targets[I])
+				{
+					Target = *It;
+				}
+			}
+		}
+		if (!Source || !Target)
+		{
+			return;
+		}
+		if (Args[0] == TEXT("Cast"))
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {Source->GetEntityId()};
+			Order.DefinitionId = FName(*FString::Printf(TEXT("TAI_A0%d"), I + 3));
+			if (I == 0)
+			{
+				Order.Destination = Target->GetActorLocation();
+			}
+			else
+			{
+				Order.TargetEntityId = Target->GetEntityId();
+			}
+			const auto Result = Router->Submit(1,Order);
+			UE_LOG(LogTemp,Display,TEXT("Taixu guest %s result %d"), *Order.DefinitionId.ToString(),int32(Result));
+		}
+		else if (Args[0] == TEXT("Destroy") && Combat && State)
+		{
+			Combat->ScheduleImpact(0,Source->GetEntityId(),6000,State->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
+
 void StageAerie(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
@@ -901,7 +1021,7 @@ void ReadAerie(UWorld* World)
 			{
 				Flags |= 1;
 				Flags |= Row.AbilityCooldown > 0 ? 2 : 0;
-				Flags |= Row.BreathHeading ? 4 : 0;
+				Flags |= Row.CastHeading ? 4 : 0;
 			}
 			if (Row.Definition == TEXT("FED_U09") && Row.AirSlowPercent == 15)
 			{
