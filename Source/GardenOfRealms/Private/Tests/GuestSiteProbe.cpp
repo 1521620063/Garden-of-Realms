@@ -16,6 +16,7 @@
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Core/RealmBlockout.h"
+#include "Tests/SpiritCircleScenario.h"
 #include "Core/RealmCatalogAsset.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Units/RealmUnit.h"
@@ -24,6 +25,63 @@ namespace
 {
 TAutoConsoleVariable<int32> GuestSiteX(TEXT("Realm.GuestSiteX"), -1, TEXT("PIE build point X in cm"));
 TAutoConsoleVariable<int32> GuestSiteY(TEXT("Realm.GuestSiteY"), -1, TEXT("PIE build point Y in cm"));
+
+void SpiritCircleProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmSpiritCirclePIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Anchor = 0;
+		uint32 Pupil = 0;
+		if (!SpiritCircleScenario::Stage(World,1,Anchor,Pupil))
+		{
+			return;
+		}
+		Registry->Find(Anchor)->Tags.Add(TEXT("CircleAnchorProbe"));
+		Registry->Find(Pupil)->Tags.Add(TEXT("CirclePupilProbe"));
+		auto* Observer = World->SpawnActor<ARealmUnit>(SpiritCircleScenario::Center + FVector(0.,840.,0.),FRotator::ZeroRotator);
+		Observer->Initialize(0,TEXT("FED_U01"));
+		Observer->SetMaxHealth(50000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	uint32 Anchor = 0;
+	uint32 Pupil = 0;
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		const auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("CircleAnchorProbe")))
+		{
+			Anchor = Id;
+		}
+		if (Entity && Entity->ActorHasTag(TEXT("CirclePupilProbe")))
+		{
+			Pupil = Id;
+		}
+	}
+	if (!Anchor || !Pupil)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Destroy"))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		Combat->ScheduleImpact(0,Anchor,1250,World->GetGameState<ARealmGameState>()->Step()+1);
+		return;
+	}
+	const bool bAccepted = Args[0] == TEXT("Start") ? SpiritCircleScenario::Submit(World,1,Anchor)
+		: Args[0] == TEXT("Retreat") ? SpiritCircleScenario::Submit(World,1,Pupil,Anchor)
+		: Args[0] == TEXT("Interrupt") && SpiritCircleScenario::Submit(World,1,Pupil,0,true);
+	UE_LOG(LogTemp, Display, TEXT("Spirit circle probe %s accepted %d"),*Args[0],int32(bAccepted));
+}
+
+FAutoConsoleCommandWithWorldAndArgs SpiritCircleCommand(TEXT("Realm.SpiritCircleProbe"),TEXT("PIE test of cultivation privacy"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SpiritCircleProbe));
 
 void FindGuestSite(const TArray<FString>& Args, UWorld* World)
 {

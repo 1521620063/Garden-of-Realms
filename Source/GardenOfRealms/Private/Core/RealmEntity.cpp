@@ -4,6 +4,7 @@
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmRefineryVisual.h"
 #include "Art/RealmBarracksVisual.h"
+#include "Art/RealmSpiritCircleVisual.h"
 #include "Art/RealmCampusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmArcaneIndustryVisual.h"
@@ -384,6 +385,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Campus = Actor->FindComponentByClass<URealmCampusVisual>())
 					{
 						Campus->Wreck();
+					}
+					if (auto* Circle = Actor->FindComponentByClass<URealmSpiritCircleVisual>())
+					{
+						Circle->Wreck();
 					}
 					if (auto* Barracks = Actor->FindComponentByClass<URealmBarracksVisual>())
 					{

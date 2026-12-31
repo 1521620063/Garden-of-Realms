@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
-#include "Buildings/RealmPlacement.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
@@ -46,6 +47,64 @@ bool FRealmSpiritCircleAssets::RunTest(const FString& Parameters)
 				&& Retreat->RelativeLocation.Equals(FVector(0.,0.,58.), .1)
 				&& Formation->RelativeLocation.Equals(FVector(0.,0.,102.), .1));
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpiritCircleRig, "GardenOfRealms.Art.SpiritCircleRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSpiritCircleRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	const FVector Center(4300.,-7100.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B04"));
+	Site->SetMaxHealth(950);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	auto Find = [&](FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return TestEqual(*Tag.ToString(), Parts.Num(), 1) ? CastChecked<UStaticMeshComponent>(Parts[0]) : nullptr;
+	};
+	const auto* Base = Find(TEXT("CircleBase"));
+	if (!Base)
+	{
+		return false;
+	}
+	const int32 Stripe = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat color"), Stripe != INDEX_NONE && Base->GetMaterial(Stripe)
+		&& Base->GetMaterial(Stripe) != Base->GetStaticMesh()->GetMaterial(Stripe));
+	TestTrue(TEXT("Retreat on mat"), Base->GetSocketLocation(TEXT("Retreat")).Equals(Center + FVector(0.,0.,58.), .1));
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const auto* Stone = Find(*FString::Printf(TEXT("CircleStele%d"), I));
+		const auto* Light = Find(*FString::Printf(TEXT("CircleLight%d"), I));
+		const auto* Screen = Find(*FString::Printf(TEXT("CircleScreen%d"), I));
+		const auto* Jade = Find(*FString::Printf(TEXT("CircleJade%d"), I));
+		if (!Stone || !Light || !Screen || !Jade)
+		{
+			return false;
+		}
+		TestTrue(TEXT("Unlit rune aligned with stone"), !Light->IsVisible()
+			&& Stone->GetComponentLocation().Equals(Light->GetComponentLocation(), .1)
+			&& FMath::IsNearlyEqual(FVector::Dist2D(Stone->GetComponentLocation(), Center),234.,.1));
+		TestTrue(TEXT("Segment rotates around the formation socket"), Jade->GetComponentLocation().Equals(
+			Base->GetSocketLocation(TEXT("Formation")), .1));
+		TestTrue(TEXT("Screen starts below jade"), Screen->GetRelativeScale3D().Z <= 1.
+			&& Screen->GetComponentLocation().Equals(Center + FVector(0.,0.,50.),.1));
+	}
+	for (const auto* Part : TInlineComponentArray<UStaticMeshComponent*>(Site))
+	{
+		TestTrue(TEXT("No extra navigation or selection targets"),
+			Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->CanEverAffectNavigation());
 	}
 	return true;
 }
