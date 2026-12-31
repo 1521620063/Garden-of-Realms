@@ -1,0 +1,9 @@
+# 浮空圣坛与雷暴尖塔
+
+[议会航空与防空建筑参考图](ARC-B08-B09.png)于 2026 年 12 月 31 日由 PixelWeave MCP 的 `generate_image` 生成。提供方为 `codex-images`，模型为 `gpt-image-2.6-sunburst`，质量为 `high`，纯文字输入，1536 × 1024。供内部建模参考，发布前按 Q08 复核使用范围。
+
+依据[建筑表](../../../Docs/Data/Buildings.csv)和[动作表](../../../Docs/Data/AnimationBriefs.csv)，浮空圣坛在中轴上分三层，顶盘以双翼和朝前的尖角标示离台方向。外环分为左右两段，风旗可绕各自旗杆转动。雷暴尖塔的两枚导体分设在叉臂顶端，主叉挂点位于导体之间。[导出脚本](../../Tools/export_arcane_sky.py)以米为单位构造几何体，Blender 负 Y 轴对应 UE 正 Y 轴。
+
+## 生成输入
+
+Original isometric RTS production art sheet. Two separate Arcane Council buildings at a consistent metre scale, seen from above at a three-quarter angle. Cool ivory limestone masonry, indigo enamel, golden brass filigree, sharp cyan crystal accents; broad silhouette shapes and tasteful restrained detail. Bright directional light, soft contact shadows, seamless neutral light gray background. Left is a very broad low floating aviary altar on a ten metre square base. It has THREE stacked levitating circular stone flight decks of different diameters with narrow shadow gaps on a central gold crystal spindle. The top landing surface has a sweeping inlaid golden feather design, a pair of thick crescent shaped outer rim segments leave a clear launch lane toward the front. Four slim gold poles with indigo triangular wind pennants stream outward. No roof, no creatures. Right is a tall delicate lightning anti-air spire with a four metre square base, tapering white pillars around a narrow indigo shaft with gold collars, a visible brass elevation hinge supporting a great upward fork with two widely separated symmetrical arms tipped by luminous pale blue faceted conductor crystals. Make this fork unmistakable against the backdrop, no gun, no lightning effects. Show both objects entirely, plenty of space between, visually balanced side by side, no characters, no text, no logos, no borders, no diagrams or alternate views.
