@@ -6,8 +6,39 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmBlockout.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/RealmResearchMatch.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWorkshopAssets, "GardenOfRealms.Art.WorkshopAssets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmWorkshopAssets::RunTest(const FString& Parameters)
+{
+	const auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Civilizations/Emerald/EMR_B03_Mesh.EMR_B03_Mesh"));
+	if (!TestNotNull(TEXT("Full workshop"), Mesh))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Three detail levels"), Mesh->GetNumLODs(), 3);
+	const auto Bounds = Mesh->GetBoundingBox();
+	TestTrue(TEXT("Skids on the ground, canopy above frame"), FMath::Abs(Bounds.Min.Z) < .2 && Bounds.Max.Z > 421.);
+	TestTrue(TEXT("Four by three cells"), Bounds.Min.X >= -400.1 && Bounds.Max.X <= 400.1
+		&& Bounds.Min.Y >= -300.1 && Bounds.Max.Y <= 300.1 && Bounds.GetSize().X > 780. && Bounds.GetSize().Y > 590.);
+	TestTrue(TEXT("Canvas trim"), Mesh->GetMaterialIndex(TEXT("moss")) != INDEX_NONE);
+	const auto* Deck = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Civilizations/Emerald/Workshop/EMR_B03_Deck.EMR_B03_Deck"));
+	for (FName Name : {FName(TEXT("Exit")), FName(TEXT("Lift_L")), FName(TEXT("Lift_R"))})
+	{
+		const auto* Whole = Mesh->FindSocket(Name);
+		const auto* Piece = Deck ? Deck->FindSocket(Name) : nullptr;
+		const FVector Expected = Name == TEXT("Exit") ? FVector(0., 550., 0.)
+			: FVector(0., Name == TEXT("Lift_L") ? -272. : 272., 136.);
+		TestTrue(Name.ToString(), Whole && Piece && Whole->RelativeLocation.Equals(Expected, .1)
+			&& Piece->RelativeLocation.Equals(Expected, .1));
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCarrierArt, "GardenOfRealms.Art.Carrier",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

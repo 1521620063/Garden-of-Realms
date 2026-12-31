@@ -164,6 +164,11 @@ elif '-RealmCouncilParts' in ue.SystemLibrary.get_command_line():
     ue.log('GARDEN imported council parts')
 elif '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() or '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Workshop'
+    if '-RealmWorkshopParts' in ue.SystemLibrary.get_command_line():
+        entry = json.loads((base/'Workshop.json').read_text(encoding='utf-8'))
+        hull = import_sample(entry)
+        for name in entry['Socket']:
+            assert hull.find_socket(name), name
     parts = ('Deck',) if '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() else ('Deck', 'Frame', 'Canvas', 'Ladder', 'Roll', 'Rope')
     for part in parts:
         mesh = import_sample(dict(MeshKey='EMR_B03_' + part, Folder='Civilizations/Emerald/Workshop',

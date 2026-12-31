@@ -1,0 +1,61 @@
+{
+  "MeshKey": "EMR_B03_Mesh",
+  "Source": "EMR_B03_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Exit": [
+      0,
+      -5.5,
+      0
+    ],
+    "Lift_L": [
+      0,
+      2.72,
+      1.36
+    ],
+    "Lift_R": [
+      0,
+      -2.72,
+      1.36
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.31
+      ],
+      [
+        7.9,
+        5.93,
+        2.62
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    800.0,
+    600.0,
+    432.46
+  ],
+  "Triangles": 8244,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "MovingParts": [
+    "Deck",
+    "Frame",
+    "Canvas",
+    "Ladder",
+    "Roll",
+    "Rope"
+  ]
+}
