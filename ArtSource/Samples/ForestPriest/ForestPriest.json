@@ -1,0 +1,115 @@
+{
+  "MeshKey": "EMR_U13_Mesh",
+  "Source": "EMR_U13_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "StaffTip": [
+      0.72,
+      -0.42,
+      3.34
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.18
+      ],
+      [
+        0.86,
+        0.97,
+        2.36
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    189.28,
+    179.35,
+    371.8
+  ],
+  "Triangles": 2500,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      1.11
+    ],
+    "Head": [
+      0.03,
+      0,
+      1.86
+    ],
+    "ThighL": [
+      0,
+      0.165,
+      1.11
+    ],
+    "BootL": [
+      0.065,
+      0.165,
+      0.6
+    ],
+    "ThighR": [
+      0,
+      -0.165,
+      1.11
+    ],
+    "BootR": [
+      0.065,
+      -0.165,
+      0.6
+    ],
+    "Staff": [
+      0.52,
+      -0.42,
+      1.51
+    ],
+    "Pod": [
+      0.72,
+      -0.42,
+      3.34
+    ],
+    "VineL": [
+      -0.173,
+      0.311,
+      1.765
+    ],
+    "VineR": [
+      -0.173,
+      -0.311,
+      1.765
+    ],
+    "ArmL": [
+      0,
+      0.32,
+      1.71
+    ],
+    "BracerL": [
+      0.27,
+      0.41,
+      1.382
+    ],
+    "ArmR": [
+      0,
+      -0.32,
+      1.71
+    ],
+    "BracerR": [
+      0.27,
+      -0.41,
+      1.382
+    ]
+  }
+}
