@@ -76,6 +76,7 @@ archmage_test = "-RealmArchmagePIE" in ue.SystemLibrary.get_command_line()
 campus_test = "-RealmCampusPIE" in ue.SystemLibrary.get_command_line()
 towers_test = "-RealmTowersPIE" in ue.SystemLibrary.get_command_line()
 industry_test = "-RealmIndustryPIE" in ue.SystemLibrary.get_command_line()
+arc_sky_test = "-RealmArcSkyPIE" in ue.SystemLibrary.get_command_line()
 colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
@@ -120,7 +121,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
-            or ((campus_test or towers_test or industry_test) and phase >= 6)
+            or ((campus_test or towers_test or industry_test or arc_sky_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
@@ -205,7 +206,69 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if industry_test:
+    if arc_sky_test:
+        center = ue.Vector(-100, -11400, 0)
+
+        def sky_actor(pc, tag):
+            return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                         if (a.get_actor_location() - center).length() < 1900 and not a.get_editor_property("hidden")), None)
+
+        def sky_piece(actor, tag):
+            part, = [p for p in actor.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+            return part
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestArcSky", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        elif phase >= 11:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag))
+                      for pc in (guest, host) for tag in ("SkyAltarRemnant", "StormSpireRemnant")]
+            assert time.monotonic() - start_age < 7, (phase, counts)
+            if phase == 11:
+                if counts != [1, 1, 1, 1]:
+                    return False
+                ue.log("GARDEN both seats see fallen platforms and broken forks")
+            elif phase == 12:
+                if any(counts):
+                    return False
+                assert all(not sky_actor(pc, tag) for pc in (guest, host) for tag in ("ARC_B08_Mesh", "ARC_B09_Mesh"))
+                ue.log("GARDEN PIE passed, arc sky private launch, shared discharge and visible wrecks")
+                return True
+        else:
+            assert time.monotonic() - start_age < 22, phase
+            sites = [sky_actor(pc, "ARC_B08_Mesh") for pc in (guest, host)]
+            towers = [sky_actor(pc, "ARC_B09_Mesh") for pc in (guest, host)]
+            if not all(sites + towers):
+                return False
+            rims = [sky_piece(site, "SkyAltarRimR").get_editor_property("relative_location").x for site in sites]
+            assert abs(rims[1] - 412) < 1, rims
+            if phase == 6:
+                if not all(sky_piece(tower, "StormSegment0").is_visible() and
+                           sky_piece(tower, "StormSegment5").is_visible() for tower in towers):
+                    return False
+                ue.log("GARDEN both seats see the air defence discharge")
+            elif phase == 7:
+                if rims[0] < 510:
+                    return False
+                ue.log(f"GARDEN owner and observer rim X {rims}")
+            elif phase in (8, 9):
+                birds = [sky_actor(pc, "ARC_U10_Mesh") for pc in (guest, host)]
+                if not all(birds):
+                    return False
+                heights = [sky_piece(bird, "AerieBody").get_world_location().z for bird in birds]
+                if phase == 8:
+                    assert heights[0] < 840 and heights[1] > 1140, heights
+                    ue.log(f"GARDEN owner climb versus observed spawn {heights}")
+                else:
+                    if min(heights) < 1160 or rims[0] > 413:
+                        return False
+                    ue.log(f"GARDEN flight level both sides {heights}")
+            elif phase == 10:
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishArcSky", host)
+                start_age = time.monotonic()
+    elif industry_test:
         center = ue.Vector(-100, -11400, 0)
 
         def find_industry(pc, tag):

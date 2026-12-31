@@ -37,6 +37,7 @@
 #include "Art/RealmCampusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmArcaneIndustryVisual.h"
+#include "Art/RealmArcaneSkyVisual.h"
 #include "Art/RealmFusionVisual.h"
 #include "Art/RealmSentryVisual.h"
 #include "Art/RealmOutpostVisual.h"
@@ -246,6 +247,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("FED_B04") && URealmFusionVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if ((Id == TEXT("ARC_B08") || Id == TEXT("ARC_B09")) && URealmArcaneSkyVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

@@ -1805,6 +1805,397 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcSkyView, "GardenOfRealms.Art.ArcaneSkyViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSkyRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ground = 0;
+	uint32 Air = 0;
+	uint32 Altar = 0;
+	int32 Pulses = 0;
+	bool bWasLit = false;
+	bool bLeft = false;
+	bool bRight = false;
+	bool bLaunch = false;
+	bool bMiddle = false;
+	bool bSpread = false;
+	double PeakSway = 0.;
+	uint32 Spire = 0;
+	uint32 Blocker = 0;
+	double PauseX = 0.;
+	int32 PauseStep = -1;
+	bool bRaised = false;
+	bool bOpen = false;
+	bool bFold = false;
+	bool bSplit = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSky, FAutomationTestBase*, Test, TSharedPtr<FSkyRun>, Run);
+
+bool FObserveSky::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 92.)
+	{
+		Test->AddError(FString::Printf(TEXT("Sky timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Lines || !Harvest->GetEconomy(0))
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100.,-11400.,0.);
+	const FVector Platform = Center - FVector(495.,0.,0.);
+	const FVector Tower = Center + FVector(655.,0.,0.);
+	const FVector Exit = Platform + FVector(0.,750.,1200.);
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Spawn = [&](FName Id, uint8 Seat, FVector Point, int32 Health)
+	{
+		TArray<FString> Errors;
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Id);
+		Unit->SetMaxHealth(Health);
+		FRealmBlockout::Dress(Unit, URealmCatalogAsset::LoadValidated(Errors));
+		return Unit->GetEntityId();
+	};
+	if (!Run->Altar)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Build = [&](FName Id, FVector Point, int32 Health)
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+			Site->Initialize(0, Id);
+			Site->SetMaxHealth(Health);
+			FRealmBlockout::Dress(Site, Data);
+			return Site->GetEntityId();
+		};
+		Harvest->GetEconomy(0)->Refund(15000);
+		auto* Lab = World->SpawnActor<ARealmBuilding>(Center + FVector(4400.,0.,0.), FRotator::ZeroRotator);
+		const uint32 LabId = Lab->Initialize(0, TEXT("ARC_B06"));
+		if (!Test->TestTrue(TEXT("Start second age"), Lines->Queue(0, LabId, TEXT("Age2")) != 0))
+		{
+			return true;
+		}
+		for (int32 I = 0; I < 1500 && Lines->Age(0) < 2; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		Test->TestEqual(TEXT("Second age reached"), Lines->Age(0), 2);
+		Run->Altar = Build(TEXT("ARC_B08"), Platform, 1700);
+		Run->Spire = Build(TEXT("ARC_B09"), Tower, 1000);
+		Run->Ground = Spawn(TEXT("FED_U01"), 1, Tower + FVector(0.,-890.,0.), 340);
+		Fog->RefreshCurrent();
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(230.,130.,0.));
+		FParse::Value(FCommandLine::Get(), TEXT("RealmArcSkyFrames="), Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ArcSky phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Site, FName Tag)
+	{
+		const auto Pieces = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Altar = Registry->Find(Run->Altar);
+	auto* Spire = Registry->Find(Run->Spire);
+	if (Run->Phase == 12)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SkyAltarRemnant")) || It->ActorHasTag(TEXT("StormSpireRemnant")))
+			{
+				++Count;
+				const auto* Top = Part(*It,TEXT("SkyAltarDeck2"));
+				const auto* A = Part(*It,TEXT("StormSpireArmL"));
+				const auto* B = Part(*It,TEXT("StormSpireArmR"));
+				Run->bFold |= Top && Top->GetRelativeLocation().Z < 220. && !It->GetActorEnableCollision();
+				Run->bSplit |= A && B && A->GetRelativeLocation().Y - B->GetRelativeLocation().Y > 380.
+					&& !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Discs settle and both arms break free"), Run->bFold && Run->bSplit);
+			Test->TestTrue(TEXT("Shells expire and selection clears"), !Altar && !Spire && !Count
+				&& !Player->GetSelectedIds().Contains(Run->Spire));
+			Run->Timing.Report(Test, TEXT("ARC_B08_B09"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("Both sky buildings present"), Altar && Spire))
+	{
+		return true;
+	}
+	auto* Deck = Part(Altar,TEXT("SkyAltarDeck2"));
+	auto* Flag = Part(Altar,TEXT("SkyAltarFlag0"));
+	auto* Rim = Part(Altar,TEXT("SkyAltarRimR"));
+	auto* LeftRim = Part(Altar,TEXT("SkyAltarRimL"));
+	auto* Shaft = Part(Spire,TEXT("StormSpireShaft"));
+	auto* Fork = Part(Spire,TEXT("StormSpireFork"));
+	auto* A = Part(Spire,TEXT("StormSpireTipL"));
+	auto* B = Part(Spire,TEXT("StormSpireTipR"));
+	auto* First = Part(Spire,TEXT("StormSegment0"));
+	auto* Last = Part(Spire,TEXT("StormSegment5"));
+	if (!Test->TestTrue(TEXT("Both rigs are complete"), Deck && Flag && Rim && LeftRim && Shaft && Fork && A && B && First && Last))
+	{
+		return true;
+	}
+	const auto& Jobs = Lines->GetJobs(Run->Altar);
+	const double Out = Rim->GetRelativeLocation().X;
+	auto Start = [&](FName Id, int32 Left)
+	{
+		if (!Test->TestTrue(*Id.ToString(), Lines->Queue(0, Run->Altar, Id) != 0))
+		{
+			return false;
+		}
+		for (int32 I = 0; I < 900; ++I)
+		{
+			const auto& Queue = Lines->GetJobs(Run->Altar);
+			if (Queue.IsEmpty())
+			{
+				break;
+			}
+			if (Queue[0].Duration - Queue[0].Steps <= Left)
+			{
+				return true;
+			}
+			Lines->AdvanceOneStep();
+		}
+		Test->AddError(TEXT("Unable to stage air queue"));
+		return false;
+	};
+	auto Pick = [&](ARealmEntity* Site)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Site->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Site->GetEntityId());
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Deck->GetRelativeLocation().Z < 260. && Shaft->GetRelativeScale3D().Z < .65;
+		if (Age > 33)
+		{
+			Run->bLeft |= A->GetMaterial(0) != A->GetStaticMesh()->GetMaterial(0) && B->GetMaterial(0) == B->GetStaticMesh()->GetMaterial(0);
+			Run->bRight |= B->GetMaterial(0) != B->GetStaticMesh()->GetMaterial(0) && A->GetMaterial(0) == A->GetStaticMesh()->GetMaterial(0);
+		}
+		if (Age >= 73)
+		{
+			auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+			Test->TestTrue(TEXT("Raise decks, flags and shaft"), Run->bRaised && Deck->GetRelativeLocation().Z > 385.
+				&& Flag->GetComponentLocation().Z > 520. && Shaft->GetRelativeScale3D().Z > .99);
+			Test->TestTrue(TEXT("Alternating charges ignore ground targets"), Run->bLeft && Run->bRight
+				&& Ground && Ground->GetHealth() == 340 && !First->IsVisible());
+			Run->Air = Spawn(TEXT("FED_U10"), 1, Tower + FVector(0.,1120.,1200.), 600);
+			Fog->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Enemy = Cast<ARealmUnit>(Registry->Find(Run->Air));
+		if (!Test->TestNotNull(TEXT("Live target"), Enemy))
+		{
+			return true;
+		}
+		if (First->IsVisible() && !Run->bWasLit)
+		{
+			++Run->Pulses;
+			const FVector Muzzle = Fork->GetSocketLocation(TEXT("Muzzle"));
+			const FVector Hit = Last->GetComponentTransform().TransformPosition({100.,0.,0.});
+			Test->TestTrue(TEXT("Lightning joins fork to visible air target"), Last->IsVisible()
+				&& First->GetComponentLocation().Equals(Muzzle,1.) && Muzzle.Y - Tower.Y > 145.
+				&& Hit.Equals(Enemy->GetActorLocation(),1.));
+		}
+		Run->bWasLit = First->IsVisible();
+		if (Age >= 54)
+		{
+			Test->AddInfo(FString::Printf(TEXT("ArcSky pulses %d HP %d"),Run->Pulses,Enemy->GetHealth()));
+			// Anti-air against aviation armor rounds 55 x 1.25 to 69 per impact.
+			Test->TestEqual(TEXT("Three visible lightning pulses"), Run->Pulses, 3);
+			Test->TestEqual(TEXT("Three adjusted hits on aviation armor"), Enemy->GetHealth(), 393);
+			Enemy->SetActorLocation(Tower + FVector(0.,6200.,1200.));
+			Fog->RefreshCurrent();
+			if (!Start(TEXT("ARC_U10"), 42))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 6)
+	{
+		Test->TestTrue(TEXT("Opening and no lingering discharge"), Out > 420. && Out < 518. && !First->IsVisible());
+		Test->TestTrue(TEXT("Pause launch"), Lines->SetPaused(0, Run->Altar, true));
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 4)
+	{
+		if (!Test->TestTrue(TEXT("Held queue"), !Jobs.IsEmpty()))
+		{
+			return true;
+		}
+		if (Run->PauseStep < 0)
+		{
+			Run->PauseX = Out;
+			Run->PauseStep = Jobs[0].Steps;
+		}
+		if (Age >= 18)
+		{
+			Test->TestTrue(TEXT("Paused rim holds"), FMath::IsNearlyEqual(Run->PauseX, Out, .1)
+				&& Jobs[0].Steps == Run->PauseStep && Lines->Cancel(Jobs[0].Id));
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 19)
+	{
+		Test->TestTrue(TEXT("Cancelled launch closes the rim"), Jobs.IsEmpty() && Out < 413.);
+		Run->Blocker = Spawn(TEXT("ARC_U11"), 0, Exit, 369);
+		if (!Start(TEXT("ARC_U10"), 58))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bOpen |= Out > 515. && LeftRim->GetRelativeLocation().X < -515.;
+		if (Age >= 72)
+		{
+			Test->TestTrue(TEXT("Air lane blocked, two rims wait"), Run->bOpen && Out > 515.
+				&& Jobs.Num() == 1 && Jobs[0].Duration == Jobs[0].Steps);
+			if (auto* Guard = Registry->Find(Run->Blocker))
+			{
+				Guard->SetActorLocation(Exit + FVector(-5800.,0.,0.));
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 || Run->Phase == 7)
+	{
+		const bool bDragon = Run->Phase == 7;
+		ARealmUnit* Flyer = nullptr;
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 0 && It->GetEntityId() != Run->Blocker
+				&& It->GetDefinitionId() == (bDragon ? TEXT("ARC_U11") : TEXT("ARC_U10")))
+			{
+				Flyer = *It;
+				break;
+			}
+		}
+		auto* Body = Flyer ? Part(Flyer,TEXT("AerieBody")) : nullptr;
+		auto* Wing = Flyer ? Part(Flyer,TEXT("AerieWingL")) : nullptr;
+		if (Body && Wing)
+		{
+			const FVector Pos = Body->GetComponentLocation();
+			Run->bLaunch |= Pos.Z < 560. && FMath::Abs(Pos.Y - Platform.Y) < 160. && Out > 505.
+				&& FMath::Abs(Wing->GetRelativeRotation().Roll) > 26.;
+			Run->bMiddle |= Pos.Z > 640. && Pos.Z < 1080. && Pos.Y > Platform.Y && Pos.Y < Exit.Y;
+			Run->bSpread |= Pos.Z > 1160. && FMath::Abs(Wing->GetRelativeRotation().Roll) < 18.;
+		}
+		if (Age >= (bDragon ? 105 : 53))
+		{
+			Test->AddInfo(FString::Printf(TEXT("ArcSky launch dragon %d low %d climb %d spread %d rim %.2f"), bDragon,
+				Run->bLaunch, Run->bMiddle, Run->bSpread, Out));
+			Test->TestTrue(bDragon ? TEXT("Wyvern spreads wings from platform") : TEXT("Griffin spreads wings from platform"),
+				Run->bLaunch && Run->bMiddle && Run->bSpread && Jobs.IsEmpty() && Flyer && Flyer->GetActorLocation().Equals(Exit,1.));
+			if (Flyer)
+			{
+				Flyer->SetActorLocation(Exit + FVector(4700.,0.,0.));
+			}
+			Run->bLaunch = Run->bMiddle = Run->bSpread = false;
+			if (!bDragon && !Start(TEXT("ARC_U11"), 52))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase >= 8 && Run->Phase <= 10 && Age >= 22)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Both sites pick independently at three zooms"), Pick(Altar) && Pick(Spire)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 8] * 50., .1));
+		if (Run->Phase == 10)
+		{
+			Test->TestTrue(TEXT("Hit sky buildings"), Combat->ScheduleImpact(1,Run->Altar,960,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Spire,620,Step+1));
+		}
+		Camera->SetViewWidth(Width[(Run->Phase - 7) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 11)
+	{
+		Run->PeakSway = FMath::Max(Run->PeakSway,FMath::Abs(Deck->GetRelativeRotation().Roll));
+		if (Age >= 33)
+		{
+			Test->TestTrue(TEXT("Damaged deck sways, conductors darken"), Run->PeakSway > 4.
+				&& A->GetMaterial(0) == B->GetMaterial(0) && A->GetMaterial(0) != A->GetStaticMesh()->GetMaterial(0));
+			Test->TestTrue(TEXT("Destroy sky buildings"), Combat->ScheduleImpact(1,Run->Altar,5000,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Spire,5000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmArcSkyView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSky(this, MakeShared<FSkyRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcIndustryView, "GardenOfRealms.Art.ArcaneIndustryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

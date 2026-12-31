@@ -37,6 +37,8 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Trails;
 	FVector Previous = FVector::ZeroVector;
+	FVector LaunchStart = FVector::ZeroVector;
+	double LaunchAge = -1.;
 	FVector Aim = FVector::ZeroVector;
 	FVector Origin = FVector::ZeroVector;
 	double Heading = 0.;

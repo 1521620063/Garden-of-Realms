@@ -1,6 +1,9 @@
 #include "Art/RealmAerieVisual.h"
 
+#include "Art/RealmArcaneSkyVisual.h"
+#include "Buildings/RealmBuilding.h"
 #include "Combat/RealmCombatComponent.h"
+#include "EngineUtils.h"
 #include "Commands/RealmPlayerController.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmEntity.h"
@@ -18,8 +21,32 @@ URealmAerieVisual::URealmAerieVisual()
 
 bool URealmAerieVisual::Attach(ARealmEntity* Unit, UMaterialInterface* Color)
 {
-	return Unit->FindComponentByClass<URealmAerieVisual>()
-		|| Assemble(Unit, Unit->GetDefinitionId() == TEXT("ARC_U11"), Color, false);
+	if (Unit->FindComponentByClass<URealmAerieVisual>())
+	{
+		return true;
+	}
+	auto* Rig = Assemble(Unit, Unit->GetDefinitionId() == TEXT("ARC_U11"), Color, false);
+	if (!Rig)
+	{
+		return false;
+	}
+	const auto* Player = Cast<ARealmPlayerController>(Unit->GetWorld()->GetFirstPlayerController());
+	if (Player && Unit->GetOwnerSeat() == Player->GetSeatId())
+	{
+		for (TActorIterator<ARealmBuilding> It(Unit->GetWorld()); It; ++It)
+		{
+			auto* Altar = It->FindComponentByClass<URealmArcaneSkyVisual>();
+			if (Altar && It->GetOwnerSeat() == Unit->GetOwnerSeat()
+				&& Altar->BeginTakeoff(Unit->GetActorLocation(), Rig->LaunchStart))
+			{
+				Rig->LaunchAge = 0.;
+				Rig->Heading = 90.;
+				Rig->SetWorldLocationAndRotation(Rig->LaunchStart, FRotator(0.,90.,0.));
+				break;
+			}
+		}
+	}
+	return true;
 }
 
 URealmAerieVisual* URealmAerieVisual::Assemble(AActor* Owner, bool bDragon, UMaterialInterface* Color, bool bShell)
@@ -187,14 +214,33 @@ void URealmAerieVisual::Present(double Seconds, int32 Health, uint32 Target, uin
 	const double Beat = FMath::Sin(Cycle);
 	const double Reach = FMath::SmoothStep(.09,.22,Attack) - FMath::SmoothStep(.45,.68,Attack);
 	SetRelativeRotation(FRotator(0.,Heading,Bank));
+	double Fold = 0.;
+	if (LaunchAge >= 0.)
+	{
+		// The simulated unit stays at its authoritative exit while the visual catches up.
+		LaunchAge += Seconds;
+		const double T = FMath::Min(1., LaunchAge / 1.46);
+		Fold = 1. - FMath::SmoothStep(.07,.48,T);
+		const double Turn = FMath::SmoothStep(.42,1.,T);
+		FVector Pose = FMath::Lerp(LaunchStart, Point, FMath::SmoothStep(.17,1.,T));
+		Pose.Z = FMath::Lerp(LaunchStart.Z, Point.Z, FMath::SmoothStep(.06,.94,T));
+		SetWorldLocationAndRotation(Pose, FRotator(19. * FMath::Sin(T * UE_DOUBLE_PI),
+			90. + Turn * FMath::FindDeltaAngleDegrees(90., Heading), Turn * Bank));
+		if (T >= 1.)
+		{
+			LaunchAge = -1.;
+			SetRelativeLocation(FVector::ZeroVector);
+		}
+	}
 	Body->SetRelativeLocationAndRotation({0.,0.,-12. * Beat},FRotator(-6. * Speed,0.,-16. * Hit));
 	Tail->SetRelativeRotation(FRotator(7. * FMath::Sin(Cycle - .6),-.86 * Bank + (Neck ? 9. : 3.) * Beat,0.));
 	for (int32 I = 0; I < 2; ++I)
 	{
 		const double Side = I ? 1. : -1.;
-		const double Stroke = Beat * ((Neck ? 15. : 6.) + 22. * Speed);
+		const double Stroke = FMath::Lerp(Beat * ((Neck ? 15. : 6.) + 22. * Speed), -54., Fold);
 		Wings[I]->SetRelativeRotation(FRotator(0.,0.,Side * (Stroke + (I ? 40. * Hit : 0.))));
-		Tips[I]->SetRelativeRotation(FRotator(0.,Side * 8. * Speed,Side * (Neck ? 19. : 13.) * FMath::Sin(Cycle - .82)));
+		const double Tip = FMath::Lerp((Neck ? 19. : 13.) * FMath::Sin(Cycle - .82), 69., Fold);
+		Tips[I]->SetRelativeRotation(FRotator(0.,Side * (8. * Speed + 26. * Fold),Side * Tip));
 	}
 	if (Neck)
 	{
