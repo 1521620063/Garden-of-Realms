@@ -130,6 +130,7 @@ assemblies += ('OuterDisciple', 'GreatSword', 'ThunderDisciple')
 assemblies += ('SwordRider', 'CloudGuard', 'Herbalist', 'SkyJunk', 'Shade', 'FormationMaster', 'SwordLord', 'SkyDragon')
 assemblies += ('CrystalKiln', 'DiscipleYard', 'SpiritCircle', 'SwordWard', 'ScriptureHall', 'SpiritForge', 'SwordPeak', 'ThunderArray', 'BranchSanctum')
 assemblies += ('TribulationAltar', 'HeavenShrine')
+assemblies += ('LongbowElf', 'VineGuard', 'HawkArcher')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
