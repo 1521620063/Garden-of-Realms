@@ -26,6 +26,60 @@ namespace
 TAutoConsoleVariable<int32> GuestSiteX(TEXT("Realm.GuestSiteX"), -1, TEXT("PIE build point X in cm"));
 TAutoConsoleVariable<int32> GuestSiteY(TEXT("Realm.GuestSiteY"), -1, TEXT("PIE build point Y in cm"));
 
+void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmScriptureHallPIE")))
+	{
+		return;
+	}
+	const FVector Center(0.,-11500.,0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
+		Site->Initialize(1,TEXT("TAI_B06"));
+		Site->SetMaxHealth(1350);
+		FRealmBlockout::Dress(Site,Data);
+		auto* Observer = World->SpawnActor<ARealmUnit>(Center + FVector(0.,850.,0.),FRotator::ZeroRotator);
+		Observer->Initialize(0,TEXT("FED_U01"));
+		Observer->SetMaxHealth(5000);
+		FRealmBlockout::Dress(Observer,Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (!Lines)
+	{
+		return;
+	}
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		const auto* Site = Registry->Find(Id);
+		if (!Site || Site->GetDefinitionId() != TEXT("TAI_B06") || !Site->GetActorLocation().Equals(Center,1.))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0,Id,2000,World->GetGameState<ARealmGameState>()->Step()+1);
+			return;
+		}
+		const bool bQueued = Args[0] == TEXT("Study") && Lines->Queue(1,Id,TEXT("TAI_T01")) != 0;
+		const bool bPaused = Args[0] == TEXT("Pause") && Lines->SetPaused(1,Id,true);
+		const bool bResumed = Args[0] == TEXT("Resume") && Lines->SetPaused(1,Id,false);
+		UE_LOG(LogTemp, Display, TEXT("Scripture hall probe %s accepted %d"),*Args[0],int32(bQueued || bPaused || bResumed));
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs ScriptureHallCommand(TEXT("Realm.ScriptureHallProbe"),TEXT("PIE test of private research"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ScriptureHallProbe));
+
 void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer

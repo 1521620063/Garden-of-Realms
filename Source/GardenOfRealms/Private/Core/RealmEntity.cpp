@@ -6,6 +6,7 @@
 #include "Art/RealmBarracksVisual.h"
 #include "Art/RealmSpiritCircleVisual.h"
 #include "Art/RealmSwordWardVisual.h"
+#include "Art/RealmScriptureHallVisual.h"
 #include "Art/RealmCampusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmArcaneIndustryVisual.h"
@@ -394,6 +395,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Ward = Actor->FindComponentByClass<URealmSwordWardVisual>())
 					{
 						Ward->Wreck();
+					}
+					if (auto* Hall = Actor->FindComponentByClass<URealmScriptureHallVisual>())
+					{
+						Hall->Wreck();
 					}
 					if (auto* Barracks = Actor->FindComponentByClass<URealmBarracksVisual>())
 					{

@@ -4453,6 +4453,263 @@ bool FRealmOutpostView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScriptureHallView, "GardenOfRealms.Art.ScriptureHallViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FScriptureHallRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Job = 0;
+	int32 PausedAt = 0;
+	bool bUpperFell = false;
+	bool bRestored = false;
+	bool bIdle = false;
+	bool bRaised = false;
+	FString Prefix;
+	bool bSealed = false;
+	bool bRising = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveScriptureHall, FAutomationTestBase*, Test, TSharedPtr<FScriptureHallRun>, Run);
+
+bool FObserveScriptureHall::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("ScriptureHall timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("TAI_B06"), Center, 1350);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmScriptureHallFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ScriptureHall phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center);
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("HallRemnant")))
+			{
+				++Count;
+				auto* Top = Part(*It, TEXT("HallFloor2"));
+				auto* Bottom = Part(*It, TEXT("HallFloor0"));
+				auto* Shelf = Part(*It, TEXT("HallShelf0"));
+				if (Top && Bottom && Shelf)
+				{
+					Run->bUpperFell |= Top->GetRelativeScale3D().Z < .72 && Bottom->GetRelativeScale3D().Z > .96;
+					Run->bSealed |= Top->GetRelativeLocation().Z < 190. && Bottom->GetRelativeScale3D().Z < .24
+						&& FMath::Abs(Shelf->GetRelativeRotation().Pitch) > 45. && !It->GetActorEnableCollision();
+				}
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Top first, shelves toppled, cleared and deselected"), Run->bUpperFell && Run->bSealed && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("TAI_B06"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Floor = Part(Station, TEXT("HallFloor0"));
+	auto* Roof = Part(Station, TEXT("HallRoof0"));
+	auto* Crown = Part(Station, TEXT("HallRoof2"));
+	auto* Scroll = Part(Station, TEXT("HallScroll0"));
+	auto* Roll = Part(Station, TEXT("HallRoll0"));
+	auto* Blind = Part(Station, TEXT("HallBlind"));
+	auto* Rod = Part(Station, TEXT("HallRod"));
+	auto* Shelf = Part(Station, TEXT("HallShelf1"));
+	if (!Test->TestTrue(TEXT("Assembly"), Floor && Roof && Crown && Scroll && Roll && Blind && Rod && Shelf))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const double Height = Rod->GetComponentLocation().Z;
+	const double Silk = Scroll->GetRelativeScale3D().Z;
+	const auto& Jobs = Lines->GetJobs(Run->Station);
+	const FName Tech(TEXT("TAI_T01"));
+	if (Run->Phase > 0)
+	{
+		Test->TestTrue(TEXT("Blind ends on rod"), FMath::Abs(299. - 214. * Blind->GetRelativeScale3D().Z - Height) < .2);
+		Test->TestTrue(TEXT("Roll follows swinging silk"), Roll->GetComponentLocation().Equals(
+			Scroll->GetComponentTransform().TransformPosition(FVector(0.,0.,-236.)),.2));
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Floor->GetRelativeScale3D().Z > .94 && Roof->GetRelativeScale3D().X < .74
+			&& Crown->GetRelativeScale3D().X < .1;
+		Run->bIdle |= Age > 46 && FMath::Abs(Scroll->GetRelativeRotation().Roll) > 2.;
+		if (Age >= 74)
+		{
+			Test->TestTrue(TEXT("Columns before tiles, silk sways above a closed blind"), Run->bRising && Run->bIdle
+				&& Crown->GetRelativeScale3D().X > .99 && Silk > .99 && Height < 86.);
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Run->Job = Lines->Queue(0, Run->Station, Tech);
+			Test->TestTrue(TEXT("Start study"), Run->Job != 0);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 35)
+	{
+		Test->TestTrue(TEXT("Raise blind during research"), !Jobs.IsEmpty() && Jobs[0].Duration == 400
+			&& Height > 260. && Silk > .99);
+		Test->TestTrue(TEXT("Pause"), Lines->SetPaused(0, Run->Station, true));
+		Run->PausedAt = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+		Next();
+	}
+	else if (Run->Phase == 2 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Study paused, blind half open"), !Jobs.IsEmpty() && Jobs[0].bPaused
+			&& Jobs[0].Steps == Run->PausedAt && Height > 165. && Height < 200. && Silk > .99);
+		Test->TestTrue(TEXT("Resume"), Lines->SetPaused(0, Run->Station, false));
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Resume and reopen"), !Jobs.IsEmpty() && Jobs[0].Steps > Run->PausedAt && Height > 260.);
+		Test->TestTrue(TEXT("Cancel first study"), Lines->Cancel(Run->Job));
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		Test->TestTrue(TEXT("Cancel does not wind the scrolls"), Silk > .99);
+		if (Age >= 36)
+		{
+			Test->TestTrue(TEXT("Blind closes after cancellation"), Jobs.IsEmpty() && Height < 86. && !Lines->HasTechnology(0, Tech));
+			Test->TestTrue(TEXT("Restart study"), Lines->Queue(0, Run->Station, Tech) != 0);
+			Next();
+		}
+	}
+	else if (Run->Phase == 5)
+	{
+		const bool bLearned = Lines->HasTechnology(0, Tech);
+		if (!bLearned)
+		{
+			Test->TestTrue(TEXT("No premature windup"), Silk > .99);
+		}
+		if (!Run->bRaised && Silk < .14 && bLearned)
+		{
+			Run->bRaised = true;
+			Test->AddInfo(FString::Printf(TEXT("Hall scrolls wound at step %lld"), Step));
+		}
+		Run->bRestored |= Run->bRaised && Silk > .99 && Height < 86.;
+		if (Age >= 460)
+		{
+			Test->TestTrue(TEXT("Complete, wind, reopen scrolls and close entrance"), Run->bRestored && Jobs.IsEmpty() && bLearned);
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit lab"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 35)
+	{
+		Test->TestTrue(TEXT("Shelf tilts when hit"), FMath::Abs(Shelf->GetRelativeRotation().Pitch) > 6. && Station->GetHealth() == 950);
+		Test->TestTrue(TEXT("Destroy lab"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmScriptureHallView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveScriptureHall(this, MakeShared<FScriptureHallRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchLabView, "GardenOfRealms.Art.ResearchLabViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

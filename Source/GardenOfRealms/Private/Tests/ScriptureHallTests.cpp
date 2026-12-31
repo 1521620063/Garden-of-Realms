@@ -48,4 +48,71 @@ bool FRealmScriptureHallAssets::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmScriptureHallRig, "GardenOfRealms.Art.ScriptureHallRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmScriptureHallRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	const FVector Center(4300.,-7100.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B06"));
+	Site->SetMaxHealth(1350);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	auto Find = [&](FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(*Tag.ToString(), Parts.Num(), 1))
+		{
+			return nullptr;
+		}
+		auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Visual only"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->CanEverAffectNavigation());
+		return Part;
+	};
+	const auto* Base = Find(TEXT("HallBase"));
+	if (!Base)
+	{
+		return false;
+	}
+	const int32 Stripe = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat color"), Stripe != INDEX_NONE && Base->GetMaterial(Stripe)
+		&& Base->GetMaterial(Stripe) != Base->GetStaticMesh()->GetMaterial(Stripe));
+	TestTrue(TEXT("Desk faces default camera"), Base->GetSocketLocation(TEXT("Lab")).Equals(Center + FVector(-234.,0.,151.), .1));
+	const double FloorZ[] = {56.,370.,643.};
+	const double RoofZ[] = {318.,591.,835.};
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const auto* Floor = Find(*FString::Printf(TEXT("HallFloor%d"), I));
+		const auto* Roof = Find(*FString::Printf(TEXT("HallRoof%d"), I));
+		TestTrue(TEXT("Eaves rest above the matching floor"), Floor && Roof && Roof->GetAttachParent() == Floor
+			&& Floor->GetComponentLocation().Equals(Center + FVector(0.,0.,FloorZ[I]), .1)
+			&& Roof->GetComponentLocation().Equals(Center + FVector(0.,0.,RoofZ[I]), .1));
+	}
+	for (int32 I = 0; I < 2; ++I)
+	{
+		const auto* Scroll = Find(*FString::Printf(TEXT("HallScroll%d"), I));
+		const auto* Roll = Find(*FString::Printf(TEXT("HallRoll%d"), I));
+		const auto* Shelf = Find(*FString::Printf(TEXT("HallShelf%d"), I));
+		const double Side = I ? 1. : -1.;
+		TestTrue(TEXT("Hanging silk and independent rollers"), Scroll && Roll && Shelf
+			&& Scroll->GetComponentLocation().Equals(Center + FVector(-268.,Side * 152.,581.),.1)
+			&& Roll->GetComponentLocation().Equals(Center + FVector(-268.,Side * 152.,345.),.1)
+			&& Shelf->GetComponentLocation().Equals(Center + FVector(-242.,Side * 202.,74.),.1));
+	}
+	const auto* Blind = Find(TEXT("HallBlind"));
+	const auto* Rod = Find(TEXT("HallRod"));
+	TestTrue(TEXT("Closed blind covers entrance"), Blind && Rod
+		&& Blind->GetComponentLocation().Equals(Center + FVector(-284.,0.,299.),.1)
+		&& Rod->GetComponentLocation().Equals(Center + FVector(-284.,0.,85.),.1));
+	return true;
+}
+
 #endif

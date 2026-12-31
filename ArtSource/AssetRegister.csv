@@ -300,7 +300,7 @@ TAI_B02,TAI_B02_Mesh,/Game/Civilizations/Taixu/TAI_B02_Mesh,Accepted,ArtSource/S
 TAI_B03,TAI_B03_Mesh,/Game/Civilizations/Taixu/TAI_B03_Mesh,Accepted,ArtSource/Samples/DiscipleYard/TAI_B03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,弟子院,方院木靶
 TAI_B04,TAI_B04_Mesh,/Game/Civilizations/Taixu/TAI_B04_Mesh,Accepted,ArtSource/Samples/SpiritCircle/TAI_B04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,聚灵阵,圆台三碑
 TAI_B05,TAI_B05_Mesh,/Game/Civilizations/Taixu/TAI_B05_Mesh,Accepted,ArtSource/Samples/SwordWard/TAI_B05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,守山剑阵,低台横剑
-TAI_B06,TAI_B06_Mesh,,Planned,,,Remaining110,藏经阁,叠檐卷轴楼
+TAI_B06,TAI_B06_Mesh,/Game/Civilizations/Taixu/TAI_B06_Mesh,Accepted,ArtSource/Samples/ScriptureHall/TAI_B06_Mesh.blend,Original Garden of Realms project geometry,Remaining110,藏经阁,叠檐卷轴楼
 TAI_B07,TAI_B07_Mesh,,Planned,,,Remaining110,炼器殿,横梁大锤
 TAI_B08,TAI_B08_Mesh,,Planned,,,Remaining110,御剑峰,高石台与窄栈桥
 TAI_B09,TAI_B09_Mesh,,Planned,,,Remaining110,九霄雷阵,高台竖针

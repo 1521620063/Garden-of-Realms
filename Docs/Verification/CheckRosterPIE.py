@@ -64,6 +64,7 @@ kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
 yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
+hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
@@ -108,7 +109,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test or hall_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -126,7 +127,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or ward_test) and phase >= 6)
+            or ((kiln_test or circle_test or ward_test or hall_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -222,7 +223,79 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if ward_test:
+    if hall_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = [guest, host]
+
+        def hall_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.ScriptureHallProbe " + action, host)
+
+        def hall_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("TAI_B06_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def scale(tag):
+                mesh, = [m for m in meshes if m.component_has_tag(tag)]
+                return mesh.get_editor_property("relative_scale3d").z
+
+            return scale("HallBlind"), scale("HallScroll0"), scale("HallScroll1"), scale("HallRoof2")
+
+        if phase == 5:
+            hall_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [hall_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "HallRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 55, (phase, poses, remains)
+            if phase < 12 and not all(poses):
+                assert phase == 6, (phase, poses)
+                return False
+            if poses[1]:
+                assert min(poses[1][:3]) > .99, poses
+            if phase == 6:
+                if poses[0][3] < .99:
+                    return False
+                assert min(poses[0][:3]) > .99
+                hall_command("Study")
+            elif phase == 7:
+                if poses[0][0] > .11:
+                    return False
+                ue.log(f"GARDEN hall open guest and host {poses}")
+                hall_command("Pause")
+            elif phase == 8:
+                if not .54 < poses[0][0] < .56:
+                    return False
+                ue.log(f"GARDEN hall paused {poses}")
+                hall_command("Resume")
+            elif phase == 9:
+                if poses[0][0] > .11:
+                    return False
+                ue.log(f"GARDEN hall resumed {poses}")
+            elif phase == 10:
+                if max(poses[0][1:3]) > .14:
+                    return False
+                assert guest.observed_studies() == 1
+                ue.log(f"GARDEN hall wound scrolls {poses}")
+            elif phase == 11:
+                if min(poses[0][:3]) < .99:
+                    return False
+                hall_command("Destroy")
+            elif phase == 12:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN hall remains {remains}")
+            elif phase == 13:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest hall research private, both saw destruction")
+                return True
+    elif ward_test:
         center = ue.Vector(0, -11500, 0)
         pcs = [guest, host]
 
