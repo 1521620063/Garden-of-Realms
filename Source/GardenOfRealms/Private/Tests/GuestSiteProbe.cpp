@@ -17,6 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Core/RealmBlockout.h"
 #include "Tests/SpiritCircleScenario.h"
+#include "Tests/SpiritForgeScenario.h"
 #include "Core/RealmCatalogAsset.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Units/RealmUnit.h"
@@ -25,6 +26,62 @@ namespace
 {
 TAutoConsoleVariable<int32> GuestSiteX(TEXT("Realm.GuestSiteX"), -1, TEXT("PIE build point X in cm"));
 TAutoConsoleVariable<int32> GuestSiteY(TEXT("Realm.GuestSiteY"), -1, TEXT("PIE build point Y in cm"));
+
+void SpiritForgeProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(),TEXT("RealmSpiritForgePIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Forge = 0;
+		uint32 Guard = 0;
+		if (SpiritForgeScenario::Stage(World,1,Forge,Guard))
+		{
+			Registry->Find(Forge)->Tags.Add(TEXT("ForgeSiteProbe"));
+			Registry->Find(Guard)->Tags.Add(TEXT("ForgeBlockerProbe"));
+		}
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (!Lines)
+	{
+		return;
+	}
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("ForgeBlockerProbe")) && Args[0] == TEXT("Clear"))
+		{
+			Entity->SetActorLocation(SpiritForgeScenario::Center + FVector(0.,1520.,0.));
+			return;
+		}
+		if (!Entity || !Entity->ActorHasTag(TEXT("ForgeSiteProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Queue"))
+		{
+			Lines->Queue(1,Id,TEXT("TAI_U07"));
+		}
+		else if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			Lines->SetPaused(1,Id,Args[0] == TEXT("Pause"));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0,Id,3000,World->GetGameState<ARealmGameState>()->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs SpiritForgeCommand(TEXT("Realm.SpiritForgeProbe"),TEXT("PIE test of hidden forge production"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SpiritForgeProbe));
 
 void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 {

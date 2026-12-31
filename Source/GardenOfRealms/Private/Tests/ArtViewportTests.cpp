@@ -9,6 +9,7 @@
 #include "Art/RealmQuantumVisual.h"
 #include "Tests/BridgeMarch.h"
 #include "Tests/SpiritCircleScenario.h"
+#include "Tests/SpiritForgeScenario.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Buildings/RealmBuilding.h"
 #include "Buildings/RealmPlacement.h"
@@ -4449,6 +4450,291 @@ bool FRealmOutpostView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveOutpost(this, MakeShared<FOutpostRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpiritForgeView, "GardenOfRealms.Art.SpiritForgeViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSpiritForgeRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Guard = 0;
+	uint32 Job = 0;
+	int32 PaidSteps = 0;
+	double StoppedZ = 0.;
+	int32 Delivered = 0;
+	TSet<uint32> Seen;
+	bool bHung = false;
+	bool bSwing = false;
+	bool bFeed = false;
+	bool bStrike = false;
+	bool bUnseated = false;
+	bool bCave = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSpiritForge, FAutomationTestBase*, Test, TSharedPtr<FSpiritForgeRun>, Run);
+
+bool FObserveSpiritForge::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 165.)
+	{
+		Test->AddError(FString::Printf(TEXT("Forge timeout in phase %d after %d deliveries"),Run->Phase,Run->Delivered));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center = SpiritForgeScenario::Center;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Advance to age two and stage a blocked forge"),
+			SpiritForgeScenario::Stage(World,0,Run->Site,Run->Guard)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(0.,130.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmSpiritForgeFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SpiritForge phase %d step %lld"),Run->Phase,Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ForgeRemnant")))
+			{
+				++Count;
+				const auto* Handle = Part(*It,TEXT("ForgeHandle"));
+				const auto* Mouth = Part(*It,TEXT("ForgeFurnace"));
+				Run->bUnseated |= Handle && Handle->GetRelativeLocation().Z < 120. && !It->GetActorEnableCollision();
+				Run->bCave |= Mouth && Mouth->GetRelativeScale3D().Z < .12;
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Handle falls, furnace caves in, remains clear"), Run->bUnseated && Run->bCave
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test,TEXT("TAI_B07"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Forge still present"),Site))
+	{
+		return true;
+	}
+	auto* Base = Part(Site,TEXT("ForgeBase"));
+	auto* Hammer = Part(Site,TEXT("ForgeHammer"));
+	auto* Handle = Part(Site,TEXT("ForgeHandle"));
+	auto* Wing = Part(Site,TEXT("ForgeWing0"));
+	auto* Fire = Part(Site,TEXT("ForgeFire"));
+	auto* Billet = Part(Site,TEXT("ForgeBillet"));
+	auto* Left = Part(Site,TEXT("ForgeDoor0"));
+	auto* Right = Part(Site,TEXT("ForgeDoor1"));
+	auto* Furnace = Part(Site,TEXT("ForgeFurnace"));
+	if (!Test->TestTrue(TEXT("Complete forge"),Base && Hammer && Handle && Wing && Fire && Billet && Left && Right && Furnace))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center,Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width * 50.,.1);
+	};
+	const FVector Exit = Base->GetSocketLocation(TEXT("Exit"));
+	const double Lift = Hammer->GetRelativeLocation().Z;
+	const bool bOpen = Left->GetRelativeRotation().Yaw > 83. && Right->GetRelativeRotation().Yaw < -83.;
+	const bool bShut = FMath::Abs(Left->GetRelativeRotation().Yaw) < .1 && FMath::Abs(Right->GetRelativeRotation().Yaw) < .1;
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const FName Types[] = {TEXT("TAI_U07"),TEXT("TAI_U06"),TEXT("TAI_U08"),TEXT("TAI_U09")};
+	auto Recruit = [&](FName Type) -> ARealmUnit*
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Unit && !Run->Seen.Contains(Id) && Unit->GetDefinitionId() == Type)
+			{
+				return Unit;
+			}
+		}
+		return nullptr;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bHung |= Hammer->IsVisible() && Handle->IsVisible() && Wing->GetRelativeScale3D().Z < .1;
+		Run->bSwing |= Age >= 40 && FMath::Abs(Hammer->GetRelativeLocation().Y + 36.) > 9.
+			&& Hammer->GetUpVector().Equals(Handle->GetUpVector(),.01);
+		if (Age >= 70)
+		{
+			Test->TestTrue(TEXT("Hang before wings, then sway at rest"),Run->bHung && Run->bSwing
+				&& Wing->GetRelativeScale3D().Z > .99 && !Fire->IsVisible() && !Billet->IsVisible() && bShut);
+			Test->TestTrue(TEXT("Pick at 45 m"),Pick(45));
+			Run->Job = Lines->Queue(0,Run->Site,Types[0]);
+			if (!Test->TestTrue(TEXT("Start rider"),Run->Job != 0))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bFeed |= Billet->IsVisible() && Billet->GetRelativeLocation().Y < -100.;
+		Run->bStrike |= Fire->IsVisible() && Lift < 244. && FMath::Abs(Billet->GetRelativeLocation().Y + 36.) < 1.
+			&& FMath::Abs(Hammer->Bounds.GetBox().Min.Z - Billet->Bounds.GetBox().Max.Z) < 3.
+			&& Handle->Bounds.GetBox().Min.Z <= Hammer->Bounds.GetBox().Max.Z;
+		if (Age >= 56)
+		{
+			Test->TestTrue(TEXT("Feed from furnace and forge on anvil"),Run->bFeed && Run->bStrike && bShut);
+			Test->TestTrue(TEXT("Pause"),Lines->SetPaused(0,Run->Site,true));
+			Run->PaidSteps = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+			Next();
+		}
+	}
+	else if (Run->Phase == 2)
+	{
+		if (Age <= 6)
+		{
+			Run->StoppedZ = Lift;
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Paused stroke holds, fire off"),!Jobs.IsEmpty() && Jobs[0].bPaused
+				&& Jobs[0].Steps == Run->PaidSteps && FMath::Abs(Lift - Run->StoppedZ) < .1 && !Fire->IsVisible());
+			Test->TestTrue(TEXT("Cancel paused job"),Lines->Cancel(Run->Job));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("No delivery on cancellation"),Jobs.IsEmpty() && bShut && !Recruit(Types[0]) && !Billet->IsVisible());
+		if (!Test->TestTrue(TEXT("Restart rider"),Lines->Queue(0,Run->Site,Types[0]) != 0))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 302)
+	{
+		auto* Blocker = Registry->Find(Run->Guard);
+		if (!Test->TestTrue(TEXT("Blocked rider waits behind open gates"),Blocker && bOpen && !Fire->IsVisible()
+			&& !Billet->IsVisible() && !Recruit(Types[0]) && Jobs.Num() == 1 && Jobs[0].Steps == 280 && Jobs[0].Duration == 280))
+		{
+			return true;
+		}
+		Blocker->SetActorLocation(Center + FVector(0.,1520.,0.));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (auto* Unit = Recruit(Types[Run->Delivered]))
+		{
+			Test->AddInfo(FString::Printf(TEXT("Forge delivered %s step %lld offset %s"),*Unit->GetDefinitionId().ToString(),
+				Step,*(Unit->GetActorLocation() - Center).ToString()));
+			Test->TestTrue(TEXT("Clear gate and exactly one completed job"),Jobs.IsEmpty() && bOpen
+				&& FVector::Dist2D(Unit->GetActorLocation(),Exit) < 5.);
+			Run->Seen.Add(Unit->GetEntityId());
+			Unit->SetActorLocation(Center + FVector(-930. + 620. * Run->Delivered,1020.,0.));
+			++Run->Delivered;
+			if (Run->Delivered == 4)
+			{
+				Next();
+			}
+			else if (!Test->TestTrue(TEXT("Queue next unit"),Lines->Queue(0,Run->Site,Types[Run->Delivered]) != 0))
+			{
+				return true;
+			}
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("All four deployed and gates closed"),Run->Seen.Num() == 4 && bShut && !Billet->IsVisible());
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"),Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"),Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Damage workshop"),Combat->ScheduleImpact(1,Run->Site,600,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Furnace buckles on hit"),Site->GetHealth() == 1500 && Furnace->GetRelativeScale3D().Z < .8);
+		Test->TestTrue(TEXT("Destroy workshop"),Combat->ScheduleImpact(1,Run->Site,3000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmSpiritForgeView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("TAI")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSpiritForge(this,MakeShared<FSpiritForgeRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
