@@ -7561,6 +7561,325 @@ bool FRealmTaixuInfantryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTaixuRiderView, "GardenOfRealms.Art.TaixuRiderViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FTaixuRiderRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	uint32 Targets[2] = {};
+	bool bMoved[2] = {};
+	bool bStruck[2] = {};
+	bool bHit[2] = {};
+	bool bFell[2] = {};
+	bool bBank = false;
+	bool bCharged = false;
+	bool bSpent = false;
+	int32 First = 0;
+	int32 Second = 0;
+	int32 GuardHP = 0;
+	FVector Landing;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveTaixuRider, FAutomationTestBase*, Test, TSharedPtr<FTaixuRiderRun>, Run);
+
+bool FObserveTaixuRider::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("TaixuRider timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	const FName Types[] = {TEXT("TAI_U07"), TEXT("TAI_U10")};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point,FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Seat ? 5000 : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	if (!Run->Ids[0])
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->Ids[I] = Spawn(0,Types[I],Center + FVector(I ? 450. : -450.,-1100.,I ? 1200. : 0.));
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmTaixuRiderFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(580.,-1100.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("TaixuRider phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("SwordRiderRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("No remnant collision"),It->GetActorEnableCollision());
+			const auto* Board = Part(*It,TEXT("RiderBoard"));
+			if (Board && It->ActorHasTag(Types[0]))
+			{
+				Run->bFell[0] |= Board->GetRelativeRotation().Roll > 60.;
+			}
+			if (Board && It->ActorHasTag(Types[1]))
+			{
+				Run->bFell[1] |= Board->GetComponentLocation().Z < 750.;
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestEqual(TEXT("No stranded remains"),Count,0);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->TestTrue(Types[I].ToString() + TEXT(" falling and cleanup"),Run->bFell[I]
+					&& !Registry->Find(Run->Ids[I]) && !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test,TEXT("TAI_U07-U10"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	ARealmUnit* Units[2];
+	for (int32 I = 0; I < 2; ++I)
+	{
+		Units[I] = Cast<ARealmUnit>(Registry->Find(Run->Ids[I]));
+		if (!Test->TestNotNull(Types[I].ToString(),Units[I]))
+		{
+			return true;
+		}
+		const auto* Body = Part(Units[I],TEXT("RiderBody"));
+		const auto* Board = Part(Units[I],TEXT("RiderBoard"));
+		if (!Test->TestTrue(TEXT("Rider sticks to board"),Body && Board && Body->GetAttachParent() == Board))
+		{
+			return true;
+		}
+		if (Run->Phase == 1)
+		{
+			Run->bMoved[I] |= I ? Board->GetRelativeRotation().Pitch < -3. : Body->GetRelativeScale3D().Z < .97;
+		}
+		if (Run->Phase == 6 && I)
+		{
+			Run->bBank |= FMath::Abs(Board->GetRelativeRotation().Roll) > 27.;
+		}
+		if (Run->Phase == 7)
+		{
+			int32 Drawn = 0;
+			for (auto* Mesh : Units[I]->GetComponentsByTag(UStaticMeshComponent::StaticClass(),TEXT("RiderDagger")))
+			{
+				Drawn += CastChecked<UStaticMeshComponent>(Mesh)->GetRelativeLocation().X > 260.;
+			}
+			Run->bStruck[I] |= Drawn == I + 1;
+		}
+		if (Run->Phase == 8)
+		{
+			Run->bHit[I] |= Body->GetRelativeRotation().Roll > 9.;
+		}
+	}
+	const FVector Here = Units[0]->GetActorLocation();
+	const FVector Above = Units[1]->GetActorLocation();
+	Camera->FocusGround({Center.X + 580.,(Here.Y + Above.Y) * .5,0.});
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Units[I]->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Goal = Center + FVector(I ? 450. : -450.,0.,0.);
+			Test->TestTrue(TEXT("Move selected disciple"), Pick(I)
+				&& Player->Issue(ERealmOrderKind::Move,Goal,0,false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1 && Age >= 52)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" running stance"), Run->bMoved[I]
+				&& FMath::Abs(Units[I]->GetActorLocation().Y - Center.Y) < 105.);
+		}
+		Next();
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Separate picks at three zoom levels"), Pick(0) && Pick(1)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 18)
+	{
+		Run->Landing = Here + FVector(0.,800.,0.);
+		Run->Landing.Z = 0.;
+		Run->GuardHP = Units[1]->GetHealth();
+		for (int32 I = 0; I < 2; ++I)
+		{
+			FRealmOrder Skill;
+			Skill.Kind = ERealmOrderKind::Ability;
+			Skill.Sequence = Router->LastConsumed(0) + 1;
+			Skill.UnitIds = {Run->Ids[I]};
+			Skill.DefinitionId = I ? TEXT("TAI_A10") : TEXT("TAI_A07");
+			if (I == 0)
+			{
+				Skill.Destination = Run->Landing;
+			}
+			const auto Result = Router->Submit(0,Skill);
+			Test->TestTrue(Skill.DefinitionId.ToString() + TEXT(" accepted"), Result == ERealmOrderResult::Accepted);
+		}
+		Test->TestTrue(TEXT("Apply damage while evading"),Combat->ScheduleImpact(1,Run->Ids[1],100,Step+5));
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		const auto* Tip = Part(Units[0],TEXT("RiderCharge"));
+		Run->bCharged |= Tip && Tip->IsVisible() && Units[0]->SwordArmed();
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("Eight metre landing and ready tip"),Run->bCharged && Here.Equals(Run->Landing,1.));
+			Test->TestTrue(TEXT("Bank, altitude and 30 percent protection"),Run->bBank && Units[1]->MobileSteps()
+				&& FMath::Abs(Above.Z - 1200.) < 1. && Units[1]->GetHealth() == Run->GuardHP - 70);
+			Test->AddInfo(FString::Printf(TEXT("Rider charged %d bank %d guard HP %d steps %d"),Run->bCharged,Run->bBank,
+				Units[1]->GetHealth(),Units[1]->MobileSteps()));
+			Run->Targets[0] = Spawn(1,TEXT("FED_U01"),Here + FVector(0.,670.,0.));
+			Run->Targets[1] = Spawn(1,TEXT("FED_U09"),Above + FVector(0.,890.,0.));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			for (int32 I = 0; I < 2; ++I)
+			{
+				FRealmOrder Attack;
+				Attack.Kind = ERealmOrderKind::Attack;
+				Attack.Sequence = Router->LastConsumed(0) + 1;
+				Attack.UnitIds = {Run->Ids[I]};
+				Attack.TargetEntityId = Run->Targets[I];
+				Test->TestTrue(TEXT("Attack on assigned layer"),Router->Submit(0,Attack) == ERealmOrderResult::Accepted);
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Targets[0]));
+		auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Targets[1]));
+		if (!Test->TestTrue(TEXT("Targets remain"),Ground && Air))
+		{
+			return true;
+		}
+		const int32 Damage = 5000 - Ground->GetHealth();
+		if (Damage && !Run->First)
+		{
+			Run->First = Damage;
+		}
+		else if (Damage > Run->First && !Run->Second)
+		{
+			Run->Second = Damage - Run->First;
+		}
+		const auto* Tip = Part(Units[0],TEXT("RiderCharge"));
+		Run->bSpent |= Damage && Tip && !Tip->IsVisible() && !Units[0]->SwordArmed();
+		if (Age >= 67)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Rider shots %d %d air hit %d gestures %d %d"),Run->First,Run->Second,
+				5000 - Air->GetHealth(),Run->bStruck[0],Run->bStruck[1]));
+			Test->TestTrue(TEXT("Double only on first attack"),Run->bSpent && Run->Second > 0 && FMath::Abs(Run->First - Run->Second * 2) <= 1);
+			Test->TestTrue(TEXT("Single and paired blades launched"),Run->bStruck[0] && Run->bStruck[1] && Air->GetHealth() < 5000);
+			Test->TestTrue(TEXT("Stance ends before cooldown"),!Units[1]->MobileSteps() && Units[1]->MobileCooldown()
+				&& FMath::Abs(Part(Units[1],TEXT("RiderBoard"))->GetRelativeRotation().Roll) < 2.);
+			Ground->Destroy();
+			Air->Destroy();
+			for (uint32 Id : Run->Ids)
+			{
+				Test->TestTrue(TEXT("Hit after expiry"),Combat->ScheduleImpact(1,Id,100,Step+1));
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 8 && Age >= 16)
+	{
+		Test->TestTrue(TEXT("Full damage after stance"),Units[1]->GetHealth() == Run->GuardHP - 170);
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" recoil"),Run->bHit[I]);
+			Test->TestTrue(TEXT("Lethal hit"),Combat->ScheduleImpact(1,Run->Ids[I],600,Step+1));
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmTaixuRiderView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveTaixuRider(this, MakeShared<FTaixuRiderRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmColossusView, "GardenOfRealms.Art.ColossusViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

@@ -968,6 +968,115 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> RiderSample(TEXT("Realm.RiderSample"), -1, TEXT("Visible sword rider states for this PIE player"));
+
+void SwordRiderProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	const FName Types[] = {TEXT("TAI_U07"), TEXT("TAI_U10")};
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || FVector::Dist2D(Row.Location,Center) > 2100.)
+				{
+					continue;
+				}
+				if (Row.Definition == Types[0])
+				{
+					Flags |= 1;
+					Flags |= Row.bSwordArmed ? 4 : 0;
+					Flags |= Row.AbilityCooldown ? 16 : 0;
+					Flags |= !Row.ShotTargets.IsEmpty() ? 64 : 0;
+				}
+				if (Row.Definition == Types[1])
+				{
+					Flags |= 2;
+					Flags |= Row.MobileSteps ? 8 : 0;
+					Flags |= Row.AbilityCooldown ? 32 : 0;
+					Flags |= !Row.ShotTargets.IsEmpty() ? 128 : 0;
+				}
+			}
+		}
+		RiderSample.AsVariable()->Set(Flags,ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage") || Args[0] == TEXT("Targets"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		const bool bStage = Args[0] == TEXT("Stage");
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Offset(I ? 450. : -450.,bStage ? 0. : I ? 890. : 1470.,I ? 1200. : 0.);
+			const FName Code = bStage ? Types[I] : FName(I ? TEXT("FED_U09") : TEXT("FED_U01"));
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset,FRotator::ZeroRotator);
+			Unit->Initialize(bStage ? 1 : 0,Code);
+			Unit->SetMaxHealth(5000);
+			Unit->Tags.Add(TEXT("RiderProbe"));
+			FRealmBlockout::Dress(Unit,Data);
+		}
+		if (bStage)
+		{
+			// A passive observer reveals both launch positions and the landing to seat zero.
+			auto* Scout = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-460.,1200.),FRotator::ZeroRotator);
+			Scout->Initialize(0,TEXT("FED_U09"));
+			Scout->SetMaxHealth(5000);
+			FRealmBlockout::Dress(Scout,Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() != 1 || !It->ActorHasTag(TEXT("RiderProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Cast"))
+		{
+			const bool bAir = It->GetDefinitionId() == Types[1];
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {It->GetEntityId()};
+			Order.DefinitionId = bAir ? TEXT("TAI_A10") : TEXT("TAI_A07");
+			if (!bAir)
+			{
+				Order.Destination = It->GetActorLocation() + FVector(0.,800.,0.);
+			}
+			const auto Result = Router->Submit(1,Order);
+			UE_LOG(LogTemp,Display,TEXT("Sword rider %s result %d"),*Order.DefinitionId.ToString(),int32(Result));
+		}
+		else if (Args[0] == TEXT("Destroy") && Combat && State)
+		{
+			Combat->ScheduleImpact(0,It->GetEntityId(),6000,State->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs RiderProbeCommand(TEXT("Realm.RiderProbe"), TEXT("Check sword riders in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SwordRiderProbe));
+
 void StageAerie(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
