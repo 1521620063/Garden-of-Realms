@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "AI/RealmAIStrategyComponent.h"
+#include "Art/RealmColossusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmQuantumVisual.h"
@@ -1801,6 +1802,375 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyShield(this, MakeShared<FSkyShieldRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcGateView, "GardenOfRealms.Art.ArcaneGateViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FGateRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 College = 0;
+	double Low = 999.;
+	double High = -999.;
+	double Bearing = 0.;
+	bool bMarch = false;
+	bool bArrived = false;
+	uint32 Beacon = 0;
+	uint32 Blocker = 0;
+	double PauseX = 0.;
+	int32 PauseStep = -1;
+	bool bRaised = false;
+	bool bOpen = false;
+	bool bFold = false;
+	bool bSplit = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveGate, FAutomationTestBase*, Test, TSharedPtr<FGateRun>, Run);
+
+bool FObserveGate::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 92.)
+	{
+		Test->AddError(FString::Printf(TEXT("Gate timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Lines || !Harvest->GetEconomy(0))
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100.,-11400.,0.);
+	const FVector Hall = Center - FVector(495.,0.,0.);
+	const FVector Post = Center + FVector(655.,0.,0.);
+	const FVector Exit = Hall + FVector(0.,750.,0.);
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto Spawn = [&](FName Id, uint8 Seat, FVector Point, int32 Health)
+	{
+		TArray<FString> Errors;
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Id);
+		Unit->SetMaxHealth(Health);
+		FRealmBlockout::Dress(Unit, URealmCatalogAsset::LoadValidated(Errors));
+		return Unit->GetEntityId();
+	};
+	if (!Run->College)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Build = [&](FName Id, FVector Point, int32 Health)
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+			Site->Initialize(0, Id);
+			Site->SetMaxHealth(Health);
+			FRealmBlockout::Dress(Site, Data);
+			return Site->GetEntityId();
+		};
+		Harvest->GetEconomy(0)->Refund(15000);
+		auto* Lab = World->SpawnActor<ARealmBuilding>(Center + FVector(4400.,0.,0.), FRotator::ZeroRotator);
+		const uint32 LabId = Lab->Initialize(0, TEXT("ARC_B06"));
+		Build(TEXT("ARC_B07"), Center + FVector(4400.,-1500.,0.), 1800);
+		for (FName Research : {FName(TEXT("Age2")), FName(TEXT("Age3"))})
+		{
+			if (!Test->TestTrue(TEXT("Start research"), Lines->Queue(0, LabId, Research) != 0))
+			{
+				return true;
+			}
+			for (int32 I = 0; I < 1900; ++I)
+			{
+				Lines->AdvanceOneStep();
+			}
+		}
+		Test->TestEqual(TEXT("Third age reached"), Lines->Age(0), 3);
+		Run->College = Build(TEXT("ARC_B11"), Hall, 2300);
+		Run->Beacon = Build(TEXT("ARC_B10"), Post, 1450);
+		Test->TestEqual(TEXT("Titan requires observatory"), Lines->Queue(0,Run->College,TEXT("ARC_U15")), uint32(0));
+		Build(TEXT("ARC_B12"), Center + FVector(4800.,1700.,0.), 2500);
+		Fog->RefreshCurrent();
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(230.,130.,0.));
+		FParse::Value(FCommandLine::Get(), TEXT("RealmArcGateFrames="), Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ArcGate phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Site, FName Tag)
+	{
+		const auto Pieces = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* College = Registry->Find(Run->College);
+	auto* Beacon = Registry->Find(Run->Beacon);
+	if (Run->Phase == 12)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("HighCollegeRemnant")) || It->ActorHasTag(TEXT("SpatialBeaconRemnant")))
+			{
+				++Count;
+				const auto* Track = Part(*It,TEXT("SpatialBeaconArcR"));
+				const auto* Outer = Part(*It,TEXT("HighCollegeOuter"));
+				const auto* Shard = Part(*It,TEXT("HighCollegeStone0"));
+				Run->bFold |= Track && Track->GetRelativeLocation().Z < 205.
+					&& FMath::Abs(Track->GetRelativeRotation().Roll) > 58. && !It->GetActorEnableCollision();
+				Run->bSplit |= Outer && Shard && Outer->GetRelativeScale3D().Z < .25
+					&& Shard->GetRelativeLocation().Size2D() > 214. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Beacon folds, stone splits and outer court settles"), Run->bFold && Run->bSplit);
+			Test->TestTrue(TEXT("Shells expire and selection clears"), !College && !Beacon && !Count
+				&& !Player->GetSelectedIds().Contains(Run->Beacon));
+			Run->Timing.Report(Test, TEXT("ARC_B10_B11"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("Both gate buildings present"), College && Beacon))
+	{
+		return true;
+	}
+	auto* Inner = Part(College,TEXT("HighCollegeInner"));
+	auto* Outer = Part(College,TEXT("HighCollegeOuter"));
+	auto* Right = Part(College,TEXT("HighCollegeGateR"));
+	auto* Left = Part(College,TEXT("HighCollegeGateL"));
+	auto* Stone = Part(College,TEXT("HighCollegeStone0"));
+	auto* Lens = Part(Beacon,TEXT("SpatialBeaconLens"));
+	auto* Track = Part(Beacon,TEXT("SpatialBeaconArcR"));
+	if (!Test->TestTrue(TEXT("Complete gate rigs"), Inner && Outer && Left && Right && Stone && Lens && Track))
+	{
+		return true;
+	}
+	const auto& Jobs = Lines->GetJobs(Run->College);
+	const double Out = Right->GetRelativeLocation().X;
+	auto Start = [&](FName Id, int32 Left)
+	{
+		if (!Test->TestTrue(*Id.ToString(), Lines->Queue(0, Run->College, Id) != 0))
+		{
+			return false;
+		}
+		for (int32 I = 0; I < 1900; ++I)
+		{
+			const auto& Queue = Lines->GetJobs(Run->College);
+			if (Queue.IsEmpty())
+			{
+				break;
+			}
+			if (Queue[0].Duration - Queue[0].Steps <= Left)
+			{
+				return true;
+			}
+			Lines->AdvanceOneStep();
+		}
+		Test->AddError(TEXT("Unable to stage college queue"));
+		return false;
+	};
+	auto Pick = [&](ARealmEntity* Site)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Site->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Site->GetEntityId());
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Inner->GetRelativeScale3D().Z > Outer->GetRelativeScale3D().Z + .23
+			&& Track->GetRelativeLocation().Z < 330.;
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("Staggered courts, joined octahedron and upright ring"), Run->bRaised
+				&& Outer->GetRelativeScale3D().Z > .99 && Stone->GetRelativeLocation().Size2D() < 1.
+				&& Track->GetRelativeLocation().Z > 360.);
+			Run->Bearing = Stone->GetRelativeRotation().Yaw;
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		const FVector Pos = Lens->GetRelativeLocation();
+		Run->Low = FMath::Min(Run->Low, Pos.Z);
+		Run->High = FMath::Max(Run->High, Pos.Z);
+		const FVector Normal = Track->GetRightVector();
+		Test->TestTrue(TEXT("Open ring visible from the default camera and sensor facing out"),
+			FMath::Abs(Normal.X) > .75 && FMath::IsNearlyEqual(FVector2D(Pos.X,Pos.Z).Size(), 212., .2)
+			&& FVector::DotProduct(Lens->GetSocketLocation(TEXT("Sensor")) - Lens->GetComponentLocation(), Normal) > 32.);
+		if (Age >= 103)
+		{
+			Test->TestTrue(TEXT("Survey both ends while the stone turns"), Run->Low < -150. && Run->High > 150.
+				&& FMath::Abs(FMath::FindDeltaAngleDegrees(Run->Bearing, Stone->GetRelativeRotation().Yaw)) > 70.);
+			if (!Start(TEXT("ARC_U12"), 30))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 9)
+	{
+		Test->TestTrue(TEXT("Opening doors and rising stone"), Out > 86. && Out < 242.
+			&& Stone->GetRelativeLocation().Z > 735.);
+		Test->TestTrue(TEXT("Pause training"), Lines->SetPaused(0, Run->College, true));
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 4)
+	{
+		if (!Test->TestTrue(TEXT("Held queue"), !Jobs.IsEmpty()))
+		{
+			return true;
+		}
+		if (Run->PauseStep < 0)
+		{
+			Run->PauseX = Out;
+			Run->PauseStep = Jobs[0].Steps;
+		}
+		if (Age >= 18)
+		{
+			Test->TestTrue(TEXT("Paused doors hold"), FMath::IsNearlyEqual(Run->PauseX, Out, .1)
+				&& Jobs[0].Steps == Run->PauseStep && Lines->Cancel(Jobs[0].Id));
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 19)
+	{
+		Test->TestTrue(TEXT("Cancellation resets doors and stone"), Jobs.IsEmpty() && Out < 81. && Stone->GetRelativeLocation().Z < 674.);
+		Run->Blocker = Spawn(TEXT("ARC_U02"), 0, Exit, 200);
+		if (!Start(TEXT("ARC_U14"), 58))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bOpen |= Out > 244. && Left->GetRelativeLocation().X < -244.;
+		if (Age >= 72)
+		{
+			Test->TestTrue(TEXT("Heavy unit held by blocked ground lane"), Run->bOpen && Out > 244. && Stone->GetRelativeLocation().Z > 779.
+				&& Jobs.Num() == 1 && Jobs[0].Duration == Jobs[0].Steps);
+			if (auto* Guard = Registry->Find(Run->Blocker))
+			{
+				Guard->SetActorLocation(Exit + FVector(-5800.,0.,0.));
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 || Run->Phase == 7)
+	{
+		const bool bTitan = Run->Phase == 7;
+		ARealmUnit* Heavy = nullptr;
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 0 && It->GetDefinitionId() == (bTitan ? TEXT("ARC_U15") : TEXT("ARC_U14")))
+			{
+				Heavy = *It;
+				break;
+			}
+		}
+		if (Heavy)
+		{
+			const auto* Visual = Heavy->FindComponentByClass<URealmColossusVisual>();
+			if (Visual)
+			{
+				const double Y = Visual->GetComponentLocation().Y - Hall.Y;
+				Run->bMarch |= Y > 96. && Y < 390. && Out > 240.;
+				Run->bArrived |= FMath::Abs(Y - 750.) < 1.;
+			}
+		}
+		if (Age >= (bTitan ? 114 : 61))
+		{
+			Test->AddInfo(FString::Printf(TEXT("ArcGate titan %d march %d deployed %d door %.2f"),
+				bTitan, Run->bMarch, Run->bArrived, Out));
+			Test->TestTrue(bTitan ? TEXT("Titan walks out of portico") : TEXT("Sentinel walks out of portico"),
+				Run->bMarch && Run->bArrived && Jobs.IsEmpty() && Heavy && Heavy->GetActorLocation().Equals(Exit,1.) && Out < 81.);
+			if (Heavy)
+			{
+				Heavy->SetActorLocation(Exit + FVector(4700.,0.,0.));
+			}
+			Run->bMarch = Run->bArrived = false;
+			if (!bTitan && !Start(TEXT("ARC_U15"), 52))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase >= 8 && Run->Phase <= 10 && Age >= 22)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Both sites pick independently at three zooms"), Pick(College) && Pick(Beacon)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 8] * 50., .1));
+		if (Run->Phase == 10)
+		{
+			Test->TestTrue(TEXT("Hit gate buildings"), Combat->ScheduleImpact(1,Run->College,1380,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Beacon,900,Step+1));
+		}
+		Camera->SetViewWidth(Width[(Run->Phase - 7) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 11)
+	{
+		if (Age >= 33)
+		{
+			Test->TestTrue(TEXT("Damaged ring twists and seams open"), FMath::Abs(Track->GetRelativeRotation().Yaw) > 6.
+				&& Stone->GetRelativeLocation().Size2D() > 25.);
+			Test->TestTrue(TEXT("Destroy gate buildings"), Combat->ScheduleImpact(1,Run->College,5000,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Beacon,5000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmArcGateView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveGate(this, MakeShared<FGateRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

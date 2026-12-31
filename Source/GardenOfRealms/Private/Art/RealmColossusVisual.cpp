@@ -1,5 +1,9 @@
 #include "Art/RealmColossusVisual.h"
 
+#include "Art/RealmArcaneGateVisual.h"
+#include "Buildings/RealmBuilding.h"
+#include "EngineUtils.h"
+
 #include "Civilizations/RealmCivilizationComponent.h"
 #include "Combat/RealmCombatComponent.h"
 #include "Commands/RealmOrderRouter.h"
@@ -20,8 +24,34 @@ URealmColossusVisual::URealmColossusVisual()
 
 bool URealmColossusVisual::Attach(ARealmEntity* Unit, UMaterialInterface* Color)
 {
-	return Unit->FindComponentByClass<URealmColossusVisual>()
-		|| Assemble(Unit, Unit->GetDefinitionId() == TEXT("ARC_U15"), Color, false);
+	if (Unit->FindComponentByClass<URealmColossusVisual>())
+	{
+		return true;
+	}
+	auto* Rig = Assemble(Unit, Unit->GetDefinitionId() == TEXT("ARC_U15"), Color, false);
+	if (!Rig)
+	{
+		return false;
+	}
+	const auto* Player = Cast<ARealmPlayerController>(Unit->GetWorld()->GetFirstPlayerController());
+	if (Player && Unit->GetOwnerSeat() == Player->GetSeatId())
+	{
+		for (TActorIterator<ARealmBuilding> It(Unit->GetWorld()); It; ++It)
+		{
+			auto* College = It->FindComponentByClass<URealmArcaneGateVisual>();
+			if (College && It->GetOwnerSeat() == Unit->GetOwnerSeat()
+				&& College->BeginMarch(Unit->GetActorLocation(), Rig->Doorway))
+			{
+				Rig->MarchAge = 0.;
+				Rig->Previous = Rig->Doorway;
+				Rig->Heading = 90.;
+				Rig->SetWorldLocationAndRotation(Rig->Doorway, FRotator(0.,90.,0.));
+				Rig->SetRelativeScale3D(FVector(.39));
+				break;
+			}
+		}
+	}
+	return true;
 }
 
 URealmColossusVisual* URealmColossusVisual::Assemble(AActor* Owner, bool bTitan, UMaterialInterface* Color, bool bShell)
@@ -118,7 +148,21 @@ URealmColossusVisual* URealmColossusVisual::Assemble(AActor* Owner, bool bTitan,
 
 void URealmColossusVisual::Present(double Seconds, int32 Health, uint32 Target, bool bField)
 {
-	const FVector Point = GetOwner()->GetActorLocation();
+	FVector Point = GetOwner()->GetActorLocation();
+	if (MarchAge >= 0.)
+	{
+		// Keep selection, orders and combat on the simulated unit at the real exit.
+		MarchAge += Seconds;
+		const double T = Target ? 1. : FMath::Min(1., MarchAge / 1.79);
+		Point = FMath::Lerp(Doorway, Point, T);
+		SetWorldLocation(Point);
+		SetRelativeScale3D(FVector(.39 + .61 * FMath::SmoothStep(.27, .89, T)));
+		if (T >= 1.)
+		{
+			MarchAge = -1.;
+			SetRelativeLocation(FVector::ZeroVector);
+		}
+	}
 	const FVector Travel = Point - Previous;
 	Previous = Point;
 	const double Distance = Travel.Size2D();

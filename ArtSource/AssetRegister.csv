@@ -293,8 +293,8 @@ ARC_B06,ARC_B06_Mesh,/Game/Civilizations/Arcane/ARC_B06_Mesh,Accepted,ArtSource/
 ARC_B07,ARC_B07_Mesh,/Game/Civilizations/Arcane/ARC_B07_Mesh,Accepted,ArtSource/Samples/GolemWorks/ARC_B07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,魔像工坊,成对石手
 ARC_B08,ARC_B08_Mesh,/Game/Civilizations/Arcane/ARC_B08_Mesh,Accepted,ArtSource/Samples/SkyAltar/ARC_B08_Mesh.blend,Original Garden of Realms project geometry,Remaining110,浮空圣坛,分层浮盘
 ARC_B09,ARC_B09_Mesh,/Game/Civilizations/Arcane/ARC_B09_Mesh,Accepted,ArtSource/Samples/StormSpire/ARC_B09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,雷暴尖塔,高位电叉
-ARC_B10,ARC_B10_Mesh,,Planned,,,Remaining110,空间信标,开口竖环
-ARC_B11,ARC_B11_Mesh,,Planned,,,Remaining110,高等奥术院,中央悬石与双庭
+ARC_B10,ARC_B10_Mesh,/Game/Civilizations/Arcane/ARC_B10_Mesh,Accepted,ArtSource/Samples/SpatialBeacon/ARC_B10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,空间信标,开口竖环
+ARC_B11,ARC_B11_Mesh,/Game/Civilizations/Arcane/ARC_B11_Mesh,Accepted,ArtSource/Samples/HighCollege/ARC_B11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,高等奥术院,中央悬石与双庭
 ARC_B12,ARC_B12_Mesh,,Planned,,,Remaining110,群星观测台,斜伸长望筒
 TAI_B02,TAI_B02_Mesh,,Planned,,,Remaining110,炼晶阁,外露炉口
 TAI_B03,TAI_B03_Mesh,,Planned,,,Remaining110,弟子院,方院木靶

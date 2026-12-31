@@ -45,6 +45,8 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Fractures;
 	FVector Previous = FVector::ZeroVector;
+	FVector Doorway = FVector::ZeroVector;
+	double MarchAge = -1.;
 	FVector Aim = FVector::ZeroVector;
 	FVector Release = FVector::ZeroVector;
 	double Heading = 0.;

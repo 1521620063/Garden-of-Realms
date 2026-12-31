@@ -77,6 +77,7 @@ campus_test = "-RealmCampusPIE" in ue.SystemLibrary.get_command_line()
 towers_test = "-RealmTowersPIE" in ue.SystemLibrary.get_command_line()
 industry_test = "-RealmIndustryPIE" in ue.SystemLibrary.get_command_line()
 arc_sky_test = "-RealmArcSkyPIE" in ue.SystemLibrary.get_command_line()
+arc_gate_test = "-RealmArcGatePIE" in ue.SystemLibrary.get_command_line()
 colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
@@ -121,7 +122,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
-            or ((campus_test or towers_test or industry_test or arc_sky_test) and phase >= 6)
+            or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
@@ -206,7 +207,71 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if arc_sky_test:
+    if arc_gate_test:
+        center = ue.Vector(-100, -11400, 0)
+
+        def gate_actor(pc, tag):
+            return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                         if (a.get_actor_location() - center).length() < 1900 and not a.get_editor_property("hidden")), None)
+
+        def gate_piece(actor, tag):
+            part, = [p for p in actor.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+            return part
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestArcGate", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        elif phase >= 11:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag))
+                      for pc in (guest, host) for tag in ("HighCollegeRemnant", "SpatialBeaconRemnant")]
+            assert time.monotonic() - start_age < 7, (phase, counts)
+            if phase == 11:
+                if counts != [1, 1, 1, 1]:
+                    return False
+                ue.log("GARDEN both seats see collapsed courts and rings")
+            elif phase == 12:
+                if any(counts):
+                    return False
+                assert all(not gate_actor(pc, tag) for pc in (guest, host) for tag in ("ARC_B11_Mesh", "ARC_B10_Mesh"))
+                ue.log("GARDEN PIE passed, arc gate private march, public deployment and visible wrecks")
+                return True
+        else:
+            assert time.monotonic() - start_age < 22, phase
+            sites = [gate_actor(pc, "ARC_B11_Mesh") for pc in (guest, host)]
+            towers = [gate_actor(pc, "ARC_B10_Mesh") for pc in (guest, host)]
+            if not all(sites + towers):
+                return False
+            doors = [gate_piece(s, "HighCollegeGateR").get_editor_property("relative_location").x for s in sites]
+            stones = [gate_piece(s, "HighCollegeStone0").get_editor_property("relative_location").z for s in sites]
+            assert abs(doors[1] - 80) < 1 and stones[1] < 680, (doors, stones)
+            if phase == 6:
+                lenses = [gate_piece(s, "SpatialBeaconLens").get_editor_property("relative_location").z for s in towers]
+                if min(map(abs, lenses)) < 38:
+                    return False
+                ue.log(f"GARDEN both seats survey {lenses}")
+            elif phase == 7:
+                if doors[0] < 212 or stones[0] < 775:
+                    return False
+                ue.log(f"GARDEN owner and observer doors {doors} stone {stones}")
+            elif phase in (8, 9):
+                units = [gate_actor(pc, "ARC_U14_Mesh") for pc in (guest, host)]
+                if not all(units):
+                    return False
+                offsets = [gate_piece(u, "ColossusBody").get_world_location().y - center.y for u in units]
+                if phase == 8:
+                    assert offsets[0] < 530 and abs(offsets[1] - 750) < 35, offsets
+                    ue.log(f"GARDEN owner march and observer spawn {offsets}")
+                else:
+                    if abs(offsets[0] - 750) > 8 or doors[0] > 81:
+                        return False
+                    assert abs(offsets[1] - offsets[0]) < 15, offsets
+                    ue.log(f"GARDEN deployed on both seats {offsets}")
+            elif phase == 10:
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishArcGate", host)
+                start_age = time.monotonic()
+    elif arc_sky_test:
         center = ue.Vector(-100, -11400, 0)
 
         def sky_actor(pc, tag):

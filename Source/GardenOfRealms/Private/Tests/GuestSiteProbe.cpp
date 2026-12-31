@@ -224,6 +224,72 @@ void ObserveWalker(UWorld* World)
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
 
+void StageArcGate(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Lines || !Harvest || !Harvest->GetEconomy(1) || !Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	auto Place = [&](uint8 Seat, FName Type, FVector Offset, int32 Health)
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+		Site->Initialize(Seat, Type);
+		Site->SetMaxHealth(Health);
+		FRealmBlockout::Dress(Site, Data);
+		return Site->GetEntityId();
+	};
+	Harvest->GetEconomy(1)->Refund(15000);
+	const uint32 Lab = Place(1, TEXT("ARC_B06"), {4400.,0.,0.}, 1350);
+	if (!Lines->Queue(1, Lab, TEXT("Age2")))
+	{
+		return;
+	}
+	for (int32 I = 0; I < 1500 && Lines->Age(1) < 2; ++I)
+	{
+		Lines->AdvanceOneStep();
+	}
+	Place(1, TEXT("ARC_B07"), {4400.,-1500.,0.}, 1800);
+	if (!Lines->Queue(1, Lab, TEXT("Age3")))
+	{
+		return;
+	}
+	for (int32 I = 0; I < 1900 && Lines->Age(1) < 3; ++I)
+	{
+		Lines->AdvanceOneStep();
+	}
+	const uint32 College = Place(1, TEXT("ARC_B11"), {-495.,0.,0.}, 2300);
+	Place(1, TEXT("ARC_B10"), {655.,0.,0.}, 1450);
+	// Supply shared sight outside the sentinel's attack range.
+	Place(0, TEXT("FED_B10"), {0.,-1500.,0.}, 1450);
+	if (!Lines->Queue(1, College, TEXT("ARC_U14")))
+	{
+		return;
+	}
+	for (int32 I = 0; I < 900; ++I)
+	{
+		const auto& Jobs = Lines->GetJobs(College);
+		if (Jobs.IsEmpty() || Jobs[0].Duration - Jobs[0].Steps <= 106)
+		{
+			break;
+		}
+		Lines->AdvanceOneStep();
+	}
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld ArcGateProbe(TEXT("Realm.TestArcGate"), TEXT("Stage a guest college and visible beacon in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageArcGate));
+
 void StageArcSky(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
@@ -439,6 +505,9 @@ void FinishGuestSites(UWorld* World, FName First, FName Second)
 
 FAutoConsoleCommandWithWorld CampusFinishProbe(TEXT("Realm.FinishCampus"), TEXT("Destroy both visible guest sites in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B02")), FName(TEXT("ARC_B03"))));
+
+FAutoConsoleCommandWithWorld ArcGateFinishProbe(TEXT("Realm.FinishArcGate"), TEXT("Destroy the college and beacon in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B11")), FName(TEXT("ARC_B10"))));
 
 FAutoConsoleCommandWithWorld ArcSkyFinishProbe(TEXT("Realm.FinishArcSky"), TEXT("Destroy the altar and spire in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B08")), FName(TEXT("ARC_B09"))));
