@@ -43,7 +43,7 @@
     600.0,
     432.46
   ],
-  "Triangles": 8244,
+  "Triangles": 10160,
   "LOD": [
     1.0,
     0.52,
@@ -55,6 +55,9 @@
     "Frame",
     "Canvas",
     "Ladder",
+    "Curtain",
+    "Hem",
+    "Tie",
     "Roll",
     "Rope"
   ]

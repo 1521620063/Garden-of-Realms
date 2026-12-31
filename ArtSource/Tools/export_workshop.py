@@ -15,9 +15,15 @@ m.part = 'Deck'
 for x in (-3., 3.):
     box((x, 0, .13), (.46, 5.9, .26), 'bark', .11)
 for i in range(11):
-    box((-3.6 + i*.72, 0, .36), (.70, 6., .23), 'wood' if i % 2 else 'bark', .05)
+    # Two shortened boards leave a stair well beside the front lifting eye.
+    inset = 1.16 if i in (3, 4) else 0.
+    box((-3.6 + i*.72, inset/2, .36), (.70, 6.-inset, .23), 'wood' if i % 2 else 'bark', .05)
 for side in (-1, 1):
-    box((0, side*2.82, .57), (8., .32, .32), 'bark')
+    if side == -1:
+        box((-2.90, -2.82, .57), (2.20, .32, .32), 'bark')
+        box((1.82, -2.82, .57), (4.36, .32, .32), 'bark')
+    else:
+        box((0, 2.82, .57), (8., .32, .32), 'bark')
     for x in (-3.64, 3.64):
         box((x, side*2.67, .68), (.44, .48, .63), 'gold')
     rod((-.45, side*2.72, .62), (0, side*2.72, 1.36), .13, 'gold')
@@ -83,10 +89,26 @@ for x in (-3.24, 3.24):
     for sign in (-1, 1):
         rod((x, sign*2.55, 2.62), (x, 0, 3.81), .075, 'gold')
 m.part = 'Ladder'
-for x in (-.76, .76):
-    box((x, .56, 0), (.16, 1.18, .16), 'bark')
+for x in (-.58, .58):
+    box((x, -.55, 0), (.14, 1.10, .14), 'bark')
 for i in range(4):
-    box((0, .15+.28*i, 0), (1.72, .16, .12), 'wood')
+    box((0, -.15-.28*i, 0), (1.32, .16, .12), 'wood')
+# Pleats and stitched edging hang from a fixed lintel. The lowest hem winds onto its own spindle.
+m.part = 'Curtain'
+for i in range(7):
+    x = (i-3)*.24
+    y = .046 if i%2 else 0.
+    box((x, y, -.99), (.256, .104, 1.98), 'leaf' if i in (0, 6) else 'white', .035)
+    box((x, y-.06, -1.82), (.245, .032, .107), 'gold')
+for side in (-1, 1):
+    rod((0,-.082,-1.39), (side*.49,-.082,-.88), .047, 'mint', n=6)
+m.part = 'Hem'
+rod((-.91,0,0), (.91,0,0), .124, 'bud', n=10)
+for x in (-.82, .82):
+    rod((x-.061,0,0), (x+.061,0,0), .154, 'gold', n=10)
+m.part = 'Tie'
+for sign in (-1, 1):
+    rod((0,sign*2.45,2.53), (0,sign*2.83,.25), .047, 'horn', n=7)
 m.part = 'Roll'
 rod((-3.48, 0, 0), (3.48, 0, 0), .52, 'bud')
 for x in (-2.8, -1.2, 1.2, 2.8):
@@ -103,13 +125,23 @@ def deployed():
     model.key = 'EMR_B03_Mesh'
     model.sockets = anchors
     model.colliders = [((0,0,1.31),(7.9,5.93,2.62))]
-    for transient in ('Rope','Roll'):
+    for transient in ('Rope','Roll','Hem'):
         del model.parts[transient]
     for name in ('Frame','Canvas'):
         for vertex in model.parts[name][0]:
             vertex.z += 45
+    model.parts['Front'] = copy.deepcopy(model.parts['Curtain'])
+    for vertex in model.parts['Front'][0]:
+        vertex.xyz = Matrix.Rotation(radians(-90), 3, 'Z') @ vertex + Vector((-335,0,252))
+    for vertex in model.parts['Curtain'][0]:
+        vertex += Vector((-108,-222,252))
+    ties = model.parts.pop('Tie')
+    for side in (-1,1):
+        model.parts['Tie' + str(side)] = copy.deepcopy(ties)
+        for vertex in model.parts['Tie' + str(side)][0]:
+            vertex += Vector((side*347,0,45))
     for vertex in model.parts['Ladder'][0]:
-        vertex.xyz = Matrix.Rotation(radians(20), 3, 'X') @ vertex + Vector((0,-270,46))
+        vertex.xyz = Matrix.Rotation(radians(20), 3, 'X') @ vertex + Vector((-108,-185,46))
     return model
 
 

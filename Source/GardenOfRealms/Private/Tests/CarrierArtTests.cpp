@@ -92,9 +92,24 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Physical rig"), Skin->GetBoneIndex(TEXT("Workshop")) >= 0 && Skin->GetBoneIndex(TEXT("Winch_R")) >= 0);
 	auto* WorkshopVisual = Shop->FindComponentByClass<URealmWorkshopVisual>();
 	TestTrue(TEXT("Workshop production visual"), WorkshopVisual != nullptr);
-	const FVector2D ClosedCanvas = FVector2D(Canvas->GetRelativeScale3D().Y, Canvas->GetRelativeScale3D().Z);
-	TestTrue(TEXT("Workshop curtain closed while idle"), !Piece(Shop, TEXT("CampRoll"))->IsVisible()
-		&& FMath::IsNearlyEqual(ClosedCanvas.X, 1., .01));
+	auto* Curtain = Piece(Shop, TEXT("CampCurtain"));
+	auto* Hem = Piece(Shop, TEXT("CampHem"));
+	auto* Front = Piece(Shop, TEXT("CampCurtainFront"));
+	if (!TestTrue(TEXT("Visible roll at camera-facing gable"), Front && Front->GetRelativeLocation().X < -320.
+		&& Front->GetRelativeRotation().RotateVector(FVector::RightVector).X < -.99))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Curtain and roller independent of roof"), Curtain && Hem && Piece(Shop, TEXT("CampTieL")) && Piece(Shop, TEXT("CampTieR"))))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Closed curtain while idle, no phantom cargo"), Curtain->IsVisible() && !Hem->IsVisible()
+		&& Curtain->GetRelativeScale3D().Equals(FVector::OneVector)
+		&& !Piece(Beast, TEXT("CampCurtain"))->IsVisible());
+	const auto* Ladder = Piece(Shop, TEXT("CampLadder"));
+	const auto FootPoint = Ladder->GetRelativeTransform().TransformPosition({0.,110.,0.});
+	TestTrue(TEXT("Ladder descends to exit"), FootPoint.Y > 270. && FMath::Abs(FootPoint.Z) < 10.);
 	for (ARealmEntity* Actor : {Shop, static_cast<ARealmEntity*>(Beast)})
 	{
 		for (auto* Part : TInlineComponentArray<UPrimitiveComponent*>(Actor))
@@ -119,15 +134,18 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	const uint32 JobId = M.Lines->Queue(0, ShopId, TEXT("EMR_U03"));
 	TestTrue(TEXT("Queue workshop production"), JobId != 0);
 	M.Lines->AdvanceOneStep();
-	TestTrue(TEXT("Workshop curtain opens while producing"), Piece(Shop, TEXT("CampRoll"))->IsVisible()
-		&& Canvas->GetRelativeScale3D().Y < ClosedCanvas.X);
+	const double Opening = Curtain->GetRelativeScale3D().Z;
+	TestTrue(TEXT("Only curtain lifts while producing"), Hem->IsVisible() && Opening < 1.
+		&& FMath::IsNearlyEqual(Front->GetRelativeScale3D().Z, Opening)
+		&& Canvas->GetRelativeScale3D().Equals(FVector::OneVector) && !Piece(Shop, TEXT("CampRoll"))->IsVisible());
 	TestTrue(TEXT("Pause production"), M.Lines->SetPaused(0, ShopId, true));
 	const int32 PausedSteps = M.Lines->GetJobs(ShopId)[0].Steps;
 	M.Lines->AdvanceOneStep();
 	TestTrue(TEXT("Paused production holds progress"), M.Lines->GetJobs(ShopId)[0].Steps == PausedSteps
-		&& Piece(Shop, TEXT("CampRoll"))->IsVisible());
+		&& Hem->IsVisible() && FMath::IsNearlyEqual(Curtain->GetRelativeScale3D().Z, Opening));
 	TestTrue(TEXT("Resume production"), M.Lines->SetPaused(0, ShopId, false));
 	Step(60);
+	TestTrue(TEXT("Resumed curtain rolls to lintel"), Curtain->GetRelativeScale3D().Z < .15 && Hem->IsVisible());
 	const int32 Balance = M.Wallet->GetBalance();
 	if (!TestTrue(TEXT("Choose first workshop"), Camps.Pack(Id, ShopId)))
 	{
@@ -137,7 +155,7 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Canvas rolls before lifting"), Canvas->GetRelativeScale3D().Y < .7
 		&& Ground->GetComponentLocation().Equals(Home) && Piece(Shop, TEXT("CampRoll"))->IsVisible());
 	Step(40);
-	TestTrue(TEXT("Suspended load"), !Canvas->IsVisible() && !Piece(Shop, TEXT("CampLadder"))->IsVisible()
+	TestTrue(TEXT("Suspended load"), !Canvas->IsVisible() && !Front->IsVisible() && !Curtain->IsVisible() && !Hem->IsVisible() && !Piece(Shop, TEXT("CampLadder"))->IsVisible()
 		&& Ground->GetComponentLocation().Z > 200. && !Load->IsVisible());
 	for (int32 I = 0; I < 2; ++I)
 	{
@@ -208,6 +226,8 @@ bool FRealmCarrierArt::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Same payment"), M.Wallet->GetBalance() == Balance && M.Lines->GetJobs(ShopId).Num() == 1);
 	Step(60);
 	TestTrue(TEXT("Queue resumes once"), M.Lines->GetJobs(ShopId).IsEmpty() && M.Wallet->GetBalance() == Balance - 50);
+	TestTrue(TEXT("Finished queue closes curtain"), Curtain->IsVisible() && !Hem->IsVisible()
+		&& Curtain->GetRelativeScale3D().Equals(FVector::OneVector));
 	TestTrue(TEXT("Pack again"), Camps.Pack(Id, ShopId));
 	Step(66);
 	Camps.Remove(Id);

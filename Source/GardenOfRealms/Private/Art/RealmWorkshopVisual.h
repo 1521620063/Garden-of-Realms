@@ -14,12 +14,19 @@ class URealmWorkshopVisual : public USceneComponent
 	GENERATED_BODY()
 
 public:
+	URealmWorkshopVisual();
+	void Wreck();
+	void ObserveHealth(int32 Health);
+	virtual void TickComponent(float Seconds, ELevelTick Tick, FActorComponentTickFunction* Function) override;
 	static bool Attach(ARealmEntity* Entity, UMaterialInterface* Color);
 	void Present(uint8 Phase, int32 Remaining, uint32 Workshop, FIntPoint Cell, bool bFast, bool bBlocked);
 	void PresentProduction(const TArray<FRealmProductionJob>& Jobs);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	static URealmWorkshopVisual* Assemble(AActor* Owner, UMaterialInterface* Color, bool bCarrier);
+	void SetCurtain(double Open, bool bShown);
+	void RaiseFrame(double Rise);
 	void ReadCamp();
 	void ReadProduction();
 	void Fold(double Progress, bool bShown);
@@ -35,6 +42,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Canvas;
 	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Curtains;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Hems;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Ties;
+	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Ladder;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Roll;
@@ -47,6 +60,12 @@ private:
 	int32 Duration = 0;
 	int32 ReturnStart = 0;
 	uint8 PreviousPhase = MAX_uint8;
+	uint32 DeployingId = 0;
+	bool bMoving = false;
+	bool bReleased = false;
+	double Clock = 0.;
+	double Fall = -1.;
+	double Shake = 0.;
+	int32 LastHealth = 0;
 	double ProductionOpen = 0.;
-	uint32 ProductionJobId = 0;
 };

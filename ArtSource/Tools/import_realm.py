@@ -169,7 +169,7 @@ elif '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() or '-RealmWorks
         hull = import_sample(entry)
         for name in entry['Socket']:
             assert hull.find_socket(name), name
-    parts = ('Deck',) if '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() else ('Deck', 'Frame', 'Canvas', 'Ladder', 'Roll', 'Rope')
+    parts = ('Deck',) if '-RealmWorkshopDeck' in ue.SystemLibrary.get_command_line() else entry['MovingParts']
     for part in parts:
         mesh = import_sample(dict(MeshKey='EMR_B03_' + part, Folder='Civilizations/Emerald/Workshop',
                                   Bones=[], LOD=[1., .52, .23]))

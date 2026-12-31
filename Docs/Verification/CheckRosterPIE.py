@@ -5123,7 +5123,7 @@ def check():
 
             shops = [b for b in buildings if b.actor_has_tag("EMR_B03_Mesh")]
             if server_carrier:
-                for tag in ("Deck", "RopeL", "RopeR"):
+                for tag in ("Deck", "RopeL", "RopeR", "Curtain", "CurtainFront", "Hem", "HemFront", "TieL", "TieR"):
                     assert not camp_part(server_carrier, tag).is_visible(), tag
             loaded = camp_part(carrier, "Deck").is_visible()
             assert len(shops) + int(loaded) == 1, (phase, len(shops), loaded)
@@ -5208,8 +5208,11 @@ def check():
             if camp_test:
                 elapsed = ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age
                 assert 3.9 <= elapsed < 5.5, elapsed
-                ue.log(f"GARDEN PIE passed, 12 m spring and guest workshop deployed in {elapsed:.2f}s")
                 assert not loaded and camp_part(shops[0], "Canvas").is_visible()
+                assert camp_part(shops[0], "Frame").get_editor_property("relative_scale3d").z > .99
+                assert camp_part(shops[0], "CurtainFront").is_visible()
+                ue.log("GARDEN guest workshop upright on handoff")
+                ue.log(f"GARDEN PIE passed, 12 m spring and guest workshop deployed in {elapsed:.2f}s")
                 return True
             ue.log("GARDEN guest EMR_U09 packing, loaded, deploying and unloaded with shield 0/200/200/0")
             ue.GameplayStatics.set_global_time_dilation(host.get_world(), 5.0)

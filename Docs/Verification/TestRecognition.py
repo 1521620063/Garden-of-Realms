@@ -4,11 +4,25 @@ import json
 import re
 import subprocess
 import unittest
+import runpy
 
 HERE = Path(__file__).resolve().parent
 
 
 class RecognitionReview(unittest.TestCase):
+    def test_capture_exit(self):
+        tools = HERE.parents[1] / 'ArtSource/Tools/build_recognition.py'
+        check = runpy.run_path(str(tools))['capture_succeeded']
+        success = 'Result={Success} Name={RecognitionViewport}\n'
+        stop = 'LogExit: Display: **** TestExit: Automation Test Queue Empty ****\n'
+        status = 'LogWindows: FPlatformMisc::RequestExitWithStatus(1, 0, FEngineLoop::Tick.GScopedTestExit)'
+        self.assertTrue(check(success + 'TEST COMPLETE. EXIT CODE: 0'))
+        self.assertTrue(check(success + stop + status))
+        self.assertFalse(check(stop + status))
+        self.assertFalse(check(success + status))
+        self.assertFalse(check(success + stop + status.replace(', 0,', ', 1,')))
+        self.assertFalse(check(success + 'TEST COMPLETE. EXIT CODE: 1\n' + stop + status))
+
     def test_review_is_complete(self):
         html = (HERE / 'M07-Recognition.html').read_text(encoding='utf-8')
         images = re.findall(r'data:image/png;base64,([A-Za-z0-9+/=]+)', html)

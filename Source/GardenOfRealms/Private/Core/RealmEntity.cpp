@@ -232,6 +232,7 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 		{
 			if (auto* Visual = Actor->FindComponentByClass<URealmWorkshopVisual>())
 			{
+				Visual->ObserveHealth(Item.Health);
 				Visual->PresentProduction(Item.Jobs);
 			}
 		}
@@ -452,6 +453,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Refinery = Actor->FindComponentByClass<URealmRefineryVisual>())
 					{
 						Refinery->Wreck();
+					}
+					if (auto* Workshop = Actor->FindComponentByClass<URealmWorkshopVisual>())
+					{
+						Workshop->Wreck();
 					}
 					if (auto* Ship = Actor->FindComponentByClass<URealmSkyCarrier>())
 					{

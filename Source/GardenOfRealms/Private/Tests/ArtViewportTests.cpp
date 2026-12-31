@@ -9247,6 +9247,12 @@ struct FCarrierRun
 	int32 Phase = 0;
 	FString Prefix;
 	TWeakObjectPtr<ARealmBuilding> Original;
+	bool bRaised = false;
+	bool bWind = false;
+	bool bHit = false;
+	bool bLoose = false;
+	bool bFallen = false;
+	double Paused = 0.;
 };
 
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveCarrier, FAutomationTestBase*, Test, TSharedPtr<FCarrierRun>, Run);
@@ -9284,6 +9290,7 @@ bool FObserveCarrier::Update()
 		auto* Shop = World->SpawnActor<ARealmBuilding>(Center - FVector(0,800,0), FRotator::ZeroRotator);
 		auto* Beast = World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
 		Run->Shop = Shop->Initialize(0, TEXT("EMR_B03"));
+		Shop->SetMaxHealth(1100);
 		Run->Original = Shop;
 		Run->Beast = Beast->Initialize(0, TEXT("EMR_U09"));
 		FRealmBlockout::Dress(Shop, Data);
@@ -9307,6 +9314,40 @@ bool FObserveCarrier::Update()
 	};
 	auto* Beast = Registry->Find(Run->Beast);
 	auto* Shop = Run->Original.Get();
+	auto Part = [](AActor* Target, FName Tag)
+	{
+		auto Pieces = Target->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase == 0 || Run->Phase >= 13))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%saction-%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	if (Run->Phase == 17)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("WorkshopRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto* Frame = Part(*It, TEXT("CampFrame"));
+			const auto* Tie = Part(*It, TEXT("CampTieL"));
+			Run->bLoose |= Tie && FMath::Abs(Tie->GetRelativeRotation().Pitch) > 25.;
+			Run->bFallen |= Frame && Frame->GetRelativeScale3D().Z < .4 && !It->GetActorEnableCollision();
+		}
+		Test->TestTrue(TEXT("At most one fallen workshop"), Count <= 1);
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("Ties released, frame folded and cleared"), Run->bLoose && Run->bFallen
+				&& !Count && !Registry->Find(Run->Shop) && !Player->GetSelectedIds().Contains(Run->Shop));
+			Next();
+			return true;
+		}
+		return false;
+	}
 	if (!Test->TestTrue(TEXT("Subjects survive"), Beast && Shop))
 	{
 		return true;
@@ -9320,7 +9361,23 @@ bool FObserveCarrier::Update()
 	{
 		return true;
 	}
-	if (Run->Phase < 3 || Run->Phase >= 10)
+	auto* Canvas = Part(Shop, TEXT("CampCanvas"));
+	auto* Frame = Part(Shop, TEXT("CampFrame"));
+	auto* Curtain = Part(Shop, TEXT("CampCurtain"));
+	if (!Test->TestTrue(TEXT("Active workshop pieces"), Frame && Canvas && Curtain))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Frame->GetRelativeScale3D().Z < .8;
+		if (Age < 36)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Raise frame over runners"), Run->bRaised && Frame->GetRelativeScale3D().Z > .99);
+	}
+	if (Run->Phase < 3 || (Run->Phase >= 10 && Run->Phase <= 12))
 	{
 		const int32 Width = Widths[Run->Phase < 3 ? Run->Phase : Run->Phase - 10];
 		Camera->SetViewWidth(Width);
@@ -9346,15 +9403,60 @@ bool FObserveCarrier::Update()
 				+ FString::FromInt(Width) + TEXT(".png"), false, false);
 		}
 		Next();
-		return Run->Phase == 13;
+		if (Run->Phase == 13)
+		{
+			Camera->FocusGround(Shop->GetActorLocation());
+			Test->TestTrue(TEXT("Workshop training"), Lines->Queue(0, Run->Shop, TEXT("EMR_U03")) != 0);
+		}
+		return false;
 	}
-	if (!Run->Prefix.IsEmpty())
+	if (!Run->Prefix.IsEmpty() && Run->Phase < 13)
 	{
 		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%sclip-%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
 	}
 	const auto* Camp = Camps.Find(Run->Beast);
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	if (Run->Phase >= 13)
+	{
+		Run->bWind |= FMath::Abs(Canvas->GetRelativeRotation().Roll) > .25;
+		Test->TestTrue(TEXT("Roof remains stretched"), Canvas->GetRelativeScale3D().Equals(FVector::OneVector));
+	}
 	switch (Run->Phase)
 	{
+	case 13:
+		if (Age >= 9)
+		{
+			Run->Paused = Curtain->GetRelativeScale3D().Z;
+			Test->TestTrue(TEXT("Partially raised"), Run->Paused > .1 && Run->Paused < .9 && Lines->SetPaused(0, Run->Shop, true));
+			Next();
+		}
+		break;
+	case 14:
+		if (Age >= 15)
+		{
+			Test->TestTrue(TEXT("Pause holds roller"), FMath::IsNearlyEqual(Run->Paused, Curtain->GetRelativeScale3D().Z)
+				&& Lines->SetPaused(0, Run->Shop, false));
+			Next();
+		}
+		break;
+	case 15:
+		if (Age >= 24)
+		{
+			Test->TestTrue(TEXT("Wind and full opening"), Run->bWind && Curtain->GetRelativeScale3D().Z < .15);
+			Test->TestTrue(TEXT("Hit workshop"), Combat && Combat->ScheduleImpact(1, Run->Shop, 180, World->GetGameState<ARealmGameState>()->Step() + 1));
+			Next();
+		}
+		break;
+	case 16:
+		Run->bHit |= FMath::Abs(Frame->GetRelativeRotation().Pitch) > 1.;
+		if (Age >= 22)
+		{
+			Test->TestTrue(TEXT("Workshop recoils and settles"), Run->bHit && Shop->NeedsRepair()
+				&& FMath::Abs(Frame->GetRelativeRotation().Pitch) < .1);
+			Test->TestTrue(TEXT("Destroy workshop"), Combat && Combat->ScheduleImpact(1, Run->Shop, 5000, World->GetGameState<ARealmGameState>()->Step() + 1));
+			Next();
+		}
+		break;
 	case 3:
 		if (Age >= 20)
 		{

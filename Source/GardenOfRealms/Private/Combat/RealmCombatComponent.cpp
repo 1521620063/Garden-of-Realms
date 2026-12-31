@@ -35,6 +35,7 @@
 #include "Art/RealmScholarVisual.h"
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmRefineryVisual.h"
+#include "Art/RealmWorkshopVisual.h"
 #include "Art/RealmBarracksVisual.h"
 #include "Art/RealmSpiritCircleVisual.h"
 #include "Art/RealmBranchSanctumVisual.h"
@@ -1029,7 +1030,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("FED_U15") || Definition == TEXT("FED_B02") || Definition == TEXT("FED_B03") || Definition == TEXT("FED_B04") || Definition == TEXT("FED_B05") || Definition == TEXT("FED_B11") || Definition == TEXT("FED_B12")
 				|| Definition == TEXT("FED_B10") || Definition == TEXT("FED_B09") || Definition == TEXT("FED_B08") || Definition == TEXT("FED_B06")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
-				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
+				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_B03") || Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("EMR_U03") || Definition == TEXT("EMR_U04") || Definition == TEXT("EMR_U05")
 				|| Definition == TEXT("EMR_U07") || Definition == TEXT("EMR_U10") || Definition == TEXT("EMR_U11")
 				|| Definition == TEXT("EMR_U12") || Definition == TEXT("EMR_U13") || Definition == TEXT("EMR_U14") || Definition == TEXT("EMR_U15")
@@ -1217,6 +1218,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Refinery = Entity->FindComponentByClass<URealmRefineryVisual>())
 				{
 					Refinery->Wreck();
+				}
+				if (auto* Workshop = Entity->FindComponentByClass<URealmWorkshopVisual>())
+				{
+					Workshop->Wreck();
 				}
 				if (auto* Ship = Entity->FindComponentByClass<URealmSkyCarrier>())
 				{

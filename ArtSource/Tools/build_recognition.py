@@ -13,9 +13,19 @@ CIVS = ('FED', 'ARC', 'TAI', 'EMR', 'NGT')
 ROLES = ('U01', 'U02', 'U06', 'U08', 'B01')
 
 
+def capture_succeeded(report):
+    if 'Result={Success} Name={RecognitionViewport}' not in report:
+        return False
+    if 'TEST COMPLETE. EXIT CODE:' in report:
+        return 'TEST COMPLETE. EXIT CODE: 0' in report
+    # Standalone -TestExit can close the process before the usual completion banner.
+    return ('LogExit: Display: **** TestExit: Automation Test Queue Empty ****' in report
+            and 'LogWindows: FPlatformMisc::RequestExitWithStatus(1, 0, FEngineLoop::Tick.GScopedTestExit)' in report)
+
+
 def build(prefix, log):
     report = log.read_text(encoding='utf-8', errors='replace')
-    if 'Result={Success} Name={RecognitionViewport}' not in report or 'TEST COMPLETE. EXIT CODE: 0' not in report:
+    if not capture_succeeded(report):
         raise ValueError('RecognitionViewport must complete successfully')
     with (ROOT / 'ArtSource/AssetRegister.csv').open(encoding='utf-8-sig') as f:
         register = {r['OwnerId']: r for r in csv.DictReader(f) if r['Key'].endswith('_Mesh')}
@@ -24,7 +34,7 @@ def build(prefix, log):
     subjects = [f'{c}_{r}' for c in CIVS for r in ROLES] + ['EMR_B03']
     for slot, key in enumerate(subjects):
         row = register[key]
-        if key != 'EMR_B03' and (row['Batch'] != 'First25' or row['Status'] != 'Accepted'):
+        if row['Batch'] != ('Remaining110' if key == 'EMR_B03' else 'First25') or row['Status'] != 'Accepted':
             raise ValueError(f'Unaccepted model {key}')
         faction, role = divmod(slot, 5)
         civ, kind = key.split('_')
