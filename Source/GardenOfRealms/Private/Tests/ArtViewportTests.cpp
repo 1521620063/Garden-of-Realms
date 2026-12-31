@@ -6983,6 +6983,273 @@ bool FRealmCampusView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBranchView, "GardenOfRealms.Art.BranchSanctumViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBranchSanctumRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Pupil = 0;
+	FString Prefix;
+	double PreviousAngle = 0.;
+	bool bRising = false;
+	bool bDisc = false;
+	bool bScanning = false;
+	bool bBroken = false;
+	double FlagAngle = 0.;
+	bool bFell = false;
+	bool bRetreated = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBranch, FAutomationTestBase*, Test, TSharedPtr<FBranchSanctumRun>, Run);
+
+bool FObserveBranch::Update()
+{
+	using namespace SpiritCircleScenario;
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 95.)
+	{
+		Test->AddError(FString::Printf(TEXT("Branch timeout phase %d"),Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Three disciples and 100 cultivation"),Stage(World,0,Run->Site,Run->Pupil,true)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(SpiritCircleScenario::Center + FVector(215.,0.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmBranchSanctumFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Site = Registry->Find(Run->Site);
+	auto* Unit = Registry->Find(Run->Pupil);
+	const auto& Rules = Router->Civilization->Cultivation;
+	const int64 Age = Step - Run->Since;
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Owner, FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	};
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Branch phase %d step %lld remaining %d rank %d"),Run->Phase,Step,
+			Rules.Remaining(Run->Site),Rules.Rank(Run->Pupil)));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (Run->Phase == 11)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("BranchRemnant")))
+			{
+				++Count;
+				const auto* Banner = Part(*It,TEXT("BranchBanner"));
+				const auto* Cord = Part(*It,TEXT("BranchCord"));
+				const auto* Left = Part(*It,TEXT("BranchDiscL"));
+				const auto* Right = Part(*It,TEXT("BranchDiscR"));
+				Run->bFell |= Banner && Cord && Banner->GetRelativeLocation().Z < 145.
+					&& Cord->GetRelativeLocation().Z < 168. && !It->GetActorEnableCollision();
+				Run->bBroken |= Left && Right && Right->GetRelativeLocation().Y - Left->GetRelativeLocation().Y > 148.;
+			}
+		}
+		if (Age < 44)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Fallen banner, split disc, formation loss and cleanup"),Run->bFell && Run->bBroken && !Count && !Site
+			&& !Player->GetSelectedIds().Contains(Run->Site) && Rules.Formation(Run->Pupil) == ERealmFormationKind::None);
+		Camera->SetActorTickEnabled(true);
+		Run->Timing.Report(Test,TEXT("TAI_B10"));
+		Next();
+		return true;
+	}
+	if (!Test->TestTrue(TEXT("Anchor and disciple"),Site && Unit))
+	{
+		return true;
+	}
+	const auto* Post = Part(Site,TEXT("BranchPost0"));
+	const auto* Disc = Part(Site,TEXT("BranchDiscR"));
+	const auto* Room = Part(Site,TEXT("BranchChamber"));
+	const auto* Cord = Part(Site,TEXT("BranchCord"));
+	const auto* Banner = Part(Site,TEXT("BranchBanner"));
+	const auto* Seal = Part(Site,TEXT("BranchSeal"));
+	const auto* Progress = Part(Site,TEXT("BranchProgress"));
+	const auto* Left = Part(Site,TEXT("BranchDoorL"));
+	const auto* Right = Part(Site,TEXT("BranchDoorR"));
+	if (!Test->TestTrue(TEXT("Complete branch sanctum"),Post && Disc && Room && Cord && Banner && Seal && Progress && Left && Right))
+	{
+		return true;
+	}
+	int32 Glyph = -1;
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const auto Bars = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(),*FString::Printf(TEXT("BranchGlyph%d"),I));
+		const int32 Expected[] = {4,5,16};
+		const int32 Shown = Bars.FilterByPredicate([](const auto* Bar){return CastChecked<UStaticMeshComponent>(Bar)->IsVisible();}).Num();
+		if (Shown)
+		{
+			if (!Test->TestTrue(TEXT("Only one complete formation sign"),Shown == Expected[I] && Glyph == -1))
+			{
+				return true;
+			}
+			Glyph = I;
+		}
+	}
+	const bool Lit = Seal->IsVisible();
+	const double Gap = Right->GetRelativeLocation().Y - Left->GetRelativeLocation().Y;
+	const bool Closed = Gap < 119. && Left->GetRelativeScale3D().Y > .99;
+	const bool Open = Gap > 225. && Right->GetRelativeScale3D().Y < .1;
+	const double Angle = Seal->GetRelativeRotation().Yaw;
+	const double Delta = FMath::FindDeltaAngleDegrees(Run->PreviousAngle,Angle);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Site->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site);
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Post->GetRelativeScale3D().Z > .4 && !Disc->IsVisible();
+		if (Age <= 25)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Branch assembly step %lld post %.2f disc %d chamber %d"),Age,
+				Post->GetRelativeScale3D().Z,Disc->IsVisible(),Room->IsVisible()));
+		}
+		Run->bDisc |= Disc->IsVisible() && !Room->IsVisible();
+		if (Age <= 46)
+		{
+			Run->FlagAngle = Banner->GetRelativeRotation().Yaw;
+		}
+		Run->bScanning |= Age > 56 && FMath::Abs(FMath::FindDeltaAngleDegrees(Run->FlagAngle,
+			Banner->GetRelativeRotation().Yaw)) > 12. && Cord->GetRelativeRotation().Equals(Banner->GetRelativeRotation(),.01);
+		if (Age >= 72)
+		{
+			Test->TestTrue(TEXT("Posts before disc"),Run->bRising);
+			Test->TestTrue(TEXT("Disc before chamber"),Run->bDisc);
+			Test->TestTrue(TEXT("Banner scans with cord"),Run->bScanning && Banner->IsVisible());
+			Test->TestTrue(TEXT("Chamber built, empty and open"),Room->GetRelativeScale3D().Z > .99 && !Lit && Open);
+			Test->TestTrue(TEXT("Select branch at 45 m"),Pick());
+			Test->TestTrue(TEXT("Activate sword formation"),Submit(World,0,Run->Site));
+			Run->PreviousAngle = Angle;
+			Next();
+		}
+	}
+	else if (Run->Phase >= 1 && Run->Phase <= 3 && Age >= 24)
+	{
+		const ERealmFormationKind Kinds[] = {ERealmFormationKind::Sword,ERealmFormationKind::Defense,ERealmFormationKind::Gathering};
+		Test->TestTrue(TEXT("All runes track formation and direction"),Lit && Open
+			&& Glyph == Run->Phase - 1 && Rules.Formation(Run->Site) == Kinds[Run->Phase-1] && (Run->Phase == 2 ? Delta < -10. : Delta > 20.));
+		Run->PreviousAngle = Angle;
+		if (Run->Phase < 3)
+		{
+			Test->TestTrue(TEXT("Switch formation"),Submit(World,0,Run->Site));
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Retreat drops below quorum"),Submit(World,0,Run->Pupil,Run->Site)
+				&& Rules.Remaining(Run->Site) == 400 && Rules.Formation(Run->Site) == ERealmFormationKind::None);
+		}
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Closed private screen, hidden occupant and no active runes"),Closed && !Lit
+			&& Glyph == -1 && Progress->IsVisible() && Progress->GetRelativeScale3D().Y < .3 && Unit->IsHidden() && Rules.Retreating(Run->Pupil));
+		Test->TestTrue(TEXT("Stop retreat"),Submit(World,0,Run->Pupil,0,true));
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Interrupt opens panels without promotion"),Open && Lit
+			&& !Progress->IsVisible() && !Unit->IsHidden() && Rules.Rank(Run->Pupil) == 0 && Rules.Points(Run->Pupil) >= 100);
+		Test->TestTrue(TEXT("Retry"),Submit(World,0,Run->Pupil,Run->Site) && Rules.Remaining(Run->Site) == 400);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bRetreated |= Age > 340 && Age < 400 && Progress->IsVisible() && Progress->GetRelativeScale3D().Y > 1.6 && Closed && !Lit && Rules.Retreating(Run->Pupil);
+		if (Age >= 418)
+		{
+			Test->TestTrue(TEXT("Full retreat releases and promotes once"),Run->bRetreated && Rules.Rank(Run->Pupil) == 1
+				&& !Rules.Retreating(Run->Pupil) && Open && Lit && !Progress->IsVisible() && !Unit->IsHidden());
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if ((Run->Phase == 7 || Run->Phase == 8) && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Distant selection"),Pick() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,
+			Run->Phase == 7 ? 5000. : 9000.,.1));
+		Camera->SetViewWidth(Run->Phase == 7 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 12)
+	{
+		Test->TestTrue(TEXT("Damage"),Combat->ScheduleImpact(1,Run->Site,800,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 10 && Age >= 22)
+	{
+		const auto* Building = Cast<ARealmBuilding>(Site);
+		Test->TestTrue(TEXT("Cracked sector without cancelling formation"),Building && Building->GetHealth() == 650
+			&& Disc->GetRelativeRotation().Roll > 10. && Lit);
+		Test->TestTrue(TEXT("Destroy anchor"),Combat->ScheduleImpact(1,Run->Site,1250,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmBranchView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("TAI")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBranch(this,MakeShared<FBranchSanctumRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCircleView, "GardenOfRealms.Art.SpiritCircleViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

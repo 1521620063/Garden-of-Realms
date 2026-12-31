@@ -63,6 +63,7 @@ refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
 yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
+branch_test = "-RealmBranchSanctumPIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
@@ -112,7 +113,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test or thunder_test or hall_test or forge_test or peak_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -130,7 +131,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or ward_test or thunder_test or hall_test or forge_test or peak_test) and phase >= 6)
+            or ((kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -585,6 +586,72 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest ward and host saw volley, return and destruction")
+                return True
+    elif branch_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def branch_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.BranchSanctumProbe " + action, host)
+
+        def branch_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("TAI_B10_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def piece(name):
+                part, = [m for m in meshes if m.component_has_tag("Branch" + name)]
+                return part
+
+            gap = (piece("DoorR").get_editor_property("relative_location").y
+                   - piece("DoorL").get_editor_property("relative_location").y)
+            return (piece("Seal").is_visible(), gap, piece("Progress").is_visible(),
+                    piece("Banner").is_visible(), piece("Chamber").get_editor_property("relative_scale3d").z)
+
+        if phase == 5:
+            branch_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [branch_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "BranchRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 28, (phase, poses, remains)
+            if poses[1]:
+                assert not poses[1][0] and poses[1][1] > 225 and not poses[1][2], poses
+            if phase <= 9 and not all(poses):
+                return False
+            if phase == 6:
+                if not all(p[3] and p[4] > .99 for p in poses):
+                    return False
+                assert not poses[0][0] and poses[0][1] > 225 and not poses[0][2], poses
+                branch_command("Start")
+            elif phase == 7:
+                if not poses[0][0]:
+                    return False
+                ue.log(f"GARDEN branch formation guest and host {poses}")
+                branch_command("Retreat")
+            elif phase == 8:
+                if poses[0][0] or poses[0][1] > 119 or not poses[0][2]:
+                    return False
+                ue.log(f"GARDEN branch private screens {poses}")
+                branch_command("Interrupt")
+            elif phase == 9:
+                if not poses[0][0] or poses[0][1] < 225 or poses[0][2]:
+                    return False
+                ue.log(f"GARDEN branch reopens {poses}")
+                branch_command("Destroy")
+            elif phase == 10:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN branch remains {remains}")
+            elif phase == 11:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest branch privacy and witnessed destruction")
                 return True
     elif circle_test:
         center = ue.Vector(-100, -11400, 0)

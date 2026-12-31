@@ -34,6 +34,7 @@
 #include "Art/RealmRefineryVisual.h"
 #include "Art/RealmBarracksVisual.h"
 #include "Art/RealmSpiritCircleVisual.h"
+#include "Art/RealmBranchSanctumVisual.h"
 #include "Art/RealmSwordWardVisual.h"
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmScriptureHallVisual.h"
@@ -1028,7 +1029,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("TAI_U07") || Definition == TEXT("TAI_U10") || Definition == TEXT("TAI_U09")
 				|| Definition == TEXT("TAI_U12") || Definition == TEXT("TAI_U13") || Definition == TEXT("TAI_U14")
 				|| Definition == TEXT("TAI_B02") || Definition == TEXT("TAI_B03") || Definition == TEXT("TAI_B04") || Definition == TEXT("TAI_B05")
-				|| Definition == TEXT("TAI_B06") || Definition == TEXT("TAI_B07") || Definition == TEXT("TAI_B08") || Definition == TEXT("TAI_B09")
+				|| Definition == TEXT("TAI_B06") || Definition == TEXT("TAI_B07") || Definition == TEXT("TAI_B08") || Definition == TEXT("TAI_B09") || Definition == TEXT("TAI_B10")
 				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
 				|| Definition == TEXT("ARC_U03") || Definition == TEXT("ARC_U04") || Definition == TEXT("ARC_U05")
 				|| Definition == TEXT("ARC_U06") || Definition == TEXT("ARC_U07")
@@ -1153,6 +1154,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Circle = Entity->FindComponentByClass<URealmSpiritCircleVisual>())
 				{
 					Circle->Wreck();
+				}
+				if (auto* Branch = Entity->FindComponentByClass<URealmBranchSanctumVisual>())
+				{
+					Branch->Wreck();
 				}
 				if (auto* Ward = Entity->FindComponentByClass<URealmSwordWardVisual>())
 				{

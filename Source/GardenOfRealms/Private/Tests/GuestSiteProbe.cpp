@@ -295,6 +295,63 @@ void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs SwordWardCommand(TEXT("Realm.SwordWardProbe"),TEXT("PIE test of sword volleys"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SwordWardProbe));
 
+void BranchSanctumProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmBranchSanctumPIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Anchor = 0;
+		uint32 Pupil = 0;
+		if (!SpiritCircleScenario::Stage(World,1,Anchor,Pupil,true))
+		{
+			return;
+		}
+		Registry->Find(Anchor)->Tags.Add(TEXT("BranchAnchorProbe"));
+		Registry->Find(Pupil)->Tags.Add(TEXT("BranchPupilProbe"));
+		auto* Observer = World->SpawnActor<ARealmUnit>(SpiritCircleScenario::Center + FVector(0.,840.,0.),FRotator::ZeroRotator);
+		Observer->Initialize(0,TEXT("FED_U01"));
+		Observer->SetMaxHealth(50000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	uint32 Anchor = 0;
+	uint32 Pupil = 0;
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		const auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("BranchAnchorProbe")))
+		{
+			Anchor = Id;
+		}
+		if (Entity && Entity->ActorHasTag(TEXT("BranchPupilProbe")))
+		{
+			Pupil = Id;
+		}
+	}
+	if (!Anchor || !Pupil)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Destroy"))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		Combat->ScheduleImpact(0,Anchor,1850,World->GetGameState<ARealmGameState>()->Step()+1);
+		return;
+	}
+	const bool bAccepted = Args[0] == TEXT("Start") ? SpiritCircleScenario::Submit(World,1,Anchor)
+		: Args[0] == TEXT("Retreat") ? SpiritCircleScenario::Submit(World,1,Pupil,Anchor)
+		: Args[0] == TEXT("Interrupt") && SpiritCircleScenario::Submit(World,1,Pupil,0,true);
+	UE_LOG(LogTemp, Display, TEXT("Spirit branch probe %s accepted %d"),*Args[0],int32(bAccepted));
+}
+
+FAutoConsoleCommandWithWorldAndArgs BranchSanctumCommand(TEXT("Realm.BranchSanctumProbe"),TEXT("PIE test of cultivation privacy"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&BranchSanctumProbe));
+
 void SpiritCircleProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer

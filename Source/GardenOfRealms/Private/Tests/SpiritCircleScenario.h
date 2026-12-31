@@ -12,7 +12,7 @@ namespace SpiritCircleScenario
 {
 	inline const FVector Center(-100.,-11400.,0.);
 
-	inline bool Stage(UWorld* World, uint8 Seat, uint32& SiteId, uint32& PupilId)
+	inline bool Stage(UWorld* World, uint8 Seat, uint32& SiteId, uint32& PupilId, bool bBranch = false)
 	{
 		auto* Router = World->GetSubsystem<URealmOrderRouter>();
 		TArray<FString> Errors;
@@ -22,8 +22,8 @@ namespace SpiritCircleScenario
 			return false;
 		}
 		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
-		SiteId = Site->Initialize(Seat,TEXT("TAI_B04"));
-		Site->SetMaxHealth(950);
+		SiteId = Site->Initialize(Seat,bBranch ? TEXT("TAI_B10") : TEXT("TAI_B04"));
+		Site->SetMaxHealth(bBranch ? 1450 : 950);
 		FRealmBlockout::Dress(Site,Data);
 		const FVector Points[] = {{-650.,0.,0.},{560.,400.,0.},{560.,-400.,0.}};
 		for (int32 I = 0; I < 3; ++I)

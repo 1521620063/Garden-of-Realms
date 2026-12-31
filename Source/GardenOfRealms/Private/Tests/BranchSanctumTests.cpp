@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Core/RealmCatalogAsset.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Tests/RealmResearchMatch.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
@@ -71,6 +74,93 @@ bool FRealmBranchSanctumAssets::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Independent sliding screens and split disc"),Door && Disc
 			&& Door->GetBoundingBox().GetSize().Z > 130. && Disc->GetBoundingBox().GetSize().X > 205.);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBranchSanctumRig, "GardenOfRealms.Art.BranchSanctumRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBranchSanctumRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	// Keep the 3x3 footprint centred on the two-metre construction grid.
+	const FVector Center(4200.,-7200.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B10"));
+	Site->SetMaxHealth(1450);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	auto Find = [&](FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(*Tag.ToString(), Parts.Num(), 1))
+		{
+			return nullptr;
+		}
+		auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Visual only"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->CanEverAffectNavigation());
+		return Part;
+	};
+	const auto* Base = Find(TEXT("BranchBase"));
+	if (!Base)
+	{
+		return false;
+	}
+	const int32 Stripe = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat color stays on the plinth"), Stripe != INDEX_NONE && Base->GetMaterial(Stripe)
+		&& Base->GetMaterial(Stripe) != Base->GetStaticMesh()->GetMaterial(Stripe));
+	const auto* Mast = Find(TEXT("BranchMast"));
+	const auto* Room = Find(TEXT("BranchChamber"));
+	const auto* Cord = Find(TEXT("BranchCord"));
+	const auto* Banner = Find(TEXT("BranchBanner"));
+	const auto* Seal = Find(TEXT("BranchSeal"));
+	TestTrue(TEXT("All three anchors and banner suspension align"),Mast && Room && Cord && Banner && Seal
+		&& Mast->GetSocketLocation(TEXT("Sensor")).Equals(Center + FVector(0.,-191.,787.),.1)
+		&& Room->GetSocketLocation(TEXT("Retreat")).Equals(Center + FVector(151.,52.,72.),.1)
+		&& Seal->GetComponentLocation().Equals(Base->GetSocketLocation(TEXT("Formation")),.1)
+		&& Banner->GetComponentLocation().Equals(Cord->GetComponentLocation() - FVector(0.,0.,23.),.1)
+		&& !Seal->IsVisible());
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const auto* Post = Find(*FString::Printf(TEXT("BranchPost%d"),I));
+		TestTrue(TEXT("Corner markers"),Post && Post->GetRelativeLocation().Equals(
+			{I % 2 ? 243. : -243.,I > 1 ? -243. : 243.,54.},.1));
+	}
+	for (const TCHAR* Side : {TEXT("L"),TEXT("R")})
+	{
+		const auto* Door = Find(*FString::Printf(TEXT("BranchDoor%s"),Side));
+		const auto* Disc = Find(*FString::Printf(TEXT("BranchDisc%s"),Side));
+		TestTrue(TEXT("Open screens and joined formation disc"),Door && Disc
+			&& FMath::Abs(Door->GetRelativeLocation().Y - 52.) > 105.
+			&& Disc->GetRelativeLocation().Equals({-94.,55.,54.},.1));
+	}
+	auto* Fog = Match.World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Target = Match.World->SpawnActor<ARealmUnit>(Center + FVector(1200.,0.,0.), FRotator::ZeroRotator);
+	const uint32 Id = Target->Initialize(1, TEXT("ARC_U12"));
+	Fog->SetConcealed(Id,true);
+	Fog->RefreshCurrent();
+	TestTrue(TEXT("Detect at the inclusive 12 m boundary"), Fog->CanObserve(0,Id));
+	Target->SetActorLocation(Center + FVector(1201.,0.,0.));
+	Fog->RefreshCurrent();
+	TestTrue(TEXT("Beyond detection, still inside sight"), !Fog->CanObserve(0,Id) && Fog->Visible(0,Target->GetActorLocation(),0));
+	TestTrue(TEXT("Sight ends at 24 m"), Fog->Visible(0,Center + FVector(2400.,0.,0.),0)
+		&& !Fog->Visible(0,Center + FVector(2401.,0.,0.),0));
+	// Keep both trial footprints visible independently of the outpost.
+	auto* Observer = Match.World->SpawnActor<ARealmUnit>(Center + FVector(2900.,900.,0.), FRotator::ZeroRotator);
+	Observer->Initialize(0, TEXT("TAI_U02"));
+	Fog->RefreshCurrent();
+	const auto& Build = Match.World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	const FIntPoint Origin = FRealmPlacement::Snap(Center);
+	TestTrue(TEXT("Supply building entirely within the 24 m circle"),
+		Build.Check(0,TEXT("TAI_B04"),Origin + FIntPoint(10,0)) == ERealmPlacementResult::Allowed);
+	TestTrue(TEXT("Reject a footprint crossing the 24 m circle"),
+		Build.Check(0,TEXT("TAI_B04"),Origin + FIntPoint(11,0)) == ERealmPlacementResult::OutOfRange);
 	return true;
 }
 
