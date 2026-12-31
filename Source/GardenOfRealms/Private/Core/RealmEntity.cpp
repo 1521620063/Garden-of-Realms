@@ -9,6 +9,7 @@
 #include "Art/RealmArcaneIndustryVisual.h"
 #include "Art/RealmArcaneSkyVisual.h"
 #include "Art/RealmArcaneGateVisual.h"
+#include "Art/RealmObservatoryVisual.h"
 #include "Art/RealmFusionVisual.h"
 #include "Art/RealmSentryVisual.h"
 #include "Art/RealmOutpostVisual.h"
@@ -355,6 +356,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Sky = Actor->FindComponentByClass<URealmArcaneSkyVisual>())
 					{
 						Sky->Wreck();
+					}
+					if (auto* Observatory = Actor->FindComponentByClass<URealmObservatoryVisual>())
+					{
+						Observatory->Wreck();
 					}
 					if (auto* Gate = Actor->FindComponentByClass<URealmArcaneGateVisual>())
 					{

@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Art/RealmObservatoryVisual.h"
+#include "Combat/RealmAbilityResolver.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RealmBlockout.h"
 #include "Engine/StaticMesh.h"
@@ -39,9 +41,9 @@ bool FRealmObservatoryRig::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const int32 Slot = Base->GetMaterialIndex(TEXT("lamp"));
-	TestTrue(TEXT("Pedestal carries the seat colour"), Slot != INDEX_NONE && Base->GetMaterial(Slot)
-		&& Base->GetMaterial(Slot) != Base->GetStaticMesh()->GetMaterial(Slot));
+	const int32 LampSlot = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Pedestal carries the seat colour"), LampSlot != INDEX_NONE && Base->GetMaterial(LampSlot)
+		&& Base->GetMaterial(LampSlot) != Base->GetStaticMesh()->GetMaterial(LampSlot));
 	for (const auto* Piece : TInlineComponentArray<UStaticMeshComponent*>(Site))
 	{
 		TestTrue(TEXT("Optics do not obstruct navigation or selection"), Piece->GetStaticMesh()
@@ -72,6 +74,70 @@ bool FRealmObservatoryRig::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Independent batch indicators stay dark at rest"), Mark && Mark->GetAttachParent() == Dial
 			&& !Mark->IsVisible() && FMath::IsNearlyEqual(Mark->GetRelativeLocation().Size2D(),284.,.1));
 	}
+	auto* Rig = Site->FindComponentByClass<URealmObservatoryVisual>();
+	if (!TestNotNull(TEXT("Presentation component"), Rig))
+	{
+		return false;
+	}
+	auto Lit = [&]()
+	{
+		int32 Count = 0;
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const auto* Mark = Part(FName(*FString::Printf(TEXT("ObservatoryMark%d"), I)));
+			Count += Mark && Mark->IsVisible() ? 1 : 0;
+		}
+		return Count;
+	};
+	Rig->Present(.1, {}, false);
+	TestTrue(TEXT("Folded scope starts low"), Scope->GetComponentLocation().Z < 370.);
+	Rig->Present(2.3, {}, false);
+	const auto Idle = Scope->GetSocketLocation(TEXT("Emitter"));
+	Rig->Present(.9, {}, false);
+	TestTrue(TEXT("Idle telescope sweeps the sky after rising"), Scope->GetComponentLocation().Equals(Pivot,.1)
+		&& FVector::Dist(Idle, Scope->GetSocketLocation(TEXT("Emitter"))) > 12.);
+	FRealmAreaCue Other;
+	Other.Ability = TEXT("TAI_A17");
+	Other.Pulses = 4;
+	Other.Center = Center + FVector(1500.,0.,0.);
+	Rig->Present(.1, {Other}, false);
+	TestEqual(TEXT("Unrelated cues cannot engage optics"), Lit(), 0);
+	for (int32 Count : {5,6})
+	{
+		FRealmAreaCue Stars;
+		Stars.Ability = TEXT("ARC_A17");
+		Stars.Center = Center + FVector(0.,1750.,0.);
+		Stars.Pulses = Count;
+		Stars.Radius = 1200;
+		Stars.Steps = 160;
+		Rig->Present(1., {Other, Stars}, false);
+		const FVector Locked = Scope->GetSocketLocation(TEXT("Emitter"));
+		TestTrue(TEXT("Telescope trains on the public bearing"), Locked.Y > Center.Y + 200.
+			&& FMath::Abs(Locked.X - Center.X) < 1.);
+		const auto* Last = Part(FName(*FString::Printf(TEXT("ObservatoryMark%d"), Count - 1)));
+		const auto* Second = Part(TEXT("ObservatoryMark1"));
+		if (!Last || !Second)
+		{
+			return false;
+		}
+		const FVector Slot = Second->GetRelativeLocation();
+		TestTrue(TEXT("Full ring spaced by initial salvo size"), FMath::IsNearlyEqual(
+			FMath::RadiansToDegrees(FMath::Atan2(Slot.Y,Slot.X)), 360. / Count, .1));
+		for (int32 Left = Count; Left > 0; --Left)
+		{
+			Stars.Pulses = Left;
+			Stars.Steps = 20;
+			Rig->Present(.5, {Stars, Other}, false);
+			TestEqual(TEXT("Only remaining batches are lit"), Lit(), Left);
+			TestTrue(TEXT("Indicators extinguish in place without changing aim"),
+				Slot.Equals(Second->GetRelativeLocation(),.1) && Last->IsVisible() == (Left == Count)
+				&& Locked.Equals(Scope->GetSocketLocation(TEXT("Emitter")),.1));
+		}
+		Rig->Present(.05, {Other}, false);
+		TestEqual(TEXT("Final pulse clears every lamp"), Lit(), 0);
+	}
+	Rig->Present(.2, {}, true);
+	TestTrue(TEXT("Damaged scope slips off elevation"), Scope->GetRelativeRotation().Pitch < -10.);
 	return true;
 }
 

@@ -34,6 +34,7 @@
 #include "Art/RealmArcaneIndustryVisual.h"
 #include "Art/RealmArcaneSkyVisual.h"
 #include "Art/RealmArcaneGateVisual.h"
+#include "Art/RealmObservatoryVisual.h"
 #include "Art/RealmFusionVisual.h"
 #include "Art/RealmSentryVisual.h"
 #include "Art/RealmOutpostVisual.h"
@@ -1011,7 +1012,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("ARC_B04") || Definition == TEXT("ARC_B05")
 				|| Definition == TEXT("ARC_B06") || Definition == TEXT("ARC_B07")
 				|| Definition == TEXT("ARC_B08") || Definition == TEXT("ARC_B09")
-				|| Definition == TEXT("ARC_B10") || Definition == TEXT("ARC_B11")
+				|| Definition == TEXT("ARC_B10") || Definition == TEXT("ARC_B11") || Definition == TEXT("ARC_B12")
 				|| Definition == TEXT("ARC_U14") || Definition == TEXT("ARC_U15")))
 			{
 				for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -1101,6 +1102,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Sky = Entity->FindComponentByClass<URealmArcaneSkyVisual>())
 				{
 					Sky->Wreck();
+				}
+				if (auto* Observatory = Entity->FindComponentByClass<URealmObservatoryVisual>())
+				{
+					Observatory->Wreck();
 				}
 				if (auto* Gate = Entity->FindComponentByClass<URealmArcaneGateVisual>())
 				{
