@@ -68,6 +68,7 @@ branch_test = "-RealmBranchSanctumPIE" in ue.SystemLibrary.get_command_line()
 vine_test = "-RealmVineTowerPIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
+elder_test = "-RealmElderCouncilPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
 peak_test = "-RealmSwordPeakPIE" in ue.SystemLibrary.get_command_line()
@@ -124,7 +125,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -138,7 +139,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -517,6 +518,83 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest forge production private and destruction witnessed")
+                return True
+    elif elder_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = [guest, host]
+
+        def elder_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.ScriptureHallProbe " + action, host)
+
+        def elder_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("EMR_B06_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                item, = [m for m in meshes if m.component_has_tag("Elder" + name)]
+                return item
+
+            width = part("RollR").get_editor_property("relative_location").y
+            assert abs(width + part("RollL").get_editor_property("relative_location").y) < .2
+            return width, part("Map").is_visible(), part("TableL").get_editor_property("relative_scale3d").z
+
+        if phase == 5:
+            elder_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [elder_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "ElderRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 55, (phase, poses, remains)
+            if phase < 11 and not all(poses):
+                assert phase == 6, (phase, poses)
+                return False
+            if poses[1]:
+                assert poses[1][0] < 19 and not poses[1][1] and host.observed_studies() == 0, poses
+            if phase == 6:
+                if poses[0][2] < .99:
+                    return False
+                assert not poses[0][1]
+                elder_command("Study")
+            elif phase == 7:
+                if poses[0][0] < 62:
+                    return False
+                assert poses[0][1] and poses[0][0] < 164, poses
+                elder_command("Pause")
+                original = None
+            elif phase == 8:
+                now = time.monotonic()
+                if original is None or abs(original[0] - poses[0][0]) > .2:
+                    original = poses[0][0], now
+                    return False
+                if now - original[1] < .55:
+                    return False
+                assert poses[0][1] and poses[0][0] < 177, poses
+                ue.log(f"GARDEN elder paused guest and host {poses}")
+                elder_command("Resume")
+            elif phase == 9:
+                if poses[0][0] < 177:
+                    return False
+                ue.log(f"GARDEN elder open guest and host {poses}")
+            elif phase == 10:
+                if poses[0][1]:
+                    return False
+                assert guest.observed_studies() == 1 and poses[0][0] < 19, poses
+                ue.log(f"GARDEN elder study complete {poses}")
+                elder_command("Destroy")
+            elif phase == 11:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN elder wrecks {remains}")
+            elif phase == 12:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest chart private through pause, completion and loss")
                 return True
     elif hall_test:
         center = ue.Vector(0, -11500, 0)

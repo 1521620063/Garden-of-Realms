@@ -199,10 +199,14 @@ FAutoConsoleCommandWithWorldAndArgs SpiritForgeCommand(TEXT("Realm.SpiritForgePr
 void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
-		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmScriptureHallPIE")))
+		|| Args.Num() != 1 || (!FParse::Param(FCommandLine::Get(), TEXT("RealmScriptureHallPIE"))
+			&& !FParse::Param(FCommandLine::Get(), TEXT("RealmElderCouncilPIE"))))
 	{
 		return;
 	}
+	const bool bElders = FParse::Param(FCommandLine::Get(), TEXT("RealmElderCouncilPIE"));
+	const FName Definition = bElders ? TEXT("EMR_B06") : TEXT("TAI_B06");
+	const FName Tech = bElders ? TEXT("EMR_T01") : TEXT("TAI_T01");
 	const FVector Center(0.,-11500.,0.);
 	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	if (Args[0] == TEXT("Stage"))
@@ -210,7 +214,7 @@ void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 		TArray<FString> Errors;
 		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
 		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
-		Site->Initialize(1,TEXT("TAI_B06"));
+		Site->Initialize(1,Definition);
 		Site->SetMaxHealth(1350);
 		FRealmBlockout::Dress(Site,Data);
 		auto* Observer = World->SpawnActor<ARealmUnit>(Center + FVector(0.,850.,0.),FRotator::ZeroRotator);
@@ -229,7 +233,7 @@ void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 	for (uint32 Id : Registry->OwnedIds(1))
 	{
 		const auto* Site = Registry->Find(Id);
-		if (!Site || Site->GetDefinitionId() != TEXT("TAI_B06") || !Site->GetActorLocation().Equals(Center,1.))
+		if (!Site || Site->GetDefinitionId() != Definition || !Site->GetActorLocation().Equals(Center,1.))
 		{
 			continue;
 		}
@@ -239,10 +243,10 @@ void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 			Combat->ScheduleImpact(0,Id,2000,World->GetGameState<ARealmGameState>()->Step()+1);
 			return;
 		}
-		const bool bQueued = Args[0] == TEXT("Study") && Lines->Queue(1,Id,TEXT("TAI_T01")) != 0;
+		const bool bQueued = Args[0] == TEXT("Study") && Lines->Queue(1,Id,Tech) != 0;
 		const bool bPaused = Args[0] == TEXT("Pause") && Lines->SetPaused(1,Id,true);
 		const bool bResumed = Args[0] == TEXT("Resume") && Lines->SetPaused(1,Id,false);
-		UE_LOG(LogTemp, Display, TEXT("Scripture hall probe %s accepted %d"),*Args[0],int32(bQueued || bPaused || bResumed));
+		UE_LOG(LogTemp, Display, TEXT("Research probe %s accepted %d"),*Args[0],int32(bQueued || bPaused || bResumed));
 		return;
 	}
 }

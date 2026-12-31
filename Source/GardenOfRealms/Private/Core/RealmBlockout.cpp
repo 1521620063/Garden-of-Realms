@@ -48,6 +48,7 @@
 #include "Art/RealmVineTowerVisual.h"
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmScriptureHallVisual.h"
+#include "Art/RealmElderCouncilVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -311,6 +312,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_B09") && URealmThunderArrayVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("EMR_B06") && URealmElderCouncilVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

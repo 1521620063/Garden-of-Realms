@@ -6481,6 +6481,275 @@ bool FRealmScriptureHallView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmElderCouncilView, "GardenOfRealms.Art.ElderCouncilViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FElderCouncilRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Job = 0;
+	int32 PausedAt = 0;
+	bool bSplit = false;
+	bool bRestored = false;
+	bool bIdle = false;
+	bool bWinding = false;
+	FString Prefix;
+	bool bTilted = false;
+	bool bRising = false;
+	double PausedWidth = 0.;
+	double BeforePause = 0.;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveElderCouncil, FAutomationTestBase*, Test, TSharedPtr<FElderCouncilRun>, Run);
+
+bool FObserveElderCouncil::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("ElderCouncil timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("EMR_B06"), Center, 1350);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmElderCouncilFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ElderCouncil phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center);
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ElderRemnant")))
+			{
+				++Count;
+				auto* Left = Part(*It, TEXT("ElderTableL"));
+				auto* Right = Part(*It, TEXT("ElderTableR"));
+				auto* Seats = Part(*It, TEXT("ElderSeatsR"));
+				auto* Map = Part(*It, TEXT("ElderMap"));
+				if (Left && Right && Seats && Map)
+				{
+					Run->bSplit |= Left->GetRelativeLocation().Y < -38. && Right->GetRelativeLocation().Y > 38.
+						&& Left->GetRelativeRotation().Roll * Right->GetRelativeRotation().Roll < -280.;
+					Run->bTilted |= FMath::Abs(Seats->GetRelativeRotation().Pitch) > 34.
+						&& !Map->IsVisible() && !It->GetActorEnableCollision();
+				}
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Split table, fallen benches, cleanup and deselection"), Run->bSplit && Run->bTilted && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("EMR_B06"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Seats = Part(Station, TEXT("ElderSeatsL"));
+	auto* Table = Part(Station, TEXT("ElderTableL"));
+	auto* Banner = Part(Station, TEXT("ElderBanners"));
+	auto* Map = Part(Station, TEXT("ElderMap"));
+	auto* Left = Part(Station, TEXT("ElderRollL"));
+	auto* Right = Part(Station, TEXT("ElderRollR"));
+	if (!Test->TestTrue(TEXT("Assembly"), Seats && Table && Banner && Map && Left && Right))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const double Width = Right->GetRelativeLocation().Y;
+	const auto& Jobs = Lines->GetJobs(Run->Station);
+	const FName Tech(TEXT("EMR_T01"));
+	Test->TestTrue(TEXT("Spindles track both document edges"), FMath::Abs(Left->GetRelativeLocation().Y + Width) < .2
+		&& FMath::Abs(Map->GetRelativeScale3D().Y * 178. - Width) < .2);
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Seats->GetRelativeScale3D().Z > .78 && Table->GetRelativeScale3D().Z < .64;
+		Run->bIdle |= Age > 44 && FMath::Abs(Banner->GetRelativeRotation().Roll) > 1.5;
+		if (Age >= 68)
+		{
+			Test->TestTrue(TEXT("Seat arc, table and swaying banners"), Run->bRising && Run->bIdle
+				&& Table->GetRelativeScale3D().Z > .99 && !Map->IsVisible() && Width < 19.);
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Run->Job = Lines->Queue(0, Run->Station, Tech);
+			Test->TestTrue(TEXT("Start study"), Run->Job != 0);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 14)
+	{
+		Test->TestTrue(TEXT("Partially unrolled during research"), !Jobs.IsEmpty() && Jobs[0].Duration == 400
+			&& Width > 42. && Width < 164. && Map->IsVisible());
+		Test->TestTrue(TEXT("Pause"), Lines->SetPaused(0, Run->Station, true));
+		Run->PausedAt = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+		Run->BeforePause = Width;
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		// The latent command can read a pose from before the last paid step.
+		// Check the queue immediately and the pose on every subsequent sample.
+		if (!Test->TestTrue(TEXT("Study stays paused at its paid step"), !Jobs.IsEmpty()
+			&& Jobs[0].bPaused && Jobs[0].Steps == Run->PausedAt))
+		{
+			return true;
+		}
+		if (Age >= 3)
+		{
+			if (!Run->PausedWidth)
+			{
+				Run->PausedWidth = Width;
+				Test->AddInfo(FString::Printf(TEXT("ElderCouncil pause paid %d before %.3f held %.3f"),
+					Run->PausedAt, Run->BeforePause, Width));
+			}
+			const double T = FMath::Clamp(Run->PausedAt / 32., 0., 1.);
+			const double Expected = 18. + 160. * T * T * (3. - 2. * T);
+			Test->TestTrue(TEXT("Paused scroll matches the paid step and holds"), Map->IsVisible()
+				&& FMath::Abs(Width - Run->PausedWidth) < .2 && FMath::Abs(Width - Expected) < .2);
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Resume"), Lines->SetPaused(0, Run->Station, false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 33)
+	{
+		Test->TestTrue(TEXT("Resume and fully open"), !Jobs.IsEmpty() && Jobs[0].Steps > Run->PausedAt && Width > 177.);
+		Test->TestTrue(TEXT("Cancel first study"), Lines->Cancel(Run->Job));
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 25)
+	{
+		Test->TestTrue(TEXT("Cancelled chart stowed without granting technology"),
+			Jobs.IsEmpty() && Width < 19. && !Map->IsVisible() && !Lines->HasTechnology(0, Tech));
+		Test->TestTrue(TEXT("Restart study"), Lines->Queue(0, Run->Station, Tech) != 0);
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		const bool bLearned = Lines->HasTechnology(0, Tech);
+		if (!bLearned && Age > 40)
+		{
+			Test->TestTrue(TEXT("No premature windup"), Width > 177. && Map->IsVisible());
+		}
+		Run->bWinding |= bLearned && Width > 36. && Width < 167. && Map->IsVisible();
+		Run->bRestored |= Run->bWinding && Width < 19. && !Map->IsVisible();
+		if (Age >= 434)
+		{
+			Test->TestTrue(TEXT("Complete study and wind chart"), Run->bRestored && Jobs.IsEmpty() && bLearned);
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit lab"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 35)
+	{
+		Test->TestTrue(TEXT("Seat tilts when hit"), FMath::Abs(Seats->GetRelativeRotation().Pitch) > 6. && Station->GetHealth() == 950);
+		Test->TestTrue(TEXT("Destroy lab"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmElderCouncilView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveElderCouncil(this, MakeShared<FElderCouncilRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchLabView, "GardenOfRealms.Art.ResearchLabViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

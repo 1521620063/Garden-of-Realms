@@ -1,0 +1,95 @@
+{
+  "MeshKey": "EMR_B06_Mesh",
+  "Source": "EMR_B06_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Lab": [
+      0,
+      0,
+      1.48
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.69
+      ],
+      [
+        6.28,
+        6.95,
+        1.38
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    784.0,
+    784.0,
+    393.9
+  ],
+  "Triangles": 9120,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "SeatsL": [
+      1.38,
+      1.87,
+      0.51
+    ],
+    "SeatsR": [
+      1.38,
+      -1.87,
+      0.51
+    ],
+    "TableL": [
+      0,
+      0,
+      0.32
+    ],
+    "TableR": [
+      0,
+      0,
+      0.32
+    ],
+    "Posts": [
+      0,
+      0,
+      0.32
+    ],
+    "Banners": [
+      0,
+      0,
+      3.21
+    ],
+    "Map": [
+      0,
+      0,
+      1.48
+    ],
+    "RollL": [
+      0,
+      1.78,
+      1.59
+    ],
+    "RollR": [
+      0,
+      -1.78,
+      1.59
+    ]
+  }
+}
