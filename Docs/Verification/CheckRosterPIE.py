@@ -65,6 +65,7 @@ kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
 yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
 branch_test = "-RealmBranchSanctumPIE" in ue.SystemLibrary.get_command_line()
+vine_test = "-RealmVineTowerPIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
@@ -123,7 +124,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -137,7 +138,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -647,6 +648,54 @@ def check():
                     return False
                 ue.log("GARDEN PIE passed, guest thunder array and host saw aim, withdrawal and destruction")
                 return True
+    elif vine_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = [guest, host]
+
+        def tower_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.SwordWardProbe " + action, host)
+
+        if phase == 5:
+            tower_command("Stage")
+            original = set()
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            assert time.monotonic() - start_age < 24, (phase, original)
+            for i, pc in enumerate(pcs):
+                sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                         if b.actor_has_tag("EMR_B05_Mesh") and not b.get_editor_property("hidden")
+                         and (b.get_actor_location() - center).length() < 5]
+                remains = ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "VineRemnant")
+                assert len(sites) <= 1 and len(remains) <= 1
+                if sites:
+                    pieces = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+                    def part(name):
+                        piece, = [m for m in pieces if m.component_has_tag("Vine" + name)]
+                        return piece
+
+                    tip = part("Stock").get_socket_location("Muzzle") - center
+                    bolt = part("Bolt")
+                    slide = bolt.get_editor_property("relative_location").x + 78
+                    draw = part("String").get_editor_property("relative_scale3d").x
+                    if slide > 460 and bolt.is_visible() and draw < .32 and tip.y > 178 and abs(tip.z - 159) < 1:
+                        original.add((i, "shot"))
+                    if (i, "shot") in original and abs(slide) < 1 and bolt.is_visible() and draw > .99:
+                        original.add((i, "ready"))
+                if remains:
+                    original.add((i, "fallen"))
+                elif not sites and (i, "fallen") in original:
+                    original.add((i, "gone"))
+            if phase == 6 and all((i, "ready") in original for i in range(2)):
+                ue.log("GARDEN vine guest and host observed shot and redraw")
+                tower_command("Destroy")
+            elif phase == 7 and all((i, "gone") in original for i in range(2)):
+                ue.log("GARDEN PIE passed, both saw bolt flight, redraw and wreck cleanup")
+                return True
+            else:
+                return False
     elif ward_test:
         center = ue.Vector(0, -11500, 0)
         pcs = [guest, host]

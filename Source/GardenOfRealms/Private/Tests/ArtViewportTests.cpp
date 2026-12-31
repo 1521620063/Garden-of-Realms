@@ -6,6 +6,7 @@
 #include "Art/RealmColossusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmSwordWardVisual.h"
+#include "Art/RealmVineTowerVisual.h"
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmQuantumVisual.h"
@@ -4394,6 +4395,274 @@ bool FRealmSwordWardView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordWard(this, MakeShared<FSwordWardRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmVineTowerView, "GardenOfRealms.Art.VineTowerViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FVineTowerRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Ground = 0;
+	uint32 Air = 0;
+	int32 Cycles = 0;
+	bool bFlying = false;
+	bool bRewound = false;
+	bool bReleased = false;
+	bool bFlexed = false;
+	bool bChecked = false;
+	bool bShook = false;
+	bool bScanned = false;
+	FString Prefix;
+	bool bDropped = false;
+	bool bFolded = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveVineTower, FAutomationTestBase*, Test, TSharedPtr<FVineTowerRun>, Run);
+
+bool FObserveVineTower::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("VineTower timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("EMR_B05"), Center, 820);
+		auto* Air = World->SpawnActor<ARealmUnit>(Center + FVector(-680.,0.,0.), FRotator::ZeroRotator);
+		Run->Air = Air->Initialize(1, TEXT("ARC_U10"));
+		Air->SetMaxHealth(284);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmVineTowerFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("VineTower phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center + FVector(0.,240.,0.));
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("VineRemnant")))
+			{
+				++Count;
+				auto* Rack = Part(*It, TEXT("VinePlatform"));
+				Run->bDropped |= Rack && Part(*It, TEXT("VineString")) && !Part(*It, TEXT("VineString"))->IsVisible()
+					&& Rack->GetRelativeRotation().Roll > 65. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Rack toppled, wreck cleared and deselected"), Run->bDropped && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("EMR_B05"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Base = Part(Station, TEXT("VineStock"));
+	auto* Rack = Part(Station, TEXT("VinePlatform"));
+	auto* Bolt = Part(Station, TEXT("VineBolt"));
+	auto* String = Part(Station, TEXT("VineString"));
+	auto* Spool = Part(Station, TEXT("VineSpool"));
+	auto* Vines = Part(Station, TEXT("VineVines"));
+	auto* Limbs = Part(Station, TEXT("VineLimbs"));
+	auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+	if (!Test->TestTrue(TEXT("Live bow, strings and air target"), Base && Rack && Bolt && String && Spool && Vines && Limbs && Air))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel = FVector2D::ZeroVector;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const auto Tip = Base->GetSocketLocation(TEXT("Muzzle")) - Center;
+	const double Slide = Bolt->GetRelativeLocation().X + 78.;
+	if (Run->Phase == 0)
+	{
+		Run->bFolded |= Rack->GetRelativeScale3D().Z < .6 && Vines->GetRelativeScale3D().Z < .6;
+		Run->bScanned |= FMath::Abs(Base->GetRelativeRotation().Yaw) > 25.;
+		if (Age >= 66)
+		{
+			Test->TestTrue(TEXT("Raise post, bind vines, scan and ignore nearby aircraft"), Run->bFolded && Run->bScanned
+				&& Rack->GetRelativeScale3D().Z > .99 && Vines->GetRelativeScale3D().Z > .99 && Air->GetHealth() == 284 && Slide < .1 && Pick(45));
+			auto* Target = World->SpawnActor<ARealmUnit>(Center + FVector(0.,1120.,0.), FRotator::ZeroRotator);
+			Run->Ground = Target->Initialize(1, TEXT("NGT_U01"));
+			Target->SetMaxHealth(340);
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Target, URealmCatalogAsset::LoadValidated(Errors));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Target = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+		if (!Test->TestNotNull(TEXT("Ground target"), Target))
+		{
+			return true;
+		}
+		Run->bReleased |= String->GetRelativeScale3D().X < .26;
+		Run->bFlexed |= Limbs->GetRelativeScale3D().X < .85;
+		Run->bRewound |= FMath::Abs(Spool->GetRelativeRotation().Pitch) > 28.;
+		if (Slide > 700. && Tip.Y > 180. && FMath::Abs(Tip.X) < 2. && FMath::Abs(Tip.Z - 159.) < .1)
+		{
+			Run->bFlying = true;
+		}
+		if (Run->bChecked && Run->bFlying)
+		{
+			auto* Rig = Station->FindComponentByClass<URealmVineTowerVisual>();
+			if (!Test->TestNotNull(TEXT("Crossbow rig"), Rig))
+			{
+				return true;
+			}
+			Station->SetActorHiddenInGame(true);
+			Rig->TickComponent(.01f,LEVELTICK_All,nullptr);
+			Station->SetActorHiddenInGame(false);
+			Test->AddInfo(FString::Printf(TEXT("VineTower reset visible %d bolt %.10f string %.10f"), Bolt->IsVisible(),
+				Bolt->GetRelativeLocation().X, String->GetRelativeScale3D().X));
+			Test->TestTrue(TEXT("Hidden source clears the shot"), Bolt->IsVisible()
+				&& Bolt->GetRelativeLocation().Equals(FVector(-78.,0.,39.), .01)
+				&& String->GetRelativeScale3D().Equals(FVector::OneVector));
+			Target->SetActorLocation(Center + FVector(0.,2250.,0.));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Next();
+			return false;
+		}
+		if (Run->bFlying && Bolt->IsVisible() && Slide < .1 && String->GetRelativeScale3D().X > .99)
+		{
+			Run->bFlying = false;
+			++Run->Cycles;
+		}
+		if (Age >= 58 && !Run->bChecked)
+		{
+			Run->bChecked = true;
+			Test->AddInfo(FString::Printf(TEXT("VineTower cycles %d ground HP %d air HP %d"), Run->Cycles, Target->GetHealth(), Air->GetHealth()));
+			Test->TestTrue(TEXT("Ground only, three complete draw cycles"), Run->Cycles == 3 && Run->bRewound && Run->bReleased && Run->bFlexed
+				&& Target->GetHealth() == 235 && Air->GetHealth() == 284);
+		}
+		if (Age >= 85)
+		{
+			Test->AddError(TEXT("No fourth launch for visibility check"));
+			return true;
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 40)
+	{
+		Test->TestTrue(TEXT("Dock when target leaves reach"), FMath::Abs(Base->GetRelativeRotation().Yaw) <= 48.
+			&& Slide < .1 && Air->GetHealth() == 284 && !Combat->RecentShots().ContainsByPredicate(
+				[&](const FRealmShot& Shot) { return Shot.Source == Run->Station; }));
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit tower"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bShook |= FMath::Abs(Rack->GetRelativeRotation().Roll) > .5;
+		if (Age >= 35)
+		{
+			Test->TestTrue(TEXT("Damaged mount shakes then settles"), Station->GetHealth() == 420 && Run->bShook
+				&& FMath::Abs(Rack->GetRelativeRotation().Roll) < .01);
+			Test->TestTrue(TEXT("Destroy tower"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmVineTowerView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveVineTower(this, MakeShared<FVineTowerRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	FinishRealmArtSession(this);
 	return true;

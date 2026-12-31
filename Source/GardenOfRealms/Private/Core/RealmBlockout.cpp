@@ -45,6 +45,7 @@
 #include "Art/RealmSpiritCircleVisual.h"
 #include "Art/RealmBranchSanctumVisual.h"
 #include "Art/RealmSwordWardVisual.h"
+#include "Art/RealmVineTowerVisual.h"
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmScriptureHallVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
@@ -298,6 +299,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_B10") && URealmBranchSanctumVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("EMR_B05") && URealmVineTowerVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

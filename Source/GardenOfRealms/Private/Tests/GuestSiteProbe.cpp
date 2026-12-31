@@ -312,18 +312,21 @@ FAutoConsoleCommandWithWorldAndArgs ThunderArrayCommand(TEXT("Realm.ThunderArray
 void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
-		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmSwordWardPIE")))
+		|| Args.Num() != 1 || (!FParse::Param(FCommandLine::Get(), TEXT("RealmSwordWardPIE"))
+			&& !FParse::Param(FCommandLine::Get(), TEXT("RealmVineTowerPIE"))))
 	{
 		return;
 	}
 	const FVector Center(0.,-11500.,0.);
 	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FName Definition = FParse::Param(FCommandLine::Get(), TEXT("RealmVineTowerPIE"))
+		? TEXT("EMR_B05") : TEXT("TAI_B05");
 	if (Args[0] == TEXT("Stage"))
 	{
 		TArray<FString> Errors;
 		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
 		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
-		Site->Initialize(1,TEXT("TAI_B05"));
+		Site->Initialize(1,Definition);
 		Site->SetMaxHealth(820);
 		FRealmBlockout::Dress(Site,Data);
 		auto* Observer = World->SpawnActor<ARealmUnit>(Center + FVector(0.,850.,0.),FRotator::ZeroRotator);
@@ -338,7 +341,7 @@ void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 		for (uint32 Id : Registry->OwnedIds(1))
 		{
 			const auto* Site = Registry->Find(Id);
-			if (Site && Site->GetDefinitionId() == TEXT("TAI_B05") && Site->GetActorLocation().Equals(Center,1.))
+			if (Site && Site->GetDefinitionId() == Definition && Site->GetActorLocation().Equals(Center,1.))
 			{
 				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
 				Combat->ScheduleImpact(0,Id,1250,World->GetGameState<ARealmGameState>()->Step()+1);
@@ -348,7 +351,7 @@ void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 	}
 }
 
-FAutoConsoleCommandWithWorldAndArgs SwordWardCommand(TEXT("Realm.SwordWardProbe"),TEXT("PIE test of sword volleys"),
+FAutoConsoleCommandWithWorldAndArgs SwordWardCommand(TEXT("Realm.SwordWardProbe"),TEXT("PIE test of ground tower volleys"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SwordWardProbe));
 
 void BranchSanctumProbe(const TArray<FString>& Args, UWorld* World)
