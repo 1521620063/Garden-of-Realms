@@ -102,7 +102,8 @@ sky_junk = "-RealmSkyJunkPIE" in ue.SystemLibrary.get_command_line()
 shade = "-RealmShadePIE" in ue.SystemLibrary.get_command_line()
 master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
-if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test:
+dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
+if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test:
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -128,7 +129,7 @@ def check():
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
-            or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test) and phase >= 6)
+            or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
             or (archmage_test and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
@@ -215,7 +216,63 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if lord_test:
+    if dragon_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def sample_dragon(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.DragonProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.DragonSample")
+
+        def clouds(pc):
+            return [m for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    if unit.actor_has_tag("TAI_U15_Mesh") and not unit.get_editor_property("hidden")
+                    and (unit.get_actor_location() - center).length() < 1300
+                    for m in unit.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("DragonCloud") and m.is_visible()]
+
+        if phase == 5:
+            sample_dragon(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [0, 0]
+        else:
+            if phase == 8 and time.monotonic() - start_age < 4.5:
+                return False
+            flags = [sample_dragon(pc, "Read") for pc in pcs]
+            pieces = [clouds(pc) for pc in pcs]
+            counts = [len(group) for group in pieces]
+            remains = [sum(a.actor_has_tag("TAI_U15") for a in ue.GameplayStatics.get_all_actors_with_tag(
+                pc.get_world(), "SkyDragonRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 19, (phase, flags, counts, original, remains)
+            assert not flags[1] & 4, flags
+            if phase == 6:
+                if flags != [1, 0]:
+                    return False
+                sample_dragon(host, "Observe")
+            elif phase == 7:
+                for i, count in enumerate(counts):
+                    original[i] |= flags[i]
+                    if count == 7:
+                        original[i] |= 32
+                if original != [111, 107]:
+                    return False
+                ue.log(f"GARDEN dragon witnessed heading, seven clouds, slow and damage {original}")
+            elif phase == 8:
+                if flags != [69, 65] or any(counts):
+                    return False
+                ue.log(f"GARDEN dragon slow expired, cooldown private {flags}")
+                sample_dragon(host, "Destroy")
+            elif phase == 9:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN dragon remains {remains}")
+            else:
+                if any(remains) or any(counts) or any(mask & 1 for mask in flags):
+                    return False
+                ue.log("GARDEN PIE passed, dragon breath, slow and cleanup")
+                return True
+    elif lord_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 

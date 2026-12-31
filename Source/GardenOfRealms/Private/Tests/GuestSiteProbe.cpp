@@ -968,6 +968,106 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> DragonSample(TEXT("Realm.DragonSample"), -1, TEXT("Local sky dragon state"));
+
+void DragonProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmSkyDragonPIE")))
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* PC = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (PC)
+		{
+			for (const auto& Row : PC->BattleView().Entities)
+			{
+				if (FVector::Dist2D(Row.Location, Center) > 900.)
+				{
+					continue;
+				}
+				if (Row.Definition == TEXT("TAI_U15") && Row.Owner == 1)
+				{
+					Flags |= 1;
+					Flags |= Row.CastHeading == 9001 ? 2 : 0;
+					Flags |= Row.AbilityCooldown ? 4 : 0;
+				}
+				if (Row.Definition == TEXT("FED_U01") && Row.Owner == 0)
+				{
+					Flags |= Row.Health == 5760 ? 64 : 0;
+					Flags |= Row.CloudSteps ? 8 : 0;
+				}
+			}
+		}
+		DragonSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center + FVector(0.,0.,1200.), FRotator::ZeroRotator);
+		Unit->Initialize(1, TEXT("TAI_U15"));
+		Unit->SetMaxHealth(3335);
+		Unit->Tags.Add(TEXT("DragonProbe"));
+		FRealmBlockout::Dress(Unit, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	if (Args[0] == TEXT("Observe"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Enemy = World->SpawnActor<ARealmUnit>(Center + FVector(0.,715.,0.), FRotator::ZeroRotator);
+		Enemy->Initialize(0, TEXT("FED_U01"));
+		Enemy->SetMaxHealth(6000);
+		FRealmBlockout::Dress(Enemy, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("DragonProbe")))
+		{
+			continue;
+		}
+		const uint32 Id = It->GetEntityId();
+		if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0, Id, 5000, World->GetGameState<ARealmGameState>()->Step() + 1);
+		}
+		else if (Args[0] == TEXT("Observe"))
+		{
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.UnitIds = {Id};
+			Order.DefinitionId = TEXT("TAI_A15");
+			Order.Destination = Center + FVector(0.,715.,0.);
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			const auto Cast = Router->Submit(1,Order);
+			It->Stun(145);
+			UE_LOG(LogTemp, Display, TEXT("Dragon probe breathe %d"), int32(Cast));
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs DragonProbeCommand(TEXT("Realm.DragonProbe"), TEXT("PIE test of breath"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&DragonProbe));
+
 TAutoConsoleVariable<int32> LordSample(TEXT("Realm.LordSample"), -1, TEXT("Local sword lord state"));
 
 void LordProbe(const TArray<FString>& Args, UWorld* World)

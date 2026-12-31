@@ -9,6 +9,7 @@
 #include "Art/RealmTaixuInfantryVisual.h"
 #include "Art/RealmSwordRiderVisual.h"
 #include "Art/RealmSkyJunkVisual.h"
+#include "Art/RealmSkyDragonVisual.h"
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmFactoryVisual.h"
 #include "Art/RealmAerieVisual.h"
@@ -217,7 +218,8 @@ bool URealmCombatComponent::GroundBurst(const ARealmEntity& Source, const FRealm
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	const uint8 Layer = Nav->GetLayer(Source.GetEntityId());
 	if ((Burst.Skill == TEXT("ARC_A11") && Source.GetDefinitionId() == TEXT("ARC_U11"))
-		|| (Burst.Skill == TEXT("TAI_A11") && Source.GetDefinitionId() == TEXT("TAI_U11")))
+		|| (Burst.Skill == TEXT("TAI_A11") && Source.GetDefinitionId() == TEXT("TAI_U11"))
+		|| (Burst.Skill == TEXT("TAI_A15") && Source.GetDefinitionId() == TEXT("TAI_U15")))
 	{
 		RecordCastHeading(Source, Forward);
 	}
@@ -1016,7 +1018,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
 				|| Definition == TEXT("TAI_U03") || Definition == TEXT("TAI_U04") || Definition == TEXT("TAI_U05")
-				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08") || Definition == TEXT("TAI_U11")
+				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08") || Definition == TEXT("TAI_U11") || Definition == TEXT("TAI_U15")
 				|| Definition == TEXT("TAI_U07") || Definition == TEXT("TAI_U10") || Definition == TEXT("TAI_U09")
 				|| Definition == TEXT("TAI_U12") || Definition == TEXT("TAI_U13") || Definition == TEXT("TAI_U14")
 				|| Definition == TEXT("FED_U08") || Definition == TEXT("ARC_U01") || Definition == TEXT("ARC_U02")
@@ -1187,6 +1189,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Ship = Entity->FindComponentByClass<URealmSkyJunkVisual>())
 				{
 					Ship->Wreck();
+				}
+				if (auto* Dragon = Entity->FindComponentByClass<URealmSkyDragonVisual>())
+				{
+					Dragon->Wreck();
 				}
 				if (auto* Rider = Entity->FindComponentByClass<URealmSwordRiderVisual>())
 				{

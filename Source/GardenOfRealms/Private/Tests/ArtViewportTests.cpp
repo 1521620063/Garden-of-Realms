@@ -8298,6 +8298,252 @@ bool FRealmShadeView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSkyDragonView, "GardenOfRealms.Art.SkyDragonViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSkyDragonRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	uint32 Victim = 0;
+	uint32 Flank = 0;
+	bool bTurn = false;
+	bool bOpen = false;
+	bool bClosed = false;
+	bool bShot = false;
+	bool bHit = false;
+	bool bCoiled = false;
+	bool bDropped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSkyDragon, FAutomationTestBase*, Test, TSharedPtr<FSkyDragonRun>, Run);
+
+bool FObserveSkyDragon::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("SkyDragon timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Dragon = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-1100.,1200.), FRotator::ZeroRotator);
+		Run->Id = Dragon->Initialize(0, TEXT("TAI_U15"));
+		Dragon->SetMaxHealth(3335);
+		FRealmBlockout::Dress(Dragon, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSkyDragonFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(590.,0.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SkyDragon phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SkyDragonRemnant")) && It->ActorHasTag(TEXT("TAI_U15")))
+			{
+				++Count;
+				const auto* Head = Part(*It, TEXT("DragonHead"));
+				const auto* Tail = Part(*It, TEXT("DragonSpine8"));
+				Test->TestFalse(TEXT("Nonblocking wreck"), It->GetActorEnableCollision());
+				Run->bCoiled |= Tail && FMath::Abs(Tail->GetRelativeRotation().Roll) > 32.;
+				Run->bDropped |= Head && Head->GetComponentLocation().Z < 770.
+					&& Head->GetRelativeRotation().Pitch < -30.;
+			}
+		}
+		if (Age < 38)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Dragon coils into cloud, selection and remains cleared"), Run->bCoiled && Run->bDropped && !Count
+			&& !Registry->Find(Run->Id) && !Player->GetSelectedIds().Contains(Run->Id));
+		Run->Timing.Report(Test,TEXT("TAI_U15"));
+		Camera->SetActorTickEnabled(true);
+		Next();
+		return true;
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (!Test->TestNotNull(TEXT("Dragon remains"), Unit))
+	{
+		return true;
+	}
+	const auto* Head = Part(Unit, TEXT("DragonHead"));
+	const auto* Tail = Part(Unit, TEXT("DragonSpine8"));
+	const auto* Jaw = Part(Unit, TEXT("DragonJaw"));
+	const auto Clouds = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("DragonCloud"));
+	if (!Test->TestTrue(TEXT("Sky dragon rig"), Head && Tail && Jaw && Clouds.Num() == 7))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Selected move"), Pick()
+			&& Player->Issue(ERealmOrderKind::Move,Center,0,false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bTurn |= Head->GetForwardVector().Y > .62 && FMath::Abs(Tail->GetForwardVector().Y) < .51;
+		if (Age >= 53)
+		{
+			Test->TestTrue(TEXT("Turn, recenter and stay aloft"), Run->bTurn
+				&& Tail->GetForwardVector().Y > .9
+				&& FMath::Abs(Unit->GetActorLocation().Z - 1200.) < 1.
+				&& FVector::Dist2D(Unit->GetActorLocation(), Center) < 100.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 16)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select at three zoom levels"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 12)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		const FVector Origin(Unit->GetActorLocation().X, Unit->GetActorLocation().Y, 0.);
+		auto Spawn = [&](double Offset)
+		{
+			auto* Target = World->SpawnActor<ARealmUnit>(Origin + FVector(Offset, 865., 0.), FRotator::ZeroRotator);
+			const uint32 Id = Target->Initialize(1, TEXT("FED_U01"));
+			Target->SetMaxHealth(2000);
+			FRealmBlockout::Dress(Target, Data);
+			return Id;
+		};
+		Run->Victim = Spawn(0.);
+		Run->Flank = Spawn(1130.);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Test->TestTrue(TEXT("Northbound breath"), Player->UseAbility(TEXT("TAI_A15"), 0, false,
+			Origin + FVector(0.,865.,0.)) == ERealmOrderResult::Accepted);
+		Test->TestEqual(TEXT("Full cooldown"), Unit->CombatSkillCooldown(), 900);
+		// Keep the initial cloud impact independent of the first ordinary attack.
+		Unit->Stun(26);
+		auto* Flank = Registry->Find(Run->Flank);
+		Test->TestTrue(TEXT("Attack outside cone"), Flank && Player->Issue(ERealmOrderKind::Attack,
+			Flank->GetActorLocation(), Run->Flank, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		int32 Visible = 0;
+		for (const auto* Piece : Clouds)
+		{
+			Visible += CastChecked<UStaticMeshComponent>(Piece)->IsVisible();
+		}
+		Run->bOpen |= Visible == 7 && Jaw->GetRelativeRotation().Pitch < -22.;
+		Run->bClosed |= Run->bOpen && !Visible && Age < 26;
+		Run->bShot |= Age > 26 && Visible == 1 && Head->GetRelativeRotation().Pitch < -20.;
+		auto* Victim = Cast<ARealmUnit>(Registry->Find(Run->Victim));
+		auto* Flank = Cast<ARealmUnit>(Registry->Find(Run->Flank));
+		if (!Test->TestTrue(TEXT("Targets remain"), Victim && Flank))
+		{
+			return true;
+		}
+		if (Age > 4 && Age < 22)
+		{
+			Test->TestTrue(TEXT("Cone only slows and hits the forward unit"), Victim->GetHealth() == 1760
+				&& Victim->CloudSteps() && !Flank->CloudSteps() && Flank->GetHealth() == 2000);
+		}
+		if (Age >= 104)
+		{
+			Test->AddInfo(FString::Printf(TEXT("SkyDragon forward %d flank %d fan %d cleared %d shot %d slow %d"),
+				2000 - Victim->GetHealth(), 2000 - Flank->GetHealth(), Run->bOpen, Run->bClosed, Run->bShot, Victim->CloudSteps()));
+			Test->TestTrue(TEXT("Single breath and separate regular shot"), Run->bOpen && Run->bClosed && Run->bShot
+				&& Victim->GetHealth() == 1760 && !Victim->CloudSteps() && Flank->GetHealth() < 2000);
+			Victim->Destroy();
+			Flank->Destroy();
+			Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1,Run->Id,70,Step+1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= Head->GetRelativeRotation().Roll > 9.;
+		if (Age >= 14)
+		{
+			Test->TestTrue(TEXT("Recoil"), Run->bHit);
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1,Run->Id,5000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSkyDragonView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyDragon(this, MakeShared<FSkyDragonRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSkyJunkView, "GardenOfRealms.Art.SkyJunkViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
