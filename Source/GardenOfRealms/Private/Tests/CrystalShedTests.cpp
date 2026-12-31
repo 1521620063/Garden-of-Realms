@@ -65,4 +65,50 @@ bool FRealmShedAssets::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmShedRig, "GardenOfRealms.Art.CrystalShedRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmShedRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("EMR"));
+	const FVector Center(4200.,-7200.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("EMR_B02"));
+	Site->SetMaxHealth(1500);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	for (const TCHAR* Name : {TEXT("Base"), TEXT("Frame"), TEXT("Roof"), TEXT("Lashings"),
+		TEXT("Beam"), TEXT("Weight"), TEXT("Pan"), TEXT("Sacks"), TEXT("Ropes"), TEXT("Door"), TEXT("Streamers")})
+	{
+		const FName Tag(*(FString(TEXT("Shed")) + Name));
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(Name, Parts.Num(), 1))
+		{
+			continue;
+		}
+		const auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Nonblocking art"), !Part->CanEverAffectNavigation()
+			&& Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		if (Tag == TEXT("ShedBase"))
+		{
+			const int32 Stripe = Part->GetMaterialIndex(TEXT("lamp"));
+			TestTrue(TEXT("Seat color"), Stripe != INDEX_NONE && Part->GetMaterial(Stripe)
+				&& Part->GetMaterial(Stripe) != Part->GetStaticMesh()->GetMaterial(Stripe));
+			TestTrue(TEXT("Queue and spawn"), Part->GetSocketLocation(TEXT("Dock")).Equals(Center + FVector(0.,550.,0.), .1)
+				&& Part->GetSocketLocation(TEXT("Exit")).Equals(Center + FVector(0.,650.,0.), .1));
+		}
+		if (Tag == TEXT("ShedSacks"))
+		{
+			TestFalse(TEXT("No phantom delivery"), Part->IsVisible());
+		}
+	}
+	return true;
+}
+
 #endif

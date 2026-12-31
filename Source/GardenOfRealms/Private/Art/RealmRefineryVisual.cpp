@@ -18,19 +18,26 @@ URealmRefineryVisual::URealmRefineryVisual()
 bool URealmRefineryVisual::Attach(ARealmBuilding* Site, UMaterialInterface* Color)
 {
 	return Site && Site->GetNetMode() != NM_DedicatedServer
-		&& (Site->FindComponentByClass<URealmRefineryVisual>() || Assemble(Site, Color, Site->GetDefinitionId() == TEXT("TAI_B02")));
+		&& (Site->FindComponentByClass<URealmRefineryVisual>() || Assemble(Site, Color, Site->GetDefinitionId()));
 }
 
-URealmRefineryVisual* URealmRefineryVisual::Assemble(AActor* Owner, UMaterialInterface* Color, bool bKiln)
+URealmRefineryVisual* URealmRefineryVisual::Assemble(AActor* Owner, UMaterialInterface* Color, FName Definition)
 {
+	const bool bKiln = Definition == TEXT("TAI_B02");
+	const bool bShed = Definition == TEXT("EMR_B02");
 	TMap<FName, UStaticMesh*> Meshes;
-	const TArray<const TCHAR*> Parts = bKiln
+	const TArray<const TCHAR*> Parts = bShed
+		? TArray<const TCHAR*>{TEXT("Base"), TEXT("Frame"), TEXT("Lashings"), TEXT("Roof"), TEXT("Streamers"),
+			TEXT("Door"), TEXT("Beam"), TEXT("Weight"), TEXT("Ropes"), TEXT("Pan"), TEXT("Sacks")}
+		: bKiln
 		? TArray<const TCHAR*>{TEXT("Base"), TEXT("Frame"), TEXT("Roof"), TEXT("Furnace"), TEXT("Bricks"),
 			TEXT("Lid"), TEXT("Bucket"), TEXT("Cable"), TEXT("Crystals"), TEXT("Door")}
 		: TArray<const TCHAR*>{TEXT("Base"), TEXT("Ramp"), TEXT("Hopper"), TEXT("Hook"), TEXT("Gate"), TEXT("Garage"), TEXT("Vent")};
 	for (const TCHAR* Name : Parts)
 	{
-		const auto Path = bKiln
+		const auto Path = bShed
+			? FString::Printf(TEXT("/Game/Civilizations/Emerald/CrystalShed/EMR_B02_%s.EMR_B02_%s"), Name, Name)
+			: bKiln
 			? FString::Printf(TEXT("/Game/Civilizations/Taixu/CrystalKiln/TAI_B02_%s.TAI_B02_%s"), Name, Name)
 			: FString::Printf(TEXT("/Game/Civilizations/Federation/Refinery/FED_B02_%s.FED_B02_%s"), Name, Name);
 		auto* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
@@ -51,7 +58,7 @@ URealmRefineryVisual* URealmRefineryVisual::Assemble(AActor* Owner, UMaterialInt
 		Part->SetRelativeLocation(Pivot);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCanEverAffectNavigation(false);
-		Part->ComponentTags.Add(FName(*(FString(bKiln ? TEXT("Kiln") : TEXT("Refinery")) + Name)));
+		Part->ComponentTags.Add(FName(*(FString(bShed ? TEXT("Shed") : bKiln ? TEXT("Kiln") : TEXT("Refinery")) + Name)));
 		if (Part->GetMaterialIndex(TEXT("lamp")) != INDEX_NONE)
 		{
 			Part->SetMaterialByName(TEXT("lamp"), Color);
@@ -60,6 +67,21 @@ URealmRefineryVisual* URealmRefineryVisual::Assemble(AActor* Owner, UMaterialInt
 		return Part;
 	};
 	Rig->Base = Piece(TEXT("Base"), FVector::ZeroVector);
+	if (bShed)
+	{
+		Rig->Frame = Piece(TEXT("Frame"), {0., 0., 30.});
+		Rig->Lashings = Piece(TEXT("Lashings"), {0., 0., 30.});
+		Rig->Roof = Piece(TEXT("Roof"), {0., -160., 362.});
+		Rig->Streamers = Piece(TEXT("Streamers"), {0., 49., 363.});
+		Rig->Garage = Piece(TEXT("Door"), {85., -20., 162.});
+		Rig->Beam = Piece(TEXT("Beam"), {-88., 266., 482.});
+		Rig->Weight = Piece(TEXT("Weight"), {-314., 266., 482.});
+		Rig->Ropes = Piece(TEXT("Ropes"), {151., 266., 482.});
+		Rig->Pan = Piece(TEXT("Pan"), {151., 266., 228.});
+		Rig->Sacks = Piece(TEXT("Sacks"), {151., 266., 126.});
+		Rig->Sacks->SetVisibility(false);
+		return Rig;
+	}
 	if (bKiln)
 	{
 		Rig->Frame = Piece(TEXT("Frame"), {0.,0.,38.});
@@ -81,6 +103,57 @@ URealmRefineryVisual* URealmRefineryVisual::Assemble(AActor* Owner, UMaterialInt
 	Rig->Garage = Piece(TEXT("Garage"), {0.,267.,121.});
 	Rig->Vent = Piece(TEXT("Vent"), {248.,-175.,501.});
 	return Rig;
+}
+
+void URealmRefineryVisual::PositionScale(double Pitch, double Reach, double Drop)
+{
+	Beam->SetRelativeLocationAndRotation({-88., 266., 482. - 102. * Drop}, FRotator(Pitch, 0., 0.));
+	const FTransform Bar = Beam->GetRelativeTransform();
+	Weight->SetRelativeLocation(Bar.TransformPosition({-226., 0., 0.}));
+	const FVector HookPoint = Bar.TransformPosition({239., 0., 0.});
+	// Swing the pan out to the pack train without stretching its suspension.
+	const double Angle = Reach * .48;
+	const FVector Line(0., 254. * FMath::Sin(Angle), -254. * FMath::Cos(Angle));
+	FVector Pivot = HookPoint + Line;
+	Pivot.Z = FMath::Max(152., Pivot.Z);
+	const FVector Span = Pivot - HookPoint;
+	Ropes->SetRelativeLocationAndRotation(HookPoint, FQuat::FindBetweenNormals(FVector::DownVector, Span.GetSafeNormal()));
+	Ropes->SetRelativeScale3D({1., 1., Span.Size() / 254.});
+	Pan->SetRelativeLocationAndRotation(Pivot, FRotator(0., 0., 18. * Drop));
+}
+
+void URealmRefineryVisual::AnimateShed(int32 Unload)
+{
+	const double Rise = FMath::SmoothStep(0., .48, Clock);
+	const double Bind = FMath::SmoothStep(.41, .81, Clock);
+	const double Spread = FMath::SmoothStep(.73, 1.31, Clock);
+	Frame->SetRelativeScale3D({1., 1., FMath::Max(.001, Rise)});
+	Lashings->SetRelativeScale3D({1., 1., FMath::Max(.001, Bind)});
+	Lashings->SetRelativeRotation(FRotator(Shake * 5. * FMath::Sin(41. * Clock), 0., 0.));
+	Roof->SetRelativeScale3D({1., FMath::Max(.001, Spread), FMath::Max(.001, Spread)});
+	Roof->SetRelativeLocation({0., -160., 30. + 332. * Rise});
+	Streamers->SetRelativeLocation({0., -160. + 209. * Spread, 30. + 333. * Rise});
+	Streamers->SetRelativeScale3D({1., 1., FMath::Max(.001, Spread)});
+	Streamers->SetRelativeRotation(FRotator(0., 0., 5. * FMath::Sin(3. * Clock) + 18. * Shake));
+	Garage->SetRelativeLocation({85., -20., 30. + Rise * (132. + 125. * Opening)});
+	Garage->SetRelativeScale3D({1., 1., FMath::Max(.001, Rise * (1. - .95 * Opening))});
+	for (auto* Piece : {Beam.Get(), Weight.Get(), Ropes.Get(), Pan.Get()})
+	{
+		Piece->SetVisibility(Bind >= 1.);
+	}
+	const double T = Unload / 100.;
+	const double Reach = FMath::SmoothStep(0., .31, T) * (1. - FMath::SmoothStep(.42, .66, T));
+	const double Load = FMath::SmoothStep(.35, .62, T) * (1. - FMath::SmoothStep(.8, 1., T));
+	const double Release = FMath::SmoothStep(.68, .94, T);
+	const double Sway = .7 * FMath::Sin(Clock * 2.4) * (1. - Load);
+	PositionScale(Sway - 13. * Load + 4. * Shake * FMath::Sin(29. * Clock), Reach, 0.);
+	const FVector Tray = Pan->GetRelativeLocation() - FVector(0., 0., 102.);
+	const double Handoff = FMath::SmoothStep(.19, .47, T);
+	const FVector Pickup = FMath::Lerp(FVector(0., 500., 127.), Tray, Handoff);
+	Sacks->SetRelativeLocation(FMath::Lerp(Pickup, FVector(92., 49., 48.), Release)
+		+ FVector(0., 0., 51. * FMath::Sin(UE_DOUBLE_PI * Handoff)));
+	Sacks->SetRelativeScale3D(FVector(FMath::Max(.01, Handoff * (1. - Release))));
+	Sacks->SetVisibility(Bind >= 1. && T > .19 && T < .94);
 }
 
 void URealmRefineryVisual::PositionBucket(FVector Pivot, double Tip)
@@ -129,6 +202,11 @@ void URealmRefineryVisual::Animate(double Seconds, int32 Health, int32 Unload, i
 	Shake = Health < LastHealth ? .55 : FMath::Max(0., Shake - Seconds);
 	LastHealth = Health;
 	Opening = StepsLeft <= 36 ? FMath::SmoothStep(0.,24.,36. - StepsLeft) : FMath::Max(0., Opening - Seconds * 1.65);
+	if (Beam)
+	{
+		AnimateShed(Unload);
+		return;
+	}
 	if (Furnace)
 	{
 		// The job disappears on delivery. Reverse the empty hoist independently of the economy.
@@ -156,7 +234,17 @@ void URealmRefineryVisual::TickComponent(float Seconds, ELevelTick Tick, FActorC
 	{
 		Fall += Seconds;
 		const double T = FMath::SmoothStep(0.,1.3,Fall);
-		if (Furnace)
+		if (Beam)
+		{
+			PositionScale(-37. * T, 0., T);
+			Frame->SetRelativeScale3D({1., 1., 1. - .42 * T});
+			Lashings->SetRelativeScale3D(Frame->GetRelativeScale3D());
+			Roof->SetRelativeLocationAndRotation({0., -160. + 126. * T, 362. - 218. * T}, FRotator(0., 0., 19. * T));
+			Streamers->SetRelativeLocation(Roof->GetRelativeTransform().TransformPosition({0., 209., 1.}));
+			Streamers->SetRelativeRotation(Roof->GetRelativeRotation());
+			Garage->SetRelativeScale3D({1., 1., 1. - .87 * T});
+		}
+		else if (Furnace)
 		{
 			Bricks->SetRelativeLocationAndRotation({-174.,173. + 68. * T,38.}, FRotator(9. * T,0.,-61. * T));
 			Frame->SetRelativeScale3D({1.,1.,1. - .28 * T});
@@ -228,7 +316,7 @@ void URealmRefineryVisual::TickComponent(float Seconds, ELevelTick Tick, FActorC
 			}
 		}
 	}
-	const FName WorkerId = Furnace ? TEXT("TAI_U01") : TEXT("FED_U01");
+	const FName WorkerId = Beam ? TEXT("EMR_U01") : Furnace ? TEXT("TAI_U01") : TEXT("FED_U01");
 	Animate(Seconds, Health, Progress, Job && Job->Definition == WorkerId ? Job->Duration - Job->Steps : 100);
 }
 
@@ -250,16 +338,17 @@ void URealmRefineryVisual::Wreck()
 	Root->RegisterComponent();
 	Shell->SetActorLocation(Site->GetActorLocation());
 	Shell->SetActorEnableCollision(false);
-	auto* Dark = Furnace ? Furnace->GetMaterial(Furnace->GetMaterialIndex(TEXT("graphite")))
+	auto* Dark = Beam ? Base->GetMaterial(Base->GetMaterialIndex(TEXT("earth")))
+		: Furnace ? Furnace->GetMaterial(Furnace->GetMaterialIndex(TEXT("graphite")))
 		: Base->GetMaterial(Base->GetMaterialIndex(TEXT("graphite")));
-	auto* Rig = Assemble(Shell, Dark, Furnace != nullptr);
+	auto* Rig = Assemble(Shell, Dark, Site->GetDefinitionId());
 	if (!Rig)
 	{
 		Shell->Destroy();
 		return;
 	}
 	Rig->Fall = 0.;
-	Shell->Tags.Add(Furnace ? TEXT("KilnRemnant") : TEXT("RefineryRemnant"));
+	Shell->Tags.Add(Beam ? TEXT("ShedRemnant") : Furnace ? TEXT("KilnRemnant") : TEXT("RefineryRemnant"));
 	Shell->SetLifeSpan(1.65f);
 	bReleased = true;
 	SetVisibility(false, true);

@@ -60,6 +60,7 @@ elif night_dash:
 restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
+shed_test = "-RealmCrystalShedPIE" in ue.SystemLibrary.get_command_line()
 kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
 yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
@@ -122,7 +123,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -136,7 +137,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -3036,7 +3037,7 @@ def check():
                 ue.log("GARDEN PIE passed, guest yard launch and host privacy" if yard_test else
                        "GARDEN PIE passed, guest barracks launch and host privacy")
                 return True
-    elif refinery_test or kiln_test:
+    elif refinery_test or kiln_test or shed_test:
         site = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B02_Mesh")), None)
         if not site:
             return False
@@ -3046,19 +3047,23 @@ def check():
 
         def shutter(building):
             door, = [m for m in building.get_components_by_class(ue.StaticMeshComponent)
-                     if m.component_has_tag("KilnDoor" if kiln_test else "RefineryGarage")]
+                     if m.component_has_tag("ShedDoor" if shed_test else "KilnDoor" if kiln_test else "RefineryGarage")]
             return door.get_editor_property("relative_scale3d").z
 
         assert shutter(server) > .99, "Guest production visible at host refinery"
         workers = [u for u in units if u.actor_has_tag(guest_civ + "_U01_Mesh")]
-        if kiln_test:
+        if kiln_test or shed_test:
             def charge(building):
                 meshes = building.get_components_by_class(ue.StaticMeshComponent)
-                crystals, = [m for m in meshes if m.component_has_tag("KilnCrystals")]
-                lift, = [m for m in meshes if m.component_has_tag("KilnBucket")]
+                crystals, = [m for m in meshes if m.component_has_tag("ShedSacks" if shed_test else "KilnCrystals")]
+                lift, = [m for m in meshes if m.component_has_tag("ShedPan" if shed_test else "KilnBucket")]
                 return crystals.is_visible(), lift.get_editor_property("relative_location").z
 
-            assert charge(server) == (False, 175), charge(server)
+            def resting(building):
+                loaded, height = charge(building)
+                return not loaded and (abs(height - 228) < 5 if shed_test else height == 175)
+
+            assert resting(server), charge(server)
             if phase == 5:
                 worker = min(workers, key=lambda u: u.get_actor_location().x)
                 point = worker.get_actor_location()
@@ -3068,12 +3073,12 @@ def check():
                 guest.command_at(screen(mine.get_actor_location()), False, False)
             elif phase == 6:
                 loaded, height = charge(site)
-                if not loaded or height < 425:
+                if not loaded or (height > 190 if shed_test else height < 425):
                     return False
-                ue.log(f"GARDEN kiln guest charge {charge(site)} host {charge(server)}")
-            elif phase == 7 and charge(site) != (False, 175):
+                ue.log(f"GARDEN {guest_civ} guest charge {charge(site)} host {charge(server)}")
+            elif phase == 7 and not resting(site):
                 return False
-        stage = phase - 2 if kiln_test else phase
+        stage = phase - 2 if kiln_test or shed_test else phase
         if stage == 5:
             original = {u.get_name() for u in workers}
             assert len(original) == 2 and shutter(site) > .99
@@ -3098,7 +3103,8 @@ def check():
             if shutter(site) < .99:
                 return False
             assert guest.get_selection_count() == 1 and len(workers) == 3
-            ue.log("GARDEN PIE passed, guest kiln transfer, launch and host privacy" if kiln_test else
+            ue.log("GARDEN PIE passed, crystal shed transfer, launch and host privacy" if shed_test else
+                   "GARDEN PIE passed, guest kiln transfer, launch and host privacy" if kiln_test else
                    "GARDEN PIE passed, guest refinery launch and host privacy")
             return True
     elif station_test:
