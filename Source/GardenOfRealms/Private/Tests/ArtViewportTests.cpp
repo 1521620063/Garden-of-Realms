@@ -4725,6 +4725,305 @@ bool FRealmOutpostView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTribulationAltarView, "GardenOfRealms.Art.TribulationAltarViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FTribulationAltarRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Guard = 0;
+	uint32 Job = 0;
+	int32 PaidSteps = 0;
+	double StoppedYaw = 0.;
+	int32 Delivered = 0;
+	TSet<uint32> Seen;
+	bool bRock = false;
+	bool bBind = false;
+	bool bCrown = false;
+	bool bOrbit = false;
+	bool bCrack = false;
+	bool bSink = false;
+	double Yaw = 0.;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveTribulationAltar, FAutomationTestBase*, Test, TSharedPtr<FTribulationAltarRun>, Run);
+
+bool FObserveTribulationAltar::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 165.)
+	{
+		Test->AddError(FString::Printf(TEXT("Altar timeout in phase %d after %d deliveries"),Run->Phase,Run->Delivered));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center = TaixuProductionScenario::Center;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Stage a third-age altar with blocked steps"),
+			TaixuProductionScenario::Stage(World,0,Run->Site,Run->Guard,false,true)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(240.,180.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmTribulationAltarFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("TribulationAltar phase %d step %lld"),Run->Phase,Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("AltarRemnant")))
+			{
+				++Count;
+				const auto* Left = Part(*It, TEXT("AltarStepsL"));
+				const auto* Right = Part(*It, TEXT("AltarStepsR"));
+				const auto* Ring = Part(*It, TEXT("AltarRing"));
+				Run->bCrack |= Left && Right && !It->GetActorEnableCollision()
+					&& Right->GetRelativeLocation().X - Left->GetRelativeLocation().X > 320.;
+				Run->bSink |= Ring && Ring->GetRelativeLocation().Z < 125.;
+			}
+		}
+		if (Age >= 47)
+		{
+			Test->TestTrue(TEXT("Stairs split, sword ring lands and wreck clears"),Run->bCrack && Run->bSink
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test,TEXT("TAI_B11"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Altar still present"),Site))
+	{
+		return true;
+	}
+	auto* Base = Part(Site,TEXT("AltarBase"));
+	auto* Lower = Part(Site,TEXT("AltarLower"));
+	auto* Upper = Part(Site,TEXT("AltarUpper"));
+	auto* Ring = Part(Site, TEXT("AltarRing"));
+	auto* Disc = Part(Site, TEXT("AltarLift"));
+	auto* Left = Part(Site, TEXT("AltarGateL"));
+	auto* Right = Part(Site, TEXT("AltarGateR"));
+	auto* Steps = Part(Site, TEXT("AltarStepsL"));
+	if (!Test->TestTrue(TEXT("Complete altar"), Base && Lower && Upper && Ring && Disc && Left && Right && Steps))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center,Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width * 50.,.1);
+	};
+	const FVector Exit = Center + FVector(0., 750., 0.);
+	const FVector AirExit = Exit + FVector(0., 0., 1200.);
+	const double Z = Disc->GetRelativeLocation().Z;
+	const double Yaw = Ring->GetRelativeRotation().Yaw;
+	const double Swing = Left->GetRelativeRotation().Yaw;
+	const bool bRest = FMath::Abs(Z - 248.) < .1 && FMath::Abs(Swing) < .1;
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const FName Types[] = {TEXT("TAI_U12"), TEXT("TAI_U13"), TEXT("TAI_U14"), TEXT("TAI_U15")};
+	if (!Test->TestTrue(TEXT("Both sockets fixed and gates mirrored"), Base->GetSocketLocation(TEXT("Exit")).Equals(Exit, .1)
+		&& Base->GetSocketLocation(TEXT("AirExit")).Equals(AirExit, .1)
+		&& FMath::Abs(Swing + Right->GetRelativeRotation().Yaw) < .1))
+	{
+		return true;
+	}
+	auto Queue = [&](FName Type) { return TaixuProductionScenario::PrepareRecruit(Lines, 0, Run->Site, Type); };
+	auto Recruit = [&](FName Type) -> ARealmUnit*
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Id != Run->Guard && Unit && !Run->Seen.Contains(Id) && Unit->GetDefinitionId() == Type)
+			{
+				return Unit;
+			}
+		}
+		return nullptr;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRock |= Lower->GetRelativeScale3D().Z > .25 && !Upper->IsVisible();
+		Run->bBind |= Upper->IsVisible() && Steps->IsVisible() && !Ring->IsVisible();
+		Run->bCrown |= Ring->IsVisible() && Ring->GetRelativeScale3D().Z < .95;
+		if (Age <= 55)
+		{
+			Run->Yaw = Yaw;
+		}
+		Run->bOrbit |= Age > 65 && FMath::Abs(FMath::UnwindDegrees(Yaw - Run->Yaw)) > 6.;
+		if (Age >= 80)
+		{
+			Test->TestTrue(TEXT("Stack stone, install the ring and hover"),Run->bRock && Run->bBind && Run->bCrown
+				&& Run->bOrbit && Ring->IsVisible() && Ring->GetRelativeScale3D().Z > .99 && bRest);
+			Test->TestTrue(TEXT("Pick at 45 m"),Pick(45));
+			Run->Job = Queue(Types[0]);
+			if (!Test->TestTrue(TEXT("Queue shade"),Run->Job != 0))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Swing > 18.)
+	{
+		Test->TestTrue(TEXT("Pause opening doors"),Swing < 54. && Lines->SetPaused(0,Run->Site,true));
+		Run->PaidSteps = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		if (Age <= 6)
+		{
+			Run->StoppedYaw = Swing;
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Paused gates and paid steps hold"), !Jobs.IsEmpty() && Jobs[0].bPaused
+				&& Jobs[0].Steps == Run->PaidSteps && FMath::Abs(Swing - Run->StoppedYaw) < .1);
+			Test->TestTrue(TEXT("Cancel before delivery"),Lines->Cancel(Run->Job));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 29)
+	{
+		Test->TestTrue(TEXT("Gate shuts without deploying"),Jobs.IsEmpty() && bRest && !Recruit(Types[0]));
+		Test->TestTrue(TEXT("Restart shade"),Queue(Types[0]) != 0);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 125)
+	{
+		auto* Blocker = Registry->Find(Run->Guard);
+		if (!Test->TestTrue(TEXT("Blocked steps hold the completed shade with doors open"),Blocker && Swing > 60. && Z < 249.
+			&& !Recruit(Types[0]) && Jobs.Num() == 1 && Jobs[0].Steps == 460 && Jobs[0].Duration == 460))
+		{
+			return true;
+		}
+		Blocker->SetActorLocation(Center + FVector(0.,1810.,0.));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (auto* Unit = Recruit(Types[Run->Delivered]))
+		{
+			const bool bAir = Run->Delivered == 3;
+			Test->AddInfo(FString::Printf(TEXT("Altar delivered %s step %lld offset %s disc %.2f gate %.2f"),
+				*Unit->GetDefinitionId().ToString(), Step, *(Unit->GetActorLocation() - Center).ToString(), Z, Swing));
+			Test->TestTrue(TEXT("Correct lane and mechanism"), Jobs.IsEmpty()
+				&& (bAir ? Z > 545. && Swing < .1 : Swing > 45. && Z < 249.)
+				&& Unit->GetActorLocation().Equals(bAir ? AirExit : Exit, 5.));
+			Run->Seen.Add(Unit->GetEntityId());
+			// Leave the sword lord directly below the dragon to check layer isolation.
+			if (Run->Delivered < 2)
+			{
+				Unit->SetActorLocation(Center + FVector(-1020. + 1800. * Run->Delivered, 1190., 0.));
+			}
+			if (++Run->Delivered == 4)
+			{
+				Next();
+			}
+			else
+			{
+				Test->TestTrue(TEXT("Queue next recruit"), Queue(Types[Run->Delivered]) != 0);
+				if (Run->Delivered == 3)
+				{
+					Test->TestEqual(TEXT("Only one dragon"), Lines->Queue(0, Run->Site, Types[3]), 0u);
+				}
+			}
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("Four deliveries and both mechanisms reset"),Run->Seen.Num() == 4 && bRest);
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"),Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"),Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Damage altar"),Combat->ScheduleImpact(1,Run->Site,600,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Sword ring tilts on hit"),Site->GetHealth() == 1700 && Ring->GetRelativeRotation().Roll > 8.);
+		Test->TestTrue(TEXT("Destroy altar"),Combat->ScheduleImpact(1,Run->Site,3000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmTribulationAltarView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("TAI")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveTribulationAltar(this,MakeShared<FTribulationAltarRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordPeakView, "GardenOfRealms.Art.SwordPeakViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

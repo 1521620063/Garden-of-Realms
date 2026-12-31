@@ -69,6 +69,7 @@ thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
 peak_test = "-RealmSwordPeakPIE" in ue.SystemLibrary.get_command_line()
+altar_test = "-RealmTribulationAltarPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
@@ -113,7 +114,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -131,7 +132,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test) and phase >= 6)
+            or ((kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -227,7 +228,113 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if peak_test:
+    if altar_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def altar_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TribulationAltarProbe " + action, host)
+
+        def altar_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("TAI_B11_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("Altar" + name)]
+                return mesh
+
+            return (part("Lift").get_editor_property("relative_location").z,
+                    part("GateL").get_editor_property("relative_rotation").yaw,
+                    part("GateR").get_editor_property("relative_rotation").yaw,
+                    part("Ring").get_editor_property("relative_scale3d").z,
+                    (part("Base").get_socket_location("AirExit") - center - ue.Vector(0, 750, 1200)).length(),
+                    (part("Base").get_socket_location("Exit") - center - ue.Vector(0, 750, 0)).length())
+
+        def delivered(pc, air=True):
+            point = center + ue.Vector(0, 750, 1200 if air else 0)
+            return sum(1 for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if unit.actor_has_tag("TAI_U15_Mesh" if air else "TAI_U13_Mesh") and not unit.get_editor_property("hidden")
+                       and (unit.get_actor_location() - point).length() < 10)
+
+        if phase == 5:
+            altar_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [altar_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "AltarRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 55, (phase, poses, remains)
+            if phase < 14 and not all(poses):
+                assert phase == 6, (phase, poses)
+                return False
+            if poses[1]:
+                z, left, right, ring, air_offset, ground_offset = poses[1]
+                assert abs(z-248) < .1 and abs(left)+abs(right) < .1 and max(air_offset, ground_offset) < .2, poses
+            if poses[0]:
+                z, left, right, ring, air_offset, ground_offset = poses[0]
+                assert max(air_offset, ground_offset) < .2 and abs(left+right) < .2, poses
+            if phase == 6:
+                if ring < .99:
+                    return False
+                altar_command("Queue")
+            elif phase == 7:
+                if z < 355:
+                    return False
+                ue.log(f"GARDEN altar lift guest and host {poses}")
+                altar_command("Pause")
+                start_age = time.monotonic()
+                original = None
+            elif phase == 8:
+                if time.monotonic() - start_age < .4:
+                    return False
+                if original is None:
+                    original = z
+                if time.monotonic() - start_age < 1.2:
+                    return False
+                assert abs(z-original) < .1 and z < 635, poses
+                ue.log(f"GARDEN altar paused {poses}")
+                altar_command("Resume")
+            elif phase == 9:
+                if z < 635 or abs(left) > .1:
+                    return False
+                ue.log(f"GARDEN altar resumed {poses}")
+                start_age = time.monotonic()
+            elif phase == 10:
+                if time.monotonic() - start_age < 1.2:
+                    return False
+                assert z > 635 and abs(left) < .1 and not delivered(guest), poses
+                ue.log(f"GARDEN altar blocked {poses}")
+                altar_command("Clear")
+            elif phase == 11:
+                if z > 248.1 or delivered(guest) != 1:
+                    return False
+                ue.log(f"GARDEN altar dragon at exit {delivered(guest)}")
+                altar_command("Ground")
+            elif phase == 12:
+                if left < 42:
+                    return False
+                assert abs(z-248) < .1, poses
+                ue.log(f"GARDEN altar guest doors {poses}")
+            elif phase == 13:
+                if left > .1 or delivered(guest, False) != 1:
+                    return False
+                ue.log(f"GARDEN altar master at exit {delivered(guest, False)}")
+                altar_command("Destroy")
+            elif phase == 14:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN altar remains {remains}")
+            elif phase == 15:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest altar production private and destruction witnessed")
+                return True
+    elif peak_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 

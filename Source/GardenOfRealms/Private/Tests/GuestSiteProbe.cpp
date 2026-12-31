@@ -28,6 +28,62 @@ namespace
 TAutoConsoleVariable<int32> GuestSiteX(TEXT("Realm.GuestSiteX"), -1, TEXT("PIE build point X in cm"));
 TAutoConsoleVariable<int32> GuestSiteY(TEXT("Realm.GuestSiteY"), -1, TEXT("PIE build point Y in cm"));
 
+void TribulationAltarProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(),TEXT("RealmTribulationAltarPIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Altar = 0;
+		uint32 Guard = 0;
+		if (TaixuProductionScenario::Stage(World,1,Altar,Guard,true,true))
+		{
+			Registry->Find(Altar)->Tags.Add(TEXT("AltarSiteProbe"));
+			Registry->Find(Guard)->Tags.Add(TEXT("AltarBlockerProbe"));
+		}
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (!Lines)
+	{
+		return;
+	}
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("AltarBlockerProbe")) && Args[0] == TEXT("Clear"))
+		{
+			Entity->SetActorLocation(TaixuProductionScenario::Center + FVector(0.,1810.,1200.));
+			return;
+		}
+		if (!Entity || !Entity->ActorHasTag(TEXT("AltarSiteProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Queue") || Args[0] == TEXT("Ground"))
+		{
+			TaixuProductionScenario::PrepareRecruit(Lines, 1, Id, Args[0] == TEXT("Queue") ? TEXT("TAI_U15") : TEXT("TAI_U13"));
+		}
+		else if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			Lines->SetPaused(1,Id,Args[0] == TEXT("Pause"));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0,Id,3000,World->GetGameState<ARealmGameState>()->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs TribulationAltarCommand(TEXT("Realm.TribulationAltarProbe"),TEXT("PIE test of hidden altar production"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TribulationAltarProbe));
+
 void SwordPeakProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer

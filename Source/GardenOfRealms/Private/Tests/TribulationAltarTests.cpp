@@ -73,4 +73,65 @@ bool FRealmTribulationAltarAssets::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTribulationAltarRig, "GardenOfRealms.Art.TribulationAltarRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmTribulationAltarRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	const FVector Center(4300.,-7100.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B11"));
+	Site->SetMaxHealth(2300);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	auto Find = [&](FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(*Tag.ToString(), Parts.Num(), 1))
+		{
+			return nullptr;
+		}
+		auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Visual only"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->CanEverAffectNavigation());
+		return Part;
+	};
+	const auto* Base = Find(TEXT("AltarBase"));
+	if (!Base)
+	{
+		return false;
+	}
+	const int32 Stripe = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat color"), Stripe != INDEX_NONE && Base->GetMaterial(Stripe)
+		&& Base->GetMaterial(Stripe) != Base->GetStaticMesh()->GetMaterial(Stripe));
+	const auto* Spec = Data->GetCatalog().FindBuilding(TEXT("TAI_B11"));
+	TestTrue(TEXT("Fixed exits align with both lanes"), Spec && Base->GetSocketLocation(TEXT("AirExit")).Equals(
+		FRealmPlacement::ExitPoint(*Spec, Center, true), .1) && Base->GetSocketLocation(TEXT("Exit")).Equals(
+		FRealmPlacement::ExitPoint(*Spec, Center, false), .1));
+	const auto* Lower = Find(TEXT("AltarLower"));
+	const auto* Upper = Find(TEXT("AltarUpper"));
+	const auto* Lift = Find(TEXT("AltarLift"));
+	const auto* Ring = Find(TEXT("AltarRing"));
+	TestTrue(TEXT("Tier and suspension pivots"), Lower && Upper && Lift && Ring
+		&& Lower->GetRelativeLocation().Equals({0., -60., 38.}, .1)
+		&& Upper->GetRelativeLocation().Equals({0., -60., 138.}, .1)
+		&& Lift->GetRelativeLocation().Equals({0., -60., 248.}, .1)
+		&& Ring->GetRelativeLocation().Equals({0., -60., 504.}, .1));
+	for (const double Side : {-1., 1.})
+	{
+		const auto* Gate = Find(Side < 0. ? TEXT("AltarGateL") : TEXT("AltarGateR"));
+		const auto* Steps = Find(Side < 0. ? TEXT("AltarStepsL") : TEXT("AltarStepsR"));
+		TestTrue(TEXT("Doors meet at the stairhead"), Gate && Steps
+			&& Gate->GetRelativeLocation().Equals({Side * 69., 133., 248.}, .1)
+			&& Steps->GetRelativeLocation().Equals({Side * 76., 170., 240.}, .1));
+	}
+	return true;
+}
+
 #endif
