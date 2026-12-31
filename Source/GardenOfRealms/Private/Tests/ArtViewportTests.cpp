@@ -1805,6 +1805,357 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcIndustryView, "GardenOfRealms.Art.ArcaneIndustryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FIndustryRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Library = 0;
+	uint32 Works = 0;
+	uint32 Blocker = 0;
+	double PauseX = 0.;
+	int32 PauseStep = -1;
+	double Turn = 0.;
+	FRotator Previous;
+	bool bRaised = false;
+	bool bOpen = false;
+	bool bFold = false;
+	bool bSplit = false;
+	bool bSignal = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveIndustry, FAutomationTestBase*, Test, TSharedPtr<FIndustryRun>, Run);
+
+bool FObserveIndustry::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 92.)
+	{
+		Test->AddError(FString::Printf(TEXT("Industry timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Lines || !Harvest->GetEconomy(0))
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100.,-11400.,0.);
+	const FVector Workshop = Center + FVector(585.,0.,0.);
+	const FVector Exit = Workshop + FVector(0.,650.,0.);
+	if (!Run->Library)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Build = [&](FName Id, FVector Location, int32 Health)
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Location, FRotator::ZeroRotator);
+			Site->Initialize(0, Id);
+			Site->SetMaxHealth(Health);
+			FRealmBlockout::Dress(Site, Data);
+			return Site->GetEntityId();
+		};
+		Run->Library = Build(TEXT("ARC_B06"), Center - FVector(585.,0.,0.), 1350);
+		Run->Works = Build(TEXT("ARC_B07"), Workshop, 2100);
+		auto* Guard = World->SpawnActor<ARealmUnit>(Exit, FRotator::ZeroRotator);
+		Run->Blocker = Guard->Initialize(0, TEXT("ARC_U02"));
+		FRealmBlockout::Dress(Guard, Data);
+		Harvest->GetEconomy(0)->Refund(20000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(220.,110.,0.));
+		FParse::Value(FCommandLine::Get(), TEXT("RealmIndustryFrames="), Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Industry phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Site, FName Tag)
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	};
+	auto* Library = Registry->Find(Run->Library);
+	auto* Works = Registry->Find(Run->Works);
+	if (Run->Phase == 14)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ArchiveHallRemnant")) || It->ActorHasTag(TEXT("GolemWorksRemnant")))
+			{
+				++Count;
+				const auto* Book = Part(*It, TEXT("ArchiveHallWheel"));
+				const auto* Hoop = Part(*It, TEXT("GolemWorksHoop"));
+				const auto* Hand = Part(*It, TEXT("GolemWorksHandL"));
+				Run->bFold |= Book && Book->GetRelativeScale3D().X < .25 && !It->GetActorEnableCollision();
+				Run->bSplit |= Hoop && Hand && Hoop->GetRelativeLocation().Z < 360.
+					&& Hand->GetRelativeLocation().Z < 210. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Wheel collapses and hands separate from axle"), Run->bFold && Run->bSplit);
+			Test->TestTrue(TEXT("Sites, selection and debris removed"), !Library && !Works && !Count
+				&& !Player->GetSelectedIds().Contains(Run->Works));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("ARC_B06_B07"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("Both facilities alive"), Library && Works))
+	{
+		return true;
+	}
+	auto* Wheel = Part(Library, TEXT("ArchiveHallWheel"));
+	auto* Early = Part(Library, TEXT("ArchiveHallShelf0"));
+	auto* Late = Part(Library, TEXT("ArchiveHallShelf7"));
+	auto* Ribbon = Part(Library, TEXT("ArchiveHallBookmark"));
+	auto* Roof = Part(Library, TEXT("ArchiveHallRoof"));
+	auto* Frame = Part(Works, TEXT("GolemWorksFrameL"));
+	auto* Hoop = Part(Works, TEXT("GolemWorksHoop"));
+	auto* HandL = Part(Works, TEXT("GolemWorksHandL"));
+	auto* HandR = Part(Works, TEXT("GolemWorksHandR"));
+	auto* GateL = Part(Works, TEXT("GolemWorksGateL"));
+	auto* GateR = Part(Works, TEXT("GolemWorksGateR"));
+	auto* Guard = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Complete moving parts"), Wheel && Early && Late && Ribbon && Roof && Frame
+		&& Hoop && HandL && HandR && GateL && GateR && Guard))
+	{
+		return true;
+	}
+	auto Prepare = [&](uint32 Site, FName Type, int32 Remaining)
+	{
+		if (!Test->TestTrue(*Type.ToString(), Lines->Queue(0, Site, Type) != 0))
+		{
+			return false;
+		}
+		const auto& Queue = Lines->GetJobs(Site);
+		for (int32 I = 0; I < 3000 && !Queue.IsEmpty() && Queue[0].Duration - Queue[0].Steps > Remaining; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		return Test->TestTrue(TEXT("Active production"), !Queue.IsEmpty() && Queue[0].Duration - Queue[0].Steps <= Remaining);
+	};
+	const auto& Jobs = Lines->GetJobs(Run->Works);
+	const auto& Studies = Lines->GetJobs(Run->Library);
+	const double GateX = GateR->GetRelativeLocation().X;
+	const FRotator Current = Wheel->GetRelativeRotation();
+	const double Delta = FMath::RadiansToDegrees(Current.Quaternion().AngularDistance(Run->Previous.Quaternion()));
+	Run->Previous = Current;
+	auto Pick = [&](ARealmEntity* Site)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Site->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Site->GetEntityId());
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Early->GetRelativeScale3D().Z > .8 && Late->GetRelativeScale3D().Z < .25
+			&& Frame->GetRelativeScale3D().Z > .25 && Hoop->GetRelativeScale3D().Z < .3;
+		if (Age >= 48)
+		{
+			Test->TestTrue(TEXT("Ordered assembly with idle wheel and suspended hoop"), Run->bRaised
+				&& Late->GetRelativeScale3D().Z > .99 && Roof->GetRelativeLocation().Z < 343.
+				&& Hoop->GetRelativeLocation().Z > 760. && Wheel->GetRightVector().X < -.55
+				&& Wheel->GetRightVector().Z > .28 && Current.Pitch > 10. && Current.Pitch < 28.);
+			if (!Prepare(Run->Library, TEXT("Age2"), 95))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->Turn += Delta;
+		if (Age >= 24)
+		{
+			Test->TestTrue(TEXT("Research turns wheel faster than idle"), Run->Turn > 58.);
+			if (!Test->TestTrue(TEXT("Cancel upgrade"), !Studies.IsEmpty() && Lines->Cancel(Studies[0].Id)))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 2)
+	{
+		Test->TestFalse(TEXT("Cancellation never drops ribbon"), Ribbon->IsVisible());
+		if (Age >= 18)
+		{
+			if (!Prepare(Run->Library, TEXT("Age2"), 33))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 3)
+	{
+		Run->bSignal |= Lines->Age(0) == 2 && Ribbon->IsVisible() && Ribbon->GetRelativeScale3D().Z > .92;
+		if (Age >= 58)
+		{
+			Test->TestTrue(TEXT("Completed age upgrade drops bookmark"), Run->bSignal);
+			if (!Prepare(Run->Library, TEXT("ARC_T01"), 51))
+			{
+				return true;
+			}
+			Run->bSignal = false;
+			Next();
+		}
+	}
+	else if (Run->Phase == 4)
+	{
+		Run->bSignal |= Lines->HasTechnology(0, TEXT("ARC_T01")) && Ribbon->IsVisible() && Ribbon->GetRelativeScale3D().Z > .92;
+		if (Age >= 74)
+		{
+			Test->TestTrue(TEXT("Completed technology drops bookmark"), Run->bSignal);
+			if (!Prepare(Run->Works, TEXT("ARC_U06"), 88))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 5 && Age >= 15)
+	{
+		Test->TestTrue(TEXT("Stone hands meet before gate opens"), HandL->GetRelativeLocation().X > -330.
+			&& HandR->GetRelativeLocation().X < 330. && GateX < 83.
+			&& HandR->GetComponentLocation().Y - HandL->GetComponentLocation().Y > 480.);
+		if (!Test->TestTrue(TEXT("Suspend golem"), !Jobs.IsEmpty() && Lines->SetPaused(0, Run->Works, true)))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 5)
+	{
+		if (!Test->TestTrue(TEXT("Paused production retained"), !Jobs.IsEmpty()))
+		{
+			return true;
+		}
+		if (Run->PauseStep == -1)
+		{
+			Run->PauseX = HandL->GetRelativeLocation().X;
+			Run->PauseStep = Jobs[0].Steps;
+		}
+		if (Age >= 20)
+		{
+			Test->TestTrue(TEXT("Paused hands hold"), Run->PauseStep == Jobs[0].Steps
+				&& FMath::IsNearlyEqual(Run->PauseX, HandL->GetRelativeLocation().X, .01));
+			Test->TestTrue(TEXT("Resume golem"), Lines->SetPaused(0, Run->Works, false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bOpen |= GateX > 232. && GateL->GetRelativeLocation().X < -232.;
+		if (Age >= 89)
+		{
+			Test->TestTrue(TEXT("Blocked golem holds both doors open"), Run->bOpen && Jobs.Num() == 1
+				&& Jobs[0].Steps == Jobs[0].Duration && GateX > 232.);
+			Guard->SetActorLocation(Center + FVector(3300.,0.,0.));
+			Next();
+		}
+	}
+	else if (Run->Phase == 8 && Age >= 23)
+	{
+		bool bDelivered = false;
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->GetDefinitionId() == TEXT("ARC_U06") && It->GetOwnerSeat() == 0)
+			{
+				bDelivered |= It->GetActorLocation().Equals(Exit, 1.);
+			}
+		}
+		Test->TestTrue(TEXT("Golem deployed at socket, doors closed"), bDelivered && Jobs.IsEmpty() && GateX < 83.);
+		if (!Prepare(Run->Works, TEXT("ARC_U07"), 40))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 13)
+	{
+		Test->TestTrue(TEXT("Cancel second order while opening"), GateX > 162. && !Jobs.IsEmpty() && Lines->Cancel(Jobs[0].Id));
+		Next();
+	}
+	else if (Run->Phase >= 10 && Run->Phase <= 12 && Age >= 22)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Doors shut, independent picks at three zooms"), Jobs.IsEmpty() && GateX < 83.
+			&& Pick(Library) && Pick(Works) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase-10] * 50., .1));
+		if (Run->Phase == 12)
+		{
+			Test->TestTrue(TEXT("Damage both sites"), Combat->ScheduleImpact(1,Run->Library,650,Step+1)
+				&& Combat->ScheduleImpact(1,Run->Works,900,Step+1));
+		}
+		Camera->SetViewWidth(Width[(Run->Phase - 9) % 3]);
+		Next();
+	}
+	else if (Run->Phase == 13 && Age >= 30)
+	{
+		const auto Cracks = Library->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("ArchiveHallCrack"));
+		Test->TestTrue(TEXT("Gallery cracks and axle tips"), Cracks.Num() == 8
+			&& !Cracks.ContainsByPredicate([](auto* C) { return !CastChecked<UStaticMeshComponent>(C)->IsVisible(); })
+			&& FMath::Abs(Hoop->GetRelativeRotation().Pitch) > 5.);
+		Test->TestTrue(TEXT("Destroy both sites"), Combat->ScheduleImpact(1,Run->Library,5000,Step+1)
+			&& Combat->ScheduleImpact(1,Run->Works,5000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmArcIndustryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveIndustry(this, MakeShared<FIndustryRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmArcTowersView, "GardenOfRealms.Art.ArcaneTowersViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

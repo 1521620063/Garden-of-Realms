@@ -75,6 +75,7 @@ aerie_test = "-RealmAeriePIE" in ue.SystemLibrary.get_command_line()
 archmage_test = "-RealmArchmagePIE" in ue.SystemLibrary.get_command_line()
 campus_test = "-RealmCampusPIE" in ue.SystemLibrary.get_command_line()
 towers_test = "-RealmTowersPIE" in ue.SystemLibrary.get_command_line()
+industry_test = "-RealmIndustryPIE" in ue.SystemLibrary.get_command_line()
 colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
@@ -119,7 +120,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
-            or ((campus_test or towers_test) and phase >= 6)
+            or ((campus_test or towers_test or industry_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
@@ -204,7 +205,67 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if towers_test:
+    if industry_test:
+        center = ue.Vector(-100, -11400, 0)
+
+        def find_industry(pc, tag):
+            return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                         if (a.get_actor_location() - center).length() < 1400 and not a.get_editor_property("hidden")), None)
+
+        def moving(actor, tag):
+            part, = [p for p in actor.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+            return part
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestIndustry", host)
+            for pc in (host, guest):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        elif phase >= 11:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag))
+                      for pc in (guest, host) for tag in ("ArchiveHallRemnant", "GolemWorksRemnant")]
+            assert time.monotonic() - start_age < 7, (phase, counts)
+            if phase == 11:
+                if counts != [1, 1, 1, 1]:
+                    return False
+                ue.log("GARDEN both seats see the falling wheel and detached hoop")
+            elif phase == 12:
+                if any(counts):
+                    return False
+                assert all(not find_industry(pc, tag) for pc in (guest, host) for tag in ("ARC_B06_Mesh", "ARC_B07_Mesh"))
+                ue.log("GARDEN PIE passed, industry private research, production and visible wrecks")
+                return True
+        else:
+            assert time.monotonic() - start_age < 26, phase
+            labs = [find_industry(pc, "ARC_B06_Mesh") for pc in (guest, host)]
+            sites = [find_industry(pc, "ARC_B07_Mesh") for pc in (guest, host)]
+            if not all(labs + sites):
+                return False
+            bookmarks = [moving(a, "ArchiveHallBookmark").is_visible() for a in labs]
+            hands = [moving(a, "GolemWorksHandR").get_editor_property("relative_location").x for a in sites]
+            gates = [moving(a, "GolemWorksGateR").get_editor_property("relative_location").x for a in sites]
+            assert not bookmarks[1] and abs(hands[1] - 366) < 1 and abs(gates[1] - 82) < 1, (bookmarks, hands, gates)
+            if phase == 6:
+                if not bookmarks[0]:
+                    return False
+                ue.log(f"GARDEN upgrade bookmarks owner and observer {bookmarks}")
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestIndustryOrder", host)
+            elif phase == 7:
+                if hands[0] > 330:
+                    return False
+                ue.log(f"GARDEN workshop wrists {hands}")
+            elif phase == 8:
+                if gates[0] < 230:
+                    return False
+                ue.log(f"GARDEN workshop gates {gates}")
+            elif phase == 9:
+                if gates[0] > 83 or not all(find_industry(pc, "ARC_U06_Mesh") for pc in (guest, host)):
+                    return False
+                ue.log("GARDEN both seats see the deployed golem")
+            elif phase == 10:
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishIndustry", host)
+                start_age = time.monotonic()
+    elif towers_test:
         center = ue.Vector(-100, -11400, 0)
 
         def find_tower_actor(pc, tag):

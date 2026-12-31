@@ -224,6 +224,70 @@ void ObserveWalker(UWorld* World)
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
 
+void StageIndustry(UWorld* World, bool bProduce)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Lines || !Harvest || !Harvest->GetEconomy(1) || !Data)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	uint32 Id = 0;
+	if (bProduce)
+	{
+		for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("ARC_B07"))
+			{
+				Id = It->GetEntityId();
+				break;
+			}
+		}
+	}
+	else
+	{
+		auto Place = [&](uint8 Seat, FName Type, FVector Offset, int32 Health)
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+			Site->Initialize(Seat, Type);
+			Site->SetMaxHealth(Health);
+			FRealmBlockout::Dress(Site, Data);
+			return Site->GetEntityId();
+		};
+		Id = Place(1, TEXT("ARC_B06"), {-585.,0.,0.}, 1350);
+		Place(1, TEXT("ARC_B07"), {585.,0.,0.}, 2100);
+		Place(0, TEXT("FED_B10"), {0.,1700.,0.}, 1450);
+		Harvest->GetEconomy(1)->Refund(20000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
+	if (Id && Lines->Queue(1, Id, bProduce ? TEXT("ARC_U06") : TEXT("Age2")))
+	{
+		for (int32 I = 0; I < 2000; ++I)
+		{
+			const auto& Jobs = Lines->GetJobs(Id);
+			if (Jobs.IsEmpty() || Jobs[0].Duration - Jobs[0].Steps <= 93)
+			{
+				break;
+			}
+			Lines->AdvanceOneStep();
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld IndustryProbe(TEXT("Realm.TestIndustry"), TEXT("Stage visible guest industry in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageIndustry, false));
+
+FAutoConsoleCommandWithWorld IndustryProduction(TEXT("Realm.TestIndustryOrder"), TEXT("Queue a guest golem in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageIndustry, true));
+
 void StageArcTowers(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
@@ -315,6 +379,9 @@ void FinishGuestSites(UWorld* World, FName First, FName Second)
 
 FAutoConsoleCommandWithWorld CampusFinishProbe(TEXT("Realm.FinishCampus"), TEXT("Destroy both visible guest sites in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B02")), FName(TEXT("ARC_B03"))));
+
+FAutoConsoleCommandWithWorld IndustryFinishProbe(TEXT("Realm.FinishIndustry"), TEXT("Destroy the archive and workshop in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B06")), FName(TEXT("ARC_B07"))));
 
 FAutoConsoleCommandWithWorld ArcTowersFinishProbe(TEXT("Realm.FinishArcTowers"), TEXT("Destroy both visible towers in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishGuestSites, FName(TEXT("ARC_B04")), FName(TEXT("ARC_B05"))));
