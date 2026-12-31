@@ -73,6 +73,7 @@ scholar_test = "-RealmScholarPIE" in ue.SystemLibrary.get_command_line()
 specialist_test = "-RealmSpecialistPIE" in ue.SystemLibrary.get_command_line()
 aerie_test = "-RealmAeriePIE" in ue.SystemLibrary.get_command_line()
 archmage_test = "-RealmArchmagePIE" in ue.SystemLibrary.get_command_line()
+campus_test = "-RealmCampusPIE" in ue.SystemLibrary.get_command_line()
 colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
@@ -117,6 +118,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
+            or (campus_test and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
@@ -182,7 +184,7 @@ def check():
         assert guest.get_selection_count() == 1
 
     def school_site(kind):
-        if rune_test or periodic_test:
+        if rune_test or periodic_test or campus_test:
             # Snap once so half-cell starting positions cannot shift the academy onto the flank road.
             x, y = {"B04": (1000, 1200), "B03": (-1400, 1200), "B06": (1400, 2400),
                     "B07": (-1400, 2400), "B11": (2000, 1200)}[kind]
@@ -201,7 +203,94 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if colossus_test:
+    if campus_test:
+        def find(pc, tag):
+            return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                         if not a.get_editor_property("hidden")), None)
+
+        def piece(actor, tag):
+            mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag(tag)]
+            return mesh
+
+        if phase == 5:
+            home = find(guest, "ARC_B01_Mesh").get_actor_location()
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.ObserveCampus", host)
+            start_age = time.monotonic()
+        elif phase >= 15:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag))
+                      for pc in (host, guest) for tag in ("PurifierRemnant", "AcademyRemnant")]
+            assert time.monotonic() - start_age < 6, (phase, counts)
+            if phase == 15:
+                if counts != [1, 1, 1, 1]:
+                    return False
+                ue.log("GARDEN both clients see falling arches and crystal fragments")
+            elif phase == 16:
+                if any(counts):
+                    return False
+                assert all(not find(pc, tag) for pc in (host, guest) for tag in ("ARC_B02_Mesh", "ARC_B03_Mesh"))
+                ue.log("GARDEN PIE passed, campus delivery, private gates and visible destruction")
+                return True
+        else:
+            assert time.monotonic() - start_age < 65, (phase, guest.get_selection_message())
+            tower, other = (find(pc, "ARC_B02_Mesh") for pc in (guest, host))
+            if not tower or not other:
+                return False
+            assert abs(piece(other, "PurifierTray").get_editor_property("relative_location").y - 267) < .1
+            assert not piece(other, "PurifierRecruit").is_visible()
+            if phase == 6:
+                workers = [u for u in units if u.actor_has_tag("ARC_U01_Mesh")]
+                if len(workers) != 2:
+                    return False
+                worker = min(workers, key=lambda u: u.get_actor_location().x)
+                point = worker.get_actor_location()
+                select(point)
+                mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
+                mine = min(mines, key=lambda m: (m.get_actor_location() - point).length())
+                guest.command_at(screen(mine.get_actor_location()), False, False)
+            elif phase == 7:
+                click("ARC_B03")
+                assert guest.confirm_building(screen(school_site("B03")))
+            elif phase == 8:
+                tray = piece(tower, "PurifierTray").get_editor_property("relative_location").y
+                if tray < 342:
+                    return False
+                ue.log(f"GARDEN owner tray {tray:.1f}, observer tray 267")
+            else:
+                school, server = (find(pc, "ARC_B03_Mesh") for pc in (guest, host))
+                if not school or not server:
+                    if time.monotonic() - start_age > 27:
+                        raise AssertionError((school, server, guest.observed_balance(), guest.get_selection_message()))
+                    return False
+
+                def doors(site):
+                    return [piece(site, f"AcademyDoor{i}").get_editor_property("relative_scale3d").z for i in range(3)]
+
+                assert min(doors(server)) > .99 and not piece(server, "AcademyRecruit").is_visible()
+                if phase == 9:
+                    select(school.get_actor_location())
+                elif phase == 10:
+                    click("ARC_U03")
+                elif phase == 11:
+                    if doors(school)[0] > .65:
+                        return False
+                    assert doors(school)[2] > .99
+                    ue.log(f"GARDEN guest opens first portal {doors(school)}, observer {doors(server)}")
+                elif phase == 12:
+                    if not piece(school, "AcademyRecruit").is_visible() or max(doors(school)) > .1:
+                        return False
+                    ue.log("GARDEN preview visible only to guest")
+                elif phase == 13:
+                    recruit = find(guest, "ARC_U03_Mesh")
+                    if not recruit:
+                        return False
+                    assert (recruit.get_actor_location() - school.get_actor_location() - ue.Vector(0, 550, 0)).length() < 1
+                    select(recruit.get_actor_location())
+                elif phase == 14:
+                    if min(doors(school)) < .99:
+                        return False
+                    ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.FinishCampus", host)
+                    start_age = time.monotonic()
+    elif colossus_test:
         center = ue.Vector(-100, -11400, 0)
         if phase == 5:
             ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.TestColossi", host)

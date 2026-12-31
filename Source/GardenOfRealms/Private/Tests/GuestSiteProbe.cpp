@@ -224,6 +224,58 @@ void ObserveWalker(UWorld* World)
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
 
+void ObserveCampus(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Harvest = World->GetAuthGameMode()->FindComponentByClass<URealmHarvestComponent>();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const auto* Station = Harvest ? Registry->Find(Harvest->GetStation(1)) : nullptr;
+	if (!Station || Station->GetDefinitionId() != TEXT("ARC_B02"))
+	{
+		return;
+	}
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Data)
+	{
+		return;
+	}
+	auto* Watch = World->SpawnActor<ARealmBuilding>(Station->GetActorLocation() + FVector(-1400.,-1100.,0.), FRotator::ZeroRotator);
+	Watch->Initialize(0,TEXT("FED_B10"));
+	Watch->SetMaxHealth(1450);
+	FRealmBlockout::Dress(Watch,Data);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+}
+
+FAutoConsoleCommandWithWorld CampusWatchProbe(TEXT("Realm.ObserveCampus"), TEXT("Reveal the guest's campus to the host in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveCampus));
+
+void FinishCampus(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	if (Combat && State)
+	{
+		for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && (It->GetDefinitionId() == TEXT("ARC_B02") || It->GetDefinitionId() == TEXT("ARC_B03")))
+			{
+				Combat->ScheduleImpact(0,It->GetEntityId(),5000,State->Step()+1);
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorld CampusFinishProbe(TEXT("Realm.FinishCampus"), TEXT("Destroy both visible guest sites in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&FinishCampus));
+
 void StageColossi(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)

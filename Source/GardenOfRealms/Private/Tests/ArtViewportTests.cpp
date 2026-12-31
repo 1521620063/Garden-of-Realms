@@ -3567,6 +3567,321 @@ bool FRealmAirbaseView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCampusView, "GardenOfRealms.Art.ArcaneCampusViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FCampusRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Tower = 0;
+	uint32 School = 0;
+	uint32 Worker = 0;
+	uint32 Blocker = 0;
+	FString Prefix;
+	bool bAssembling = false;
+	bool bClamped = false;
+	bool bScattered = false;
+	bool bFirst = false;
+	bool bSecond = false;
+	bool bFractured = false;
+	bool bFallen = false;
+	int32 Recruits = 0;
+	TOptional<FVector> Paused;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveCampus, FAutomationTestBase*, Test, TSharedPtr<FCampusRun>, Run);
+
+bool FObserveCampus::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 95.)
+	{
+		Test->AddError(FString::Printf(TEXT("Campus timeout phase %d, recruits %d"), Run->Phase, Run->Recruits));
+		return true;
+	}
+	if (!Camera || !Harvest || !Lines || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	if (!Run->Tower)
+	{
+		if (Harvest->GetWorkers(0).Num() < 2)
+		{
+			return false;
+		}
+		Run->Tower = Harvest->GetStation(0);
+		Run->Worker = Harvest->GetWorkers(0)[0];
+		Run->Blocker = Harvest->GetWorkers(0)[1];
+		auto* Tower = Registry->Find(Run->Tower);
+		if (!Test->TestNotNull(TEXT("Starting tower"), Tower))
+		{
+			return true;
+		}
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* School = World->SpawnActor<ARealmBuilding>(Tower->GetActorLocation() + FVector(1500.,0.,0.), FRotator::ZeroRotator);
+		Run->School = School->Initialize(0, TEXT("ARC_B03"));
+		School->SetMaxHealth(1100);
+		FRealmBlockout::Dress(School, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmCampusFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Tower->GetActorLocation() + FVector(750.,180.,0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Campus phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Piece = [](AActor* Actor, FName Tag)
+	{
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	};
+	auto* Tower = Registry->Find(Run->Tower);
+	auto* School = Registry->Find(Run->School);
+	if (Run->Phase == 8)
+	{
+		int32 Remains = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("PurifierRemnant")) || It->ActorHasTag(TEXT("AcademyRemnant")))
+			{
+				++Remains;
+				const auto* Arch = Piece(*It, TEXT("AcademyArch1"));
+				const auto Shards = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PurifierShard"));
+				Run->bFractured |= Shards.Num() == 6 && CastChecked<UStaticMeshComponent>(Shards[0])->IsVisible()
+					&& CastChecked<UStaticMeshComponent>(Shards[0])->GetRelativeLocation().Size2D() > 140. && !It->GetActorEnableCollision();
+				Run->bFallen |= Arch && FMath::Abs(Arch->GetRelativeRotation().Roll) > 45. && !It->GetActorEnableCollision();
+			}
+		}
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Crystal scatters without collision"), Run->bFractured);
+			Test->TestTrue(TEXT("Vault falls without collision"), Run->bFallen);
+			Test->TestEqual(TEXT("Both remnants cleared"), Remains, 0);
+			Test->TestTrue(TEXT("Both sites removed and receiver lost"), !Tower && !School && Harvest->NeedsStation(0));
+			Test->TestFalse(TEXT("Academy deselected"), Player->GetSelectedIds().Contains(Run->School));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("ARC_B02_B03"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("Campus present"), Tower && School))
+	{
+		return true;
+	}
+	auto* Tray = Piece(Tower, TEXT("PurifierTray"));
+	auto* Clamp = Piece(Tower, TEXT("PurifierClaspR"));
+	auto* Gem = Piece(Tower, TEXT("PurifierSpindle"));
+	auto* Tier = Piece(School, TEXT("AcademyTier2"));
+	auto* Arch = Piece(School, TEXT("AcademyArch0"));
+	auto* Left = Piece(School, TEXT("AcademyDoor0"));
+	auto* Middle = Piece(School, TEXT("AcademyDoor1"));
+	auto* Right = Piece(School, TEXT("AcademyDoor2"));
+	auto* Worker = Registry->Find(Run->Worker);
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Working receiver and three independent portals"), Tray && Clamp && Gem
+		&& Tier && Arch && Left && Middle && Right && Worker && Blocker))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Target)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Target->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Target->GetEntityId());
+	};
+	const FVector Doors(Left->GetRelativeScale3D().Z, Middle->GetRelativeScale3D().Z, Right->GetRelativeScale3D().Z);
+	const FVector Exit = School->GetActorLocation() + FVector(0.,550.,0.);
+	const auto& Jobs = Lines->GetJobs(Run->School);
+	const FName Mages[] = {TEXT("ARC_U03"), TEXT("ARC_U04"), TEXT("ARC_U05")};
+	if (Run->Phase == 0)
+	{
+		Run->bAssembling |= Tier->GetRelativeScale3D().Z < .6 && Arch->GetRelativeScale3D().Z < .6;
+		if (Age >= 40)
+		{
+			Test->TestTrue(TEXT("Rising tiers, vault and rotating crystal"), Run->bAssembling && Tier->GetRelativeScale3D().Z > .99
+				&& Arch->GetRelativeScale3D().Z > .99 && FMath::Abs(Gem->GetRelativeRotation().Yaw) > 4.);
+			if (!Test->TestTrue(TEXT("Train collector and select worker"), Lines->Queue(0, Run->Tower, TEXT("ARC_U01")) != 0 && Pick(Worker)))
+			{
+				return true;
+			}
+			for (TActorIterator<ARealmDeposit> It(World); It; ++It)
+			{
+				if (FVector::Dist2D(It->GetActorLocation(), Worker->GetActorLocation()) < 1200.
+					&& Player->Issue(ERealmOrderKind::Interact, It->GetActorLocation(), It->GetEntityId(), false) == ERealmOrderResult::Accepted)
+				{
+					Next();
+					return false;
+				}
+			}
+			Test->AddError(TEXT("No local deposit"));
+			return true;
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bClamped |= Harvest->Cargo(Run->Worker) > 0 && Clamp->GetRelativeLocation().X < 90.
+			&& Tray->GetRelativeLocation().Y > 340. && Worker->GetActorLocation().Equals(Tower->GetActorLocation() + FVector(0.,550.,0.), 1.);
+		for (auto* Dust : Tower->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PurifierImpurity")))
+		{
+			Run->bScattered |= CastChecked<UStaticMeshComponent>(Dust)->IsVisible();
+		}
+		if (Harvest->GetEconomy(0)->GetCollected() > 0)
+		{
+			Test->TestTrue(TEXT("Unload and disperse impurities"), Run->bClamped && Run->bScattered && !Harvest->Cargo(Run->Worker));
+			Blocker->SetActorLocation(Exit);
+			for (FName Type : Mages)
+			{
+				if (!Test->TestTrue(*Type.ToString(), Lines->Queue(0, Run->School, Type) != 0))
+				{
+					return true;
+				}
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Doors.X < .65 && Doors.Y > .99)
+	{
+		Test->TestTrue(TEXT("Pause first arch"), Lines->SetPaused(0, Run->School, true));
+		Next();
+	}
+	else if (Run->Phase == 3)
+	{
+		if (!Run->Paused.IsSet())
+		{
+			Run->Paused = Doors;
+		}
+		if (Age > 16)
+		{
+			Test->TestTrue(TEXT("Paused gate holds"), Doors.Equals(Run->Paused.GetValue(), .01) && Lines->SetPaused(0, Run->School, false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 4)
+	{
+		Run->bSecond |= Doors.Y < .7 && Doors.Z > .99;
+		if (Age > 65)
+		{
+			const auto* Preview = Piece(School, TEXT("AcademyRecruit"));
+			Test->TestTrue(TEXT("Ordered gates, blocked mage stays inside"), Run->bSecond && Doors.GetMax() < .1
+				&& Jobs.Num() == 3 && Jobs[0].Steps == Jobs[0].Duration && Preview && Preview->IsVisible()
+				&& Preview->GetRelativeLocation().Y < 300.);
+			Blocker->SetActorLocation(Exit + FVector(900.,0.,0.));
+			Next();
+		}
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bFirst |= Doors.X < .65 && Doors.Y > .99;
+		if (Run->Recruits < 3)
+		{
+			for (uint32 Id : Registry->OwnedIds(0))
+			{
+				auto* Recruit = Registry->Find(Id);
+				if (Recruit && Recruit->GetDefinitionId() == Mages[Run->Recruits] && Recruit->GetActorLocation().Equals(Exit, 1.))
+				{
+					Test->TestTrue(TEXT("Recruit selectable after ordered opening"), Pick(Recruit) && (!Run->Recruits || Run->bFirst));
+					Recruit->SetActorLocation(Exit + FVector(400. * (Run->Recruits - 1),430.,0.));
+					++Run->Recruits;
+					Run->bFirst = false;
+					break;
+				}
+			}
+		}
+		if (Run->Recruits == 3 && Doors.GetMin() > .99)
+		{
+			const auto Workers = Harvest->GetWorkers(0);
+			auto* NewWorker = Workers.Num() == 3 ? Registry->Find(Workers.Last()) : nullptr;
+			Test->TestTrue(TEXT("Receiver released and collector deployed"), NewWorker && NewWorker->GetActorLocation().Equals(
+				Tower->GetActorLocation() + FVector(0.,650.,0.), 1.) && Lines->GetJobs(Run->Tower).IsEmpty()
+				&& FMath::IsNearlyEqual(Tray->GetRelativeLocation().Y,267.,.1) && Clamp->GetRelativeLocation().X > 107.);
+			Test->TestTrue(TEXT("45 m picks"), Jobs.IsEmpty() && Pick(Tower) && Pick(School) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,2250.,.1));
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 18)
+	{
+		Test->TestTrue(TEXT("100 m picks"), Pick(Tower) && Pick(School) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,5000.,.1));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 18)
+	{
+		if (Camera->GetViewExtent().Y > 8000.)
+		{
+			Test->TestTrue(TEXT("180 m picks"), Pick(Tower) && Pick(School) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,9000.,.1));
+			Camera->SetViewWidth(45);
+			Test->TestTrue(TEXT("Hit pair"), Combat->ScheduleImpact(1, Run->Tower, 840, Step + 1)
+				&& Combat->ScheduleImpact(1, Run->School, 620, Step + 1));
+		}
+		if (Age >= 46)
+		{
+			const auto Cracks = Tower->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("PurifierCrack"));
+			Test->TestTrue(TEXT("Damaged faces crack"), Cracks.Num() == 6 && !Cracks.ContainsByPredicate([](const auto* Part)
+			{
+				return !CastChecked<UStaticMeshComponent>(Part)->IsVisible();
+			}));
+			Test->TestTrue(TEXT("Crystal tilts and masonry buckles"), FMath::Abs(Gem->GetRelativeRotation().Pitch) > 5.
+				&& FMath::Abs(Arch->GetRelativeRotation().Roll) > 5.);
+			Test->TestTrue(TEXT("Destroy pair"), Combat->ScheduleImpact(1, Run->Tower, 2000, Step + 1)
+				&& Combat->ScheduleImpact(1, Run->School, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmCampusView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveCampus(this, MakeShared<FCampusRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBarracksView, "GardenOfRealms.Art.BarracksViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

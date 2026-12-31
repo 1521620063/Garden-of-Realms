@@ -285,8 +285,8 @@ FED_B09,FED_B09_Mesh,/Game/Civilizations/Federation/FED_B09_Mesh,Accepted,ArtSou
 FED_B10,FED_B10_Mesh,/Game/Civilizations/Federation/FED_B10_Mesh,Accepted,ArtSource/Samples/Outpost/FED_B10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,前进基地,四脚高桅
 FED_B11,FED_B11_Mesh,/Game/Civilizations/Federation/FED_B11_Mesh,Accepted,ArtSource/Samples/Quantum/FED_B11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,量子工程厂,成对方框
 FED_B12,FED_B12_Mesh,/Game/Civilizations/Federation/FED_B12_Mesh,Accepted,ArtSource/Samples/Relay/FED_B12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,轨道中继器,向天分瓣天线
-ARC_B02,ARC_B02_Mesh,,Planned,,,Remaining110,水晶净化塔,直立晶柱与低槽
-ARC_B03,ARC_B03_Mesh,,Planned,,,Remaining110,奥术学院,半圆阶梯
+ARC_B02,ARC_B02_Mesh,/Game/Civilizations/Arcane/ARC_B02_Mesh,Accepted,ArtSource/Samples/Purifier/ARC_B02_Mesh.blend,Original Garden of Realms project geometry,Remaining110,水晶净化塔,直立晶柱与低槽
+ARC_B03,ARC_B03_Mesh,/Game/Civilizations/Arcane/ARC_B03_Mesh,Accepted,ArtSource/Samples/Academy/ARC_B03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,奥术学院,半圆阶梯
 ARC_B04,ARC_B04_Mesh,,Planned,,,Remaining110,元素高塔,三面顶镜
 ARC_B05,ARC_B05_Mesh,,Planned,,,Remaining110,魔法棱塔,低位三棱镜
 ARC_B06,ARC_B06_Mesh,,Planned,,,Remaining110,律典图书馆,环廊书轮
