@@ -42,6 +42,17 @@ private:
 	FVector Patient = FVector::ZeroVector;
 	void PoseMedicine(double Swing);
 	void PoseDisk(double Swing, double Strike);
+	void PoseLord(double Seconds, double Swing);
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GreatBlade;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Mantle;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Wings;
+	double WingOpen = 0.;
+	double Trail = 0.;
+	bool bAscended = false;
+	bool bFastThrust = false;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Jewel;
 	UPROPERTY()

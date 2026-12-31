@@ -7561,6 +7561,248 @@ bool FRealmTaixuInfantryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordLordView, "GardenOfRealms.Art.SwordLordViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSwordLordRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	uint32 Target = 0;
+	int32 Before = 0;
+	TArray<int64> Hits;
+	int64 Activated = 0;
+	bool bRan = false;
+	bool bSpread = false;
+	bool bRestored = false;
+	bool bThrust = false;
+	bool bHit = false;
+	bool bDropped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSwordLord, FAutomationTestBase*, Test, TSharedPtr<FSwordLordRun>, Run);
+
+bool FObserveSwordLord::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("SwordLord timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Agent = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-1020.,0.), FRotator::ZeroRotator);
+		Run->Id = Agent->Initialize(0, TEXT("TAI_U14"));
+		Agent->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("TAI_U14")).Health);
+		FRealmBlockout::Dress(Agent, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSwordLordFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SwordLord phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("TaixuInfantryRemnant")) && It->ActorHasTag(TEXT("TAI_U14")))
+			{
+				++Count;
+				const auto* Blade = Part(*It, TEXT("TaixuGreatBlade"));
+				Test->TestFalse(TEXT("Nonblocking"), It->GetActorEnableCollision());
+				Run->bDropped |= Blade && Blade->GetSocketLocation(TEXT("SwordTip")).Z < -5.
+					&& Blade->GetUpVector().Z > .99;
+			}
+		}
+		if (Age < 38)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Sword planted, selection and remains cleared"), Run->bDropped && !Count
+			&& !Registry->Find(Run->Id) && !Player->GetSelectedIds().Contains(Run->Id));
+		Run->Timing.Report(Test,TEXT("TAI_U14"));
+		Camera->SetActorTickEnabled(true);
+		Next();
+		return true;
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (!Test->TestNotNull(TEXT("SwordLord survives"), Unit))
+	{
+		return true;
+	}
+	const auto* Body = Part(Unit, TEXT("TaixuBody"));
+	const auto* Blade = Part(Unit, TEXT("TaixuGreatBlade"));
+	const auto* Mantle = Part(Unit, TEXT("TaixuMantle"));
+	const auto Wings = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("TaixuWing"));
+	if (!Test->TestTrue(TEXT("Assembled sword lord"), Body && Blade && Mantle && Wings.Num() == 2))
+	{
+		return true;
+	}
+	const double Span = FVector::Dist(CastChecked<UStaticMeshComponent>(Wings[0])->GetSocketLocation(TEXT("WingTip")),
+		CastChecked<UStaticMeshComponent>(Wings[1])->GetSocketLocation(TEXT("WingTip")));
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Selected move"), Pick()
+			&& Player->Issue(ERealmOrderKind::Move,Center,0,false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRan |= Span < 115. && FMath::Abs(Mantle->GetRelativeRotation().Pitch) > 10.;
+		if (Age >= 72)
+		{
+			Test->TestTrue(TEXT("Heavy stride"), Run->bRan && FVector::Dist2D(Unit->GetActorLocation(), Center) < 100.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 16)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select at three zoom levels"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 12)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		Test->TestTrue(TEXT("Ascension"), Player->UseAbility(TEXT("TAI_A14")) == ERealmOrderResult::Accepted);
+		Run->Activated = Step;
+		Test->TestTrue(TEXT("Ascension timers"), Unit->MobileSteps() == 160 && Unit->MobileCooldown() == 840);
+		auto* Enemy = World->SpawnActor<ARealmUnit>(Center + FVector(0.,945.,0.), FRotator::ZeroRotator);
+		Run->Target = Enemy->Initialize(1, TEXT("FED_U01"));
+		Enemy->SetMaxHealth(6000);
+		Run->Before = Enemy->GetHealth();
+		FRealmBlockout::Dress(Enemy, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Test->TestTrue(TEXT("Sustained attack"), Player->Issue(ERealmOrderKind::Attack, Enemy->GetActorLocation(),
+			Run->Target, false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		auto* Enemy = Cast<ARealmUnit>(Registry->Find(Run->Target));
+		if (!Test->TestNotNull(TEXT("Target"), Enemy))
+		{
+			return true;
+		}
+		const int64 Time = Step - Run->Activated;
+		Run->bSpread |= Unit->MobileSteps() && Span > 430.;
+		Run->bRestored |= Time > 167 && !Unit->MobileSteps() && Span < 112.;
+		Run->bThrust |= Blade->GetSocketLocation(TEXT("SwordTip")).Y > Center.Y + 803.;
+		if (Run->Before != Enemy->GetHealth())
+		{
+			Run->Before = Enemy->GetHealth();
+			Test->AddInfo(FString::Printf(TEXT("SwordLord damage at %lld HP %d span %.1f"), Time, Run->Before, Span));
+		}
+		for (const auto& Shot : Combat->RecentShots())
+		{
+			if (Shot.Source == Run->Id && Shot.Target == Run->Target)
+			{
+				Run->Hits.AddUnique(Shot.Step);
+			}
+		}
+		if (Time < 255)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Open, attack, recover"), Run->bSpread && Run->bRestored && Run->bThrust && Run->Before < 6000);
+		Test->TestTrue(TEXT("Sustained fire"), Run->Hits.Num() >= 7);
+		for (int32 I = 1; I < Run->Hits.Num(); ++I)
+		{
+			const int64 Interval = Run->Hits[I] - Run->Hits[I - 1];
+			Test->AddInfo(FString::Printf(TEXT("SwordLord interval %lld"), Interval));
+			Test->TestEqual(TEXT("Attack interval from authoritative shots"), Interval,
+				int64(Run->Hits[I - 1] - Run->Activated <= 160 ? 39 : 52));
+		}
+		Enemy->Destroy();
+		Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1,Run->Id,70,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= Body->GetRelativeRotation().Roll > 9.;
+		if (Age >= 14)
+		{
+			Test->TestTrue(TEXT("Recoil"), Run->bHit);
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1,Run->Id,2000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSwordLordView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordLord(this, MakeShared<FSwordLordRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFormationMasterView, "GardenOfRealms.Art.FormationMasterViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

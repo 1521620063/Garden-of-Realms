@@ -33,6 +33,10 @@ namespace
 		{{0.,36.,175.}, {19.,49.,144.}, {48.,12.,162.}},
 		{{0.,-36.,175.}, {12.,-48.,134.}, {38.,-8.,137.}}
 	};
+	const FTaixuArm LordArms[] = {
+		{{0.,41.,179.}, {13.,63.,147.}, {57.8,56.2,172.4}},
+		{{0.,-41.,179.}, {13.,-63.,147.}, {57.8,-56.2,172.4}}
+	};
 	const FTaixuArm MasterArms[] = {
 		{{0.,32.,175.}, {20.,53.,134.}, {75.5,45.4,140.3}},
 		{{0.,-32.,175.}, {20.,-53.,134.}, {75.5,-45.4,140.3}}
@@ -67,18 +71,20 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	const bool bHerbalist = Type == TEXT("TAI_U09");
 	const bool bShade = Type == TEXT("TAI_U12");
 	const bool bMaster = Type == TEXT("TAI_U13");
-	const TCHAR* Folder = bMaster ? TEXT("FormationMaster") : bShade ? TEXT("Shade") : bHerbalist ? TEXT("Herbalist") :
+	const bool bLord = Type == TEXT("TAI_U14");
+	const TCHAR* Folder = bLord ? TEXT("SwordLord") : bMaster ? TEXT("FormationMaster") : bShade ? TEXT("Shade") : bHerbalist ? TEXT("Herbalist") :
 		bLight ? TEXT("OuterDisciple") : bThunder ? TEXT("ThunderDisciple") : TEXT("GreatSword");
 	const FString Code = Type.ToString();
 	const auto* Hull = LoadObject<UStaticMesh>(nullptr,
 		*FString::Printf(TEXT("/Game/Civilizations/Taixu/%s_Mesh.%s_Mesh"), *Code, *Code));
 	const FName Socket = bHerbalist ? TEXT("Flask") : (bThunder || bMaster) ? TEXT("Focus") : TEXT("SwordTip");
-	const auto* Anchor = Hull ? Hull->FindSocket(bShade ? FName(TEXT("Hand_R")) : Socket) : nullptr;
+	const FName AnchorName = bLord ? FName(TEXT("SwordRoot")) : bShade ? FName(TEXT("Hand_R")) : Socket;
+	const auto* Anchor = Hull ? Hull->FindSocket(AnchorName) : nullptr;
 	if (!Anchor)
 	{
 		return nullptr;
 	}
-	const TCHAR* Weapon = bMaster ? TEXT("Jewel") : bHerbalist ? TEXT("Gourd") : bThunder ? TEXT("Seal") : TEXT("Blade");
+	const TCHAR* Weapon = bLord ? TEXT("GreatBlade") : bMaster ? TEXT("Jewel") : bHerbalist ? TEXT("Gourd") : bThunder ? TEXT("Seal") : TEXT("Blade");
 	TArray<const TCHAR*> Names = {TEXT("Body"), TEXT("Head"), TEXT("Sleeve"), TEXT("SleeveFar"),
 		TEXT("Palm"), TEXT("PalmFar"), TEXT("Thigh"), TEXT("Boot"), Weapon};
 	if (bLight)
@@ -96,6 +102,10 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	if (bMaster)
 	{
 		Names.Append({TEXT("Petal"), TEXT("Cuff"), TEXT("CuffFar")});
+	}
+	if (bLord)
+	{
+		Names.Append({TEXT("Wing"), TEXT("Mantle")});
 	}
 	TMap<FName, UStaticMesh*> Assets;
 	for (const TCHAR* Name : Names)
@@ -116,12 +126,17 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	{
 		return nullptr;
 	}
+	if (bLord && (!Assets.FindChecked(Weapon)->FindSocket(TEXT("Wing_R"))
+		|| !Assets.FindChecked(Weapon)->FindSocket(TEXT("Wing_L"))))
+	{
+		return nullptr;
+	}
 	auto* Rig = NewObject<URealmTaixuInfantryVisual>(Owner);
 	Rig->SetupAttachment(Owner->GetRootComponent());
 	Rig->Team = Color;
 	Rig->Previous = Owner->GetActorLocation();
 	Rig->Tip = Local->RelativeLocation;
-	Rig->Grip = Anchor->RelativeLocation - Hip - (bShade ? FVector::ZeroVector : Rig->Tip);
+	Rig->Grip = Anchor->RelativeLocation - Hip - ((bShade || bLord) ? FVector::ZeroVector : Rig->Tip);
 	Rig->RegisterComponent();
 	auto Piece = [&](USceneComponent* Parent, const TCHAR* Name, FVector Pivot)
 	{
@@ -147,6 +162,16 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 		Rig->Pill->SetCastShadow(false);
 		Rig->Pill->SetVisibility(false);
 	}
+	else if (bLord)
+	{
+		Rig->GreatBlade = Piece(Rig, Weapon, Anchor->RelativeLocation);
+		Rig->Mantle = Piece(Rig->Body, TEXT("Mantle"), {-20.,0.,53.});
+		for (const TCHAR* Name : {TEXT("Wing_R"), TEXT("Wing_L")})
+		{
+			const auto* Hinge = Assets.FindChecked(Weapon)->FindSocket(Name);
+			Rig->Wings.Add(Piece(Rig->GreatBlade, TEXT("Wing"), Hinge->RelativeLocation));
+		}
+	}
 	else if (bMaster)
 	{
 		Rig->Jewel = Piece(Rig, Weapon, Hip + Rig->Grip);
@@ -171,7 +196,7 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	{
 		Rig->Sheath = Piece(Rig->Body,TEXT("Sheath"),LightArms[1].Hand - Hip);
 	}
-	const auto* Arms = bMaster ? MasterArms : bShade ? ShadeArms : bHerbalist ? HerbalistArms :
+	const auto* Arms = bLord ? LordArms : bMaster ? MasterArms : bShade ? ShadeArms : bHerbalist ? HerbalistArms :
 		bLight ? LightArms : bThunder ? ThunderArms : HeavyArms;
 	for (int32 I = 0; I < 2; ++I)
 	{
@@ -210,7 +235,7 @@ URealmTaixuInfantryVisual::URealmTaixuInfantryVisual()
 void URealmTaixuInfantryVisual::Reach(int32 I, FVector Hand)
 {
 	// Solve each elbow in the torso plane so both grips follow the same rotating hilt.
-	const auto& Rest = (Jewel ? MasterArms : Cape ? ShadeArms : Gourd ? HerbalistArms :
+	const auto& Rest = (GreatBlade ? LordArms : Jewel ? MasterArms : Cape ? ShadeArms : Gourd ? HerbalistArms :
 		Sheath ? LightArms : Blade ? HeavyArms : ThunderArms)[I];
 	const FVector Upper = Rest.Elbow - Rest.Shoulder;
 	const FVector Lower = Rest.Hand - Rest.Elbow;
@@ -231,6 +256,50 @@ void URealmTaixuInfantryVisual::Reach(int32 I, FVector Hand)
 	};
 	Align(Sleeves[I], Shoulder, Elbow - Shoulder, Upper);
 	Align(Palms[I], Elbow, Hand - Elbow, Lower);
+}
+
+void URealmTaixuInfantryVisual::PoseLord(double Seconds, double Swing)
+{
+	const double Time = AttackAge * (bFastThrust ? 4. / 3. : 1.);
+	const double Drop = FMath::SmoothStep(.05, .55, Fall);
+	const double Push = Fall >= 0. ? 0. : FMath::SmoothStep(.035, .25, Time) * (1. - FMath::SmoothStep(.4, .73, Time));
+	const FVector Rest = Hip + Grip + FVector(-40. * Trail - 45. * WingOpen, 0., 7. * FMath::Sin(Phase));
+	// Cant the sword rack away from the travel axis to keep both tips readable in profile.
+	const FQuat Rack(FVector::UpVector, FMath::DegreesToRadians(33. + 5. * FMath::Sin(Phase)));
+	FTransform Pose(Rack, Rest);
+	if (Fall >= 0.)
+	{
+		// Plant the point below the surface, with one wing falling before its partner.
+		Pose.Blend(Released, FTransform(Rack, FVector(-130., 0., -Tip.Z - 18.)), Drop);
+	}
+	else if (Push > 0.)
+	{
+		// Pass the right shoulder on an arc. Do not track a victim after the shot.
+		const FVector Target = GetComponentTransform().InverseTransformPosition(ThrowPoint);
+		const FVector Direction = (Target - FVector(90.,0.,183.)).GetSafeNormal();
+		const FQuat Aim = FQuat::FindBetweenNormals(Tip.GetSafeNormal(), Direction);
+		const FVector End = Target - Aim.RotateVector(Tip);
+		const double Arch = 4. * Push * (1. - Push);
+		Pose.SetRotation(FQuat::Slerp(Rack, Aim, Push));
+		Pose.SetLocation(FMath::Lerp(Rest, End, Push) + FVector(0., 191., 174.) * Arch);
+	}
+	GreatBlade->SetRelativeTransform(Pose);
+	Trail = FMath::FInterpTo(Trail, Speed, Seconds, 4.5);
+	Mantle->SetRelativeRotation(FRotator(-15. * Trail - 26. * Drop, -7. * Swing + 3. * FMath::Sin(Phase), 0.));
+	if (Fall < 0.)
+	{
+		WingOpen = FMath::FInterpConstantTo(WingOpen, bAscended ? 1. : 0., Seconds, 4.);
+	}
+	for (int32 I = 0; I < 2; ++I)
+	{
+		const double Side = I ? -1. : 1.;
+		const double Slip = FMath::SmoothStep(.05 + .16 * I, .51 + .16 * I, Fall);
+		const double Angle = FMath::Lerp(119. * WingOpen, I ? 26. : 67., Slip);
+		Wings[I]->SetRelativeRotation(FQuat(FVector::ForwardVector, Side * FMath::DegreesToRadians(Angle)));
+		FVector Hand = LordArms[I].Hand - Hip + FVector(8. * Side * Swing, 0., 3. * FMath::Sin(Phase));
+		Hand = FMath::Lerp(Hand, FVector(89., Side * 31., 70.), Push);
+		Reach(I, FMath::Lerp(Hand, FVector(35., Side * 54., 4.), Drop));
+	}
 }
 
 void URealmTaixuInfantryVisual::PoseDisk(double Swing, double Strike)
@@ -437,7 +506,11 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 	const FVector Travel = Point - Previous;
 	Previous = Point;
 	const double Distance = Travel.Size2D();
-	const bool bHeavy = Blade && !Sheath;
+	const bool bHeavy = GreatBlade || (Blade && !Sheath);
+	if (GreatBlade && GetNetMode() == NM_Standalone)
+	{
+		bAscended = CastChecked<ARealmUnit>(GetOwner())->MobileSteps() > 0;
+	}
 	if (Distance > .1 && Distance < 300.)
 	{
 		if (AttackAge > .55)
@@ -470,6 +543,11 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 		{
 			bStorm = false;
 			Heading = (Victim->GetActorLocation() - Point).Rotation().Yaw;
+			if (GreatBlade)
+			{
+				bFastThrust = bAscended;
+				ThrowPoint = Victim->GetActorLocation() + FVector(0.,0.,110.);
+			}
 			if (Cape)
 			{
 				ThrowPoint = Victim->GetActorLocation() + FVector(0.,0.,94.);
@@ -510,7 +588,11 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 		const double Ground = Road * FRealmRoadGraph::SurfaceZ(Point.Y + GetComponentQuat().RotateVector(Offset).Y) - Point.Z;
 		Thigh->SetRelativeLocation({0.,Offset.Y, FMath::Max(111. + Bounce, Ground - Toe.Z)});
 	}
-	if (Jewel)
+	if (GreatBlade)
+	{
+		PoseLord(Seconds, Swing);
+	}
+	else if (Jewel)
 	{
 		Spin = FMath::Fmod(Spin + Seconds * (.84 + (bStorm ? 5. : 1.) * Strike), UE_DOUBLE_TWO_PI);
 		PoseDisk(Swing, Strike);
@@ -572,6 +654,7 @@ void URealmTaixuInfantryVisual::TickComponent(float Seconds, ELevelTick TickType
 	const auto* Row = Player->BattleView().Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
 	if (Row && !Row->bRemembered)
 	{
+		bAscended = Row->MobileSteps > 0;
 		SetShadeConcealed(Row->bConcealed);
 		const uint32 Target = Gourd ? Row->PillTarget : Row->ShotTargets.IsEmpty() ? 0 : Row->ShotTargets[0];
 		Present(Seconds, Target, Row->CastHeading, Row->Health);
@@ -626,6 +709,12 @@ void URealmTaixuInfantryVisual::Wreck()
 		Rig->Released = Jewel->GetRelativeTransform();
 		Rig->Spin = Spin;
 	}
+	if (GreatBlade)
+	{
+		Rig->Released = GreatBlade->GetRelativeTransform();
+		Rig->WingOpen = WingOpen;
+		Rig->Trail = Trail;
+	}
 	Rig->Collapse(0.);
 	bReleased = true;
 	SetVisibility(false, true);
@@ -648,7 +737,7 @@ void URealmTaixuInfantryVisual::Collapse(double Seconds)
 		{
 			Reach(I, FMath::Lerp(HerbalistArms[I].Hand - Hip, FVector(31.,Side * 42.,-10.), Drop));
 		}
-		else if (!Blade && !Cape && !Jewel)
+		else if (!Blade && !Cape && !Jewel && !GreatBlade)
 		{
 			Reach(I, FMath::Lerp(ThunderArms[I].Hand - Hip, FVector(44.,Side * 19.,5.), Drop));
 			const FVector P(49. + 24. * Drop, Side * (87. + 115. * Drop), 246. - 237. * Drop);
@@ -686,6 +775,10 @@ void URealmTaixuInfantryVisual::Collapse(double Seconds)
 	if (Jewel)
 	{
 		PoseDisk(0., 0.);
+	}
+	if (GreatBlade)
+	{
+		PoseLord(0., 0.);
 	}
 	SetRelativeScale3D(FVector(1. - FMath::SmoothStep(.96, 1.43, Seconds)));
 }

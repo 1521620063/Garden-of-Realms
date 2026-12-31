@@ -968,6 +968,98 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> LordSample(TEXT("Realm.LordSample"), -1, TEXT("Local sword lord state"));
+
+void LordProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmSwordLordPIE")))
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* PC = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (PC)
+		{
+			for (const auto& Row : PC->BattleView().Entities)
+			{
+				if (FVector::Dist2D(Row.Location, Center) > 900.)
+				{
+					continue;
+				}
+				if (Row.Definition == TEXT("TAI_U14") && Row.Owner == 1)
+				{
+					Flags |= 1;
+					Flags |= Row.MobileSteps ? 2 : 0;
+					Flags |= Row.AbilityCooldown ? 4 : 0;
+					Flags |= !Row.ShotTargets.IsEmpty() ? 8 : 0;
+				}
+				if (Row.Definition == TEXT("FED_U01") && Row.Owner == 0)
+				{
+					Flags |= Row.Health < 6000 ? 64 : 0;
+				}
+			}
+		}
+		LordSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
+		Unit->Initialize(1, TEXT("TAI_U14"));
+		Unit->SetMaxHealth(1472);
+		Unit->Tags.Add(TEXT("LordProbe"));
+		FRealmBlockout::Dress(Unit, Data);
+		auto* Enemy = World->SpawnActor<ARealmUnit>(Center + FVector(0.,715.,0.), FRotator::ZeroRotator);
+		Enemy->Initialize(0, TEXT("FED_U01"));
+		Enemy->SetMaxHealth(6000);
+		FRealmBlockout::Dress(Enemy, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("LordProbe")))
+		{
+			continue;
+		}
+		const uint32 Id = It->GetEntityId();
+		if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0, Id, 2000, World->GetGameState<ARealmGameState>()->Step() + 1);
+		}
+		else if (Args[0] == TEXT("Ascend"))
+		{
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.UnitIds = {Id};
+			Order.DefinitionId = TEXT("TAI_A14");
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			const auto Cast = Router->Submit(1,Order);
+			UE_LOG(LogTemp, Display, TEXT("Lord probe ascend %d"), int32(Cast));
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs LordProbeCommand(TEXT("Realm.LordProbe"), TEXT("PIE test of ascension"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&LordProbe));
+
 TAutoConsoleVariable<int32> MasterSample(TEXT("Realm.MasterSample"), -1, TEXT("Local formation master state"));
 
 void MasterProbe(const TArray<FString>& Args, UWorld* World)

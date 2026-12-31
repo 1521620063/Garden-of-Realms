@@ -101,7 +101,8 @@ herbalist = "-RealmHerbalistPIE" in ue.SystemLibrary.get_command_line()
 sky_junk = "-RealmSkyJunkPIE" in ue.SystemLibrary.get_command_line()
 shade = "-RealmShadePIE" in ue.SystemLibrary.get_command_line()
 master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
-if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test:
+lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
+if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test:
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -127,7 +128,7 @@ def check():
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
-            or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test) and phase >= 6)
+            or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test) and phase >= 6)
             or (archmage_test and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
@@ -214,7 +215,65 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if master_test:
+    if lord_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def sample_lord(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.LordProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.LordSample")
+
+        def wings(pc):
+            return [m for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    if unit.actor_has_tag("TAI_U14_Mesh") and not unit.get_editor_property("hidden")
+                    and (unit.get_actor_location() - center).length() < 500
+                    for m in unit.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("TaixuWing")]
+
+        if phase == 5:
+            sample_lord(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [0, 0]
+        else:
+            if phase == 8 and time.monotonic() - start_age < 7.5:
+                return False
+            flags = [sample_lord(pc, "Read") for pc in pcs]
+            pieces = [wings(pc) for pc in pcs]
+            counts = [len(group) for group in pieces]
+            remains = [sum(a.actor_has_tag("TAI_U14") for a in ue.GameplayStatics.get_all_actors_with_tag(
+                pc.get_world(), "TaixuInfantryRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 19, (phase, flags, counts, original, remains)
+            assert not flags[1] & 4, flags
+            spans = [(g[0].get_socket_location("WingTip") - g[1].get_socket_location("WingTip")).length()
+                     if len(g) == 2 else 0 for g in pieces]
+            if phase == 6:
+                if counts != [2, 2] or any(f & 7 != 1 for f in flags) or max(spans) > 110:
+                    return False
+                sample_lord(host, "Ascend")
+            elif phase == 7:
+                for i, span in enumerate(spans):
+                    original[i] |= flags[i]
+                    if 455 < span < 485 and flags[i] & 2:
+                        original[i] |= 32
+                if original != [111, 107]:
+                    return False
+                ue.log(f"GARDEN lord wings, shot and damage observed {original}, spans {spans}")
+            elif phase == 8:
+                if [f & 7 for f in flags] != [5, 1] or not all(95 < s < 102 for s in spans):
+                    return False
+                ue.log(f"GARDEN lord recovered, cooldown private {flags}, spans {spans}")
+                sample_lord(host, "Destroy")
+            elif phase == 9:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN lord remains {remains}")
+            else:
+                if any(remains) or any(counts) or any(mask & 1 for mask in flags):
+                    return False
+                ue.log("GARDEN PIE passed, lord wings, combat, expiry and cleanup")
+                return True
+    elif master_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 
