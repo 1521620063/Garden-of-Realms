@@ -126,6 +126,7 @@ assemblies += ('Sentinel', 'Titan')
 assemblies += ('Purifier', 'Academy', 'Reservoir', 'Prism', 'ArchiveHall', 'GolemWorks')
 assemblies += ('SkyAltar', 'StormSpire')
 assemblies += ('SpatialBeacon', 'HighCollege', 'Observatory')
+assemblies += ('OuterDisciple', 'GreatSword', 'ThunderDisciple')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
