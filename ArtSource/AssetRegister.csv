@@ -299,7 +299,7 @@ ARC_B12,ARC_B12_Mesh,/Game/Civilizations/Arcane/ARC_B12_Mesh,Accepted,ArtSource/
 TAI_B02,TAI_B02_Mesh,/Game/Civilizations/Taixu/TAI_B02_Mesh,Accepted,ArtSource/Samples/CrystalKiln/TAI_B02_Mesh.blend,Original Garden of Realms project geometry,Remaining110,炼晶阁,外露炉口
 TAI_B03,TAI_B03_Mesh,/Game/Civilizations/Taixu/TAI_B03_Mesh,Accepted,ArtSource/Samples/DiscipleYard/TAI_B03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,弟子院,方院木靶
 TAI_B04,TAI_B04_Mesh,/Game/Civilizations/Taixu/TAI_B04_Mesh,Accepted,ArtSource/Samples/SpiritCircle/TAI_B04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,聚灵阵,圆台三碑
-TAI_B05,TAI_B05_Mesh,,Planned,,,Remaining110,守山剑阵,低台横剑
+TAI_B05,TAI_B05_Mesh,/Game/Civilizations/Taixu/TAI_B05_Mesh,Accepted,ArtSource/Samples/SwordWard/TAI_B05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,守山剑阵,低台横剑
 TAI_B06,TAI_B06_Mesh,,Planned,,,Remaining110,藏经阁,叠檐卷轴楼
 TAI_B07,TAI_B07_Mesh,,Planned,,,Remaining110,炼器殿,横梁大锤
 TAI_B08,TAI_B08_Mesh,,Planned,,,Remaining110,御剑峰,高石台与窄栈桥

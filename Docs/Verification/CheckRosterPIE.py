@@ -63,6 +63,7 @@ refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
 yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
+ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
@@ -107,7 +108,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -125,7 +126,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test) and phase >= 6)
+            or ((kiln_test or circle_test or ward_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -221,7 +222,59 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if circle_test:
+    if ward_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = [guest, host]
+
+        def ward_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.SwordWardProbe " + action, host)
+
+        def blades(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("TAI_B05_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+            base, = [m for m in meshes if m.component_has_tag("WardBase")]
+            travel = [m.get_editor_property("relative_location").x for m in meshes
+                      if any(m.component_has_tag(f"WardBlade{i}") for i in range(3))]
+            assert len(travel) == 3
+            return min(travel), max(travel), base.get_socket_location("Muzzle") - center
+
+        if phase == 5:
+            ward_command("Stage")
+            original = set()
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [blades(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "WardRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 20, (phase, poses, remains, original)
+            if phase == 6:
+                for label, pose in zip(("guest", "host"), poses):
+                    if pose and pose[0] > 540 and label not in original:
+                        assert pose[2].y > 180 and abs(pose[2].x) < 2 and abs(pose[2].z - 154) < 1, pose
+                        original.add(label)
+                        ue.log(f"GARDEN ward {label} volley {pose}")
+                if len(original) < 2:
+                    return False
+            elif phase == 7:
+                if not all(p and p[1] < 1 for p in poses):
+                    return False
+                ue.log(f"GARDEN ward docked {poses}")
+                ward_command("Destroy")
+            elif phase == 8:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN ward remains {remains}")
+            elif phase == 9:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest ward and host saw volley, return and destruction")
+                return True
+    elif circle_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 

@@ -26,6 +26,48 @@ namespace
 TAutoConsoleVariable<int32> GuestSiteX(TEXT("Realm.GuestSiteX"), -1, TEXT("PIE build point X in cm"));
 TAutoConsoleVariable<int32> GuestSiteY(TEXT("Realm.GuestSiteY"), -1, TEXT("PIE build point Y in cm"));
 
+void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmSwordWardPIE")))
+	{
+		return;
+	}
+	const FVector Center(0.,-11500.,0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
+		Site->Initialize(1,TEXT("TAI_B05"));
+		Site->SetMaxHealth(820);
+		FRealmBlockout::Dress(Site,Data);
+		auto* Observer = World->SpawnActor<ARealmUnit>(Center + FVector(0.,850.,0.),FRotator::ZeroRotator);
+		Observer->Initialize(0,TEXT("FED_U01"));
+		Observer->SetMaxHealth(5000);
+		FRealmBlockout::Dress(Observer,Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	if (Args[0] == TEXT("Destroy"))
+	{
+		for (uint32 Id : Registry->OwnedIds(1))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == TEXT("TAI_B05") && Site->GetActorLocation().Equals(Center,1.))
+			{
+				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+				Combat->ScheduleImpact(0,Id,1250,World->GetGameState<ARealmGameState>()->Step()+1);
+				return;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs SwordWardCommand(TEXT("Realm.SwordWardProbe"),TEXT("PIE test of sword volleys"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SwordWardProbe));
+
 void SpiritCircleProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
