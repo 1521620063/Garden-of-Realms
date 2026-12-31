@@ -121,7 +121,8 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
     guest_civ = "FED"
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
-if restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts:
+emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
+if restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -145,7 +146,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((emerald_infantry or emerald_mounts or archmage_test) and phase >= 6)
+            or ((emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -1238,6 +1239,81 @@ def check():
                     if any(counts) or any(flags) or any(tips + boards):
                         return False
                     ue.log("GARDEN PIE passed, taixu riders dash, guard stance and loss cleanup")
+                    return True
+    elif emerald_elites:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def elite_probe(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.EliteProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.EliteSample")
+
+        def elite_parts(pc, tag):
+            return [m for a in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    if (a.get_actor_location() - center).length() < 1550 and not a.get_editor_property("hidden")
+                    for m in a.get_components_by_class(ue.StaticMeshComponent)
+                    if m.component_has_tag("Elite" + tag) and m.is_visible()]
+
+        if phase == 5:
+            elite_probe(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [0, 0]
+        else:
+            flags = [elite_probe(pc, "Read") for pc in pcs]
+            assert time.monotonic() - start_age < 22, (phase, flags, original)
+            cooldowns = 32 | 64 | 128
+            private = cooldowns | 4096 | 8192
+            assert not flags[1] & private, flags
+            if phase == 6:
+                if flags != [1, 1]:
+                    return False
+                ue.log("GARDEN both see hunter before concealment")
+            elif phase == 7:
+                if flags != [257, 0] or [len(elite_parts(pc, "Body")) for pc in pcs] != [1, 0]:
+                    return False
+                ue.log(f"GARDEN concealed hunter only visible to guest {flags}")
+                elite_probe(host, "Reveal")
+            elif phase == 8:
+                if flags != [15, 15] or any(len(elite_parts(pc, "Body")) != 4 for pc in pcs):
+                    return False
+                ue.log(f"GARDEN fire reveals hunter {flags}")
+                elite_probe(host, "Cast")
+            elif phase == 9:
+                for i, pc in enumerate(pcs):
+                    if flags[i] == (15 | 512 | 1024 | 2048 | (0 if i else private)):
+                        original[i] |= 1
+                    if any(m.get_world_location().z > 165 for m in elite_parts(pc, "ForeFootL")):
+                        original[i] |= 2
+                    if any(abs(m.get_editor_property("relative_rotation").roll) > 25 for m in elite_parts(pc, "BoughL")):
+                        original[i] |= 4
+                    if any(m.get_editor_property("relative_scale3d").z > 1.3 for m in elite_parts(pc, "VineL")):
+                        original[i] |= 8
+                if original != [15, 15]:
+                    return False
+                ue.log(f"GARDEN shared vines, stomp and shelter with private timers {flags}")
+            elif phase == 10:
+                if flags != [15 | cooldowns | 2048 | 8192, 15 | 2048]:
+                    return False
+                ue.log(f"GARDEN only shelter remains {flags}")
+            elif phase == 11:
+                if flags != [15 | cooldowns, 15]:
+                    return False
+                ue.log(f"GARDEN shelter expires {flags}")
+                elite_probe(host, "Destroy")
+            else:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "EmeraldEliteRemnant"))
+                          for pc in pcs]
+                original = counts
+                if phase == 12:
+                    if counts != [4, 4]:
+                        return False
+                    ue.log(f"GARDEN fallen elites {counts}")
+                else:
+                    if any(counts) or any(flags):
+                        return False
+                    ue.log("GARDEN PIE passed, emerald elites visibility, skills and cleanup")
                     return True
     elif emerald_mounts:
         center = ue.Vector(-100, -11400, 0)

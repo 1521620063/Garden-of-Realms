@@ -259,10 +259,10 @@ EMR_U07,EMR_U07_Mesh,/Game/Civilizations/Emerald/EMR_U07_Mesh,Accepted,ArtSource
 EMR_U09,EMR_U09_Mesh,/Game/Civilizations/Emerald/EMR_U09_Mesh,Accepted,ArtSource/Samples/EMR_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,驮城巨兽,高背平台与装载篷顶
 EMR_U10,EMR_U10_Mesh,/Game/Civilizations/Emerald/EMR_U10_Mesh,Accepted,ArtSource/Samples/EagleKnight/EMR_U10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,鹰骑士,骑手长枪与窄翼
 EMR_U11,EMR_U11_Mesh,/Game/Civilizations/Emerald/EMR_U11_Mesh,Accepted,ArtSource/Samples/ThunderEagle/EMR_U11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,雷翼巨鹰,锯齿宽翼
-EMR_U12,EMR_U12_Mesh,,Planned,,,Remaining110,林影猎手,叶披肩与短弓
-EMR_U13,EMR_U13_Mesh,,Planned,,,Remaining110,森林祭司,叉枝种荚
-EMR_U14,EMR_U14_Mesh,,Planned,,,Remaining110,远古猛犸,双弧长牙
-EMR_U15,EMR_U15_Mesh,,Planned,,,Remaining110,世界树化身,双臂行走的高树冠
+EMR_U12,EMR_U12_Mesh,/Game/Civilizations/Emerald/EMR_U12_Mesh,Accepted,ArtSource/Samples/LeafHunter/EMR_U12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,林影猎手,叶披肩与短弓
+EMR_U13,EMR_U13_Mesh,/Game/Civilizations/Emerald/EMR_U13_Mesh,Accepted,ArtSource/Samples/ForestPriest/EMR_U13_Mesh.blend,Original Garden of Realms project geometry,Remaining110,森林祭司,叉枝种荚
+EMR_U14,EMR_U14_Mesh,/Game/Civilizations/Emerald/EMR_U14_Mesh,Accepted,ArtSource/Samples/AncientMammoth/EMR_U14_Mesh.blend,Original Garden of Realms project geometry,Remaining110,远古猛犸,双弧长牙
+EMR_U15,EMR_U15_Mesh,/Game/Civilizations/Emerald/EMR_U15_Mesh,Accepted,ArtSource/Samples/WorldTree/EMR_U15_Mesh.blend,Original Garden of Realms project geometry,Remaining110,世界树化身,双臂行走的高树冠
 NGT_U03,NGT_U03_Mesh,,Planned,,,Remaining110,骸骨步兵,矩形骨盾
 NGT_U04,NGT_U04_Mesh,,Planned,,,Remaining110,碎甲卫士,粗锥头与厚护肩
 NGT_U05,NGT_U05_Mesh,,Planned,,,Remaining110,骨弩猎手,上斜骨弩

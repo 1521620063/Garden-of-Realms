@@ -311,7 +311,7 @@ void URealmColossusVisual::TickComponent(float Seconds, ELevelTick Tick, FActorC
 	const auto* Row = Player->BattleView().Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
 	if (Row && !Row->bRemembered)
 	{
-		Present(Seconds, Row->Health, Row->ShotTargets.IsEmpty() ? 0 : Row->ShotTargets[0], Row->bColossusField);
+		Present(Seconds, Row->Health, Row->ShotTargets.IsEmpty() ? 0 : Row->ShotTargets[0], Row->bFieldPose);
 	}
 }
 

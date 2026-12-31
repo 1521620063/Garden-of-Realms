@@ -22,6 +22,7 @@
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmEmeraldInfantryVisual.h"
 #include "Art/RealmEmeraldMountVisual.h"
+#include "Art/RealmEmeraldEliteVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
 #include "Art/RealmArmoredBearVisual.h"
 #include "Art/RealmTimberBeastVisual.h"
@@ -231,6 +232,7 @@ bool URealmCombatComponent::GroundBurst(const ARealmEntity& Source, const FRealm
 	if ((Burst.Skill == TEXT("ARC_A11") && Source.GetDefinitionId() == TEXT("ARC_U11"))
 		|| (Burst.Skill == TEXT("TAI_A11") && Source.GetDefinitionId() == TEXT("TAI_U11"))
 		|| (Burst.Skill == TEXT("EMR_A11") && Source.GetDefinitionId() == TEXT("EMR_U11"))
+		|| (Burst.Skill == TEXT("EMR_A14") && Source.GetDefinitionId() == TEXT("EMR_U14"))
 		|| (Burst.Skill == TEXT("TAI_A15") && Source.GetDefinitionId() == TEXT("TAI_U15")))
 	{
 		RecordCastHeading(Source, Forward);
@@ -1030,6 +1032,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("EMR_U03") || Definition == TEXT("EMR_U04") || Definition == TEXT("EMR_U05")
 				|| Definition == TEXT("EMR_U07") || Definition == TEXT("EMR_U10") || Definition == TEXT("EMR_U11")
+				|| Definition == TEXT("EMR_U12") || Definition == TEXT("EMR_U13") || Definition == TEXT("EMR_U14") || Definition == TEXT("EMR_U15")
 				|| Definition == TEXT("TAI_U01") || Definition == TEXT("TAI_U02")
 				|| Definition == TEXT("TAI_U03") || Definition == TEXT("TAI_U04") || Definition == TEXT("TAI_U05")
 				|| Definition == TEXT("TAI_U06") || Definition == TEXT("TAI_U08") || Definition == TEXT("TAI_U11") || Definition == TEXT("TAI_U15")
@@ -1098,6 +1101,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Mount = Entity->FindComponentByClass<URealmEmeraldMountVisual>())
 				{
 					Mount->Wreck();
+				}
+				if (auto* Elite = Entity->FindComponentByClass<URealmEmeraldEliteVisual>())
+				{
+					Elite->Wreck();
 				}
 				if (auto* Scout = Entity->FindComponentByClass<URealmWraithScoutVisual>())
 				{

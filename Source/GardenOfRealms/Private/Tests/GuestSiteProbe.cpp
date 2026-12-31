@@ -1402,6 +1402,124 @@ FAutoConsoleCommandWithWorld ArchmageViewProbe(TEXT("Realm.ReadArchmages"),TEXT(
 
 TAutoConsoleVariable<int32> TaixuSample(TEXT("Realm.TaixuSample"), -1, TEXT("Per-seat Taixu cast and status flags"));
 
+TAutoConsoleVariable<int32> EliteSample(TEXT("Realm.EliteSample"), 0, TEXT("Observed Emerald elite state in PIE"));
+
+void EmeraldEliteProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmEmeraldElitePIE")))
+	{
+		return;
+	}
+	const FVector Center(-100., -11400., 0.);
+	const FName Types[] = {TEXT("EMR_U12"), TEXT("EMR_U13"), TEXT("EMR_U14"), TEXT("EMR_U15")};
+	const FName Skills[] = {NAME_None, TEXT("EMR_A13"), TEXT("EMR_A14"), TEXT("EMR_A15")};
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || Row.Owner != 1 || FVector::Dist2D(Row.Location, Center) > 1500.)
+				{
+					continue;
+				}
+				for (int32 I = 0; I < 4; ++I)
+				{
+					if (Row.Definition == Types[I])
+					{
+						Flags |= 1 << I;
+						Flags |= I && Row.AbilityCooldown ? 16 << I : 0;
+						Flags |= !I && Row.bConcealed ? 256 : 0;
+						Flags |= I == 1 && Row.bFieldPose ? 512 : 0;
+						Flags |= I == 2 && Row.CastHeading ? 1024 : 0;
+						Flags |= I == 3 && Row.bFieldPose ? 2048 : 0;
+						Flags |= I == 1 && Row.FieldSteps ? 4096 : 0;
+						Flags |= I == 3 && Row.FieldSteps ? 8192 : 0;
+					}
+				}
+			}
+		}
+		EliteSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	if (Args[0] == TEXT("Stage") || Args[0] == TEXT("Reveal"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Lines = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
+		if (!Data || !Lines || !Router->Civilization.IsValid())
+		{
+			return;
+		}
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(5000);
+			Unit->Tags.Add(TEXT("EliteProbe"));
+			FRealmBlockout::Dress(Unit, Data);
+			if (Type == Types[0])
+			{
+				Router->Civilization->AddWoodland(Point, FVector::ForwardVector);
+				Lines->OnProduced.Broadcast(Unit);
+			}
+		};
+		if (Args[0] == TEXT("Stage"))
+		{
+			Spawn(1, Types[0], Center + FVector(-1275., 0., 0.));
+			Spawn(0, TEXT("FED_U03"), Center + FVector(-1275., 1290., 0.));
+		}
+		else
+		{
+			for (int32 I = 0; I < 4; ++I)
+			{
+				const FVector Point = Center + FVector((I - 1.5) * 850., 0., 0.);
+				if (I)
+				{
+					Spawn(1, Types[I], Point);
+				}
+				Spawn(0, TEXT("FED_U01"), Point + FVector(0., 495., 0.));
+			}
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("EliteProbe")) || It->GetOwnerSeat() != 1)
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Cast") && It->GetDefinitionId() != Types[0])
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {It->GetEntityId()};
+			Order.DefinitionId = Skills[It->GetDefinitionId() == Types[1] ? 1 : It->GetDefinitionId() == Types[2] ? 2 : 3];
+			const auto Result = Router->Submit(1, Order);
+			UE_LOG(LogTemp, Display, TEXT("Elite guest %s result %d"), *Order.DefinitionId.ToString(), int32(Result));
+		}
+		else if (Args[0] == TEXT("Destroy") && Combat && State)
+		{
+			Combat->ScheduleImpact(0, It->GetEntityId(), 10000, State->Step() + 1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs EliteProbeCommand(TEXT("Realm.EliteProbe"), TEXT("Exercise Emerald elites in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldEliteProbe));
+
 TAutoConsoleVariable<int32> MountSample(TEXT("Realm.MountSample"), 0, TEXT("Observed Emerald mount state in PIE"));
 
 void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)

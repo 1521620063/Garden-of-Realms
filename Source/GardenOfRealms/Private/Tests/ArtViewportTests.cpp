@@ -9860,6 +9860,332 @@ bool FRealmAerieView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldEliteView, "GardenOfRealms.Art.EmeraldEliteViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FEmeraldEliteRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[4] = {};
+	uint32 Targets[4] = {};
+	bool bMoved[4] = {};
+	bool bStruck[4] = {};
+	bool bHit[4] = {};
+	bool bFell[4] = {};
+	bool bCloaked = false;
+	bool bRevealed = false;
+	bool bEntangled = false;
+	bool bStomped = false;
+	bool bSheltered = false;
+	bool bHealed = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveEmeraldElite, FAutomationTestBase*, Test, TSharedPtr<FEmeraldEliteRun>, Run);
+
+bool FObserveEmeraldElite::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("EmeraldElite timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid() || !Player->GetProduction())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	const FName Types[] = {TEXT("EMR_U12"), TEXT("EMR_U13"), TEXT("EMR_U14"), TEXT("EMR_U15")};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Seat ? 5000 : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		if (Type == Types[0])
+		{
+			Player->GetProduction()->OnProduced.Broadcast(Unit);
+		}
+		return Id;
+	};
+	if (!Run->Ids[0])
+	{
+		for (int32 I = 0; I < 4; ++I)
+		{
+			Run->Ids[I] = Spawn(0, Types[I], Center + FVector((I - 1.5) * 640., -840., 0.));
+		}
+		Router->Civilization->AddWoodland(Center + FVector(-960., 0., 0.), FVector::ForwardVector);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmEmeraldEliteFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(56);
+		Camera->FocusGround(Center + FVector(230., -840., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("EmeraldElite phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("EmeraldEliteRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking remnant"), It->GetActorEnableCollision());
+			const auto* Body = Part(*It, TEXT("EliteBody"));
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (Body && It->ActorHasTag(Types[I]) && Age >= 15 && Age <= 24)
+				{
+					Run->bFell[I] |= Body->GetRelativeLocation().Z < (I < 2 ? 72. : 158.)
+						&& FMath::Abs(Body->GetRelativeRotation().Roll) > 12.;
+				}
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestEqual(TEXT("Remnants cleared"), Count, 0);
+			for (int32 I = 0; I < 4; ++I)
+			{
+				Test->TestTrue(Types[I].ToString() + TEXT(" death and cleanup"), Run->bFell[I]
+					&& !Registry->Find(Run->Ids[I]) && !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test, TEXT("EMR_U12-U15"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	ARealmUnit* Units[4];
+	for (int32 I = 0; I < 4; ++I)
+	{
+		Units[I] = Cast<ARealmUnit>(Registry->Find(Run->Ids[I]));
+		if (!Test->TestNotNull(Types[I].ToString(), Units[I]))
+		{
+			return true;
+		}
+		auto* Body = Part(Units[I], TEXT("EliteBody"));
+		if (!Test->TestNotNull(TEXT("Articulated body"), Body))
+		{
+			return true;
+		}
+		if (Run->Phase == 1)
+		{
+			const auto* Foot = Part(Units[I], I < 2 ? TEXT("EliteBootL") : I == 2 ? TEXT("EliteForeFootL") : TEXT("EliteRootL"));
+			Run->bMoved[I] |= Foot && Foot->Bounds.Origin.Z - Foot->Bounds.BoxExtent.Z > 9.;
+		}
+		const auto* Contact = World->GetSubsystem<URealmFogOfWarSubsystem>()->Contacts(0).Find(Run->Ids[I]);
+		if (!I && Run->Phase == 5)
+		{
+			Run->bCloaked |= Contact && Contact->bConcealed && Body->GetRelativeLocation().Z < 97.;
+		}
+		if (Run->Phase == 6)
+		{
+			const auto* Target = Cast<ARealmUnit>(Registry->Find(Run->Targets[I]));
+			if (!Target)
+			{
+				Test->AddError(TEXT("Missing elite target"));
+				return true;
+			}
+			if (I != 2)
+			{
+				const auto* Payload = Part(Units[I], !I ? TEXT("EliteArrow") : I == 1 ? TEXT("ElitePod") : TEXT("EliteSeed"));
+				Run->bStruck[I] |= Payload && Payload->IsVisible()
+					&& FVector::Dist2D(Payload->GetComponentLocation(), Units[I]->GetActorLocation()) > 365.;
+			}
+			if (!I)
+			{
+				const auto* Cape = Part(Units[I], TEXT("EliteCapeL"));
+				Run->bRevealed |= Contact && !Contact->bConcealed && Cape && FMath::Abs(Cape->GetRelativeRotation().Yaw) > 22.;
+			}
+			else if (I == 1)
+			{
+				const auto* Vine = Part(Units[I], TEXT("EliteVineL"));
+				Run->bEntangled |= Vine && Vine->GetRelativeScale3D().Z > 1.3
+					&& (Router->Civilization->Abilities.FieldEffects(*Target) & FRealmAbilityResolver::Vines);
+			}
+			else if (I == 2)
+			{
+				const auto* Head = Part(Units[I], TEXT("EliteHead"));
+				const auto* Foot = Part(Units[I], TEXT("EliteForeFootL"));
+				Run->bStruck[I] |= Head && Head->GetRelativeRotation().Pitch > 15.;
+				Run->bStomped |= Foot && Foot->GetSocketLocation(TEXT("Paw")).Z > 51.
+					&& Target->StunSteps() > 0 && Target->GetHealth() <= 4890;
+			}
+			else
+			{
+				const auto* Branch = Part(Units[I], TEXT("EliteBoughL"));
+				Run->bSheltered |= Branch && FMath::Abs(Branch->GetRelativeRotation().Roll) > 25.
+					&& Router->Civilization->Abilities.FieldSteps(Run->Ids[I]) > 0;
+			}
+		}
+		if (Run->Phase == 7)
+		{
+			Run->bHit[I] |= FMath::Abs(Body->GetRelativeRotation().Roll) > 9.;
+			if (I == 2 && Age > 24)
+			{
+				Run->bHealed |= Units[I]->GetHealth() == 1344;
+			}
+		}
+	}
+	Camera->FocusGround(FVector(Center.X + (Run->Phase == 2 ? 368. : 230.),
+		Units[1]->GetActorLocation().Y + (Run->Phase == 6 ? 240. : 0.), 0.));
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Units[I]->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const FVector Goal = Center + FVector((I - 1.5) * 640., 0., 0.);
+			Test->TestTrue(TEXT("Move selected elite"), Pick(I)
+				&& Player->Issue(ERealmOrderKind::Move, Goal, 0, false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1 && Age >= 62)
+	{
+		for (int32 I = 0; I < 4; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" running stance"), Run->bMoved[I]
+				&& FMath::Abs(Units[I]->GetActorLocation().Y - Center.Y) < 105.);
+		}
+		Camera->SetViewWidth(45);
+		Next();
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Width[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Separate picks at three zoom levels"), Pick(0) && Pick(1) && Pick(2) && Pick(3)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 56);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Still in woodland, cloak folds cape and lowers stance"), Run->bCloaked);
+		const FName Skills[] = {NAME_None, TEXT("EMR_A13"), TEXT("EMR_A14"), TEXT("EMR_A15")};
+		for (int32 I = 0; I < 4; ++I)
+		{
+			FVector Point = Units[I]->GetActorLocation();
+			Point.Y += 510.;
+			Run->Targets[I] = Spawn(1, TEXT("FED_U01"), Point);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		for (int32 I = 1; I < 4; ++I)
+		{
+			FRealmOrder Skill;
+			Skill.Kind = ERealmOrderKind::Ability;
+			Skill.Sequence = Router->LastConsumed(0) + 1;
+			Skill.UnitIds = {Run->Ids[I]};
+			Skill.DefinitionId = Skills[I];
+			Test->TestTrue(Skill.DefinitionId.ToString(), Router->Submit(0, Skill) == ERealmOrderResult::Accepted);
+		}
+		Test->TestTrue(TEXT("Stomp witnessed"), Combat->VisibleCastHeading(Run->Ids[2], 0) != 0);
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 51)
+	{
+		for (int32 I = 0; I < 4; ++I)
+		{
+			auto* Target = Cast<ARealmUnit>(Registry->Find(Run->Targets[I]));
+			if (!Test->TestNotNull(TEXT("Target survives"), Target))
+			{
+				return true;
+			}
+			Test->AddInfo(FString::Printf(TEXT("Elite target %d HP %d"), I, Target->GetHealth()));
+			Test->TestTrue(Types[I].ToString() + TEXT(" attack"), Run->bStruck[I]
+				&& Target->GetHealth() < (I == 2 ? 4870 : 5000));
+			Target->Destroy();
+			Test->TestTrue(TEXT("Nonlethal hit"), Combat->ScheduleImpact(1, Run->Ids[I], 20, Step + 1));
+		}
+		Test->TestTrue(TEXT("Shot breaks cloak"), Run->bRevealed);
+		Test->TestTrue(TEXT("Extended vines while enemy slowed"), Run->bEntangled);
+		Test->TestTrue(TEXT("Raised feet during stun"), Run->bStomped);
+		Test->TestTrue(TEXT("Open canopy during shelter"), Run->bSheltered);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 176)
+	{
+		Test->TestTrue(TEXT("Mammoth healed by shelter"), Run->bHealed);
+		const auto* Vine = Part(Units[1], TEXT("EliteVineL"));
+		const auto* Branch = Part(Units[3], TEXT("EliteBoughL"));
+		Test->TestTrue(TEXT("Vines and shelter expired"), Vine && Branch
+			&& !Router->Civilization->Abilities.FieldSteps(Run->Ids[1])
+			&& !Router->Civilization->Abilities.FieldSteps(Run->Ids[3])
+			&& Vine->GetRelativeScale3D().Z < 1.1
+			&& FMath::Abs(Branch->GetRelativeRotation().Roll) < 10.);
+		for (int32 I = 0; I < 4; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" recoils"), Run->bHit[I]);
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1, Run->Ids[I], 10000, Step + 1));
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmEmeraldEliteView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveEmeraldElite(this, MakeShared<FEmeraldEliteRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldMountView, "GardenOfRealms.Art.EmeraldMountViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
