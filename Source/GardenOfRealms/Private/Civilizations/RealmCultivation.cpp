@@ -449,6 +449,8 @@ bool FRealmCultivation::CastStorm(uint32 Source)
 			Combat->ScheduleImpact(Seat, Id, 210, Clock + 1);
 		}
 	}
+	// A radial storm has no aim. Only the witnesses of the cast may show the raised disk.
+	Combat->RecordCastHeading(*Caster, FVector::ForwardVector);
 	AbilityReady.Add(Source, Clock + (Production->HasTechnology(Seat, TEXT("TAI_T12")) ? 800 : FMath::RoundToInt(Skill->CooldownS * 20.f)));
 	return true;
 }

@@ -7561,6 +7561,264 @@ bool FRealmTaixuInfantryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFormationMasterView, "GardenOfRealms.Art.FormationMasterViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FFormationMasterRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	uint32 Target = 0;
+	int32 Before = 0;
+	bool bRan = false;
+	bool bRaised = false;
+	bool bRestored = false;
+	bool bFlip = false;
+	bool bHit = false;
+	bool bDropped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveFormationMaster, FAutomationTestBase*, Test, TSharedPtr<FFormationMasterRun>, Run);
+
+bool FObserveFormationMaster::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("FormationMaster timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Agent = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-1020.,0.), FRotator::ZeroRotator);
+		Run->Id = Agent->Initialize(0, TEXT("TAI_U13"));
+		Agent->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("TAI_U13")).Health);
+		FRealmBlockout::Dress(Agent, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmFormationMasterFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("FormationMaster phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("TaixuInfantryRemnant")) && It->ActorHasTag(TEXT("TAI_U13")))
+			{
+				++Count;
+				const auto* Gem = Part(*It, TEXT("TaixuJewel"));
+				Test->TestFalse(TEXT("Nonblocking"), It->GetActorEnableCollision());
+				const auto Pieces = It->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("TaixuPetal"));
+				Run->bDropped |= Gem && Gem->GetRelativeLocation().Z < 10. && Pieces.Num() == 8
+					&& CastChecked<UStaticMeshComponent>(Pieces[0])->GetRelativeLocation().Size() > 36.;
+			}
+		}
+		if (Age < 38)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Agent falls, selection and remains cleared"), Run->bDropped && !Count
+			&& !Registry->Find(Run->Id) && !Player->GetSelectedIds().Contains(Run->Id));
+		Run->Timing.Report(Test,TEXT("TAI_U13"));
+		Camera->SetActorTickEnabled(true);
+		Next();
+		return true;
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (!Test->TestNotNull(TEXT("FormationMaster survives"), Unit))
+	{
+		return true;
+	}
+	const auto* Body = Part(Unit, TEXT("TaixuBody"));
+	const auto* Disk = Part(Unit, TEXT("TaixuJewel"));
+	const auto* Cuff = Part(Unit, TEXT("TaixuCuff"));
+	const auto Petals = Unit->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("TaixuPetal"));
+	if (!Test->TestTrue(TEXT("Complete disk"), Body && Cuff && Disk && Petals.Num() == 8))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Selected move"), Pick()
+			&& Player->Issue(ERealmOrderKind::Move,Center,0,false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRan |= Disk->GetUpVector().Z > .99 && FMath::Abs(Cuff->GetRelativeRotation().Pitch) > 16.;
+		if (Age >= 60)
+		{
+			Test->TestTrue(TEXT("Steady disk"), Run->bRan && FVector::Dist2D(Unit->GetActorLocation(), Center) < 100.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 16)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select at three zoom levels"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 12)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Enemy = World->SpawnActor<ARealmUnit>(Center + FVector(0.,705.,0.), FRotator::ZeroRotator);
+		Run->Target = Enemy->Initialize(1, TEXT("FED_U01"));
+		Enemy->SetMaxHealth(500);
+		FRealmBlockout::Dress(Enemy, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Test->TestTrue(TEXT("Normal attack"), Player->Issue(ERealmOrderKind::Attack,Enemy->GetActorLocation(),
+			Run->Target,false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bFlip |= Disk->GetUpVector().Y > .91;
+		if (Age < 25)
+		{
+			return false;
+		}
+		auto* Enemy = Cast<ARealmUnit>(Registry->Find(Run->Target));
+		if (!Test->TestNotNull(TEXT("Surviving target"), Enemy))
+		{
+			return true;
+		}
+		Run->Before = Enemy->GetHealth();
+		Test->TestTrue(TEXT("Flip and strike"), Run->Before < 500 && Run->bFlip);
+		const auto Origin = Unit->GetActorLocation();
+		auto* Site = World->SpawnActor<ARealmBuilding>(Origin - FVector(0.,790.,0.), FRotator::ZeroRotator);
+		const auto Anchor = Site->Initialize(0, TEXT("TAI_B04"));
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		for (int32 I = 0; I < 3; ++I)
+		{
+			auto* Guard = World->SpawnActor<ARealmUnit>(Origin + FVector((I - 1) * 310.,-465.,0.), FRotator::ZeroRotator);
+			Guard->Initialize(0, TEXT("TAI_U03"));
+			Guard->SetMaxHealth(250);
+			Guard->Stun(100);
+			FRealmBlockout::Dress(Guard, Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Anchor};
+		Order.DefinitionId = TEXT("TAI_A16");
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Test->TestTrue(TEXT("Sword formation"), Router->Submit(0,Order) == ERealmOrderResult::Accepted);
+		Order.UnitIds = {Run->Id};
+		Order.DefinitionId = TEXT("TAI_A13");
+		++Order.Sequence;
+		Test->TestTrue(TEXT("Storm"), Router->Submit(0,Order) == ERealmOrderResult::Accepted);
+		Test->TestEqual(TEXT("Cooldown"), Router->Civilization->Cultivation.Cooldown(Run->Id), 1000);
+		Unit->Stun(40);
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bRaised |= Disk->GetRelativeLocation().Z > 290.;
+		Run->bRestored |= Run->bRaised && Disk->GetRelativeLocation().Z < 164.;
+		if (Age < 26)
+		{
+			return false;
+		}
+		auto* Enemy = Cast<ARealmUnit>(Registry->Find(Run->Target));
+		if (!Test->TestNotNull(TEXT("Storm target"), Enemy))
+		{
+			return true;
+		}
+		Test->AddInfo(FString::Printf(TEXT("FormationMaster flip %d raised %d restored %d HP %d -> %d cooldown %d"),
+			Run->bFlip, Run->bRaised, Run->bRestored, Run->Before, Enemy->GetHealth(), Router->Civilization->Cultivation.Cooldown(Run->Id)));
+		Test->TestTrue(TEXT("Storm and recovery"), Run->bRestored && Enemy->GetHealth() == Run->Before - 210
+			&& Router->Civilization->Cultivation.InSwordFormation(Run->Id));
+		Enemy->Destroy();
+		Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1,Run->Id,70,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 8)
+	{
+		Run->bHit |= Body->GetRelativeRotation().Roll > 9.;
+		if (Age >= 14)
+		{
+			Test->TestTrue(TEXT("Recoil"), Run->bHit);
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1,Run->Id,600,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmFormationMasterView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveFormationMaster(this, MakeShared<FFormationMasterRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmShadeView, "GardenOfRealms.Art.ShadeViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

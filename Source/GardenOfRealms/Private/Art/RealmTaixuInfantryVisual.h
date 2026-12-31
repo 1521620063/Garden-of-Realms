@@ -41,6 +41,15 @@ private:
 	TObjectPtr<UStaticMeshComponent> Pill;
 	FVector Patient = FVector::ZeroVector;
 	void PoseMedicine(double Swing);
+	void PoseDisk(double Swing, double Strike);
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Jewel;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Petals;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Cuffs;
+	bool bStorm = false;
+	double Spin = 0.;
 	void PoseShade(double Swing, double Drop = 0.);
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Cape;

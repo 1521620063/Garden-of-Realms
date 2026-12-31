@@ -409,7 +409,7 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if ((Id == TEXT("TAI_U03") || Id == TEXT("TAI_U04") || Id == TEXT("TAI_U05")
-			|| Id == TEXT("TAI_U09") || Id == TEXT("TAI_U12"))
+			|| Id == TEXT("TAI_U09") || Id == TEXT("TAI_U12") || Id == TEXT("TAI_U13"))
 			&& URealmTaixuInfantryVisual::Attach(Entity, Color))
 		{
 			return;

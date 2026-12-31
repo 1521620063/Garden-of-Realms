@@ -100,7 +100,8 @@ taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
 herbalist = "-RealmHerbalistPIE" in ue.SystemLibrary.get_command_line()
 sky_junk = "-RealmSkyJunkPIE" in ue.SystemLibrary.get_command_line()
 shade = "-RealmShadePIE" in ue.SystemLibrary.get_command_line()
-if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade:
+master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
+if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test:
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -126,7 +127,7 @@ def check():
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
-            or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade) and phase >= 6)
+            or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test) and phase >= 6)
             or (archmage_test and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
@@ -213,7 +214,62 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if shade:
+    if master_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def sample_master(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.MasterProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.MasterSample")
+
+        def disks(pc):
+            return [m for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    if unit.actor_has_tag("TAI_U13_Mesh") and not unit.get_editor_property("hidden")
+                    and (unit.get_actor_location() - center).length() < 500
+                    for m in unit.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("TaixuJewel")]
+
+        if phase == 5:
+            sample_master(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [0, 0]
+        else:
+            flags = [sample_master(pc, "Read") for pc in pcs]
+            pieces = [disks(pc) for pc in pcs]
+            counts = [len(group) for group in pieces]
+            remains = [sum(a.actor_has_tag("TAI_U13") for a in ue.GameplayStatics.get_all_actors_with_tag(
+                pc.get_world(), "TaixuInfantryRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 16, (phase, flags, counts, original, remains)
+            assert not flags[1] & 12, flags
+            if phase == 6:
+                if flags != [65, 65] or counts != [1, 1]:
+                    return False
+                ue.log(f"GARDEN master opening strike 500 to 442 {flags}")
+                sample_master(host, "Storm")
+            elif phase == 7:
+                for i, group in enumerate(pieces):
+                    original[i] |= flags[i] & 31
+                    if any(m.get_world_location().z > 285 for m in group):
+                        original[i] |= 32
+                if original != [63, 51]:
+                    return False
+                ue.log(f"GARDEN master storm witnessed, elevated disk, damage and private cooldown {original}")
+            elif phase == 8:
+                if flags != [29, 17] or counts != [1, 1] or any(group[0].get_world_location().z > 165 for group in pieces):
+                    return False
+                ue.log(f"GARDEN master recovered with formation active {flags}")
+                sample_master(host, "Destroy")
+            elif phase == 9:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN master remains {remains}")
+            else:
+                if any(remains) or any(counts) or any(mask & 1 for mask in flags):
+                    return False
+                ue.log("GARDEN PIE passed, master cast, recovery and cleanup")
+                return True
+    elif shade:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 

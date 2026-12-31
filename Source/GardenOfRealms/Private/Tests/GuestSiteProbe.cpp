@@ -968,6 +968,122 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> MasterSample(TEXT("Realm.MasterSample"), -1, TEXT("Local formation master state"));
+
+void MasterProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmFormationMasterPIE")))
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* PC = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (PC)
+		{
+			for (const auto& Row : PC->BattleView().Entities)
+			{
+				if (FVector::Dist2D(Row.Location, Center) > 900.)
+				{
+					continue;
+				}
+				if (Row.Definition == TEXT("TAI_U13") && Row.Owner == 1)
+				{
+					Flags |= 1;
+					Flags |= Row.CastHeading ? 2 : 0;
+					Flags |= Row.AbilityCooldown ? 4 : 0;
+					Flags |= Row.Formation ? 8 : 0;
+				}
+				if (Row.Definition == TEXT("FED_U01") && Row.Owner == 0)
+				{
+					Flags |= Row.Health == 442 ? 64 : 0;
+					Flags |= Row.Health == 232 ? 16 : 0;
+				}
+			}
+		}
+		MasterSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center, FRotator::ZeroRotator);
+		Unit->Initialize(1, TEXT("TAI_U13"));
+		Unit->SetMaxHealth(420);
+		Unit->Tags.Add(TEXT("MasterProbe"));
+		FRealmBlockout::Dress(Unit, Data);
+		auto* Enemy = World->SpawnActor<ARealmUnit>(Center + FVector(0.,715.,0.), FRotator::ZeroRotator);
+		Enemy->Initialize(0, TEXT("FED_U01"));
+		Enemy->SetMaxHealth(500);
+		FRealmBlockout::Dress(Enemy, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		// Wait for the opening strike on both views before measuring the storm separately.
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		FRealmOrder Attack;
+		Attack.Kind = ERealmOrderKind::Attack;
+		Attack.TargetEntityId = Enemy->GetEntityId();
+		Attack.UnitIds = {Unit->GetEntityId()};
+		Attack.Sequence = Router->LastConsumed(1) + 1;
+		const auto Result = Router->Submit(1, Attack);
+		UE_LOG(LogTemp, Display, TEXT("Master probe opening shot %d"), int32(Result));
+		return;
+	}
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("MasterProbe")))
+		{
+			continue;
+		}
+		const uint32 Id = It->GetEntityId();
+		if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0, Id, 600, World->GetGameState<ARealmGameState>()->Step() + 1);
+		}
+		else if (Args[0] == TEXT("Storm"))
+		{
+			auto* Site = World->SpawnActor<ARealmBuilding>(Center - FVector(0.,790.,0.), FRotator::ZeroRotator);
+			const auto Anchor = Site->Initialize(1, TEXT("TAI_B04"));
+			for (int32 I = 0; I < 3; ++I)
+			{
+				auto* Guard = World->SpawnActor<ARealmUnit>(Center + FVector((I - 1) * 310.,-465.,0.), FRotator::ZeroRotator);
+				Guard->Initialize(1, TEXT("TAI_U03"));
+				Guard->SetMaxHealth(250);
+				Guard->Stun(200);
+			}
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.UnitIds = {Anchor};
+			Order.DefinitionId = TEXT("TAI_A16");
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			const auto Formation = Router->Submit(1,Order);
+			Order.UnitIds = {Id};
+			Order.DefinitionId = TEXT("TAI_A13");
+			++Order.Sequence;
+			const auto Cast = Router->Submit(1,Order);
+			It->Stun(200);
+			UE_LOG(LogTemp, Display, TEXT("Master probe formation %d cast %d"), int32(Formation), int32(Cast));
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs MasterProbeCommand(TEXT("Realm.MasterProbe"), TEXT("PIE test of the sword storm"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&MasterProbe));
+
 TAutoConsoleVariable<int32> ShadeSample(TEXT("Realm.ShadeSample"), -1, TEXT("Visible sword and cloak states in PIE"));
 
 void ShadeProbe(const TArray<FString>& Args, UWorld* World)
