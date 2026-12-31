@@ -29,7 +29,7 @@ def swatch(name):
     master = 'M_RealmVeil' if translucent else 'M_RealmSample'
     if not assets.does_asset_exist(root+'/'+master):
         mat = tools.create_asset(master,root,ue.Material,ue.MaterialFactoryNew())
-        put(mat,used_with_skeletal_mesh=True)
+        put(mat,used_with_skeletal_mesh=True,used_with_instanced_static_meshes=not translucent)
         if translucent:
             put(mat, blend_mode=ue.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
             opacity = lib.create_material_expression(mat, ue.MaterialExpressionConstant, -420, 340)
