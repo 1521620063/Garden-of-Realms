@@ -306,7 +306,7 @@ TAI_B08,TAI_B08_Mesh,/Game/Civilizations/Taixu/TAI_B08_Mesh,Accepted,ArtSource/S
 TAI_B09,TAI_B09_Mesh,/Game/Civilizations/Taixu/TAI_B09_Mesh,Accepted,ArtSource/Samples/ThunderArray/TAI_B09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,九霄雷阵,高台竖针
 TAI_B10,TAI_B10_Mesh,/Game/Civilizations/Taixu/TAI_B10_Mesh,Accepted,ArtSource/Samples/BranchSanctum/TAI_B10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,分宗阵眼,方台高幡
 TAI_B11,TAI_B11_Mesh,/Game/Civilizations/Taixu/TAI_B11_Mesh,Accepted,ArtSource/Samples/TribulationAltar/TAI_B11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,渡劫台,阶台浮剑环
-TAI_B12,TAI_B12_Mesh,,Planned,,,Remaining110,天道祭坛,双柱和悬立长剑
+TAI_B12,TAI_B12_Mesh,/Game/Civilizations/Taixu/TAI_B12_Mesh,Accepted,ArtSource/Samples/HeavenShrine/TAI_B12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,天道祭坛,双柱和悬立长剑
 EMR_B02,EMR_B02_Mesh,,Planned,,,Remaining110,集晶棚,垂秤与开口棚
 EMR_B03,EMR_B03_Mesh,,Planned,,,Remaining110,兽背工坊,卷篷与双吊耳
 EMR_B04,EMR_B04_Mesh,,Planned,,,Remaining110,生命之泉,圆泉与叶缘

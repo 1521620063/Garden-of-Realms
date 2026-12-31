@@ -12,6 +12,7 @@
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
+#include "Art/RealmHeavenShrineVisual.h"
 #include "Art/RealmCampusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmArcaneIndustryVisual.h"
@@ -424,6 +425,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Altar = Actor->FindComponentByClass<URealmTribulationAltarVisual>())
 					{
 						Altar->Wreck();
+					}
+					if (auto* Shrine = Actor->FindComponentByClass<URealmHeavenShrineVisual>())
+					{
+						Shrine->Wreck();
 					}
 					if (auto* Barracks = Actor->FindComponentByClass<URealmBarracksVisual>())
 					{

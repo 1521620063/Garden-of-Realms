@@ -1812,6 +1812,295 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHeavenShrineView, "GardenOfRealms.Art.HeavenShrineViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FHeavenShrineRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Target = 0;
+	int32 Previous = 0;
+	uint32 Counts = 0;
+	FVector Locked = FVector::ZeroVector;
+	bool bRaised = false;
+	int32 FlashCount = 0;
+	bool bFlashing = false;
+	double MinWind = 180.;
+	double MaxWind = -180.;
+	double WindError = 0.;
+	bool bShattered = false;
+	bool bDropped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveHeavenShrine, FAutomationTestBase*, Test, TSharedPtr<FHeavenShrineRun>, Run);
+
+bool FObserveHeavenShrine::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	auto* Civ = Lines ? Lines->Civilization.Get() : nullptr;
+	auto* State = World ? World->GetGameState<ARealmGameState>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 100.)
+	{
+		Test->AddError(FString::Printf(TEXT("HeavenShrine timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Civ || !State || !State->Step() || State->Step() == Run->Last)
+	{
+		return false;
+	}
+	const int64 Step = State->Step();
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	const FVector SitePoint = Center - FVector(0.,930.,0.);
+	const FVector Aim = Center + FVector(0.,790.,0.);
+	if (!Run->Site)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(SitePoint, FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0,TEXT("TAI_B12"));
+		Site->SetMaxHealth(2500);
+		FRealmBlockout::Dress(Site,Data);
+		World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		auto* Target = World->SpawnActor<ARealmBuilding>(Aim, FRotator::ZeroRotator);
+		Run->Target = Target->Initialize(1,TEXT("FED_B10"));
+		Target->SetMaxHealth(5000);
+		FRealmBlockout::Dress(Target,Data);
+		// Cooldowns follow the combat clock. Advance the complete simulation before recording.
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		for (int32 I = 0; I < 3601; ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestEqual(TEXT("HeavenShrine charged"), Civ->AbilityCooldown(*Site), 0);
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->RefreshCurrent();
+		Test->AddInfo(FString::Printf(TEXT("HeavenShrine initial sight %d"), Fog->Visible(0,Aim,0)));
+		auto* Scout = World->SpawnActor<ARealmUnit>(Aim + FVector(0.,710.,0.),FRotator::ZeroRotator);
+		Scout->Initialize(0,TEXT("TAI_U01"));
+		Scout->SetMaxHealth(250);
+		FRealmBlockout::Dress(Scout,Data);
+		Fog->RefreshCurrent();
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmHeavenShrineFrames="), Run->Prefix);
+		Run->Timing.Start();
+		Run->Last = Run->Since = Nav->SimulationStep();
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("HeavenShrine phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Pieces = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto* Target = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+	if (!Test->TestNotNull(TEXT("Durable target"),Target))
+	{
+		return true;
+	}
+	const auto* Cue = Player->BattleView().Areas.FindByPredicate([](const auto& Area)
+	{
+		return Area.Ability == TEXT("TAI_A17");
+	});
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("ShrineRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto* L = Part(*It, TEXT("ShrinePillarL"));
+			const auto* R = Part(*It, TEXT("ShrinePillarR"));
+			const auto* Flag = Part(*It, TEXT("ShrineBannerL"));
+			Run->bShattered |= L && R && !It->GetActorEnableCollision()
+				&& L->GetRelativeRotation().Roll < -15. && R->GetRelativeRotation().Roll > 15.;
+			Run->bDropped |= Flag && Flag->GetRelativeLocation().Z < 60.;
+		}
+		if (Age >= 62)
+		{
+			Test->TestTrue(TEXT("Pillars lean inward and banners land without collision"), Run->bShattered && Run->bDropped);
+			Test->TestTrue(TEXT("Wreck expires and selection clears"), !Site && !Count && !Player->GetSelectedIds().Contains(Run->Site));
+			Test->TestTrue(TEXT("Four lightning strikes finish"), !Cue && Target->GetHealth() == 3480);
+			Test->AddInfo(FString::Printf(TEXT("HeavenShrine final target health %d"), Target->GetHealth()));
+			Run->Timing.Report(Test, TEXT("TAI_B12"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("HeavenShrine"), Site))
+	{
+		return true;
+	}
+	auto* Sword = Part(Site, TEXT("ShrineSword"));
+	auto* Pillar = Part(Site, TEXT("ShrinePillarL"));
+	auto* Flag = Part(Site, TEXT("ShrineBannerL"));
+	auto* OtherFlag = Part(Site, TEXT("ShrineBannerR"));
+	if (!Test->TestTrue(TEXT("Sword, pillar and flags"), Sword && Pillar && Flag && OtherFlag))
+	{
+		return true;
+	}
+	const FVector Emitter = Sword->GetSocketLocation(TEXT("Emitter"));
+	const int32 Slot = Sword->GetMaterialIndex(TEXT("silk"));
+	const bool bFlash = Slot >= 0 && Sword->GetMaterial(Slot) != Sword->GetStaticMesh()->GetMaterial(Slot);
+	Run->FlashCount += bFlash && !Run->bFlashing ? 1 : 0;
+	Run->bFlashing = bFlash;
+	if (Run->Phase == 1)
+	{
+		const double Yaw = Flag->GetRelativeRotation().Yaw;
+		Run->MinWind = FMath::Min(Run->MinWind, Yaw);
+		Run->MaxWind = FMath::Max(Run->MaxWind, Yaw);
+		Run->WindError = FMath::Max(Run->WindError, FMath::Abs(Yaw - OtherFlag->GetRelativeRotation().Yaw));
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Pillar->GetRelativeScale3D().Z > .6 && !Sword->IsVisible();
+		if (Age >= 58)
+		{
+			Test->TestTrue(TEXT("Pillars precede tilted sword"), Run->bRaised && Sword->IsVisible()
+				&& Sword->GetRelativeRotation().Roll > 15. && FMath::Abs(Emitter.Y - SitePoint.Y) > 140.);
+			Next();
+		}
+	}
+	else if (Run->Phase <= 3 && Age >= 22)
+	{
+		const int32 Widths[] = {45,100,180};
+		FVector2D Pixel;
+		if (Player->ProjectWorldLocationToScreen(SitePoint, Pixel))
+		{
+			Player->SelectScreen(Pixel,Pixel,false,false);
+		}
+		Test->TestTrue(TEXT("HeavenShrine selected at each width"), Player->GetSelectedIds().Contains(Run->Site)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase-1] * 50., .1));
+		if (Run->Phase == 1)
+		{
+			Test->AddInfo(FString::Printf(TEXT("HeavenShrine wind %.2f to %.2f divergence %.2f"),
+				Run->MinWind, Run->MaxWind, Run->WindError));
+			Test->TestTrue(TEXT("Both banners follow the wind"), Run->MaxWind - Run->MinWind > 4. && Run->WindError < .1);
+		}
+		Camera->SetViewWidth(Widths[Run->Phase % 3]);
+		if (Run->Phase == 3)
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = 1;
+			Order.DefinitionId = TEXT("TAI_A17");
+			Order.Destination = Aim;
+			Order.UnitIds = {Run->Site};
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			const bool bVisible = World->GetSubsystem<URealmFogOfWarSubsystem>()->Visible(0,Aim,0);
+			const auto Result = Router->Submit(0, Order);
+			Test->AddInfo(FString::Printf(TEXT("HeavenShrine target visible %d result %d"),bVisible,int32(Result)));
+			if (!Test->TestTrue(TEXT("Launch real public lightning cast"), bVisible && Result == ERealmOrderResult::Accepted))
+			{
+				Test->AddInfo(FString::Printf(TEXT("HeavenShrine cooldown %d"), Civ->AbilityCooldown(*Site)));
+				return true;
+			}
+		}
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		if (!Cue)
+		{
+			if (Age > 10)
+			{
+				Test->AddError(TEXT("No public lightning warning"));
+				return true;
+			}
+			return false;
+		}
+		int32 Lit = 0;
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const auto* Mark = Part(Site,FName(*FString::Printf(TEXT("ShrineSeal%d"),I)));
+			Lit += Mark && Mark->IsVisible() ? 1 : 0;
+		}
+		if (Age > 28 && Run->Locked.IsZero())
+		{
+			Run->Locked = Emitter;
+			Test->TestTrue(TEXT("Upright sword"), Emitter.Equals(SitePoint + FVector(0., 0., 1042.), .2));
+		}
+		if (!Run->Locked.IsZero() && !Run->Locked.Equals(Emitter,.5))
+		{
+			Test->AddError(TEXT("Aim drifted while locked"));
+			return true;
+		}
+		if (Lit == Cue->Pulses && Lit != Run->Previous)
+		{
+			Test->AddInfo(FString::Printf(TEXT("HeavenShrine lights %d warning %d health %d age %lld"),Lit,Cue->Steps,Target->GetHealth(),Age));
+			Test->TestTrue(TEXT("Fixed warning geometry"), Cue->Radius == 1000 && Cue->Center.Equals(Aim,1.));
+			Test->TestEqual(TEXT("One hit for each extinguished light"),Target->GetHealth(),5000 - (4 - Lit) * 380);
+			Run->Counts |= 1u << Lit;
+			Run->Previous = Lit;
+			if (Lit == 4)
+			{
+				Test->TestTrue(TEXT("Eight second telegraph"), Cue->Steps >= 150 && Cue->Steps <= 160);
+			}
+			if (Lit == 1)
+			{
+				Test->TestEqual(TEXT("All four stages observed"), Run->Counts, uint32(30));
+				Test->TestTrue(TEXT("Damage shrine"),Combat->ScheduleImpact(1,Run->Site,1500,Step+1));
+				Next();
+			}
+		}
+	}
+	else if (Run->Phase == 5 && Age >= 42)
+	{
+		Test->AddInfo(FString::Printf(TEXT("HeavenShrine blade flashes %d"), Run->FlashCount));
+		Test->TestEqual(TEXT("Blade flashes once per hit"), Run->FlashCount, 4);
+		Test->TestTrue(TEXT("Damaged banner droops and blade returns to idle"), !Cue && !bFlash
+			&& Flag->GetRelativeRotation().Pitch < -19. && Sword->GetRelativeRotation().Roll > 15.);
+		Test->TestTrue(TEXT("Destroy shrine after final pulse"),Combat->ScheduleImpact(1,Run->Site,5000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmHeavenShrineView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveHeavenShrine(this, MakeShared<FHeavenShrineRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmObservatoryView, "GardenOfRealms.Art.ObservatoryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

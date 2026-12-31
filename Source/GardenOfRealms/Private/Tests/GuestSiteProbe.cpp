@@ -729,7 +729,7 @@ void StageObservatory(UWorld* World)
 	UE_LOG(LogTemp, Display, TEXT("Observatory research complete, cooldown %d"), Lines->Civilization->AbilityCooldown(*Site));
 }
 
-ARealmBuilding* ObservatoryBuilding(UWorld* World, FName Tag)
+ARealmBuilding* FindProbeBuilding(UWorld* World, FName Tag)
 {
 	if (World && World->WorldType == EWorldType::PIE && World->GetNetMode() == NM_ListenServer)
 	{
@@ -746,8 +746,8 @@ ARealmBuilding* ObservatoryBuilding(UWorld* World, FName Tag)
 
 void CastObservatory(UWorld* World)
 {
-	auto* Site = ObservatoryBuilding(World, TEXT("ObservatoryTestSite"));
-	auto* Target = ObservatoryBuilding(World, TEXT("ObservatoryTestTarget"));
+	auto* Site = FindProbeBuilding(World, TEXT("ObservatoryTestSite"));
+	auto* Target = FindProbeBuilding(World, TEXT("ObservatoryTestTarget"));
 	if (!Site || !Target)
 	{
 		return;
@@ -765,8 +765,8 @@ void CastObservatory(UWorld* World)
 void CheckObservatory(const TArray<FString>& Args, UWorld* World)
 {
 	ObservatorySample.AsVariable()->Set(-1, ECVF_SetByCode);
-	auto* Target = ObservatoryBuilding(World, TEXT("ObservatoryTestTarget"));
-	auto* Site = ObservatoryBuilding(World, TEXT("ObservatoryTestSite"));
+	auto* Target = FindProbeBuilding(World, TEXT("ObservatoryTestTarget"));
+	auto* Site = FindProbeBuilding(World, TEXT("ObservatoryTestSite"));
 	if (!Site || !Target || Args.Num() != 1)
 	{
 		return;
@@ -796,7 +796,7 @@ void CheckObservatory(const TArray<FString>& Args, UWorld* World)
 
 void DestroyObservatory(UWorld* World)
 {
-	if (auto* Site = ObservatoryBuilding(World, TEXT("ObservatoryTestSite")))
+	if (auto* Site = FindProbeBuilding(World, TEXT("ObservatoryTestSite")))
 	{
 		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
 		Combat->ScheduleImpact(0,Site->GetEntityId(),5000,World->GetGameState<ARealmGameState>()->Step()+1);
@@ -811,6 +811,118 @@ FAutoConsoleCommandWithWorldAndArgs ObservatoryCheck(TEXT("Realm.CheckObservator
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CheckObservatory));
 FAutoConsoleCommandWithWorld ObservatoryDestroy(TEXT("Realm.DestroyObservatory"), TEXT("Destroy the telescope in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&DestroyObservatory));
+
+TAutoConsoleVariable<int32> HeavenShrineSample(TEXT("Realm.HeavenShrineSample"), -1,
+	TEXT("PIE lightning count verified against both seat views and target health"));
+
+void StageHeavenShrine(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmHeavenShrinePIE")))
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Lines || !Harvest || !Harvest->GetEconomy(1) || !Data || !Lines->Civilization.IsValid())
+	{
+		return;
+	}
+	HeavenShrineSample.AsVariable()->Set(-1, ECVF_SetByCode);
+	const FVector Center(-100.,-11400.,0.);
+	auto Place = [&](uint8 Seat, FName Type, FVector Offset, int32 Health)
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+		Site->Initialize(Seat, Type);
+		Site->SetMaxHealth(Health);
+		FRealmBlockout::Dress(Site, Data);
+		return Site;
+	};
+	auto* Site = Place(1, TEXT("TAI_B12"), {0.,-930.,0.}, 2500);
+	Site->Tags.Add(TEXT("HeavenShrineTestSite"));
+	World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (int32 I = 0; I < 3601; ++I)
+	{
+		Nav->Step();
+	}
+	auto* Target = Place(0, TEXT("FED_B10"), {0.,790.,0.}, 5000);
+	Target->Tags.Add(TEXT("HeavenShrineTestTarget"));
+	Place(1, TEXT("TAI_B10"), {0.,1600.,0.}, 1450);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	UE_LOG(LogTemp, Display, TEXT("HeavenShrine cooldown %d"), Lines->Civilization->AbilityCooldown(*Site));
+}
+
+void CastHeavenShrine(UWorld* World)
+{
+	auto* Site = FindProbeBuilding(World, TEXT("HeavenShrineTestSite"));
+	auto* Target = FindProbeBuilding(World, TEXT("HeavenShrineTestTarget"));
+	if (!Site || !Target)
+	{
+		return;
+	}
+	FRealmOrder Order;
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.Sequence = 1;
+	Order.DefinitionId = TEXT("TAI_A17");
+	Order.Destination = Target->GetActorLocation();
+	Order.UnitIds = {Site->GetEntityId()};
+	const auto Result = World->GetSubsystem<URealmOrderRouter>()->Submit(1, Order);
+	UE_LOG(LogTemp, Display, TEXT("HeavenShrine guest cast result %d"), int32(Result));
+}
+
+void CheckHeavenShrine(const TArray<FString>& Args, UWorld* World)
+{
+	HeavenShrineSample.AsVariable()->Set(-1, ECVF_SetByCode);
+	auto* Target = FindProbeBuilding(World, TEXT("HeavenShrineTestTarget"));
+	auto* Site = FindProbeBuilding(World, TEXT("HeavenShrineTestSite"));
+	if (!Site || !Target || Args.Num() != 1)
+	{
+		return;
+	}
+	const int32 Left = FCString::Atoi(*Args[0]);
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+	auto* Harvest = Mode->FindComponentByClass<URealmHarvestComponent>();
+	if (Left < 0 || Left > 4 || !Lines || !Harvest || Target->GetHealth() != 5000 - (4 - Left) * 380)
+	{
+		return;
+	}
+	for (uint8 Seat : {0,1})
+	{
+		const auto View = FRealmSeatView::Build(Seat, *Harvest, *Lines);
+		const auto* Cue = View.Areas.FindByPredicate([](const auto& Area) { return Area.Ability == TEXT("TAI_A17"); });
+		const auto* Row = View.Entities.FindByPredicate([Site](const auto& Item) { return Item.Id == Site->GetEntityId(); });
+		if (!Row || Row->bRemembered || (Row->AbilityCooldown > 0) != (Seat == 1)
+			|| (Left ? !Cue || Cue->Pulses != Left || Cue->Radius != 1000
+				|| !Cue->Center.Equals(Target->GetActorLocation(),1.) : Cue != nullptr))
+		{
+			return;
+		}
+	}
+	HeavenShrineSample.AsVariable()->Set(Left, ECVF_SetByCode);
+}
+
+void DestroyHeavenShrine(UWorld* World)
+{
+	if (auto* Site = FindProbeBuilding(World, TEXT("HeavenShrineTestSite")))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		Combat->ScheduleImpact(0,Site->GetEntityId(),5000,World->GetGameState<ARealmGameState>()->Step()+1);
+	}
+}
+
+FAutoConsoleCommandWithWorld HeavenShrineStage(TEXT("Realm.StageHeavenShrine"), TEXT("Set up heaven shrine in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageHeavenShrine));
+FAutoConsoleCommandWithWorld HeavenShrineCast(TEXT("Realm.CastHeavenShrine"), TEXT("Submit the guest lightning order in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&CastHeavenShrine));
+FAutoConsoleCommandWithWorldAndArgs HeavenShrineCheck(TEXT("Realm.CheckHeavenShrine"), TEXT("Check public lightning state in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CheckHeavenShrine));
+FAutoConsoleCommandWithWorld HeavenShrineDestroy(TEXT("Realm.DestroyHeavenShrine"), TEXT("Destroy the heaven shrine in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&DestroyHeavenShrine));
 
 void StageArcGate(UWorld* World)
 {

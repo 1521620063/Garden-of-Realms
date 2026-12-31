@@ -70,6 +70,7 @@ hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
 peak_test = "-RealmSwordPeakPIE" in ue.SystemLibrary.get_command_line()
 altar_test = "-RealmTribulationAltarPIE" in ue.SystemLibrary.get_command_line()
+shrine_test = "-RealmHeavenShrinePIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
@@ -114,7 +115,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -132,7 +133,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test) and phase >= 6)
+            or ((kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -1287,6 +1288,65 @@ def check():
                         return False
                     ue.log("GARDEN PIE passed, taixu infantry shared motion and cleanup")
                     return True
+    elif shrine_test:
+        center = ue.Vector(-100, -11400, 0)
+
+        def shrine(pc):
+            return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "TAI_B12_Mesh")
+                         if (a.get_actor_location() - center).length() < 1500 and not a.get_editor_property("hidden")), None)
+
+        def shrine_part(site, tag):
+            part, = [p for p in site.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+            return part
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.StageHeavenShrine", host)
+            for pc in (guest, host):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        elif phase <= 11:
+            sites = [shrine(pc) for pc in (guest, host)]
+            assert time.monotonic() - start_age < 36, (phase, sites)
+            if not all(sites):
+                return False
+            masks = [sum(1 << i for i in range(4) if shrine_part(site, f"ShrineSeal{i}").is_visible())
+                     for site in sites]
+            if phase == 6:
+                assert masks == [0, 0], masks
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.CastHeavenShrine", host)
+                ue.log("GARDEN shrine unlit before cast on both seats")
+            else:
+                left = 11 - phase
+                wanted = (1 << left) - 1
+                if masks != [wanted, wanted]:
+                    return False
+                if left:
+                    offsets = [shrine_part(site, "ShrineSword").get_socket_location("Emitter") -
+                               site.get_actor_location() for site in sites]
+                    if any(abs(d.x) > 2 or abs(d.y) > 2 or abs(d.z-1042) > 2 for d in offsets):
+                        return False
+                ue.SystemLibrary.execute_console_command(host.get_world(), f"Realm.CheckHeavenShrine {left}", host)
+                sample = ue.SystemLibrary.get_console_variable_int_value("Realm.HeavenShrineSample")
+                if sample != left:
+                    return False
+                ue.log(f"GARDEN shrine remaining {left} masks {masks} health {5000 - (4-left)*380}")
+                if not left:
+                    ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.DestroyHeavenShrine", host)
+                    start_age = time.monotonic()
+        else:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "ShrineRemnant"))
+                      for pc in (guest, host)]
+            assert time.monotonic() - start_age < 8, (phase, counts)
+            if phase == 12:
+                if counts != [1, 1]:
+                    return False
+                ue.log("GARDEN both seats see falling shrine")
+            elif phase == 13:
+                if any(counts):
+                    return False
+                assert not any(shrine(pc) for pc in (guest, host))
+                ue.log("GARDEN PIE passed, guest shrine four strikes, shared seals and wreck cleanup")
+                return True
     elif observatory_test:
         center = ue.Vector(-100, -11400, 0)
 
