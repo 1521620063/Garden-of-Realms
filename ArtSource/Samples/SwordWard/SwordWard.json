@@ -1,0 +1,95 @@
+{
+  "MeshKey": "TAI_B05_Mesh",
+  "Source": "TAI_B05_Mesh.blend",
+  "Folder": "Civilizations/Taixu",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Muzzle": [
+      1.81,
+      0,
+      1.54
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.29
+      ],
+      [
+        3.48,
+        3.48,
+        0.58
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    392.0,
+    392.0,
+    172.0
+  ],
+  "Triangles": 4696,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Rack0": [
+      0,
+      0,
+      0.58
+    ],
+    "Blade0": [
+      0,
+      0,
+      1.54
+    ],
+    "Rack1": [
+      0,
+      -0.86,
+      0.58
+    ],
+    "Blade1": [
+      0,
+      -0.86,
+      1.19
+    ],
+    "Rack2": [
+      0,
+      0.86,
+      0.58
+    ],
+    "Blade2": [
+      0,
+      0.86,
+      1.19
+    ],
+    "Patrol0": [
+      0,
+      0,
+      0.82
+    ],
+    "Patrol1": [
+      0,
+      0,
+      0.82
+    ]
+  },
+  "Palette": {
+    "patina": "396963",
+    "silk": "EEE9D7",
+    "lacquer": "AC5343"
+  }
+}
