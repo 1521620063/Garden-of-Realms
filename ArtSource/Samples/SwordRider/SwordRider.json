@@ -1,0 +1,80 @@
+{
+  "MeshKey": "TAI_U07_Mesh",
+  "Source": "TAI_U07_Mesh.blend",
+  "Folder": "Civilizations/Taixu",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "SwordRoot": [
+      0,
+      0,
+      0.12
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.32
+      ],
+      [
+        1.71,
+        1.32,
+        2.64
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    600.23,
+    159.65,
+    276.8
+  ],
+  "Triangles": 2730,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Board": [
+      0,
+      0,
+      0.12
+    ],
+    "Ribbon": [
+      -2.13,
+      0,
+      0.12
+    ],
+    "Rider": [
+      0.0,
+      0.0,
+      1.059999942779541
+    ],
+    "Head": [
+      0.4835374355316162,
+      0.0,
+      1.6341005563735962
+    ],
+    "Sleeve": [
+      0.3923948109149933,
+      -0.3100000023841858,
+      1.5655949115753174
+    ],
+    "SleeveFar": [
+      0.3923948109149933,
+      0.3100000023841858,
+      1.5655949115753174
+    ],
+    "Dagger": [
+      1.527,
+      0.44,
+      1.684
+    ]
+  }
+}
