@@ -68,6 +68,7 @@ branch_test = "-RealmBranchSanctumPIE" in ue.SystemLibrary.get_command_line()
 vine_test = "-RealmVineTowerPIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
+pen_test = "-RealmBeastPenPIE" in ue.SystemLibrary.get_command_line()
 elder_test = "-RealmElderCouncilPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
@@ -125,7 +126,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if pen_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -139,7 +140,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((pen_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -435,6 +436,107 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest peak production private and destruction witnessed")
+                return True
+    elif pen_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def pen_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.BeastPenProbe " + action, host)
+
+        def pen_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("EMR_B07_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("Pen" + name)]
+                return mesh
+
+            return (part("Brace").is_visible(), part("Brace").get_editor_property("relative_location").z,
+                    part("Inner").get_editor_property("relative_location").x,
+                    part("Outer").get_editor_property("relative_location").x,
+                    part("Roof").get_editor_property("relative_scale3d").z)
+
+        def delivered(pc):
+            point = center + ue.Vector(0, 650, 0)
+            return sum(1 for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if unit.actor_has_tag("EMR_U07_Mesh") and not unit.get_editor_property("hidden")
+                       and (unit.get_actor_location() - point).length() < 10)
+
+        if phase == 5:
+            pen_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [pen_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "PenRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 50, (phase, poses, remains)
+            if phase < 15 and not all(poses):
+                assert phase == 6, (phase, poses)
+                return False
+            if poses[1]:
+                fitting, height, inner, outer, roof = poses[1]
+                assert not fitting and abs(inner) < .1 and abs(outer) < .1, poses
+            if phase == 6:
+                if poses[0][4] < .99:
+                    return False
+                pen_command("Queue")
+            elif phase == 7:
+                if not poses[0][0] or poses[0][1] > 244:
+                    return False
+                pen_command("Pause")
+                original = time.monotonic()
+            elif phase == 8:
+                if time.monotonic() - original < .5:
+                    return False
+                home = poses[0][1]
+                original = time.monotonic()
+            elif phase == 9:
+                assert poses[0][0] and abs(poses[0][1] - home) < .1, poses
+                if time.monotonic() - original < .6:
+                    return False
+                ue.log(f"GARDEN pen paused guest and host {poses}")
+                pen_command("Resume")
+            elif phase == 10:
+                if abs(poses[0][1] - home) < 9:
+                    return False
+                assert poses[0][0]
+                ue.log(f"GARDEN pen resumed {poses}")
+            elif phase == 11:
+                if poses[0][2] < 270:
+                    return False
+                assert abs(poses[0][3]) < .1 and not poses[0][0], poses
+                ue.log(f"GARDEN pen inner {poses}")
+            elif phase == 12:
+                if poses[0][3] > -315:
+                    return False
+                assert not delivered(guest) and poses[0][2] > 315, poses
+                original = time.monotonic()
+            elif phase == 13:
+                assert not delivered(guest) and poses[0][2] > 315 and poses[0][3] < -315, poses
+                if time.monotonic() - original < 1.2:
+                    return False
+                ue.log(f"GARDEN pen blocked {poses}")
+                pen_command("Clear")
+            elif phase == 14:
+                if abs(poses[0][3]) > .1 or delivered(guest) != 1:
+                    return False
+                assert abs(poses[0][2]) < .1
+                ue.log(f"GARDEN pen rider at exit {delivered(guest)}")
+                pen_command("Destroy")
+            elif phase == 15:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN pen remains {remains}")
+            elif phase == 16:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest pen production private and destruction witnessed")
                 return True
     elif forge_test:
         center = ue.Vector(-100, -11400, 0)

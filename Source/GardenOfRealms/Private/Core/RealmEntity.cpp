@@ -12,6 +12,7 @@
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmScriptureHallVisual.h"
 #include "Art/RealmElderCouncilVisual.h"
+#include "Art/RealmBeastPenVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -447,6 +448,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Elders = Actor->FindComponentByClass<URealmElderCouncilVisual>())
 					{
 						Elders->Wreck();
+					}
+					if (auto* Pen = Actor->FindComponentByClass<URealmBeastPenVisual>())
+					{
+						Pen->Wreck();
 					}
 					if (auto* Forge = Actor->FindComponentByClass<URealmSpiritForgeVisual>())
 					{

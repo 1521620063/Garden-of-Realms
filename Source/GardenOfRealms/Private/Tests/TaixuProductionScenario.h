@@ -15,21 +15,23 @@ namespace TaixuProductionScenario
 {
 	inline const FVector Center(-100.,-11400.,0.);
 
-	inline bool Stage(UWorld* World, uint8 Seat, uint32& SiteId, uint32& GuardId, bool bAir, bool bAltar = false)
+	inline bool StageSite(UWorld* World, uint8 Seat, uint32& SiteId, uint32& GuardId, FName SiteType, bool bAir)
 	{
+		const bool bAltar = SiteType == TEXT("TAI_B11");
+		const bool bPen = SiteType == TEXT("EMR_B07");
 		auto* Mode = World->GetAuthGameMode();
 		auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
 		auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
 		TArray<FString> Errors;
 		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
-		const auto* Spec = Data ? Data->GetCatalog().FindBuilding(bAltar ? TEXT("TAI_B11") : bAir ? TEXT("TAI_B08") : TEXT("TAI_B07")) : nullptr;
+		const auto* Spec = Data ? Data->GetCatalog().FindBuilding(SiteType) : nullptr;
 		if (!Spec || !Lines || !Harvest || !Harvest->GetEconomy(Seat))
 		{
 			return false;
 		}
 		Harvest->GetEconomy(Seat)->Refund(bAltar ? 20000 : 10000);
 		auto* Library = World->SpawnActor<ARealmBuilding>(Center + FVector(4100.,0.,0.),FRotator::ZeroRotator);
-		const uint32 Lab = Library->Initialize(Seat,TEXT("TAI_B06"));
+		const uint32 Lab = Library->Initialize(Seat,bPen ? TEXT("EMR_B06") : TEXT("TAI_B06"));
 		Library->SetMaxHealth(1350);
 		if (!Lines->Queue(Seat,Lab,TEXT("Age2")))
 		{
@@ -78,7 +80,7 @@ namespace TaixuProductionScenario
 		FRealmBlockout::Dress(Site,Data);
 		const FVector Exit = FRealmPlacement::ExitPoint(*Spec,Center,bAir);
 		auto* Guard = World->SpawnActor<ARealmUnit>(Exit,FRotator::ZeroRotator);
-		GuardId = Guard->Initialize(Seat,bAir ? TEXT("TAI_U11") : TEXT("TAI_U02"));
+		GuardId = Guard->Initialize(Seat,bPen ? TEXT("EMR_U02") : bAir ? TEXT("TAI_U11") : TEXT("TAI_U02"));
 		Guard->SetMaxHealth(500);
 		FRealmBlockout::Dress(Guard,Data);
 		if (Seat == 1)
@@ -90,6 +92,11 @@ namespace TaixuProductionScenario
 		}
 		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 		return SiteId && GuardId;
+	}
+
+	inline bool Stage(UWorld* World, uint8 Seat, uint32& SiteId, uint32& GuardId, bool bAir, bool bAltar = false)
+	{
+		return StageSite(World, Seat, SiteId, GuardId, bAltar ? TEXT("TAI_B11") : bAir ? TEXT("TAI_B08") : TEXT("TAI_B07"), bAir);
 	}
 
 	// Skip the idle part of a long training cycle. Payment, the last five seconds and delivery use the normal line.

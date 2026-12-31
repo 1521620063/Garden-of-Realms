@@ -196,6 +196,62 @@ void SpiritForgeProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs SpiritForgeCommand(TEXT("Realm.SpiritForgeProbe"),TEXT("PIE test of hidden forge production"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SpiritForgeProbe));
 
+void BeastPenProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(),TEXT("RealmBeastPenPIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Pen = 0;
+		uint32 Guard = 0;
+		if (TaixuProductionScenario::StageSite(World,1,Pen,Guard,TEXT("EMR_B07"),false))
+		{
+			Registry->Find(Pen)->Tags.Add(TEXT("PenSiteProbe"));
+			Registry->Find(Guard)->Tags.Add(TEXT("PenBlockerProbe"));
+		}
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (!Lines)
+	{
+		return;
+	}
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("PenBlockerProbe")) && Args[0] == TEXT("Clear"))
+		{
+			Entity->SetActorLocation(TaixuProductionScenario::Center + FVector(0.,1520.,0.));
+			return;
+		}
+		if (!Entity || !Entity->ActorHasTag(TEXT("PenSiteProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Queue"))
+		{
+			Lines->Queue(1,Id,TEXT("EMR_U07"));
+		}
+		else if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			Lines->SetPaused(1,Id,Args[0] == TEXT("Pause"));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0,Id,3000,World->GetGameState<ARealmGameState>()->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs BeastPenCommand(TEXT("Realm.BeastPenProbe"),TEXT("PIE test of hidden beast pen production"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&BeastPenProbe));
+
 void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer

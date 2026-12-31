@@ -312,7 +312,7 @@ EMR_B03,EMR_B03_Mesh,/Game/Civilizations/Emerald/EMR_B03_Mesh,Accepted,ArtSource
 EMR_B04,EMR_B04_Mesh,/Game/Civilizations/Emerald/EMR_B04_Mesh,Accepted,ArtSource/Samples/LifeSpring/EMR_B04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,生命之泉,圆泉与叶缘
 EMR_B05,EMR_B05_Mesh,/Game/Civilizations/Emerald/EMR_B05_Mesh,Accepted,ArtSource/Samples/VineTower/EMR_B05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,藤木哨塔,低位横弩
 EMR_B06,EMR_B06_Mesh,/Game/Civilizations/Emerald/EMR_B06_Mesh,Accepted,ArtSource/Samples/ElderCouncil/EMR_B06_Mesh.blend,Original Garden of Realms project geometry,Remaining110,长者议会,弧形长桌
-EMR_B07,EMR_B07_Mesh,,Planned,,,Remaining110,巨兽兽栏,宽栅栏与高棚
+EMR_B07,EMR_B07_Mesh,/Game/Civilizations/Emerald/EMR_B07_Mesh,Accepted,ArtSource/Samples/BeastPen/EMR_B07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,巨兽兽栏,宽栅栏与高棚
 EMR_B08,EMR_B08_Mesh,,Planned,,,Remaining110,鹰巢,枝头巢盘
 EMR_B09,EMR_B09_Mesh,,Planned,,,Remaining110,风语巨树,高叉枝弓
 EMR_B10,EMR_B10_Mesh,,Planned,,,Remaining110,迁徙营地,三角围帐与界旗

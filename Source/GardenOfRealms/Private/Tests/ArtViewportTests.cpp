@@ -5937,6 +5937,310 @@ bool FRealmSwordPeakView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBeastPenView, "GardenOfRealms.Art.BeastPenViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBeastPenRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Guard = 0;
+	uint32 Job = 0;
+	int32 PaidSteps = 0;
+	int32 Delivered = 0;
+	TSet<uint32> Seen;
+	bool bRails = false;
+	bool bSwing = false;
+	bool bUp = false;
+	bool bDown = false;
+	bool bInnerFirst = false;
+	bool bUnseated = false;
+	bool bCave = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBeastPen, FAutomationTestBase*, Test, TSharedPtr<FBeastPenRun>, Run);
+
+bool FObserveBeastPen::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 165.)
+	{
+		Test->AddError(FString::Printf(TEXT("Pen timeout in phase %d after %d deliveries"),Run->Phase,Run->Delivered));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center = TaixuProductionScenario::Center;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Advance to age two and stage a blocked pen"),
+			TaixuProductionScenario::StageSite(World,0,Run->Site,Run->Guard,TEXT("EMR_B07"),false)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(0.,130.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmBeastPenFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("BeastPen phase %d step %lld"),Run->Phase,Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("PenRemnant")))
+			{
+				++Count;
+				const auto* Roof = Part(*It,TEXT("PenRoof"));
+				const auto* Fence = Part(*It,TEXT("PenFenceL"));
+				Run->bUnseated |= Fence && Fence->GetRelativeRotation().Pitch > 45. && !It->GetActorEnableCollision();
+				Run->bCave |= Roof && Roof->GetRelativeLocation().Z < 90.;
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Posts loosen, roof falls, remains clear"), Run->bUnseated && Run->bCave
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test,TEXT("EMR_B07"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Pen still present"),Site))
+	{
+		return true;
+	}
+	auto* Base = Part(Site,TEXT("PenBase"));
+	auto* Fence = Part(Site,TEXT("PenFenceL"));
+	auto* Roof = Part(Site,TEXT("PenRoof"));
+	auto* Bar = Part(Site,TEXT("PenBar"));
+	auto* Bells = Part(Site,TEXT("PenBells"));
+	auto* Brace = Part(Site,TEXT("PenBrace"));
+	auto* Inner = Part(Site,TEXT("PenInner"));
+	auto* Outer = Part(Site,TEXT("PenOuter"));
+	if (!Test->TestTrue(TEXT("Complete pen"),Base && Fence && Roof && Bar && Bells && Brace && Inner && Outer))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center,Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width * 50.,.1);
+	};
+	const FVector Exit = Base->GetSocketLocation(TEXT("Exit"));
+	const double Lift = Brace->GetRelativeLocation().Z;
+	const double A = Inner->GetRelativeLocation().X;
+	const double B = -Outer->GetRelativeLocation().X;
+	const bool bOpen = A > 315. && B > 315.;
+	const bool bShut = A < .1 && B < .1;
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const FName Types[] = {TEXT("EMR_U07"),TEXT("EMR_U06"),TEXT("EMR_U08"),TEXT("EMR_U09")};
+	auto Recruit = [&](FName Type) -> ARealmUnit*
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Unit && !Run->Seen.Contains(Id) && Unit->GetDefinitionId() == Type)
+			{
+				return Unit;
+			}
+		}
+		return nullptr;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRails |= Fence->GetRelativeScale3D().Z > .95 && !Roof->IsVisible();
+		Run->bSwing |= Age >= 40 && FMath::Abs(Bells->GetRelativeRotation().Pitch) > 6.
+			&& FMath::Abs(Bar->GetRelativeRotation().Roll) > .5;
+		if (Age >= 70)
+		{
+			Test->TestTrue(TEXT("Enclose before roofing, bells and rail sway"),Run->bRails && Run->bSwing
+				&& Roof->IsVisible() && !Brace->IsVisible() && bShut);
+			Test->TestTrue(TEXT("Pick at 45 m"),Pick(45));
+			Run->Job = Lines->Queue(0,Run->Site,Types[0]);
+			if (!Test->TestTrue(TEXT("Start rider"),Run->Job != 0))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bUp |= Brace->IsVisible() && Lift > 268.;
+		Run->bDown |= Brace->IsVisible() && Lift < 228.;
+		if (Age >= 56)
+		{
+			Test->TestTrue(TEXT("Fit the brace before opening"),Run->bUp && Run->bDown && bShut);
+			Test->TestTrue(TEXT("Pause"),Lines->SetPaused(0,Run->Site,true));
+			Run->PaidSteps = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+			Next();
+		}
+	}
+	else if (Run->Phase == 2)
+	{
+		const double Expected = 248. + 27. * FMath::Cos(double(Run->PaidSteps % 32) * UE_DOUBLE_PI / 16.);
+		Test->TestTrue(TEXT("Pause holds payment"),!Jobs.IsEmpty() && Jobs[0].bPaused && Jobs[0].Steps == Run->PaidSteps);
+		if (Age >= 4)
+		{
+			Test->TestTrue(TEXT("Brace follows frozen payment"),Brace->IsVisible() && FMath::Abs(Lift - Expected) < .1 && bShut);
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Resume"),Lines->SetPaused(0,Run->Site,false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 20)
+	{
+		Test->TestTrue(TEXT("Work resumed"),!Jobs.IsEmpty() && Jobs[0].Steps > Run->PaidSteps && Brace->IsVisible());
+		Test->TestTrue(TEXT("Cancel"),Lines->Cancel(Run->Job));
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		if (Run->Job && Age >= 15)
+		{
+			Test->TestTrue(TEXT("Cancel clears brace without delivery"),Jobs.IsEmpty() && bShut && !Brace->IsVisible() && !Recruit(Types[0]));
+			if (!Test->TestTrue(TEXT("Restart rider"),Lines->Queue(0,Run->Site,Types[0]) != 0))
+			{
+				return true;
+			}
+			Run->Job = 0;
+		}
+		Run->bInnerFirst |= A > 270. && B < .1;
+		if (B > .1)
+		{
+			Test->TestTrue(TEXT("Outer gate waits for inner"),A > 315.);
+		}
+		if (Age >= 325)
+		{
+			auto* Blocker = Registry->Find(Run->Guard);
+			if (!Test->TestTrue(TEXT("Blocked rider waits behind open gates"),Blocker && Run->bInnerFirst && bOpen
+				&& !Brace->IsVisible() && !Recruit(Types[0]) && Jobs.Num() == 1 && Jobs[0].Steps == 280 && Jobs[0].Duration == 280))
+			{
+				return true;
+			}
+			Blocker->SetActorLocation(Center + FVector(0.,1520.,0.));
+			Next();
+		}
+	}
+	else if (Run->Phase == 5)
+	{
+		if (auto* Unit = Recruit(Types[Run->Delivered]))
+		{
+			Test->AddInfo(FString::Printf(TEXT("Pen delivered %s step %lld offset %s"),*Unit->GetDefinitionId().ToString(),
+				Step,*(Unit->GetActorLocation() - Center).ToString()));
+			Test->TestTrue(TEXT("Clear gate and exactly one completed job"),Jobs.IsEmpty() && A > 190. && B > 190.
+				&& FVector::Dist2D(Unit->GetActorLocation(),Exit) < 5.);
+			Run->Seen.Add(Unit->GetEntityId());
+			Unit->SetActorLocation(Center + FVector(-930. + 620. * Run->Delivered,1020.,0.));
+			++Run->Delivered;
+			if (Run->Delivered == 4)
+			{
+				Next();
+			}
+			else if (!Test->TestTrue(TEXT("Queue next unit"),TaixuProductionScenario::PrepareRecruit(Lines,0,Run->Site,Types[Run->Delivered]) != 0))
+			{
+				return true;
+			}
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("All four deployed and gates closed"),Run->Seen.Num() == 4 && bShut && !Brace->IsVisible());
+		for (const FName Type : Types)
+		{
+			Test->TestNull(TEXT("No duplicate recruit"),Recruit(Type));
+		}
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"),Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"),Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Damage pen"),Combat->ScheduleImpact(1,Run->Site,600,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Fence leans on hit"),Site->GetHealth() == 1500 && Fence->GetRelativeRotation().Pitch > 8.);
+		Test->TestTrue(TEXT("Destroy pen"),Combat->ScheduleImpact(1,Run->Site,3000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmBeastPenView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("EMR")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBeastPen(this,MakeShared<FBeastPenRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpiritForgeView, "GardenOfRealms.Art.SpiritForgeViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
