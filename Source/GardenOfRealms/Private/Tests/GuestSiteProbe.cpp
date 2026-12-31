@@ -1402,6 +1402,109 @@ FAutoConsoleCommandWithWorld ArchmageViewProbe(TEXT("Realm.ReadArchmages"),TEXT(
 
 TAutoConsoleVariable<int32> TaixuSample(TEXT("Realm.TaixuSample"), -1, TEXT("Per-seat Taixu cast and status flags"));
 
+TAutoConsoleVariable<int32> MountSample(TEXT("Realm.MountSample"), 0, TEXT("Observed Emerald mount state in PIE"));
+
+void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmEmeraldMountPIE")))
+	{
+		return;
+	}
+	const FVector Center(-100., -11400., 0.);
+	const FName Types[] = {TEXT("EMR_U07"), TEXT("EMR_U10"), TEXT("EMR_U11")};
+	const FName Skills[] = {TEXT("EMR_A07"), TEXT("EMR_A10"), TEXT("EMR_A11")};
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || Row.Owner != 1 || FVector::Dist2D(Row.Location, Center) > 1500.)
+				{
+					continue;
+				}
+				for (int32 I = 0; I < 3; ++I)
+				{
+					if (Row.Definition == Types[I])
+					{
+						Flags |= 1 << I;
+						Flags |= Row.AbilityCooldown ? 8 << I : 0;
+						Flags |= !I && Row.RushSteps ? 64 : 0;
+						Flags |= I == 1 && Row.Shield == 100 && Row.MobileSteps ? 128 : 0;
+						Flags |= I == 2 && Row.CastHeading ? 256 : 0;
+						Flags |= I == 1 && Row.Shield == 80 && Row.Health == 5000 ? 512 : 0;
+						Flags |= I && Row.Location.Z != 1200. ? 1024 : 0;
+					}
+				}
+			}
+		}
+		MountSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		for (int32 I = 0; I < 3; ++I)
+		{
+			for (int32 Seat : {0, 1})
+			{
+				const FVector Point = Center + FVector((I - 1) * 830., Seat ? 0. : 395., (Seat ? I > 0 : I == 1) ? 1200. : 0.);
+				auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+				const FName Target(I == 1 ? TEXT("FED_U09") : TEXT("FED_U01"));
+				Unit->Initialize(Seat, Seat ? Types[I] : Target);
+				Unit->SetMaxHealth(5000);
+				Unit->Tags.Add(TEXT("MountProbe"));
+				FRealmBlockout::Dress(Unit, Data);
+			}
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("MountProbe")) || It->GetOwnerSeat() != 1)
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Cast"))
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {It->GetEntityId()};
+			Order.DefinitionId = Skills[It->GetDefinitionId() == Types[0] ? 0 : It->GetDefinitionId() == Types[1] ? 1 : 2];
+			const auto Result = Router->Submit(1, Order);
+			UE_LOG(LogTemp, Display, TEXT("Mount guest %s result %d"), *Order.DefinitionId.ToString(), int32(Result));
+		}
+		else if (Args[0] == TEXT("Hit") && Combat && State && It->GetDefinitionId() == Types[1])
+		{
+			Combat->ScheduleImpact(0, It->GetEntityId(), 20, State->Step() + 1);
+		}
+		else if (Args[0] == TEXT("Destroy") && Combat && State)
+		{
+			Combat->ScheduleImpact(0, It->GetEntityId(), 10000, State->Step() + 1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
+
 TAutoConsoleVariable<int32> EmeraldSample(TEXT("Realm.EmeraldSample"), 0, TEXT("Visible Emerald infantry state in PIE"));
 
 void EmeraldInfantryProbe(const TArray<FString>& Args, UWorld* World)

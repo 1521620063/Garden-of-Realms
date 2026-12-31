@@ -255,10 +255,10 @@ TAI_U15,TAI_U15_Mesh,/Game/Civilizations/Taixu/TAI_U15_Mesh,Accepted,ArtSource/S
 EMR_U03,EMR_U03_Mesh,/Game/Civilizations/Emerald/EMR_U03_Mesh,Accepted,ArtSource/Samples/LongbowElf/EMR_U03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,长弓精灵,横张大弓
 EMR_U04,EMR_U04_Mesh,/Game/Civilizations/Emerald/EMR_U04_Mesh,Accepted,ArtSource/Samples/VineGuard/EMR_U04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,藤桥卫士,方藤盾与锚足
 EMR_U05,EMR_U05_Mesh,/Game/Civilizations/Emerald/EMR_U05_Mesh,Accepted,ArtSource/Samples/HawkArcher/EMR_U05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,猎鹰射手,仰角反曲弓与长羽
-EMR_U07,EMR_U07_Mesh,,Planned,,,Remaining110,兽人骑兵,前伸长矛与低骑姿
+EMR_U07,EMR_U07_Mesh,/Game/Civilizations/Emerald/EMR_U07_Mesh,Accepted,ArtSource/Samples/OrcRider/EMR_U07_Mesh.blend,Original Garden of Realms project geometry,Remaining110,兽人骑兵,前伸长矛与低骑姿
 EMR_U09,EMR_U09_Mesh,/Game/Civilizations/Emerald/EMR_U09_Mesh,Accepted,ArtSource/Samples/EMR_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,驮城巨兽,高背平台与装载篷顶
-EMR_U10,EMR_U10_Mesh,,Planned,,,Remaining110,鹰骑士,骑手长枪与窄翼
-EMR_U11,EMR_U11_Mesh,,Planned,,,Remaining110,雷翼巨鹰,锯齿宽翼
+EMR_U10,EMR_U10_Mesh,/Game/Civilizations/Emerald/EMR_U10_Mesh,Accepted,ArtSource/Samples/EagleKnight/EMR_U10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,鹰骑士,骑手长枪与窄翼
+EMR_U11,EMR_U11_Mesh,/Game/Civilizations/Emerald/EMR_U11_Mesh,Accepted,ArtSource/Samples/ThunderEagle/EMR_U11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,雷翼巨鹰,锯齿宽翼
 EMR_U12,EMR_U12_Mesh,,Planned,,,Remaining110,林影猎手,叶披肩与短弓
 EMR_U13,EMR_U13_Mesh,,Planned,,,Remaining110,森林祭司,叉枝种荚
 EMR_U14,EMR_U14_Mesh,,Planned,,,Remaining110,远古猛犸,双弧长牙

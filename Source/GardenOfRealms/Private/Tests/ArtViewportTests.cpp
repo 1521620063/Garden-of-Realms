@@ -9860,6 +9860,299 @@ bool FRealmAerieView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldMountView, "GardenOfRealms.Art.EmeraldMountViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FEmeraldMountRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[3] = {};
+	uint32 Targets[3] = {};
+	bool bMoved[3] = {};
+	bool bStruck[3] = {};
+	bool bHit[3] = {};
+	bool bFell[3] = {};
+	bool bRushed = false;
+	bool bBanked = false;
+	bool bShieldHit = false;
+	bool bFirstStrike = false;
+	bool bLifted = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveEmeraldMount, FAutomationTestBase*, Test, TSharedPtr<FEmeraldMountRun>, Run);
+
+bool FObserveEmeraldMount::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("EmeraldMount timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	const FName Types[] = {TEXT("EMR_U07"), TEXT("EMR_U10"), TEXT("EMR_U11")};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point,FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Seat ? 5000 : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	if (!Run->Ids[0])
+	{
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Run->Ids[I] = Spawn(0,Types[I],Center + FVector((I - 1) * 830., -840., I ? 1200. : 0.));
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmEmeraldMountFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(62);
+		Camera->FocusGround(Center + FVector(415., -840., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("EmeraldMount phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("EmeraldMountRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking remnant"), It->GetActorEnableCollision());
+			const auto* Body = Part(*It, TEXT("MountBody"));
+			const int32 Index = It->ActorHasTag(Types[0]) ? 0 : It->ActorHasTag(Types[1]) ? 1 : 2;
+			if (Body && Age >= 13 && Age <= 22)
+			{
+				const auto* Joint = Part(*It, Index ? TEXT("MountFanL") : TEXT("MountForeL"));
+				Run->bFell[Index] |= Joint && (Index
+					? Body->GetRelativeLocation().Z < -200. && Joint->GetRelativeRotation().Roll > 50.
+					: Body->GetRelativeLocation().Z < 80. && Joint->GetRelativeRotation().Pitch > 60.);
+			}
+		}
+		if (Age >= 38)
+		{
+			Test->TestEqual(TEXT("Remnants cleared"), Count, 0);
+			for (int32 I = 0; I < 3; ++I)
+			{
+				Test->TestTrue(Types[I].ToString() + TEXT(" death and cleanup"), Run->bFell[I]
+					&& !Registry->Find(Run->Ids[I]) && !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test,TEXT("EMR_U07-U10-U11"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	ARealmUnit* Units[3];
+	for (int32 I = 0; I < 3; ++I)
+	{
+		Units[I] = Cast<ARealmUnit>(Registry->Find(Run->Ids[I]));
+		if (!Test->TestNotNull(Types[I].ToString(),Units[I]))
+		{
+			return true;
+		}
+		auto* Body = Part(Units[I],TEXT("MountBody"));
+		if (!Test->TestNotNull(TEXT("Articulated body"), Body))
+		{
+			return true;
+		}
+		const auto* Rider = Part(Units[I], TEXT("MountRider"));
+		if (Run->Phase == 1)
+		{
+			const auto* Foot = Part(Units[I], TEXT("MountForeLHoof"));
+			const auto* Wing = Part(Units[I], TEXT("MountWingL"));
+			Run->bMoved[I] |= I ? Wing && FMath::Abs(Wing->GetRelativeRotation().Roll) > 14.
+				&& Body->GetRelativeRotation().Pitch < -4. : Foot && Foot->GetRelativeLocation().Z > 40.;
+		}
+		if (Run->Phase == 6)
+		{
+			const auto* Shaft = Part(Units[I], TEXT("MountSpear"));
+			Run->bStruck[I] |= I == 2 ? Body->GetRelativeLocation().Z < -150. && Body->GetRelativeRotation().Pitch < -25.
+				: Shaft && Shaft->IsVisible() && Shaft->GetRelativeLocation().Size() > 210.;
+			if (I == 0)
+			{
+				Run->bRushed |= Rider && Rider->GetRelativeRotation().Pitch < -15. && Units[I]->RushSteps() > 0;
+				const auto* Victim = Cast<ARealmUnit>(Registry->Find(Run->Targets[0]));
+				Run->bFirstStrike |= Victim && Victim->GetHealth() == 4941 && !Units[I]->RushArmed();
+			}
+			if (I == 1)
+			{
+				Run->bBanked |= Rider && Rider->GetRelativeRotation().Roll < -10.
+					&& Body->GetRelativeRotation().Roll > 18. && Units[I]->GetShield() == 100;
+			}
+			if (I == 2 && Age >= 20)
+			{
+				Run->bLifted |= Body->GetRelativeLocation().Z > 60. && Units[I]->GetActorLocation().Z == 1200.;
+			}
+		}
+		if (Run->Phase == 7)
+		{
+			if (I == 1)
+			{
+				Run->bShieldHit |= Units[I]->GetShield() == 80 && Units[I]->GetHealth() == 331;
+			}
+			Run->bHit[I] |= Rider ? Rider->GetRelativeRotation().Pitch > 5. : Body->GetRelativeRotation().Roll > 10.;
+		}
+	}
+	Camera->FocusGround(FVector(Center.X + 415., Units[1]->GetActorLocation().Y + (Run->Phase == 6 ? 240. : 0.), 0.));
+	auto Pick = [&](int32 I)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Units[I]->GetActorLocation(),Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	if (Run->Phase == 0 && Age >= 20)
+	{
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FVector Goal = Center + FVector((I - 1) * 830., 0., 0.);
+			Test->TestTrue(TEXT("Move selected mount"), Pick(I)
+				&& Player->Issue(ERealmOrderKind::Move,Goal,0,false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1 && Age >= 52)
+	{
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" running stance"), Run->bMoved[I]
+				&& FMath::Abs(Units[I]->GetActorLocation().Y - Center.Y) < 105.);
+		}
+		Camera->SetViewWidth(45);
+		Next();
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Separate picks at three zoom levels"), Pick(0) && Pick(1) && Pick(2)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 62);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 20)
+	{
+		const FName Skills[] = {TEXT("EMR_A07"), TEXT("EMR_A10"), TEXT("EMR_A11")};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FName Type(I == 1 ? TEXT("FED_U09") : TEXT("FED_U01"));
+			FVector Point = Units[I]->GetActorLocation();
+			Point.Y += I == 2 ? 395. : 740.;
+			Point.Z = I == 1 ? 1200. : 0.;
+			Run->Targets[I] = Spawn(1, Type, Point);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		for (int32 I = 0; I < 3; ++I)
+		{
+			FRealmOrder Skill;
+			Skill.Kind = ERealmOrderKind::Ability;
+			Skill.Sequence = Router->LastConsumed(0) + 1;
+			Skill.UnitIds = {Run->Ids[I]};
+			Skill.DefinitionId = Skills[I];
+			Test->TestTrue(Skill.DefinitionId.ToString(), Router->Submit(0, Skill) == ERealmOrderResult::Accepted);
+		}
+		Test->TestTrue(TEXT("Visible radial dive cue"), Combat->VisibleCastHeading(Run->Ids[2], 0) != 0);
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 41)
+	{
+		for (int32 I = 0; I < 3; ++I)
+		{
+			auto* Target = Cast<ARealmUnit>(Registry->Find(Run->Targets[I]));
+			if (!Test->TestNotNull(TEXT("Target survives"), Target))
+			{
+				return true;
+			}
+			Test->AddInfo(FString::Printf(TEXT("Mount target %d HP %d"), I, Target->GetHealth()));
+			Test->TestTrue(Types[I].ToString() + TEXT(" attack"), Run->bStruck[I]
+				&& Target->GetHealth() < (I == 2 ? 4870 : 5000));
+			Target->Destroy();
+			Test->TestTrue(TEXT("Nonlethal hit"), Combat->ScheduleImpact(1, Run->Ids[I], 20, Step + 1));
+		}
+		Test->TestTrue(TEXT("First strike consumed but rush persists"), Run->bRushed && Run->bFirstStrike
+			&& Units[0]->RushSteps() > 0 && !Units[0]->RushArmed());
+		Test->TestTrue(TEXT("Bank against rider, then level after dive"), Run->bBanked && Run->bLifted
+			&& !Combat->VisibleCastHeading(Run->Ids[2], 0));
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 85)
+	{
+		Test->TestTrue(TEXT("Shield absorbs hit then expires, rush ends"), Run->bShieldHit && !Units[1]->GetShield()
+			&& !Units[1]->MobileSteps() && !Units[0]->RushSteps());
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" recoils"), Run->bHit[I]);
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1, Run->Ids[I], 800, Step + 1));
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveEmeraldMount(this, MakeShared<FEmeraldMountRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldInfantryView, "GardenOfRealms.Art.EmeraldInfantryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

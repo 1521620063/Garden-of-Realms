@@ -120,7 +120,8 @@ if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_rid
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
-if restoration_test or pack_test or elf_test or emerald_infantry:
+emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
+if restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -144,7 +145,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((emerald_infantry or archmage_test) and phase >= 6)
+            or ((emerald_infantry or emerald_mounts or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -1237,6 +1238,72 @@ def check():
                     if any(counts) or any(flags) or any(tips + boards):
                         return False
                     ue.log("GARDEN PIE passed, taixu riders dash, guard stance and loss cleanup")
+                    return True
+    elif emerald_mounts:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def mount_probe(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.MountProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.MountSample")
+
+        def mount_bodies(pc):
+            return sorted([m for a in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                           if (a.get_actor_location() - center).length() < 1550 and not a.get_editor_property("hidden")
+                           for m in a.get_components_by_class(ue.StaticMeshComponent)
+                           if m.component_has_tag("MountBody") and m.is_visible()],
+                          key=lambda m: m.get_owner().get_actor_location().x)
+
+        if phase == 5:
+            mount_probe(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [0, 0]
+        else:
+            flags = [mount_probe(pc, "Read") for pc in pcs]
+            assert time.monotonic() - start_age < 14, (phase, flags, original)
+            assert not flags[1] & 56 and not any(f & 1024 for f in flags), flags
+            if phase == 6:
+                if flags != [7, 7] or any(len(mount_bodies(pc)) != 3 for pc in pcs):
+                    return False
+                mount_probe(host, "Cast")
+                ue.log(f"GARDEN emerald mounts visible {flags}")
+            elif phase == 7:
+                for i, pc in enumerate(pcs):
+                    bodies = mount_bodies(pc)
+                    if flags[i] == (455 if i else 511):
+                        original[i] |= 1
+                    if len(bodies) == 3:
+                        if bodies[2].get_world_location().z < 1130:
+                            original[i] |= 2
+                        if bodies[1].get_editor_property("relative_rotation").roll > 15:
+                            original[i] |= 4
+                if original != [7, 7]:
+                    return False
+                ue.log(f"GARDEN shared rush, bank and dive, private cooldowns {flags}")
+                mount_probe(host, "Hit")
+            elif phase == 8:
+                if flags != [639, 583]:
+                    return False
+                ue.log(f"GARDEN both shields 80 and dive cue expired {flags}")
+            elif phase == 9:
+                if flags != [63, 7] or any(len(mount_bodies(pc)) != 3 for pc in pcs):
+                    return False
+                ue.log(f"GARDEN rush and shields expired {flags}")
+                mount_probe(host, "Destroy")
+            else:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "EmeraldMountRemnant"))
+                          for pc in pcs]
+                original = counts
+                if phase == 10:
+                    if counts != [3, 3]:
+                        return False
+                    ue.log(f"GARDEN fallen mounts {counts}")
+                else:
+                    if any(counts) or any(f & 7 for f in flags):
+                        return False
+                    ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
                     return True
     elif emerald_infantry:
         center = ue.Vector(-100, -11400, 0)
