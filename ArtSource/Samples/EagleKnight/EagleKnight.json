@@ -1,0 +1,110 @@
+{
+  "MeshKey": "EMR_U10_Mesh",
+  "Source": "EMR_U10_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Shield": [
+      0,
+      0,
+      1.63
+    ],
+    "Hand_R": [
+      0.36,
+      -0.68,
+      2.27
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.03
+      ],
+      [
+        2.53,
+        1.24,
+        1.56
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    594.29,
+    747.21,
+    313.47
+  ],
+  "Triangles": 5816,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0.96
+    ],
+    "Head": [
+      0.83,
+      0,
+      1.225
+    ],
+    "Tail": [
+      -1.08,
+      0,
+      0.969
+    ],
+    "Claws": [
+      0.31,
+      0,
+      0.83
+    ],
+    "WingL": [
+      0.22,
+      0.39,
+      1.341
+    ],
+    "FanL": [
+      0.61,
+      1.74,
+      1.624
+    ],
+    "WingR": [
+      0.22,
+      -0.39,
+      1.341
+    ],
+    "FanR": [
+      0.61,
+      -1.74,
+      1.624
+    ],
+    "Rider": [
+      -0.13,
+      0,
+      1.57
+    ],
+    "ThrowArm": [
+      0.01,
+      -0.31,
+      2.24
+    ],
+    "ReinArm": [
+      0.01,
+      0.31,
+      2.24
+    ],
+    "Spear": [
+      0.36,
+      -0.68,
+      2.27
+    ]
+  }
+}

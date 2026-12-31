@@ -1,0 +1,85 @@
+{
+  "MeshKey": "EMR_U11_Mesh",
+  "Source": "EMR_U11_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Claw": [
+      0.84,
+      0,
+      0.07
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.03
+      ],
+      [
+        3.3396,
+        1.6368,
+        1.56
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    626.22,
+    986.12,
+    205.69
+  ],
+  "Triangles": 4612,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      0.96
+    ],
+    "Head": [
+      1.0956,
+      0,
+      1.225
+    ],
+    "Tail": [
+      -1.4256000000000002,
+      0,
+      0.969
+    ],
+    "Claws": [
+      0.31,
+      0,
+      0.83
+    ],
+    "WingL": [
+      0.22,
+      0.5148,
+      1.341
+    ],
+    "FanL": [
+      0.8052,
+      2.2968,
+      1.624
+    ],
+    "WingR": [
+      0.22,
+      -0.5148,
+      1.341
+    ],
+    "FanR": [
+      0.8052,
+      -2.2968,
+      1.624
+    ]
+  }
+}
