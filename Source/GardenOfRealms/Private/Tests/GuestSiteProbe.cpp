@@ -140,6 +140,62 @@ void SwordPeakProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs SwordPeakCommand(TEXT("Realm.SwordPeakProbe"),TEXT("PIE test of hidden peak production"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SwordPeakProbe));
 
+void EagleNestProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(),TEXT("RealmEagleNestPIE")))
+	{
+		return;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		uint32 Nest = 0;
+		uint32 Guard = 0;
+		if (TaixuProductionScenario::StageSite(World,1,Nest,Guard,TEXT("EMR_B08"),true))
+		{
+			Registry->Find(Nest)->Tags.Add(TEXT("NestSiteProbe"));
+			Registry->Find(Guard)->Tags.Add(TEXT("NestBlockerProbe"));
+		}
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (!Lines)
+	{
+		return;
+	}
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (Entity && Entity->ActorHasTag(TEXT("NestBlockerProbe")) && Args[0] == TEXT("Clear"))
+		{
+			Entity->SetActorLocation(TaixuProductionScenario::Center + FVector(0.,1810.,1200.));
+			return;
+		}
+		if (!Entity || !Entity->ActorHasTag(TEXT("NestSiteProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Queue"))
+		{
+			Lines->Queue(1,Id,TEXT("EMR_U10"));
+		}
+		else if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			Lines->SetPaused(1,Id,Args[0] == TEXT("Pause"));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			Combat->ScheduleImpact(0,Id,3000,World->GetGameState<ARealmGameState>()->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs EagleNestCommand(TEXT("Realm.EagleNestProbe"),TEXT("PIE test of hidden nest production"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EagleNestProbe));
+
 void SpiritForgeProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer

@@ -5635,6 +5635,303 @@ bool FRealmTribulationAltarView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEagleNestView, "GardenOfRealms.Art.EagleNestViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FEagleNestRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Guard = 0;
+	uint32 Job = 0;
+	int32 PaidSteps = 0;
+	double StoppedAngle = 0.;
+	int32 Delivered = 0;
+	TSet<uint32> Seen;
+	bool bTrunk = false;
+	bool bRise = false;
+	bool bHinge = false;
+	bool bFlutter = false;
+	bool bCrack = false;
+	bool bSink = false;
+	bool bResumed = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveEagleNest, FAutomationTestBase*, Test, TSharedPtr<FEagleNestRun>, Run);
+
+bool FObserveEagleNest::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 165.)
+	{
+		Test->AddError(FString::Printf(TEXT("Nest timeout in phase %d after %d deliveries"),Run->Phase,Run->Delivered));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center = TaixuProductionScenario::Center;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Advance to age two and stage a blocked nest"),
+			TaixuProductionScenario::StageSite(World,0,Run->Site,Run->Guard,TEXT("EMR_B08"),true)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(240.,180.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmEagleNestFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("EagleNest phase %d step %lld"),Run->Phase,Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("NestRemnant")))
+			{
+				++Count;
+				const auto* Fork = Part(*It,TEXT("NestForkL"));
+				const auto* Bowl = Part(*It,TEXT("NestBowl"));
+				Run->bCrack |= Fork && Bowl && !It->GetActorEnableCollision()
+					&& Fork->GetRelativeRotation().Pitch > 20. && Bowl->GetRelativeLocation().Z > 460.;
+				Run->bSink |= Bowl && Bowl->GetRelativeLocation().Z < 160. && Bowl->GetUpVector().Z < 0.;
+			}
+		}
+		if (Age >= 47)
+		{
+			Test->TestTrue(TEXT("Fork breaks before the bowl overturns and clears"),Run->bCrack && Run->bSink
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test,TEXT("EMR_B08"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Nest still present"),Site))
+	{
+		return true;
+	}
+	auto* Base = Part(Site,TEXT("NestBase"));
+	auto* Trunk = Part(Site,TEXT("NestTrunk"));
+	auto* Fork = Part(Site,TEXT("NestForkL"));
+	auto* Bowl = Part(Site,TEXT("NestBowl"));
+	auto* Feather = Part(Site,TEXT("NestPlumeL"));
+	auto* Left = Part(Site,TEXT("NestPerchL"));
+	auto* Right = Part(Site,TEXT("NestPerchR"));
+	if (!Test->TestTrue(TEXT("Complete eagle nest"),Base && Trunk && Fork && Bowl && Feather && Left && Right))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center,Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width * 50.,.1);
+	};
+	const FVector Exit = Center + FVector(0.,750.,1200.);
+	const double Z = Bowl->GetRelativeLocation().Z;
+	const double Yaw = Left->GetRelativeRotation().Yaw;
+	const bool bReady = Yaw > 103.;
+	const bool bRest = FMath::Abs(Z - 545.) < .1 && FMath::Abs(Yaw) < .1;
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const FName Types[] = {TEXT("EMR_U10"),TEXT("EMR_U11")};
+	if (!Test->TestTrue(TEXT("Lift leaves the launch socket fixed"),Base->GetSocketLocation(TEXT("AirExit")).Equals(Exit,.1)))
+	{
+		return true;
+	}
+	if (!Test->TestTrue(TEXT("Perches stay attached and open symmetrically"),
+		FMath::Abs(Yaw + Right->GetRelativeRotation().Yaw) < .1
+		&& Bowl->GetComponentTransform().TransformPosition({-172.,256.,85.}).Equals(Left->GetComponentLocation(), .1)
+		&& Bowl->GetComponentTransform().TransformPosition({172.,256.,85.}).Equals(Right->GetComponentLocation(), .1)))
+	{
+		return true;
+	}
+	auto Recruit = [&](FName Type) -> ARealmUnit*
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Id != Run->Guard && Unit && !Run->Seen.Contains(Id) && Unit->GetDefinitionId() == Type)
+			{
+				return Unit;
+			}
+		}
+		return nullptr;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bTrunk |= Trunk->GetRelativeScale3D().Z > .25 && !Fork->IsVisible();
+		Run->bRise |= Fork->IsVisible() && Bowl->IsVisible() && Z > 290. && Z < 460.;
+		Run->bHinge |= Bowl->IsVisible() && Z > 540. && Left->IsVisible() && Right->IsVisible();
+		Run->bFlutter |= Age > 40 && FMath::Abs(Feather->GetRelativeRotation().Pitch) > 3.;
+		if (Age >= 80)
+		{
+			Test->TestTrue(TEXT("Grow trunk and forks, raise bowl, flutter plumes"),Run->bTrunk && Run->bRise
+				&& Run->bHinge && Run->bFlutter && bRest);
+			Test->TestTrue(TEXT("Pick at 45 m"),Pick(45));
+			Run->Job = TaixuProductionScenario::PrepareRecruit(Lines,0,Run->Site,Types[0]);
+			if (!Test->TestTrue(TEXT("Queue rider"),Run->Job != 0))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Yaw > 20.)
+	{
+		Test->TestTrue(TEXT("Pause during release"),Yaw < 70. && Lines->SetPaused(0,Run->Site,true));
+		Run->PaidSteps = Jobs.IsEmpty() ? -1 : Jobs[0].Steps;
+		Run->StoppedAngle = 104. * FMath::SmoothStep(0.,48.,double(Run->PaidSteps - 420));
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		Test->TestTrue(TEXT("Payment holds"),!Jobs.IsEmpty() && Jobs[0].bPaused && Jobs[0].Steps == Run->PaidSteps);
+		if (Age >= 4)
+		{
+			Test->TestTrue(TEXT("Hinges hold the paid angle"),FMath::Abs(Yaw - Run->StoppedAngle) < .1);
+		}
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Resume before release"),Lines->SetPaused(0,Run->Site,false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3)
+	{
+		if (!Run->bResumed && Yaw > Run->StoppedAngle + 16.)
+		{
+			Test->TestTrue(TEXT("Cancel after resuming"),Lines->Cancel(Run->Job));
+			Run->bResumed = true;
+		}
+		if (Age >= 32)
+		{
+			Test->TestTrue(TEXT("Perches reset without deploying"),Run->bResumed && Jobs.IsEmpty() && bRest && !Recruit(Types[0]));
+			Test->TestTrue(TEXT("Restart rider"),Lines->Queue(0,Run->Site,Types[0]) != 0);
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 505)
+	{
+		auto* Blocker = Registry->Find(Run->Guard);
+		if (!Test->TestTrue(TEXT("Occupied air lane holds completed rider with open perches"),Blocker && bReady
+			&& !Recruit(Types[0]) && Jobs.Num() == 1 && Jobs[0].Steps == 480 && Jobs[0].Duration == 480))
+		{
+			return true;
+		}
+		Blocker->SetActorLocation(Center + FVector(0.,1810.,1200.));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (auto* Unit = Recruit(Types[Run->Delivered]))
+		{
+			Test->AddInfo(FString::Printf(TEXT("Nest delivered %s step %lld offset %s bowl %.2f perch %.2f"),
+				*Unit->GetDefinitionId().ToString(),Step,*(Unit->GetActorLocation() - Center).ToString(),Z,Yaw));
+			Test->TestTrue(TEXT("One delivery at fixed flight altitude"),Jobs.IsEmpty() && Z > 544. && Yaw > 75.
+				&& Unit->GetActorLocation().Equals(Exit,5.));
+			Run->Seen.Add(Unit->GetEntityId());
+			Unit->SetActorLocation(Center + FVector(-1020. + 1220. * Run->Delivered,1190.,1200.));
+			if (++Run->Delivered == 2)
+			{
+				Next();
+			}
+			else
+			{
+				Test->TestTrue(TEXT("Queue thunder eagle"),Lines->Queue(0,Run->Site,Types[1]) != 0);
+			}
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("Both launched, perches reset without duplicates"),Run->Seen.Num() == 2 && bRest
+			&& !Recruit(Types[0]) && !Recruit(Types[1]));
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"),Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"),Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Damage nest"),Combat->ScheduleImpact(1,Run->Site,600,Step+1));
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 30)
+	{
+		Test->TestTrue(TEXT("Bowl tilts on hit"),Site->GetHealth() == 1100 && Bowl->GetRelativeRotation().Roll > 10.);
+		Test->TestTrue(TEXT("Destroy nest"),Combat->ScheduleImpact(1,Run->Site,3000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmEagleNestView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("EMR")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveEagleNest(this,MakeShared<FEagleNestRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordPeakView, "GardenOfRealms.Art.SwordPeakViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

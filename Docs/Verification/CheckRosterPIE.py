@@ -68,6 +68,7 @@ branch_test = "-RealmBranchSanctumPIE" in ue.SystemLibrary.get_command_line()
 vine_test = "-RealmVineTowerPIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
+nest_test = "-RealmEagleNestPIE" in ue.SystemLibrary.get_command_line()
 pen_test = "-RealmBeastPenPIE" in ue.SystemLibrary.get_command_line()
 elder_test = "-RealmElderCouncilPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
@@ -126,7 +127,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if pen_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if nest_test or pen_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -140,7 +141,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((pen_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((nest_test or pen_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -341,6 +342,101 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest altar production private and destruction witnessed")
+                return True
+    elif nest_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def nest_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.EagleNestProbe " + action, host)
+
+        def nest_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("EMR_B08_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("Nest" + name)]
+                return mesh
+
+            return (part("Bowl").get_editor_property("relative_location").z,
+                    part("PerchL").get_editor_property("relative_rotation").yaw,
+                    part("PerchR").get_editor_property("relative_rotation").yaw,
+                    part("ForkR").get_editor_property("relative_scale3d").z,
+                    (part("Base").get_socket_location("AirExit") - center - ue.Vector(0, 750, 1200)).length())
+
+        def delivered(pc):
+            point = center + ue.Vector(0, 750, 1200)
+            return sum(1 for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if unit.actor_has_tag("EMR_U10_Mesh") and not unit.get_editor_property("hidden")
+                       and (unit.get_actor_location() - point).length() < 10)
+
+        if phase == 5:
+            nest_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [nest_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NestRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 55, (phase, poses, remains)
+            if phase < 12 and not all(poses):
+                assert phase == 6, (phase, poses)
+                return False
+            if poses[1]:
+                z, left, right, span, offset = poses[1]
+                assert abs(z-545) < .1 and abs(left) < .1 and abs(right) < .1 and offset < .2, poses
+            if poses[0]:
+                z, left, right, span, offset = poses[0]
+                assert offset < .2 and abs(left+right) < .1, poses
+            if phase == 6:
+                if span < .99:
+                    return False
+                nest_command("Queue")
+            elif phase == 7:
+                if left < 14:
+                    return False
+                ue.log(f"GARDEN nest opening guest and host {poses}")
+                nest_command("Pause")
+                start_age = time.monotonic()
+                original = None
+            elif phase == 8:
+                if time.monotonic() - start_age < .4:
+                    return False
+                if original is None:
+                    original = left
+                if time.monotonic() - start_age < 1.2:
+                    return False
+                assert abs(left-original) < .1 and 14 <= left < 100, poses
+                ue.log(f"GARDEN nest paused {poses}")
+                nest_command("Resume")
+            elif phase == 9:
+                if left < 103 or right > -103:
+                    return False
+                ue.log(f"GARDEN nest resumed {poses}")
+                start_age = time.monotonic()
+            elif phase == 10:
+                if time.monotonic() - start_age < 1.2:
+                    return False
+                assert left > 103 and right < -103 and not delivered(guest), poses
+                ue.log(f"GARDEN nest blocked {poses}")
+                nest_command("Clear")
+            elif phase == 11:
+                if abs(left) > .1 or delivered(guest) != 1:
+                    return False
+                ue.log(f"GARDEN nest rider at exit {delivered(guest)}")
+                nest_command("Destroy")
+            elif phase == 12:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN nest remains {remains}")
+            elif phase == 13:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest nest production private and destruction witnessed")
                 return True
     elif peak_test:
         center = ue.Vector(-100, -11400, 0)

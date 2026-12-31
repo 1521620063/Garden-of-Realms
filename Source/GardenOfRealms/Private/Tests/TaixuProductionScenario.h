@@ -18,7 +18,7 @@ namespace TaixuProductionScenario
 	inline bool StageSite(UWorld* World, uint8 Seat, uint32& SiteId, uint32& GuardId, FName SiteType, bool bAir)
 	{
 		const bool bAltar = SiteType == TEXT("TAI_B11");
-		const bool bPen = SiteType == TEXT("EMR_B07");
+		const bool bEmerald = SiteType == TEXT("EMR_B07") || SiteType == TEXT("EMR_B08");
 		auto* Mode = World->GetAuthGameMode();
 		auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
 		auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
@@ -31,7 +31,7 @@ namespace TaixuProductionScenario
 		}
 		Harvest->GetEconomy(Seat)->Refund(bAltar ? 20000 : 10000);
 		auto* Library = World->SpawnActor<ARealmBuilding>(Center + FVector(4100.,0.,0.),FRotator::ZeroRotator);
-		const uint32 Lab = Library->Initialize(Seat,bPen ? TEXT("EMR_B06") : TEXT("TAI_B06"));
+		const uint32 Lab = Library->Initialize(Seat,bEmerald ? TEXT("EMR_B06") : TEXT("TAI_B06"));
 		Library->SetMaxHealth(1350);
 		if (!Lines->Queue(Seat,Lab,TEXT("Age2")))
 		{
@@ -80,7 +80,9 @@ namespace TaixuProductionScenario
 		FRealmBlockout::Dress(Site,Data);
 		const FVector Exit = FRealmPlacement::ExitPoint(*Spec,Center,bAir);
 		auto* Guard = World->SpawnActor<ARealmUnit>(Exit,FRotator::ZeroRotator);
-		GuardId = Guard->Initialize(Seat,bPen ? TEXT("EMR_U02") : bAir ? TEXT("TAI_U11") : TEXT("TAI_U02"));
+		const FName GroundGuard = bEmerald ? TEXT("EMR_U02") : TEXT("TAI_U02");
+		const FName AirGuard = bEmerald ? TEXT("EMR_U11") : TEXT("TAI_U11");
+		GuardId = Guard->Initialize(Seat,bAir ? AirGuard : GroundGuard);
 		Guard->SetMaxHealth(500);
 		FRealmBlockout::Dress(Guard,Data);
 		if (Seat == 1)
