@@ -17,6 +17,7 @@ public:
 	static bool Attach(ARealmEntity* Unit, UMaterialInterface* Color);
 	void Present(float Seconds, uint32 Target, uint16 CastHeading, int32 Health);
 	void Wreck();
+	void SetShadeConcealed(bool bConcealed);
 
 private:
 	static URealmTaixuInfantryVisual* Assemble(AActor* Owner, UMaterialInterface* Color, FName Type);
@@ -40,6 +41,16 @@ private:
 	TObjectPtr<UStaticMeshComponent> Pill;
 	FVector Patient = FVector::ZeroVector;
 	void PoseMedicine(double Swing);
+	void PoseShade(double Swing, double Drop = 0.);
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Cape;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Swords;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> Ink;
+	FVector ThrowPoint = FVector::ZeroVector;
+	bool bVeiled = false;
+	double Tuck = 0.;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Seals;
 	UPROPERTY()

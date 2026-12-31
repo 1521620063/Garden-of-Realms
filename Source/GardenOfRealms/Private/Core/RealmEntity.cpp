@@ -187,6 +187,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 				{
 					Mech->ShowDetected();
 				}
+				if (auto* Infantry = Actor->FindComponentByClass<URealmTaixuInfantryVisual>())
+				{
+					Infantry->SetShadeConcealed(true);
+				}
 			}
 		}
 		Actor->SetActorLocation(Item.Location);

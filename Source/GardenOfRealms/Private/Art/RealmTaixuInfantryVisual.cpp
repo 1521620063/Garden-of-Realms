@@ -33,6 +33,10 @@ namespace
 		{{0.,36.,175.}, {19.,49.,144.}, {48.,12.,162.}},
 		{{0.,-36.,175.}, {12.,-48.,134.}, {38.,-8.,137.}}
 	};
+	const FTaixuArm ShadeArms[] = {
+		{{0.,32.,175.}, {6.,55.,144.}, {36.,63.,119.}},
+		{{0.,-32.,175.}, {6.,-55.,144.}, {36.,-63.,119.}}
+	};
 	const FTaixuArm HerbalistArms[] = {
 		{{0.,32.,175.}, {8.,62.,147.}, {34.,64.9,190.}},
 		{{0.,-32.,175.}, {12.,-57.,139.}, {44.,-37.2,123.5}}
@@ -57,13 +61,14 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	const bool bLight = Type == TEXT("TAI_U03");
 	const bool bThunder = Type == TEXT("TAI_U05");
 	const bool bHerbalist = Type == TEXT("TAI_U09");
-	const TCHAR* Folder = bHerbalist ? TEXT("Herbalist") :
+	const bool bShade = Type == TEXT("TAI_U12");
+	const TCHAR* Folder = bShade ? TEXT("Shade") : bHerbalist ? TEXT("Herbalist") :
 		bLight ? TEXT("OuterDisciple") : bThunder ? TEXT("ThunderDisciple") : TEXT("GreatSword");
 	const FString Code = Type.ToString();
 	const auto* Hull = LoadObject<UStaticMesh>(nullptr,
 		*FString::Printf(TEXT("/Game/Civilizations/Taixu/%s_Mesh.%s_Mesh"), *Code, *Code));
 	const FName Socket = bHerbalist ? TEXT("Flask") : bThunder ? TEXT("Focus") : TEXT("SwordTip");
-	const auto* Anchor = Hull ? Hull->FindSocket(Socket) : nullptr;
+	const auto* Anchor = Hull ? Hull->FindSocket(bShade ? FName(TEXT("Hand_R")) : Socket) : nullptr;
 	if (!Anchor)
 	{
 		return nullptr;
@@ -79,6 +84,10 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	{
 		Names.Append({TEXT("Bag"), TEXT("Stopper"), TEXT("Pill")});
 	}
+	if (bShade)
+	{
+		Names.Add(TEXT("Cape"));
+	}
 	TMap<FName, UStaticMesh*> Assets;
 	for (const TCHAR* Name : Names)
 	{
@@ -92,7 +101,9 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 		Assets.Add(Name, Asset);
 	}
 	const auto* Local = Assets.FindChecked(Weapon)->FindSocket(Socket);
-	if (!Local)
+	if (!Local || (bShade && (!Hull->FindSocket(TEXT("Hand_L"))
+		|| !Assets.FindChecked(TEXT("Palm"))->FindSocket(TEXT("Hand_R"))
+		|| !Assets.FindChecked(TEXT("PalmFar"))->FindSocket(TEXT("Hand_L")))))
 	{
 		return nullptr;
 	}
@@ -101,7 +112,7 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	Rig->Team = Color;
 	Rig->Previous = Owner->GetActorLocation();
 	Rig->Tip = Local->RelativeLocation;
-	Rig->Grip = Anchor->RelativeLocation - Rig->Tip - Hip;
+	Rig->Grip = Anchor->RelativeLocation - Hip - (bShade ? FVector::ZeroVector : Rig->Tip);
 	Rig->RegisterComponent();
 	auto Piece = [&](USceneComponent* Parent, const TCHAR* Name, FVector Pivot)
 	{
@@ -127,6 +138,12 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 		Rig->Pill->SetCastShadow(false);
 		Rig->Pill->SetVisibility(false);
 	}
+	else if (bShade)
+	{
+		Rig->Cape = Piece(Rig->Body, TEXT("Cape"), {-12.,0.,67.});
+		Rig->Ink = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Environment/RealmPalette/MI_Realm_veil.MI_Realm_veil"));
+	}
 	else if (!bThunder)
 	{
 		Rig->Blade = Piece(Rig->Body,Weapon,Rig->Grip);
@@ -135,7 +152,8 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 	{
 		Rig->Sheath = Piece(Rig->Body,TEXT("Sheath"),LightArms[1].Hand - Hip);
 	}
-	const auto* Arms = bHerbalist ? HerbalistArms : bLight ? LightArms : bThunder ? ThunderArms : HeavyArms;
+	const auto* Arms = bShade ? ShadeArms : bHerbalist ? HerbalistArms :
+		bLight ? LightArms : bThunder ? ThunderArms : HeavyArms;
 	for (int32 I = 0; I < 2; ++I)
 	{
 		const double Side = I ? -1. : 1.;
@@ -144,6 +162,12 @@ URealmTaixuInfantryVisual* URealmTaixuInfantryVisual::Assemble(AActor* Owner, UM
 		auto* Leg = Piece(Rig,TEXT("Thigh"),{0.,Side * 16.5,111.});
 		Rig->Thighs.Add(Leg);
 		Rig->Boots.Add(Piece(Leg,TEXT("Boot"),{6.5,0.,-51.}));
+		if (bShade)
+		{
+			auto* Sword = Piece(Rig->Body, Weapon, Arms[I].Hand - Hip);
+			Sword->SetRelativeScale3D({1.,Side,1.});
+			Rig->Swords.Add(Sword);
+		}
 		if (bThunder)
 		{
 			auto* Seal = Piece(Rig->Body,Weapon,Rig->Grip * FVector(1.,Side,1.));
@@ -163,7 +187,8 @@ URealmTaixuInfantryVisual::URealmTaixuInfantryVisual()
 void URealmTaixuInfantryVisual::Reach(int32 I, FVector Hand)
 {
 	// Solve each elbow in the torso plane so both grips follow the same rotating hilt.
-	const auto& Rest = (Gourd ? HerbalistArms : Sheath ? LightArms : Blade ? HeavyArms : ThunderArms)[I];
+	const auto& Rest = (Cape ? ShadeArms : Gourd ? HerbalistArms :
+		Sheath ? LightArms : Blade ? HeavyArms : ThunderArms)[I];
 	const FVector Upper = Rest.Elbow - Rest.Shoulder;
 	const FVector Lower = Rest.Hand - Rest.Elbow;
 	const FVector Shoulder = Rest.Shoulder - Hip;
@@ -183,6 +208,86 @@ void URealmTaixuInfantryVisual::Reach(int32 I, FVector Hand)
 	};
 	Align(Sleeves[I], Shoulder, Elbow - Shoulder, Upper);
 	Align(Palms[I], Elbow, Hand - Elbow, Lower);
+}
+
+void URealmTaixuInfantryVisual::SetShadeConcealed(bool bConcealed)
+{
+	if (!Cape || bReleased || Fall >= 0. || bVeiled == bConcealed)
+	{
+		return;
+	}
+	bVeiled = bConcealed;
+	// Change only this rig. In particular, do not reveal a hidden actor or change selection.
+	TArray<USceneComponent*> Pieces;
+	GetChildrenComponents(true, Pieces);
+	for (auto* Piece : Pieces)
+	{
+		auto* Mesh = Cast<UStaticMeshComponent>(Piece);
+		if (!Mesh)
+		{
+			continue;
+		}
+		Mesh->SetCastShadow(!bVeiled);
+		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+		{
+			if (Mesh == Body && Slot == Body->GetStaticMesh()->GetMaterialIndex(TEXT("lamp")))
+			{
+				continue;
+			}
+			Mesh->SetMaterial(Slot, bVeiled && Ink ? Ink.Get() : Mesh->GetStaticMesh()->GetMaterial(Slot));
+		}
+	}
+	if (bVeiled)
+	{
+		AttackAge = 2.;
+	}
+}
+
+void URealmTaixuInfantryVisual::PoseShade(double Swing, double Drop)
+{
+	const double Fold = FMath::Max(Tuck, Speed);
+	Cape->SetRelativeRotation(FRotator(-19. * Speed + 4. * FMath::Sin(Phase) + 26. * Drop,
+		-8. * Swing, 0.));
+	for (int32 I = 0; I < 2; ++I)
+	{
+		const double Side = I ? -1. : 1.;
+		const double Age = AttackAge - .155 * I;
+		const double Throw = FMath::SmoothStep(-.01, .12, Age) * (1. - FMath::SmoothStep(.28, .58, Age));
+		const FVector Rest = ShadeArms[I].Hand - Hip;
+		const FVector Run(36. + Side * 18. * Swing, Side * (49. - Tuck * 8.), 18. + 9. * Tuck);
+		const FVector ReachOut(70., Side * 9., 57.);
+		FVector Hand = FMath::Lerp(FMath::Lerp(Rest, Run, Fold), ReachOut, Throw);
+		Hand = FMath::Lerp(Hand, FVector(23.,Side * 9.,41.), Drop);
+		Reach(I, Hand);
+		const FName Socket = I ? TEXT("Hand_L") : TEXT("Hand_R");
+		const FVector GripPoint = Palms[I]->GetSocketLocation(Socket);
+		auto* Sword = Swords[I].Get();
+		const FVector Mirror(1.,Side,1.);
+		const FVector Axis = (Tip * Mirror).GetSafeNormal();
+		const FVector Inward(-146.,Side * (19. - Hand.Y * Side), -16.);
+		const FQuat Draw = FQuat::FindBetweenNormals(Axis, Inward.GetSafeNormal());
+		const FQuat Tucked = FQuat::Slerp(FQuat::Identity, Draw, Fold);
+		const double Flight = FMath::Clamp((Age - .095) / .34, 0., 1.);
+		if (Flight > 0. && Flight < 1. && Fall < 0.)
+		{
+			const FVector Arc = GetRightVector() * (Side * 84.) + FVector::UpVector * 67.;
+			const FVector Path = ThrowPoint - GripPoint;
+			const FVector Tangent = Path + Arc * (UE_DOUBLE_PI * FMath::Cos(Flight * UE_DOUBLE_PI));
+			const FVector TipPoint = FMath::Lerp(GripPoint, ThrowPoint, Flight)
+				+ Arc * FMath::Sin(Flight * UE_DOUBLE_PI);
+			const double Scale = 1. - FMath::SmoothStep(.82, 1., Flight);
+			const auto Direction = Tangent.GetSafeNormal();
+			Sword->SetWorldLocationAndRotation(TipPoint - Direction * Tip.Size() * Scale * Flight,
+				FQuat::FindBetweenNormals(Axis, Direction));
+			Sword->SetRelativeScale3D(Mirror * Scale);
+		}
+		else
+		{
+			const double Scale = Flight < 1. || Fall >= 0. ? 1. : FMath::SmoothStep(.46, .71, Age);
+			Sword->SetWorldLocationAndRotation(GripPoint, Body->GetComponentQuat() * Tucked);
+			Sword->SetRelativeScale3D(Mirror * Scale);
+		}
+	}
 }
 
 void URealmTaixuInfantryVisual::PoseMedicine(double Swing)
@@ -296,6 +401,10 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 		if (const auto* Victim = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Target))
 		{
 			Heading = (Victim->GetActorLocation() - Point).Rotation().Yaw;
+			if (Cape)
+			{
+				ThrowPoint = Victim->GetActorLocation() + FVector(0.,0.,94.);
+			}
 			if (Gourd)
 			{
 				// Use the witnessed position once. Never follow a patient through fog.
@@ -315,7 +424,7 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 	const double Bounce = Lift * (Blade ? 9. : 18.) - Speed * (bHeavy ? 10. : 5.);
 	SetRelativeRotation(FRotator(0., Heading, 0.));
 	Body->SetRelativeLocationAndRotation({bHeavy ? 17. * Strike : 0.,0.,111. + Bounce + 1.5 * FMath::Sin(Phase)},
-		FRotator(-12. * Speed - (bHeavy ? 11. : 0.) * Strike + 14. * Flinch, 5. * Swing, 23. * Flinch));
+		FRotator((Cape ? -26. : -12.) * Speed - (bHeavy ? 11. : 0.) * Strike + 14. * Flinch, 5. * Swing, 23. * Flinch));
 	Head->SetRelativeRotation(FRotator(Blade ? 7. * Speed : 11. + 15. * Strike, 11. * FMath::Sin(Phase) * (1. - Strike), 0.));
 	const double Road = FRealmRoadGraph::RaisedRoadScale(Point);
 	for (int32 I = 0; I < 2; ++I)
@@ -324,7 +433,7 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 		const double Knee = (Blade && !Sheath ? 32. : 41.) * Swing * Side + 8. * Speed;
 		const double Bend = Speed * (19. + 37. * FMath::Max(0., Side * FMath::Cos(Stride)));
 		auto* Thigh = Thighs[I].Get();
-		Thigh->SetRelativeRotation(FRotator(Knee,0.,0.));
+		Thigh->SetRelativeRotation(FRotator(Knee, Cape ? -Side * 16. * Swing : 0., 0.));
 		Boots[I]->SetRelativeRotation(FRotator(-Bend,0.,0.));
 		const FVector Toe = Thigh->GetRelativeRotation().RotateVector({6.5,0.,-51.})
 			+ FRotator(Knee - Bend,0.,0.).RotateVector({Knee < Bend ? 18. : -15.,0.,-60.});
@@ -332,7 +441,12 @@ void URealmTaixuInfantryVisual::Present(float Seconds, uint32 Target, uint16 Cas
 		const double Ground = Road * FRealmRoadGraph::SurfaceZ(Point.Y + GetComponentQuat().RotateVector(Offset).Y) - Point.Z;
 		Thigh->SetRelativeLocation({0.,Offset.Y, FMath::Max(111. + Bounce, Ground - Toe.Z)});
 	}
-	if (Gourd)
+	if (Cape)
+	{
+		Tuck = FMath::FInterpConstantTo(Tuck, bVeiled ? 1. : 0., Seconds, 5.);
+		PoseShade(Swing);
+	}
+	else if (Gourd)
 	{
 		PoseMedicine(Swing);
 	}
@@ -372,6 +486,11 @@ void URealmTaixuInfantryVisual::TickComponent(float Seconds, ELevelTick TickType
 		{
 			return Event.Source == Id && Fog->CanObserve(Player->GetSeatId(), Event.Target);
 		}) : nullptr;
+		if (Cape)
+		{
+			const auto* Civ = GetWorld()->GetSubsystem<URealmOrderRouter>()->Civilization.Get();
+			SetShadeConcealed(Civ && Civ->Abilities.ReconSteps(Id) > 0);
+		}
 		Present(Seconds, Shot ? Shot->Target : 0,
 			Combat ? Combat->VisibleCastHeading(Id, Player->GetSeatId()) : 0, Unit->GetHealth());
 		return;
@@ -379,6 +498,7 @@ void URealmTaixuInfantryVisual::TickComponent(float Seconds, ELevelTick TickType
 	const auto* Row = Player->BattleView().Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
 	if (Row && !Row->bRemembered)
 	{
+		SetShadeConcealed(Row->bConcealed);
 		const uint32 Target = Gourd ? Row->PillTarget : Row->ShotTargets.IsEmpty() ? 0 : Row->ShotTargets[0];
 		Present(Seconds, Target, Row->CastHeading, Row->Health);
 	}
@@ -422,6 +542,11 @@ void URealmTaixuInfantryVisual::Wreck()
 	{
 		Rig->Released = Gourd->GetRelativeTransform() * Body->GetRelativeTransform();
 	}
+	if (Cape)
+	{
+		Rig->SetShadeConcealed(bVeiled);
+		Rig->Tuck = Tuck;
+	}
 	Rig->Collapse(0.);
 	bReleased = true;
 	SetVisibility(false, true);
@@ -444,7 +569,7 @@ void URealmTaixuInfantryVisual::Collapse(double Seconds)
 		{
 			Reach(I, FMath::Lerp(HerbalistArms[I].Hand - Hip, FVector(31.,Side * 42.,-10.), Drop));
 		}
-		else if (!Blade)
+		else if (!Blade && !Cape)
 		{
 			Reach(I, FMath::Lerp(ThunderArms[I].Hand - Hip, FVector(44.,Side * 19.,5.), Drop));
 			const FVector P(49. + 24. * Drop, Side * (87. + 115. * Drop), 246. - 237. * Drop);
@@ -473,6 +598,11 @@ void URealmTaixuInfantryVisual::Collapse(double Seconds)
 		Point.Z += 188. * T * (1. - T);
 		const auto Roll = FQuat::Slerp(Released.GetRotation(), FRotator(-90.,38.,0.).Quaternion(), T);
 		Gourd->SetRelativeTransform(FTransform(Roll, Point).GetRelativeTransform(Body->GetRelativeTransform()));
+	}
+	if (Cape)
+	{
+		Body->SetRelativeRotation(FRotator(-57. * Drop, 0., 24. * Drop));
+		PoseShade(0., Drop);
 	}
 	SetRelativeScale3D(FVector(1. - FMath::SmoothStep(.96, 1.43, Seconds)));
 }

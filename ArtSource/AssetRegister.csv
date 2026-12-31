@@ -248,7 +248,7 @@ TAI_U07,TAI_U07_Mesh,/Game/Civilizations/Taixu/TAI_U07_Mesh,Accepted,ArtSource/S
 TAI_U09,TAI_U09_Mesh,/Game/Civilizations/Taixu/TAI_U09_Mesh,Accepted,ArtSource/Samples/Herbalist/TAI_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,灵药修士,双圆葫芦
 TAI_U10,TAI_U10_Mesh,/Game/Civilizations/Taixu/TAI_U10_Mesh,Accepted,ArtSource/Samples/CloudGuard/TAI_U10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,青云剑卫,凌空双侧剑翼与投影
 TAI_U11,TAI_U11_Mesh,/Game/Civilizations/Taixu/TAI_U11_Mesh,Accepted,ArtSource/Samples/SkyJunk/TAI_U11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,天舟战舰,狭长舟首和竖帆
-TAI_U12,TAI_U12_Mesh,,Planned,,,Remaining110,遁影剑修,短斗篷与双剑尖
+TAI_U12,TAI_U12_Mesh,/Game/Civilizations/Taixu/TAI_U12_Mesh,Accepted,ArtSource/Samples/Shade/TAI_U12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,遁影剑修,短斗篷与双剑尖
 TAI_U13,TAI_U13_Mesh,,Planned,,,Remaining110,阵法宗师,八角大盘
 TAI_U14,TAI_U14_Mesh,,Planned,,,Remaining110,化神剑尊,竖直巨剑与展开剑翼
 TAI_U15,TAI_U15_Mesh,,Planned,,,Remaining110,太古真龙,长曲脊与分叉龙角

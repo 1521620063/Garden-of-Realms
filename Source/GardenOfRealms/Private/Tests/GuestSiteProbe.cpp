@@ -968,6 +968,122 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> ShadeSample(TEXT("Realm.ShadeSample"), -1, TEXT("Visible sword and cloak states in PIE"));
+
+void ShadeProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmShadePIE")))
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (FVector::Dist2D(Row.Location, Center) > 1500.)
+				{
+					continue;
+				}
+				if (Row.Definition == TEXT("TAI_U12") && Row.Owner == 1)
+				{
+					Flags |= 1;
+					Flags |= Row.bConcealed ? 2 : 0;
+					Flags |= Row.ReconSteps ? 4 : 0;
+					Flags |= Row.AbilityCooldown ? 8 : 0;
+					Flags |= Row.bRemembered ? 64 : 0;
+				}
+				if (Row.Definition == TEXT("FED_U02") && Row.Owner == 0)
+				{
+					Flags |= Row.ScanRadius == 1400 ? 16 : 0;
+					Flags |= Row.Health < 500 ? 32 : 0;
+				}
+			}
+		}
+		ShadeSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + FVector(0., I ? 1250. : 0.,0.), FRotator::ZeroRotator);
+			Unit->Initialize(I ? 0 : 1, I ? TEXT("FED_U02") : TEXT("TAI_U12"));
+			Unit->SetMaxHealth(I ? 500 : 247);
+			Unit->Tags.Add(TEXT("ShadeProbe"));
+			FRealmBlockout::Dress(Unit, Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	uint32 Agent = 0;
+	uint32 Scout = 0;
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("ShadeProbe")))
+		{
+			if (It->GetOwnerSeat() == 1)
+			{
+				Agent = It->GetEntityId();
+			}
+			else
+			{
+				Scout = It->GetEntityId();
+			}
+		}
+	}
+	if (Args[0] == TEXT("Destroy"))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		auto* State = World->GetGameState<ARealmGameState>();
+		if (Combat && State)
+		{
+			Combat->ScheduleImpact(0, Agent, 600, State->Step() + 1);
+		}
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	const bool bScan = Args[0] == TEXT("Scan");
+	const uint8 Seat = bScan ? 0 : 1;
+	FRealmOrder Order;
+	Order.Sequence = Router->LastConsumed(Seat) + 1;
+	Order.UnitIds = {bScan ? Scout : Agent};
+	if (Args[0] == TEXT("Attack"))
+	{
+		Order.Kind = ERealmOrderKind::Attack;
+		Order.TargetEntityId = Scout;
+	}
+	else if (bScan || Args[0] == TEXT("Hide"))
+	{
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = bScan ? TEXT("FED_A02") : TEXT("TAI_A12");
+	}
+	else
+	{
+		return;
+	}
+	const auto Result = Router->Submit(Seat, Order);
+	UE_LOG(LogTemp, Display, TEXT("Shade probe %s %d"), *Args[0], int32(Result));
+}
+
+FAutoConsoleCommandWithWorldAndArgs ShadeProbeCommand(TEXT("Realm.ShadeProbe"), TEXT("PIE test of stealth and detection"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ShadeProbe));
+
 TAutoConsoleVariable<int32> SkyJunkSample(TEXT("Realm.SkyJunkSample"), -1, TEXT("PIE visibility of sky junk"));
 
 void SkyJunkProbe(const TArray<FString>& Args, UWorld* World)
