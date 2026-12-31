@@ -5879,6 +5879,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRefineryView, "GardenOfRealms.Art.Refiner
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmKilnView, "GardenOfRealms.Art.CrystalKilnViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
 struct FRefineryRun
 {
 	FArtFrameSample Timing;
@@ -5890,6 +5894,9 @@ struct FRefineryRun
 	uint32 Worker = 0;
 	uint32 Blocker = 0;
 	FString Prefix;
+	bool bKiln = false;
+	bool bReturning = false;
+	bool bRaised = false;
 	bool bReceived = false;
 	bool bVented = false;
 	bool bOpened = false;
@@ -5929,7 +5936,7 @@ bool FObserveRefinery::Update()
 		Run->Site = Harvest->GetStation(0);
 		Run->Worker = Harvest->GetWorkers(0)[0];
 		Run->Blocker = Harvest->GetWorkers(0)[1];
-		FParse::Value(FCommandLine::Get(), TEXT("RealmRefineryFrames="), Run->Prefix);
+		FParse::Value(FCommandLine::Get(), Run->bKiln ? TEXT("RealmCrystalKilnFrames=") : TEXT("RealmRefineryFrames="), Run->Prefix);
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
 		Run->Timing.Start();
@@ -5958,11 +5965,14 @@ bool FObserveRefinery::Update()
 		int32 Count = 0;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (It->ActorHasTag(TEXT("RefineryRemnant")))
+			if (It->ActorHasTag(Run->bKiln ? TEXT("KilnRemnant") : TEXT("RefineryRemnant")))
 			{
 				++Count;
-				const auto* Ramp = Part(*It, TEXT("RefineryRamp"));
-				Run->bFolded |= Ramp && Ramp->GetRelativeRotation().Roll < -85. && !It->GetActorEnableCollision();
+				const auto* Ramp = Part(*It, Run->bKiln ? TEXT("KilnBricks") : TEXT("RefineryRamp"));
+				const auto* Bucket = Part(*It, TEXT("KilnBucket"));
+				Run->bFolded |= Ramp && !It->GetActorEnableCollision() && (Run->bKiln
+					? (Ramp->GetRelativeRotation().Roll < -45. && Bucket && Bucket->GetRelativeLocation().Z < 141.)
+					: Ramp->GetRelativeRotation().Roll < -85.);
 			}
 		}
 		if (Age >= 42)
@@ -5970,7 +5980,7 @@ bool FObserveRefinery::Update()
 			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
 				&& !Player->GetSelectedIds().Contains(Run->Site) && Harvest->NeedsStation(0));
 			Camera->SetActorTickEnabled(true);
-			Run->Timing.Report(Test, TEXT("FED_B02"));
+			Run->Timing.Report(Test, Run->bKiln ? TEXT("TAI_B02") : TEXT("FED_B02"));
 			Next();
 			return true;
 		}
@@ -5982,11 +5992,11 @@ bool FObserveRefinery::Update()
 	}
 	const auto Center = Site->GetActorLocation();
 	Camera->FocusGround(Center + FVector(0.,240.,0.));
-	auto* Gate = Part(Site, TEXT("RefineryGate"));
-	auto* Hook = Part(Site, TEXT("RefineryHook"));
-	auto* Vent = Part(Site, TEXT("RefineryVent"));
-	auto* Garage = Part(Site, TEXT("RefineryGarage"));
-	auto* Hopper = Part(Site, TEXT("RefineryHopper"));
+	auto* Gate = Part(Site, Run->bKiln ? TEXT("KilnLid") : TEXT("RefineryGate"));
+	auto* Hook = Part(Site, Run->bKiln ? TEXT("KilnBucket") : TEXT("RefineryHook"));
+	auto* Vent = Part(Site, Run->bKiln ? TEXT("KilnCrystals") : TEXT("RefineryVent"));
+	auto* Garage = Part(Site, Run->bKiln ? TEXT("KilnDoor") : TEXT("RefineryGarage"));
+	auto* Hopper = Part(Site, Run->bKiln ? TEXT("KilnBricks") : TEXT("RefineryHopper"));
 	auto* Truck = Registry->Find(Run->Worker);
 	auto* Blocker = Registry->Find(Run->Blocker);
 	if (!Test->TestTrue(TEXT("Working refinery and two haulers"), Gate && Hook && Vent && Garage && Hopper && Truck && Blocker))
@@ -6005,7 +6015,7 @@ bool FObserveRefinery::Update()
 	};
 	if (Run->Phase == 0 && Age >= 30)
 	{
-		if (!Test->TestTrue(TEXT("Train hauler"), Lines->Queue(0, Run->Site, TEXT("FED_U01")) != 0 && Pick(Truck)))
+		if (!Test->TestTrue(TEXT("Train hauler"), Lines->Queue(0, Run->Site, Run->bKiln ? TEXT("TAI_U01") : TEXT("FED_U01")) != 0 && Pick(Truck)))
 		{
 			return true;
 		}
@@ -6025,18 +6035,43 @@ bool FObserveRefinery::Update()
 	{
 		const int32 Load = Harvest->Cargo(Run->Worker);
 		const int32 Progress = Harvest->HaulProgress(Run->Worker);
-		Run->bReceived |= Load == 100 && Progress > 25 && Gate->GetRelativeLocation().Z < 210.
-			&& Hook->GetRelativeLocation().Y > 380. && Truck->GetActorLocation().Equals(Center + FVector(0.,550.,0.), 1.);
-		Run->bVented |= Vent->GetRelativeLocation().Z > 518.;
+		const bool bDocked = Load == 100 && Progress > 25 && Truck->GetActorLocation().Equals(Center + FVector(0.,550.,0.), 1.);
+		if (Run->bKiln)
+		{
+			const auto* Basket = Part(Truck, TEXT("PuppetBasket"));
+			const auto* Cable = Part(Site, TEXT("KilnCable"));
+			const FVector Pivot = Hook->GetRelativeLocation();
+			Run->bReceived |= bDocked && Basket && Vent->IsVisible() && Pivot.Y > 390.
+				&& (Basket->GetComponentLocation() - Center).Y < 490.;
+			Run->bRaised |= Run->bReceived && Vent->IsVisible() && Pivot.Z > 430. && Gate->GetRelativeRotation().Roll < -60.;
+			Run->bVented |= Run->bRaised && Hook->GetRelativeRotation().Pitch < -55. && Vent->IsVisible()
+				&& (Vent->GetComponentLocation() - Center - FVector(-174.,173.,324.)).Size() < 62.;
+			if (bDocked && Cable)
+			{
+				const FVector End = Cable->GetComponentTransform().TransformPosition({0.,0.,-334.});
+				Test->TestTrue(TEXT("Cable reaches bucket"), End.Equals(Hook->GetComponentLocation(), .5));
+			}
+		}
+		else
+		{
+			Run->bReceived |= bDocked && Gate->GetRelativeLocation().Z < 210. && Hook->GetRelativeLocation().Y > 380.;
+			Run->bVented |= Vent->GetRelativeLocation().Z > 518.;
+		}
 		if (Harvest->GetEconomy(0)->GetCollected() == 100)
 		{
-			Test->TestTrue(TEXT("Hook takes cargo, gate drops and tower vents"), Run->bReceived && Run->bVented && !Load);
+			Test->AddInfo(FString::Printf(TEXT("Transfer received %d raised %d poured %d"), Run->bReceived, Run->bRaised, Run->bVented));
+			Test->TestTrue(TEXT("Receive cargo and complete transfer"), Run->bReceived && Run->bVented && !Load);
 			Blocker->SetActorLocation(Center + FVector(0.,550.,0.));
 			Next();
 		}
 	}
 	else if (Run->Phase == 2)
 	{
+		if (Run->bKiln && !Vent->IsVisible())
+		{
+			const double Z = Hook->GetRelativeLocation().Z;
+			Run->bReturning |= Z > 205. && Z < 415.;
+		}
 		Run->bOpened |= Garage->GetRelativeScale3D().Z < .1;
 		if (Step - Run->Since > 18 && !Lines->GetJobs(Run->Site).IsEmpty())
 		{
@@ -6049,6 +6084,11 @@ bool FObserveRefinery::Update()
 	}
 	else if (Run->Phase == 3 && Age >= 14)
 	{
+		if (Run->bKiln)
+		{
+			Test->TestTrue(TEXT("Empty bucket lowers before resting"), Run->bReturning
+				&& Hook->GetRelativeLocation().Equals(FVector(0.,349.,175.), .5) && !Vent->IsVisible());
+		}
 		Test->TestTrue(TEXT("Occupied dock holds production"), Run->bOpened && !Lines->GetJobs(Run->Site).IsEmpty()
 			&& Harvest->GetWorkers(0).Num() == 2);
 		Blocker->SetActorLocation(Center + FVector(1000.,550.,0.));
@@ -6082,13 +6122,29 @@ bool FObserveRefinery::Update()
 		Run->bShook |= !Hopper->GetRelativeRotation().IsNearlyZero(1.);
 		if (Age >= 25)
 		{
-			Test->TestTrue(TEXT("Hopper shakes and settles"), Run->bShook && Hopper->GetRelativeRotation().IsNearlyZero()
+			Test->TestTrue(TEXT("Processing structure shakes and settles"), Run->bShook && Hopper->GetRelativeRotation().IsNearlyZero()
 				&& Site->GetHealth() == 1360);
 			Test->TestTrue(TEXT("Destroy"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
 			Next();
 		}
 	}
 	return false;
+}
+
+bool FRealmKilnView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	auto Run = MakeShared<FRefineryRun>();
+	Run->bKiln = true;
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveRefinery(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
 }
 
 bool FRealmRefineryView::RunTest(const FString& Parameters)

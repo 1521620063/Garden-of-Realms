@@ -123,6 +123,11 @@ void URealmPuppetVisual::Animate(double Now)
 		Stride = FMath::Fmod(Stride + UE_DOUBLE_TWO_PI * Distance / 255., UE_DOUBLE_TWO_PI);
 		MoveTime = Now;
 	}
+	// All unloading lanes lie on the station's +Y side. Back the basket toward the hoist.
+	if (Unload > 0.)
+	{
+		Heading = 90.;
+	}
 	SetRelativeRotation(FRotator(0.,Heading,0.));
 	const double Fall = FallTime < 0. ? 0. : FMath::SmoothStep(0., .68, Now - FallTime);
 	const double Walk = (1. - FMath::SmoothStep(.06, .28, Now - MoveTime)) * (1. - Fall);

@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Buildings/RealmPlacement.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
@@ -45,6 +47,52 @@ bool FRealmKilnAssets::RunTest(const FString& Parameters)
 				const FVector Point = Key == TEXT("Dock") ? FVector(0.,550.,0.) : FRealmPlacement::ExitPoint(*Spec, FVector::ZeroVector);
 				TestTrue(*Key.ToString(), Socket && Socket->RelativeLocation.Equals(Point, .1));
 			}
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmKilnRig, "GardenOfRealms.Art.CrystalKilnRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmKilnRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	const FVector Center(4200.,-7200.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B02"));
+	Site->SetMaxHealth(1500);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	for (const TCHAR* Name : {TEXT("Base"), TEXT("Frame"), TEXT("Roof"), TEXT("Furnace"),
+		TEXT("Bricks"), TEXT("Lid"), TEXT("Bucket"), TEXT("Crystals"), TEXT("Cable"), TEXT("Door")})
+	{
+		const FName Tag(*(FString(TEXT("Kiln")) + Name));
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(Name, Parts.Num(), 1))
+		{
+			continue;
+		}
+		const auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Nonblocking art"), !Part->CanEverAffectNavigation()
+			&& Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		if (Tag == TEXT("KilnBase"))
+		{
+			const int32 Stripe = Part->GetMaterialIndex(TEXT("lamp"));
+			TestTrue(TEXT("Seat color"), Stripe != INDEX_NONE && Part->GetMaterial(Stripe)
+				&& Part->GetMaterial(Stripe) != Part->GetStaticMesh()->GetMaterial(Stripe));
+			TestTrue(TEXT("Queue and spawn"), Part->GetSocketLocation(TEXT("Dock")).Equals(Center + FVector(0.,550.,0.), .1)
+				&& Part->GetSocketLocation(TEXT("Exit")).Equals(Center + FVector(0.,650.,0.), .1));
+		}
+		if (Tag == TEXT("KilnCrystals"))
+		{
+			TestFalse(TEXT("No phantom delivery"), Part->IsVisible());
 		}
 	}
 	return true;
