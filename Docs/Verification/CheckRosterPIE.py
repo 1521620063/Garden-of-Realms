@@ -61,6 +61,7 @@ restoration_test = "-RealmRestorationPIE" in ue.SystemLibrary.get_command_line()
 station_test = "-RealmStationPIE" in ue.SystemLibrary.get_command_line()
 refinery_test = "-RealmRefineryPIE" in ue.SystemLibrary.get_command_line()
 kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
+yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 barracks_test = "-RealmBarracksPIE" in ue.SystemLibrary.get_command_line()
 fusion_test = "-RealmFusionPIE" in ue.SystemLibrary.get_command_line()
 sentry_test = "-RealmSentryPIE" in ue.SystemLibrary.get_command_line()
@@ -104,7 +105,8 @@ shade = "-RealmShadePIE" in ue.SystemLibrary.get_command_line()
 master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
-if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test:
+if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -123,7 +125,7 @@ def check():
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or (kiln_test and phase >= 6)
-            or (barracks_test and phase >= 8)
+            or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
             or (airbase_test and phase >= 13)
@@ -2098,17 +2100,17 @@ def check():
                     ue.log(f"GARDEN fusion guest relay {tip}, host {remote}")
                     ue.log("GARDEN PIE passed, guest routes power and host sees idle relay")
                     return True
-    elif barracks_test:
+    elif barracks_test or yard_test:
         if phase == 5:
-            core = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
+            core = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B01_Mesh")), None)
             if not core or len(units) != 3:
                 return False
             home = core.get_actor_location()
             original = {u.get_name() for u in units}
-            click("FED_B03")
+            click(guest_civ + "_B03")
             assert guest.confirm_building(screen(school_site("B03")))
         else:
-            site = next((b for b in buildings if b.actor_has_tag("FED_B03_Mesh")), None)
+            site = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B03_Mesh")), None)
             if not site:
                 return False
             center = site.get_actor_location()
@@ -2119,21 +2121,28 @@ def check():
                 meshes = building.get_components_by_class(ue.StaticMeshComponent)
 
                 def pivot(part):
-                    piece, = [m for m in meshes if m.component_has_tag("Barracks" + part)]
+                    piece, = [m for m in meshes if m.component_has_tag(("Yard" if yard_test else "Barracks") + part)]
                     return piece.get_editor_property("relative_location")
 
-                return -pivot("DoorL").x, pivot("DoorR").x, pivot("Target").z
+                return -pivot("DoorL").x, pivot("DoorR").x, pivot("Swords" if yard_test else "Target").z
 
             left, right, target = drill(site)
             remote = drill(server)
             assert max(remote[:2]) < 80 and remote[2] < 100, remote
+            if yard_test:
+                def trainee(building):
+                    marker, = [m for m in building.get_components_by_class(ue.StaticMeshComponent)
+                               if m.component_has_tag("YardMarch")]
+                    return marker
+
+                assert not trainee(server).is_visible() and abs(remote[2] - 76) < .1, remote
             if phase == 6:
                 select(center)
             elif phase == 7:
-                click("FED_U03")
+                click(guest_civ + "_U03")
                 start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
             elif phase == 8:
-                if target < 210:
+                if target < (109 if yard_test else 210):
                     return False
                 ue.log(f"GARDEN drill target {target:.1f}, host {remote}")
             elif phase == 9:
@@ -2144,9 +2153,15 @@ def check():
             elif phase == 10:
                 if min(left, right) < 220:
                     return False
+                if yard_test:
+                    march = trainee(site)
+                    if not march.is_visible():
+                        return False
+                    assert march.get_editor_property("static_mesh").get_name() == "TAI_U03_Mesh"
+                    ue.log(f"GARDEN yard disciple exits gallery, host idle {remote}")
                 ue.log(f"GARDEN both doors open, host {remote}")
             elif phase == 11:
-                recruits = [u for u in units if u.actor_has_tag("FED_U03_Mesh") and u.get_name() not in original]
+                recruits = [u for u in units if u.actor_has_tag(guest_civ + "_U03_Mesh") and u.get_name() not in original]
                 if not recruits:
                     return False
                 assert len(recruits) == 1 and (recruits[0].get_actor_location() - center - ue.Vector(0, 550, 0)).length() < 1
@@ -2157,7 +2172,10 @@ def check():
                 if max(left, right) > 80 or target > 100:
                     return False
                 assert guest.get_selection_count() == 1
-                ue.log("GARDEN PIE passed, guest barracks launch and host privacy")
+                if yard_test:
+                    assert not trainee(site).is_visible() and abs(target - 76) < .1
+                ue.log("GARDEN PIE passed, guest yard launch and host privacy" if yard_test else
+                       "GARDEN PIE passed, guest barracks launch and host privacy")
                 return True
     elif refinery_test or kiln_test:
         site = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B02_Mesh")), None)

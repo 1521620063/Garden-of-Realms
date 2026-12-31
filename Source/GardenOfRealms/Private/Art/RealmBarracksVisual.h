@@ -18,7 +18,8 @@ public:
 	virtual void TickComponent(float Seconds, ELevelTick Tick, FActorComponentTickFunction* Function) override;
 
 private:
-	static URealmBarracksVisual* Assemble(AActor* Owner, UMaterialInterface* Color);
+	static URealmBarracksVisual* Assemble(AActor* Owner, UMaterialInterface* Color, bool bYard);
+	void Drill(const struct FRealmProductionJob* Job, int32 Left);
 	void Animate(double Seconds, int32 Health, const struct FRealmProductionJob* Job);
 
 	UPROPERTY()
@@ -34,6 +35,14 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Lamps;
 
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Dummy;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Rack;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> March;
+
+	FName Trainee;
 	double Clock = 0.;
 	double Fall = -1.;
 	double Open[2] = {};

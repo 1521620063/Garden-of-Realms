@@ -5608,6 +5608,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBarracksView, "GardenOfRealms.Art.Barrack
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmYardView, "GardenOfRealms.Art.DiscipleYardViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
 struct FBarracksRun
 {
 	FArtFrameSample Timing;
@@ -5621,6 +5625,11 @@ struct FBarracksRun
 	bool bFolded = false;
 	bool bStaggered = false;
 	bool bTrained = false;
+	bool bYard = false;
+	bool bSwing = false;
+	bool bSteppedOut = false;
+	bool bStartedInside = false;
+	bool bBuilt = false;
 	int32 Lights = 0;
 	TOptional<FVector> PausedPose;
 	int32 PausedSteps = 0;
@@ -5659,12 +5668,12 @@ bool FObserveBarracks::Update()
 		TArray<FString> Errors;
 		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
 		auto* Site = World->SpawnActor<ARealmBuilding>(FVector(-100.,-11400.,0.), FRotator::ZeroRotator);
-		Run->Site = Site->Initialize(0, TEXT("FED_B03"));
+		Run->Site = Site->Initialize(0, Run->bYard ? TEXT("TAI_B03") : TEXT("FED_B03"));
 		Site->SetMaxHealth(1100);
 		FRealmBlockout::Dress(Site, Data);
 		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 		Run->Blocker = Harvest->GetWorkers(0)[1];
-		FParse::Value(FCommandLine::Get(), TEXT("RealmBarracksFrames="), Run->Prefix);
+		FParse::Value(FCommandLine::Get(), Run->bYard ? TEXT("RealmDiscipleYardFrames=") : TEXT("RealmBarracksFrames="), Run->Prefix);
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
 		Run->Timing.Start();
@@ -5693,11 +5702,13 @@ bool FObserveBarracks::Update()
 		int32 Count = 0;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (It->ActorHasTag(TEXT("BarracksRemnant")))
+			if (It->ActorHasTag(Run->bYard ? TEXT("YardRemnant") : TEXT("BarracksRemnant")))
 			{
 				++Count;
-				const auto* Roof = Part(*It, TEXT("BarracksRoof"));
-				Run->bFolded |= Roof && Roof->GetRelativeRotation().Roll > 35. && !It->GetActorEnableCollision();
+				const auto* Roof = Part(*It, Run->bYard ? TEXT("YardGallery") : TEXT("BarracksRoof"));
+				const auto* Dummy = Part(*It, TEXT("YardDummy"));
+				Run->bFolded |= Roof && Roof->GetRelativeRotation().Roll > 35. && !It->GetActorEnableCollision()
+					&& (!Run->bYard || (Dummy && Dummy->GetRelativeRotation().Roll > 60.));
 			}
 		}
 		if (Age >= 42)
@@ -5705,7 +5716,7 @@ bool FObserveBarracks::Update()
 			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
 				&& !Player->GetSelectedIds().Contains(Run->Site));
 			Camera->SetActorTickEnabled(true);
-			Run->Timing.Report(Test, TEXT("FED_B03"));
+			Run->Timing.Report(Test, Run->bYard ? TEXT("TAI_B03") : TEXT("FED_B03"));
 			Next();
 			return true;
 		}
@@ -5717,11 +5728,11 @@ bool FObserveBarracks::Update()
 	}
 	const auto Center = Site->GetActorLocation();
 	Camera->FocusGround(Center + FVector(0.,240.,0.));
-	auto* Left = Part(Site, TEXT("BarracksDoorL"));
-	auto* Right = Part(Site, TEXT("BarracksDoorR"));
-	auto* Target = Part(Site, TEXT("BarracksTarget"));
-	auto* Wall = Part(Site, TEXT("BarracksWallL"));
-	auto* Roof = Part(Site, TEXT("BarracksRoof"));
+	auto* Left = Part(Site, Run->bYard ? TEXT("YardDoorL") : TEXT("BarracksDoorL"));
+	auto* Right = Part(Site, Run->bYard ? TEXT("YardDoorR") : TEXT("BarracksDoorR"));
+	auto* Target = Part(Site, Run->bYard ? TEXT("YardSwords") : TEXT("BarracksTarget"));
+	auto* Wall = Part(Site, Run->bYard ? TEXT("YardWingL") : TEXT("BarracksWallL"));
+	auto* Roof = Part(Site, Run->bYard ? TEXT("YardGallery") : TEXT("BarracksRoof"));
 	auto* Blocker = Registry->Find(Run->Blocker);
 	if (!Test->TestTrue(TEXT("Training shed assembled"), Left && Right && Target && Wall && Roof && Blocker))
 	{
@@ -5741,8 +5752,28 @@ bool FObserveBarracks::Update()
 	const auto& Jobs = Lines->GetJobs(Run->Site);
 	const double L = -Left->GetRelativeLocation().X;
 	const double R = Right->GetRelativeLocation().X;
+	const FName Types[] = {Run->bYard ? TEXT("TAI_U03") : TEXT("FED_U03"),
+		Run->bYard ? TEXT("TAI_U04") : TEXT("FED_U04"), Run->bYard ? TEXT("TAI_U05") : TEXT("FED_U05")};
+	if (Run->bYard && Run->Recruits < 3 && Run->Phase <= 4)
+	{
+		const auto* March = Part(Site, TEXT("YardMarch"));
+		if (March && March->IsVisible())
+		{
+			const bool bMatching = March->GetStaticMesh()
+				&& March->GetStaticMesh()->GetName() == Types[Run->Recruits].ToString() + TEXT("_Mesh");
+			Run->bStartedInside |= bMatching && March->GetRelativeLocation().Y < 20.;
+			Run->bSteppedOut |= Run->bStartedInside && bMatching && March->GetRelativeLocation().Y > 210.
+				&& March->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !March->CanEverAffectNavigation();
+		}
+	}
 	if (Run->Phase == 0)
 	{
+		if (Run->bYard)
+		{
+			const auto* Dummy = Part(Site, TEXT("YardDummy"));
+			Run->bSwing |= Age > 29 && Dummy && FMath::Abs(Dummy->GetRelativeRotation().Pitch) > 3.;
+			Run->bBuilt |= Age < 18 && Wall->GetRelativeScale3D().Z < .75;
+		}
 		const auto Lamps = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), TEXT("BarracksLamp"));
 		for (int32 I = 0; I < Lamps.Num(); ++I)
 		{
@@ -5753,10 +5784,11 @@ bool FObserveBarracks::Update()
 		}
 		if (Age >= 65)
 		{
-			Test->TestTrue(TEXT("Muster lights rotate after assembly"), Run->Lights == 15
+			Test->TestTrue(TEXT("Assembly and idle drill"), (Run->bYard
+				? Run->bBuilt && Run->bSwing && Wall->GetRelativeScale3D().Z > .99 : Run->Lights == 15)
 				&& Roof->GetRelativeLocation().Z > 290. && Wall->GetRelativeRotation().IsNearlyZero());
 			Blocker->SetActorLocation(Exit);
-			for (FName Unit : {FName(TEXT("FED_U03")), FName(TEXT("FED_U04")), FName(TEXT("FED_U05"))})
+			for (FName Unit : Types)
 			{
 				if (!Test->TestTrue(*Unit.ToString(), Lines->Queue(0, Run->Site, Unit) != 0))
 				{
@@ -5768,7 +5800,7 @@ bool FObserveBarracks::Update()
 	}
 	else if (Run->Phase == 1 && !Jobs.IsEmpty())
 	{
-		Run->bTrained |= Target->GetRelativeLocation().Z > 210.;
+		Run->bTrained |= Target->GetRelativeLocation().Z > (Run->bYard ? 109. : 210.);
 		if (L > 128. && R < 82.)
 		{
 			Test->TestTrue(TEXT("Target raised during drill"), Run->bTrained);
@@ -5810,7 +5842,6 @@ bool FObserveBarracks::Update()
 	}
 	else if (Run->Phase == 4)
 	{
-		const FName Types[] = {TEXT("FED_U03"),TEXT("FED_U04"),TEXT("FED_U05")};
 		Run->bStaggered |= L > 128. && R < 82.;
 		if (Run->Recruits < 3)
 		{
@@ -5821,6 +5852,12 @@ bool FObserveBarracks::Update()
 				{
 					Test->TestTrue(TEXT("Recruit selectable at exit"), Pick(Recruit));
 					Test->TestTrue(TEXT("Each production opens in sequence"), !Run->Recruits || Run->bStaggered);
+					if (Run->bYard)
+					{
+						Test->TestTrue(TEXT("Correct disciple marches from the gallery before deployment"), Run->bSteppedOut);
+						Test->AddInfo(FString::Printf(TEXT("Yard release %s step %lld"), *Types[Run->Recruits].ToString(), Step));
+						Run->bStartedInside = Run->bSteppedOut = false;
+					}
 					Run->bStaggered = false;
 					Recruit->SetActorLocation(Center + FVector(550. * (Run->Recruits - 1),1050.,0.));
 					++Run->Recruits;
@@ -5830,6 +5867,11 @@ bool FObserveBarracks::Update()
 		}
 		if (Run->Recruits == 3 && L < 80. && R < 80.)
 		{
+			if (Run->bYard)
+			{
+				const auto* March = Part(Site, TEXT("YardMarch"));
+				Test->TestTrue(TEXT("Clear drill after release"), March && !March->IsVisible());
+			}
 			Test->TestTrue(TEXT("Three recruits and pick at 45 m"), Jobs.IsEmpty() && Pick(Site)
 				&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y,2250.,.1));
 			Camera->SetViewWidth(100);
@@ -5859,6 +5901,22 @@ bool FObserveBarracks::Update()
 		}
 	}
 	return false;
+}
+
+bool FRealmYardView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	auto Run = MakeShared<FBarracksRun>();
+	Run->bYard = true;
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
 }
 
 bool FRealmBarracksView::RunTest(const FString& Parameters)
