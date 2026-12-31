@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "AI/RealmAIStrategyComponent.h"
+#include "Commands/RealmOrderRouter.h"
 #include "Art/RealmColossusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmBridgeVisual.h"
@@ -1802,6 +1803,274 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyShield(this, MakeShared<FSkyShieldRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmObservatoryView, "GardenOfRealms.Art.ObservatoryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FObservatoryRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Target = 0;
+	int32 Previous = 0;
+	uint32 Counts = 0;
+	FVector Rest = FVector::ZeroVector;
+	FVector Locked = FVector::ZeroVector;
+	bool bRaised = false;
+	bool bShattered = false;
+	bool bDropped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveObservatory, FAutomationTestBase*, Test, TSharedPtr<FObservatoryRun>, Run);
+
+bool FObserveObservatory::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	auto* Civ = Lines ? Lines->Civilization.Get() : nullptr;
+	auto* State = World ? World->GetGameState<ARealmGameState>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 100.)
+	{
+		Test->AddError(FString::Printf(TEXT("Observatory timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Civ || !State || !State->Step() || State->Step() == Run->Last)
+	{
+		return false;
+	}
+	const int64 Step = State->Step();
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100.,-11400.,0.);
+	const FVector SitePoint = Center - FVector(0.,930.,0.);
+	const FVector Aim = Center + FVector(0.,790.,0.);
+	if (!Run->Site)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Site = World->SpawnActor<ARealmBuilding>(SitePoint, FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0,TEXT("ARC_B12"));
+		Site->SetMaxHealth(2500);
+		FRealmBlockout::Dress(Site,Data);
+		World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		auto* Target = World->SpawnActor<ARealmBuilding>(Aim, FRotator::ZeroRotator);
+		Run->Target = Target->Initialize(1,TEXT("FED_B10"));
+		Target->SetMaxHealth(5000);
+		FRealmBlockout::Dress(Target,Data);
+		// Cooldowns follow the combat clock. Advance the complete simulation before recording.
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		for (int32 I = 0; I < 3601; ++I)
+		{
+			Nav->Step();
+		}
+		Test->TestEqual(TEXT("Observatory charged"), Civ->AbilityCooldown(*Site), 0);
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		Fog->RefreshCurrent();
+		Test->AddInfo(FString::Printf(TEXT("Observatory initial sight %d"), Fog->Visible(0,Aim,0)));
+		auto* Scout = World->SpawnActor<ARealmUnit>(Aim + FVector(0.,710.,0.),FRotator::ZeroRotator);
+		Scout->Initialize(0,TEXT("ARC_U01"));
+		Scout->SetMaxHealth(250);
+		FRealmBlockout::Dress(Scout,Data);
+		Fog->RefreshCurrent();
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmObservatoryFrames="), Run->Prefix);
+		Run->Timing.Start();
+		Run->Last = Run->Since = Nav->SimulationStep();
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Observatory phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty())
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Pieces = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto* Target = Cast<ARealmBuilding>(Registry->Find(Run->Target));
+	if (!Test->TestNotNull(TEXT("Durable target"),Target))
+	{
+		return true;
+	}
+	const auto* Cue = Player->BattleView().Areas.FindByPredicate([](const auto& Area)
+	{
+		return Area.Ability == TEXT("ARC_A17");
+	});
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("ObservatoryRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			auto* A = Part(*It,TEXT("ObservatoryLens0"));
+			auto* B = Part(*It,TEXT("ObservatoryLens2"));
+			auto* Tube = Part(*It,TEXT("ObservatoryScope"));
+			Run->bShattered |= A && B && !It->GetActorEnableCollision()
+				&& FVector::Dist(A->GetComponentLocation(), B->GetComponentLocation()) > 240.;
+			Run->bDropped |= Tube && Tube->GetRelativeRotation().Pitch < -65.;
+		}
+		if (Age >= 62)
+		{
+			Test->TestTrue(TEXT("Lens separates and scope falls without collision"), Run->bShattered && Run->bDropped);
+			Test->TestTrue(TEXT("Wreck expires and selection clears"), !Site && !Count && !Player->GetSelectedIds().Contains(Run->Site));
+			Test->TestTrue(TEXT("Locked meteor strike finishes after observatory loss"), !Cue && Target->GetHealth() == 3400);
+			Test->AddInfo(FString::Printf(TEXT("Observatory final target health %d"), Target->GetHealth()));
+			Run->Timing.Report(Test, TEXT("ARC_B12"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Observatory"), Site))
+	{
+		return true;
+	}
+	auto* Scope = Part(Site,TEXT("ObservatoryScope"));
+	auto* Orbit = Part(Site,TEXT("ObservatoryOrbit"));
+	if (!Test->TestTrue(TEXT("Telescope and outer track"), Scope && Orbit))
+	{
+		return true;
+	}
+	const FVector Emitter = Scope->GetSocketLocation(TEXT("Emitter"));
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Scope->GetComponentLocation().Z < 350. && Orbit->GetRelativeLocation().Z > 168.;
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Track seated and bearing raised"), Run->bRaised
+				&& FMath::IsNearlyEqual(Scope->GetComponentLocation().Z,534.,.1));
+			Run->Rest = Emitter;
+			Next();
+		}
+	}
+	else if (Run->Phase <= 3 && Age >= 22)
+	{
+		const int32 Widths[] = {45,100,180};
+		FVector2D Pixel;
+		if (Player->ProjectWorldLocationToScreen(SitePoint, Pixel))
+		{
+			Player->SelectScreen(Pixel,Pixel,false,false);
+		}
+		Test->TestTrue(TEXT("Observatory selected at each width"), Player->GetSelectedIds().Contains(Run->Site)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase-1] * 50., .1));
+		if (Run->Phase == 1)
+		{
+			Test->TestTrue(TEXT("Idle optics track sky"), FVector::Dist(Emitter,Run->Rest) > 32.);
+		}
+		Camera->SetViewWidth(Widths[Run->Phase % 3]);
+		if (Run->Phase == 3)
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = 1;
+			Order.DefinitionId = TEXT("ARC_A17");
+			Order.Destination = Aim;
+			Order.UnitIds = {Run->Site};
+			auto* Router = World->GetSubsystem<URealmOrderRouter>();
+			const bool bVisible = World->GetSubsystem<URealmFogOfWarSubsystem>()->Visible(0,Aim,0);
+			const auto Result = Router->Submit(0, Order);
+			Test->AddInfo(FString::Printf(TEXT("Observatory target visible %d result %d"),bVisible,int32(Result)));
+			if (!Test->TestTrue(TEXT("Launch real public meteor cast"), bVisible && Result == ERealmOrderResult::Accepted))
+			{
+				Test->AddInfo(FString::Printf(TEXT("Observatory cooldown %d"), Civ->AbilityCooldown(*Site)));
+				return true;
+			}
+		}
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		if (!Cue)
+		{
+			if (Age > 10)
+			{
+				Test->AddError(TEXT("No public meteor warning"));
+				return true;
+			}
+			return false;
+		}
+		int32 Lit = 0;
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const auto* Mark = Part(Site,FName(*FString::Printf(TEXT("ObservatoryMark%d"),I)));
+			Lit += Mark && Mark->IsVisible() ? 1 : 0;
+		}
+		if (Age > 28 && Run->Locked.IsZero())
+		{
+			Run->Locked = Emitter;
+			Test->TestTrue(TEXT("Aim at warning centre"), Emitter.Y > SitePoint.Y + 240. && FMath::Abs(Emitter.X - SitePoint.X) < 1.);
+		}
+		if (!Run->Locked.IsZero() && !Run->Locked.Equals(Emitter,.5))
+		{
+			Test->AddError(TEXT("Aim drifted while locked"));
+			return true;
+		}
+		if (Lit == Cue->Pulses && Lit != Run->Previous)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Observatory lights %d warning %d health %d age %lld"),Lit,Cue->Steps,Target->GetHealth(),Age));
+			Test->TestTrue(TEXT("Fixed warning geometry"), Cue->Radius == 1200 && Cue->Center.Equals(Aim,1.));
+			Test->TestEqual(TEXT("One hit for each extinguished light"),Target->GetHealth(),5000 - (5 - Lit) * 320);
+			Run->Counts |= 1u << Lit;
+			Run->Previous = Lit;
+			if (Lit == 5)
+			{
+				Test->TestTrue(TEXT("Eight second telegraph"), Cue->Steps >= 150 && Cue->Steps <= 160);
+			}
+			if (Lit == 1)
+			{
+				Test->TestEqual(TEXT("All five stages observed"), Run->Counts, uint32(62));
+				Test->TestTrue(TEXT("Damage observatory"),Combat->ScheduleImpact(1,Run->Site,1500,Step+1));
+				Next();
+			}
+		}
+	}
+	else if (Run->Phase == 5 && Age >= 9)
+	{
+		Test->TestTrue(TEXT("Damage lowers scope before final impact"), Cue && Cue->Pulses == 1 && Scope->GetRelativeRotation().Pitch < -10.);
+		Test->TestTrue(TEXT("Destroy observatory during a locked strike"),Combat->ScheduleImpact(1,Run->Site,5000,Step+1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmObservatoryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("ARC")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveObservatory(this, MakeShared<FObservatoryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }
