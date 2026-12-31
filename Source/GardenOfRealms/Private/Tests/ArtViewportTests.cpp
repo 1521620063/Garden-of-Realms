@@ -7561,6 +7561,227 @@ bool FRealmTaixuInfantryView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHerbalistView, "GardenOfRealms.Art.TaixuHerbalistViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FHerbalistRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	uint32 Patient = 0;
+	int32 Hurt = 0;
+	bool bRan = false;
+	bool bOpen = false;
+	bool bPour = false;
+	bool bFlight = false;
+	bool bHit = false;
+	bool bDropped = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveHerbalist, FAutomationTestBase*, Test, TSharedPtr<FHerbalistRun>, Run);
+
+bool FObserveHerbalist::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("Herbalist timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	if (!Run->Id)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, double Y)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + FVector(0.,Y,0.), FRotator::ZeroRotator);
+			const uint32 Id = Unit->Initialize(0, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+			return Id;
+		};
+		Run->Id = Spawn(TEXT("TAI_U09"), -940.);
+		Run->Patient = Spawn(TEXT("TAI_U06"), 680.);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmHerbalistFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Herbalist phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Name)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Name);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 8)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("TaixuInfantryRemnant")) && It->ActorHasTag(TEXT("TAI_U09")))
+			{
+				++Count;
+				const auto* Gourd = Part(*It, TEXT("TaixuGourd"));
+				Test->TestFalse(TEXT("Nonblocking"), It->GetActorEnableCollision());
+				Run->bDropped |= Gourd && Gourd->GetComponentLocation().Z < 43.
+					&& FVector::Dist2D(Gourd->GetComponentLocation(), It->GetActorLocation()) > 125.;
+			}
+		}
+		if (Age < 38)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Flask drops, selection and remains cleared"), Run->bDropped && !Count
+			&& !Registry->Find(Run->Id) && !Player->GetSelectedIds().Contains(Run->Id));
+		Run->Timing.Report(Test,TEXT("TAI_U09"));
+		Camera->SetActorTickEnabled(true);
+		Next();
+		return true;
+	}
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	auto* Patient = Cast<ARealmUnit>(Registry->Find(Run->Patient));
+	if (!Test->TestTrue(TEXT("Herbalist and patient"), Unit && Patient))
+	{
+		return true;
+	}
+	auto* Gourd = Part(Unit, TEXT("TaixuGourd"));
+	auto* Cork = Part(Unit, TEXT("TaixuStopper"));
+	auto* Pill = Part(Unit, TEXT("TaixuPill"));
+	auto* Body = Part(Unit, TEXT("TaixuBody"));
+	auto* Bag = Part(Unit, TEXT("TaixuBag"));
+	if (!Test->TestTrue(TEXT("Medicine rig"), Gourd && Cork && Pill && Body && Bag))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Id);
+	};
+	if (Run->Phase == 0 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Selected move"), Pick()
+			&& Player->Issue(ERealmOrderKind::Move,Center,0,false) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bRan |= FMath::Abs(Bag->GetRelativeRotation().Pitch) > 3.;
+		if (Age >= 53)
+		{
+			Test->TestTrue(TEXT("Run holding satchel"), Run->bRan && FVector::Dist2D(Unit->GetActorLocation(), Center) < 100.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 16)
+	{
+		const int32 Width[] = {45,100,180};
+		Test->TestTrue(TEXT("Select at three zoom levels"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Run->Phase == 2 ? 100 : Run->Phase == 3 ? 180 : 45);
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 12)
+	{
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Run->Id};
+		Order.TargetEntityId = Run->Patient;
+		Order.DefinitionId = TEXT("TAI_A09");
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Test->TestTrue(TEXT("Healthy patient rejected"), Router->Submit(0,Order) == ERealmOrderResult::InvalidTarget);
+		Patient->ApplyDamagePoints(200);
+		Run->Hurt = Patient->GetHealth();
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Test->TestTrue(TEXT("Heal order accepted"), Router->Submit(0,Order) == ERealmOrderResult::Accepted);
+		Test->TestEqual(TEXT("Instant medicine"), Patient->GetHealth(), Run->Hurt + 160);
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bOpen |= FVector::Dist(Cork->GetComponentLocation(), Gourd->GetSocketLocation(TEXT("Flask"))) > 15.;
+		Run->bPour |= Pill->IsVisible() && Gourd->GetUpVector().Z < 0.;
+		Run->bFlight |= Pill->IsVisible() && Pill->GetComponentLocation().Y > Center.Y + 260.;
+		if (Age >= 32)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Herbalist HP %d to %d open %d pour %d fly %d"),
+				Run->Hurt,Patient->GetHealth(),Run->bOpen,Run->bPour,Run->bFlight));
+			Test->TestTrue(TEXT("Single dose and reseal"), Run->bOpen && Run->bPour && Run->bFlight
+				&& !Pill->IsVisible() && Patient->GetHealth() == Run->Hurt + 160
+				&& Cork->GetComponentLocation().Equals(Gourd->GetSocketLocation(TEXT("Flask")), .1));
+			Test->TestTrue(TEXT("Hit"), Combat->ScheduleImpact(1,Run->Id,70,Step+1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->bHit |= Body->GetRelativeRotation().Roll > 9.;
+		if (Age >= 14)
+		{
+			Test->TestTrue(TEXT("Recoil"), Run->bHit);
+			Test->TestTrue(TEXT("Lethal hit"), Combat->ScheduleImpact(1,Run->Id,600,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmHerbalistView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveHerbalist(this, MakeShared<FHerbalistRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmTaixuRiderView, "GardenOfRealms.Art.TaixuRiderViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

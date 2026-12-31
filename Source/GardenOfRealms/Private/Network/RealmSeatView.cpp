@@ -232,6 +232,10 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.RushSteps = Unit->RushSteps();
 			Item.bRushArmed = Unit->RushArmed();
 			Item.bSwordArmed = Unit->SwordArmed();
+			if (Civ && Item.Definition == TEXT("TAI_U09"))
+			{
+				Item.PillTarget = Civ->Support.VisiblePillTarget(Item.Id, SeatId);
+			}
 			if (Item.Owner == SeatId && Item.Definition == TEXT("NGT_U06"))
 			{
 				Item.GuardSteps = Unit->GuardSteps();

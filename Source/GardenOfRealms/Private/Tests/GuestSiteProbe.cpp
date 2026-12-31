@@ -968,6 +968,118 @@ void TaixuInfantryProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs TaixuProbeCommand(TEXT("Realm.TaixuProbe"), TEXT("Exercise Taixu infantry in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&TaixuInfantryProbe));
 
+TAutoConsoleVariable<int32> HerbalistSample(TEXT("Realm.HerbalistSample"), -1, TEXT("PIE visibility of medicine"));
+
+void HerbalistProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1)
+	{
+		return;
+	}
+	const FVector Center(-100.,-11400.,0.);
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = Cast<ARealmPlayerController>(World->GetFirstPlayerController());
+		int32 Flags = 0;
+		if (Player)
+		{
+			uint32 Patient = 0;
+			uint32 Target = 0;
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || Row.Owner != 1 || FVector::Dist2D(Row.Location, Center) > 900.)
+				{
+					continue;
+				}
+				if (Row.Definition == TEXT("TAI_U09"))
+				{
+					Flags |= 1;
+					Flags |= Row.AbilityCooldown ? 8 : 0;
+					Target = Row.PillTarget;
+				}
+				if (Row.Definition == TEXT("TAI_U06"))
+				{
+					Patient = Row.Id;
+					Flags |= 2;
+					Flags |= Row.Health == 460 ? 4 : 0;
+				}
+			}
+			Flags |= Target && Target == Patient ? 16 : 0;
+		}
+		HerbalistSample.AsVariable()->Set(Flags, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FVector Offset[] = {{0.,0.,0.},{0.,680.,0.},{500.,290.,0.}};
+			const FName Type[] = {TEXT("TAI_U09"),TEXT("TAI_U06"),TEXT("FED_U01")};
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset[I], FRotator::ZeroRotator);
+			Unit->Initialize(I == 2 ? 0 : 1, Type[I]);
+			Unit->SetMaxHealth(500);
+			if (I == 1)
+			{
+				Unit->ApplyDamagePoints(200);
+			}
+			Unit->Tags.Add(TEXT("HerbalistProbe"));
+			FRealmBlockout::Dress(Unit,Data);
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	uint32 Source = 0;
+	uint32 Patient = 0;
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() == 1 && It->ActorHasTag(TEXT("HerbalistProbe")))
+		{
+			if (It->GetDefinitionId() == TEXT("TAI_U09"))
+			{
+				Source = It->GetEntityId();
+			}
+			else
+			{
+				Patient = It->GetEntityId();
+			}
+		}
+	}
+	if (Args[0] == TEXT("Cast"))
+	{
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.Sequence = Router->LastConsumed(1) + 1;
+		Order.UnitIds = {Source};
+		Order.TargetEntityId = Patient;
+		Order.DefinitionId = TEXT("TAI_A09");
+		const auto Result = Router->Submit(1,Order);
+		UE_LOG(LogTemp, Display, TEXT("Herbalist result %d"), int32(Result));
+	}
+	else if (Args[0] == TEXT("Destroy"))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		auto* State = World->GetGameState<ARealmGameState>();
+		if (Combat && State)
+		{
+			Combat->ScheduleImpact(0,Source,600,State->Step()+1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs HerbalistProbeCommand(TEXT("Realm.HerbalistProbe"), TEXT("Check medicine in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&HerbalistProbe));
+
 TAutoConsoleVariable<int32> RiderSample(TEXT("Realm.RiderSample"), -1, TEXT("Visible sword rider states for this PIE player"));
 
 void SwordRiderProbe(const TArray<FString>& Args, UWorld* World)

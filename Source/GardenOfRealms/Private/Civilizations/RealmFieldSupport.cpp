@@ -8,6 +8,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Units/RealmUnit.h"
 
@@ -94,6 +95,17 @@ ERealmOrderResult FRealmFieldSupport::ApplyOrder(const FRealmOrder& Order, const
 	if (Order.DefinitionId == TEXT("TAI_A09"))
 	{
 		CastChecked<ARealmUnit>(Target)->RestoreHealth(160);
+		const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		FPillCue Cue;
+		Cue.Target = Target->GetEntityId();
+		for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+		{
+			if (Fog->CanObserve(Seat, Id) && Fog->CanObserve(Seat, Cue.Target))
+			{
+				Cue.Witnesses |= 1u << Seat;
+			}
+		}
+		PillCues.Add(Id, Cue);
 		Cooldowns.Add(Id, FMath::RoundToInt(Skill->CooldownS * 20.f));
 	}
 	else
@@ -102,6 +114,17 @@ ERealmOrderResult FRealmFieldSupport::ApplyOrder(const FRealmOrder& Order, const
 		Progress.Add(Id, 0);
 	}
 	return R::Accepted;
+}
+
+uint32 FRealmFieldSupport::VisiblePillTarget(uint32 Id, uint8 Seat) const
+{
+	const auto* Cue = PillCues.Find(Id);
+	if (!Cue || Seat >= MaxRealmSeats || !(Cue->Witnesses & (1u << Seat)) || !Harvest.IsValid())
+	{
+		return 0;
+	}
+	const auto* Fog = Harvest->GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+	return Fog->CanObserve(Seat, Id) && Fog->CanObserve(Seat, Cue->Target) ? Cue->Target : 0;
 }
 
 ERealmSupportState FRealmFieldSupport::State(uint32 Id) const
@@ -225,6 +248,13 @@ void FRealmFieldSupport::AdvanceOneStep()
 	auto* World = Harvest->GetWorld();
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	for (auto It = PillCues.CreateIterator(); It; ++It)
+	{
+		if (!--It.Value().Steps || !Registry->Find(It.Key()) || !Registry->Find(It.Value().Target))
+		{
+			It.RemoveCurrent();
+		}
+	}
 	for (auto It = Cooldowns.CreateIterator(); It; ++It)
 	{
 		if (--It.Value() <= 0 || !Registry->Find(It.Key()))
@@ -291,6 +321,7 @@ void FRealmFieldSupport::Remove(uint32 Id)
 {
 	Springs.Remove(Id);
 	Exposure.Remove(Id);
+	PillCues.Remove(Id);
 	Cooldowns.Remove(Id);
 	Progress.Remove(Id);
 	if (!Progress.IsEmpty() && Harvest.IsValid())

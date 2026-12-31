@@ -175,6 +175,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint16 CastHeading = 0;
 	UPROPERTY()
+	uint32 PillTarget = 0;
+	UPROPERTY()
 	TArray<FRealmProductionJob> Jobs;
 };
 

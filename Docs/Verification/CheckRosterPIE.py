@@ -97,7 +97,8 @@ if wraith_test or court_test:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
-if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders:
+herbalist = "-RealmHerbalistPIE" in ue.SystemLibrary.get_command_line()
+if puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist:
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -123,7 +124,7 @@ def check():
             or (quantum_test and phase >= 9)
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
-            or ((aerie_test or taixu_infantry or taixu_riders) and phase >= 6)
+            or ((aerie_test or taixu_infantry or taixu_riders or herbalist) and phase >= 6)
             or (archmage_test and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
@@ -210,7 +211,62 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if taixu_riders:
+    if herbalist:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def medicine(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.HerbalistProbe " + action, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.HerbalistSample")
+
+        def dose(pc):
+            return next((part for actor in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                         if actor.actor_has_tag("TAI_U09_Mesh") and (actor.get_actor_location() - center).length() < 100
+                         for part in actor.get_components_by_class(ue.StaticMeshComponent)
+                         if part.component_has_tag("TaixuPill")), None)
+
+        if phase == 5:
+            medicine(host, "Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [0, 0]
+        else:
+            flags = [medicine(pc, "Read") for pc in pcs]
+            pills = [dose(pc) for pc in pcs]
+            assert time.monotonic() - start_age < 12, (phase, flags, original)
+            assert not flags[1] & 8, flags
+            if phase == 6:
+                if flags != [3, 3] or not all(pills):
+                    return False
+                assert not any(p.is_visible() for p in pills)
+                medicine(host, "Cast")
+            elif phase == 7:
+                for i, pill in enumerate(pills):
+                    original[i] |= flags[i]
+                    if pill and pill.is_visible() and pill.get_world_location().y > center.y + 190:
+                        original[i] |= 32
+                if original != [63, 55]:
+                    return False
+                ue.log(f"GARDEN medicine both see one patient, 460 HP and pill in flight {original}")
+            elif phase == 8:
+                if flags != [15, 7] or not all(pills) or any(p.is_visible() for p in pills):
+                    return False
+                ue.log(f"GARDEN medicine cue cleared, private cooldown {flags}")
+                medicine(host, "Destroy")
+            else:
+                counts = [sum(a.actor_has_tag("TAI_U09") for a in ue.GameplayStatics.get_all_actors_with_tag(
+                    pc.get_world(), "TaixuInfantryRemnant")) for pc in pcs]
+                if phase == 9:
+                    if counts != [1, 1]:
+                        return False
+                    ue.log(f"GARDEN medicine remnants {counts}")
+                else:
+                    if any(counts) or any(pills) or flags != [6, 6]:
+                        return False
+                    ue.log("GARDEN PIE passed, herbalist dose, seat visibility and cleanup")
+                    return True
+    elif taixu_riders:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]
 

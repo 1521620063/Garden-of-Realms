@@ -31,6 +31,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Sheath;
 	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Gourd;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Stopper;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Bag;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Pill;
+	FVector Patient = FVector::ZeroVector;
+	void PoseMedicine(double Swing);
+	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Seals;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Sleeves;
