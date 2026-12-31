@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Tests/AutomationEditorCommon.h"
 #include "AI/RealmAIStrategyComponent.h"
 #include "Commands/RealmOrderRouter.h"
 #include "Art/RealmColossusVisual.h"
@@ -51,6 +52,37 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmHaulerView, "GardenOfRealms.Art.HaulerViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+// UE subscribes the next map's startup command to EndPIE as soon as it is
+// constructed. Finish the current session before the next test can subscribe.
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FEndRealmArtSession, FAutomationTestBase*, Test);
+
+bool FEndRealmArtSession::Update()
+{
+	for (const auto& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType != EWorldType::PIE)
+		{
+			continue;
+		}
+		if (GetCurrentRunTime() > 15.)
+		{
+			Test->AddError(TEXT("Timed out waiting for the art test PIE world to close"));
+			return true;
+		}
+		return false;
+	}
+	return true;
+}
+
+static void FinishRealmArtSession(FAutomationTestBase* Test)
+{
+	if (GIsEditor)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+		ADD_LATENT_AUTOMATION_COMMAND(FEndRealmArtSession(Test));
+	}
+}
 
 DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FStartBattleView, FAutomationTestBase*, Test, FName, Faction, int32, Seats);
 
@@ -295,6 +327,7 @@ static bool StartRecognitionView(FAutomationTestBase* Test, FName SingleUnit)
 	ADD_LATENT_AUTOMATION_COMMAND(FCaptureRecognition(Test, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FClearRecognition(Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(Test);
 	return true;
 }
 
@@ -638,6 +671,7 @@ bool FRealmSiegeGunView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSiegeGun(this, MakeShared<FSiegeGunRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -849,6 +883,7 @@ bool FRealmRailTankView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveRailTank(this, MakeShared<FRailTankRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -1003,6 +1038,7 @@ bool FRealmScoutExitView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveScoutExit(this, MakeShared<FScoutExitRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -1257,6 +1293,7 @@ bool FRealmBridgeView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveBridge(this, MakeShared<FBridgeRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -1536,6 +1573,7 @@ bool FRealmSanctumView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, MakeShared<FSanctumRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -1556,6 +1594,7 @@ bool FRealmNightCourtView::RunTest(const FString& Parameters)
 	Run->bCourt = true;
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -1576,6 +1615,7 @@ bool FRealmMountainGateView::RunTest(const FString& Parameters)
 	Run->bMountain = true;
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSanctum(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -1809,6 +1849,7 @@ bool FRealmSkyShieldView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyShield(this, MakeShared<FSkyShieldRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -2098,6 +2139,7 @@ bool FRealmHeavenShrineView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveHeavenShrine(this, MakeShared<FHeavenShrineRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -2366,6 +2408,7 @@ bool FRealmObservatoryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveObservatory(this, MakeShared<FObservatoryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -2735,6 +2778,7 @@ bool FRealmArcGateView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveGate(this, MakeShared<FGateRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -3126,6 +3170,7 @@ bool FRealmArcSkyView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSky(this, MakeShared<FSkyRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -3477,6 +3522,7 @@ bool FRealmArcIndustryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveIndustry(this, MakeShared<FIndustryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -3816,6 +3862,7 @@ bool FRealmArcTowersView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveArcTowers(this,MakeShared<FArcTowersRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -4085,6 +4132,7 @@ bool FRealmThunderArrayView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveThunderArray(this, MakeShared<FThunderArrayRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -4347,6 +4395,7 @@ bool FRealmSwordWardView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordWard(this, MakeShared<FSwordWardRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -4579,6 +4628,7 @@ bool FRealmSentryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSentry(this, MakeShared<FSentryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -4806,6 +4856,7 @@ bool FRealmRelayView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveRelay(this, MakeShared<FRelayRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -5011,6 +5062,7 @@ bool FRealmOutpostView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveOutpost(this, MakeShared<FOutpostRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -5310,6 +5362,7 @@ bool FRealmTribulationAltarView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveTribulationAltar(this,MakeShared<FTribulationAltarRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -5611,6 +5664,7 @@ bool FRealmSwordPeakView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordPeak(this,MakeShared<FSwordPeakRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -5896,6 +5950,7 @@ bool FRealmSpiritForgeView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSpiritForge(this,MakeShared<FSpiritForgeRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -6153,6 +6208,7 @@ bool FRealmScriptureHallView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveScriptureHall(this, MakeShared<FScriptureHallRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -6383,6 +6439,7 @@ bool FRealmResearchLabView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveResearchLab(this, MakeShared<FResearchLabRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -6585,6 +6642,7 @@ bool FRealmFusionView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFusion(this, MakeShared<FFusionRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -6953,6 +7011,7 @@ bool FRealmQuantumView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveQuantum(this, MakeShared<FQuantumRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -7253,6 +7312,7 @@ bool FRealmAirbaseView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveAirbase(this, MakeShared<FAirbaseRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -7568,6 +7628,7 @@ bool FRealmCampusView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCampus(this, MakeShared<FCampusRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -7835,6 +7896,7 @@ bool FRealmBranchView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveBranch(this,MakeShared<FBranchSanctumRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8066,6 +8128,7 @@ bool FRealmCircleView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCircle(this,MakeShared<FSpiritCircleRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8381,6 +8444,7 @@ bool FRealmYardView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8395,6 +8459,7 @@ bool FRealmBarracksView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(this, MakeShared<FBarracksRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8705,6 +8770,7 @@ bool FRealmKilnView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveRefinery(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8721,6 +8787,7 @@ bool FRealmShedView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveRefinery(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8735,6 +8802,7 @@ bool FRealmRefineryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveRefinery(this, MakeShared<FRefineryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -8963,6 +9031,7 @@ bool FRealmStationView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveStation(this, MakeShared<FStationRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -9159,6 +9228,7 @@ bool FRealmCouncilView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCouncil(this, MakeShared<FCouncilRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -9354,6 +9424,7 @@ bool FRealmCarrierView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCarrier(this, MakeShared<FCarrierRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -9620,6 +9691,7 @@ bool FRealmFactoryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFactory(this, MakeShared<FFactoryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -9911,6 +9983,7 @@ bool FRealmAerieView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveAerie(this, MakeShared<FAerieRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -10237,6 +10310,7 @@ bool FRealmEmeraldEliteView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveEmeraldElite(this, MakeShared<FEmeraldEliteRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -10530,6 +10604,7 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveEmeraldMount(this, MakeShared<FEmeraldMountRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -10814,6 +10889,7 @@ bool FRealmEmeraldInfantryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveEmeraldInfantry(this, MakeShared<FEmeraldInfantryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -11094,6 +11170,7 @@ bool FRealmTaixuInfantryView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveTaixuInfantry(this, MakeShared<FTaixuInfantryRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -11336,6 +11413,7 @@ bool FRealmSwordLordView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordLord(this, MakeShared<FSwordLordRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -11594,6 +11672,7 @@ bool FRealmFormationMasterView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFormationMaster(this, MakeShared<FFormationMasterRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -11831,6 +11910,7 @@ bool FRealmShadeView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveShade(this, MakeShared<FShadeRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -12077,6 +12157,7 @@ bool FRealmSkyDragonView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyDragon(this, MakeShared<FSkyDragonRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -12329,6 +12410,7 @@ bool FRealmSkyJunkView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyJunk(this, MakeShared<FSkyJunkRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -12550,6 +12632,7 @@ bool FRealmHerbalistView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveHerbalist(this, MakeShared<FHerbalistRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -12869,6 +12952,7 @@ bool FRealmTaixuRiderView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveTaixuRider(this, MakeShared<FTaixuRiderRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -13156,6 +13240,7 @@ bool FRealmColossusView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveColossus(this, MakeShared<FColossusRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -13458,6 +13543,7 @@ bool FRealmArchmageView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveArchmage(this, MakeShared<FArchmageRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -13716,6 +13802,7 @@ bool FRealmSpecialistView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSpecialist(this, MakeShared<FSpecialistRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -13984,6 +14071,7 @@ bool FRealmScholarView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveScholar(this, MakeShared<FScholarRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -14218,6 +14306,7 @@ bool FRealmPyromancerView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObservePyromancer(this, MakeShared<FPyromancerRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -14473,6 +14562,7 @@ bool FRealmSwordCannonView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordCannon(this, MakeShared<FSwordCannonRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -14711,6 +14801,7 @@ bool FRealmCorrosionCartView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCorrosionCart(this, MakeShared<FCorrosionCartRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -14939,6 +15030,7 @@ bool FRealmTimberBeastView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveTimberBeast(this, MakeShared<FTimberBeastRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -15176,6 +15268,7 @@ bool FRealmArmoredBearView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveArmoredBear(this, MakeShared<FArmoredBearRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -15423,6 +15516,7 @@ bool FRealmBlackKnightView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveBlackKnight(this, MakeShared<FBlackKnightRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -15670,6 +15764,7 @@ bool FRealmSwordmasterView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSwordmaster(this, MakeShared<FSwordmasterRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -15902,6 +15997,7 @@ bool FRealmGolemView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveGolem(this, MakeShared<FGolemRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -16106,6 +16202,7 @@ bool FRealmFamiliarView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFamiliar(this, MakeShared<FFamiliarRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -16334,6 +16431,7 @@ bool FRealmWraithScoutView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveWraithScout(this, MakeShared<FWraithScoutRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -16562,6 +16660,7 @@ bool FRealmElfScoutView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveElfScout(this, MakeShared<FElfScoutRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -16789,6 +16888,7 @@ bool FRealmDiscipleView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveDisciple(this, MakeShared<FDiscipleRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -17025,6 +17125,7 @@ bool FRealmDroneMotion::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveDrone(this, MakeShared<FDroneFlight>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -17267,6 +17368,7 @@ bool FRealmTaiyueMotion::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveTaiyue(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -17497,6 +17599,7 @@ bool FRealmJammerMotion::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveJammer(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -17763,6 +17866,7 @@ bool FRealmSkyCarrierMotion::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSkyCarrier(this, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -18039,6 +18143,7 @@ static bool StartFixedWingFlight(FAutomationTestBase* Test, bool bHeavy)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveFixedWing(Test, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(Test);
 	return true;
 }
 
@@ -18363,6 +18468,7 @@ static bool StartFederationMotion(FAutomationTestBase* Test, FName Type)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveRiflemanMotion(Test, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(Test);
 	return true;
 }
 
@@ -18627,6 +18733,7 @@ bool FRealmSoulCartView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveSoulCart(this, MakeShared<FSoulCartRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -18880,6 +18987,7 @@ bool FRealmPackTrainView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObservePackTrain(this, MakeShared<FPackTrainRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -19122,6 +19230,7 @@ bool FRealmPuppetView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObservePuppet(this, MakeShared<FPuppetRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -19349,6 +19458,7 @@ bool FRealmCollectorView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveCollector(this, MakeShared<FCollectorRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -19574,6 +19684,7 @@ bool FRealmHaulerView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveHauler(this, MakeShared<FHaulerRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
 	return true;
 }
 
@@ -19695,6 +19806,7 @@ bool FRealmSampleViewTest::RunTest(const FString& Parameters)
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FRealmSampleCapture(this, 0));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_Boot")));
+	FinishRealmArtSession(this);
 	return true;
 }
 
