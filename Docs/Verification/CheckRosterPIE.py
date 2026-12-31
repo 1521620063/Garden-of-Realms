@@ -78,6 +78,7 @@ towers_test = "-RealmTowersPIE" in ue.SystemLibrary.get_command_line()
 industry_test = "-RealmIndustryPIE" in ue.SystemLibrary.get_command_line()
 arc_sky_test = "-RealmArcSkyPIE" in ue.SystemLibrary.get_command_line()
 arc_gate_test = "-RealmArcGatePIE" in ue.SystemLibrary.get_command_line()
+observatory_test = "-RealmObservatoryPIE" in ue.SystemLibrary.get_command_line()
 colossus_test = "-RealmColossusPIE" in ue.SystemLibrary.get_command_line()
 tier_two_site = airbase_test or skyshield_test or outpost_test
 sanctum_test = "-RealmSanctumPIE" in ue.SystemLibrary.get_command_line()
@@ -122,7 +123,7 @@ def check():
             or (specialist_test and phase >= 7)
             or (aerie_test and phase >= 6)
             or (archmage_test and phase >= 6)
-            or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test) and phase >= 6)
+            or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
             or (corrosion_cart_test and phase >= 14)
@@ -207,7 +208,66 @@ def check():
         assert len(bars) == 1, len(bars)
         return bars[0].ability_summary()
 
-    if arc_gate_test:
+    if observatory_test:
+        center = ue.Vector(-100, -11400, 0)
+
+        def observatory(pc):
+            return next((a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "ARC_B12_Mesh")
+                         if (a.get_actor_location() - center).length() < 1500 and not a.get_editor_property("hidden")), None)
+
+        def optics(site, tag):
+            part, = [p for p in site.get_components_by_class(ue.StaticMeshComponent) if p.component_has_tag(tag)]
+            return part
+
+        if phase == 5:
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.StageObservatory", host)
+            for pc in (guest, host):
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        elif phase <= 13:
+            sites = [observatory(pc) for pc in (guest, host)]
+            assert time.monotonic() - start_age < 36, (phase, sites)
+            if not all(sites):
+                return False
+            masks = [sum(1 << i for i in range(6) if optics(site, f"ObservatoryMark{i}").is_visible())
+                     for site in sites]
+            if phase == 6:
+                assert masks == [0, 0], masks
+                ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.CastObservatory", host)
+                ue.log("GARDEN observatory unlit before cast on both seats")
+            else:
+                left = 13 - phase
+                wanted = (1 << left) - 1
+                if masks != [wanted, wanted]:
+                    return False
+                if left:
+                    offsets = [optics(site, "ObservatoryScope").get_socket_location("Emitter") -
+                               site.get_actor_location() for site in sites]
+                    if any(abs(d.x) > 2 or d.y < 240 for d in offsets):
+                        return False
+                ue.SystemLibrary.execute_console_command(host.get_world(), f"Realm.CheckObservatory {left}", host)
+                sample = ue.SystemLibrary.get_console_variable_int_value("Realm.ObservatorySample")
+                if sample != left:
+                    return False
+                ue.log(f"GARDEN observatory remaining {left} masks {masks} health {5000 - (6-left)*320}")
+                if not left:
+                    ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.DestroyObservatory", host)
+                    start_age = time.monotonic()
+        else:
+            counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "ObservatoryRemnant"))
+                      for pc in (guest, host)]
+            assert time.monotonic() - start_age < 8, (phase, counts)
+            if phase == 14:
+                if counts != [1, 1]:
+                    return False
+                ue.log("GARDEN both seats see shattered telescope")
+            elif phase == 15:
+                if any(counts):
+                    return False
+                assert not any(observatory(pc) for pc in (guest, host))
+                ue.log("GARDEN PIE passed, observatory six batches, shared optics and wreck cleanup")
+                return True
+    elif arc_gate_test:
         center = ue.Vector(-100, -11400, 0)
 
         def gate_actor(pc, tag):

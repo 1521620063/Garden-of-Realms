@@ -8,6 +8,8 @@
 #include "Combat/RealmAbilityResolver.h"
 #include "Core/RealmGameState.h"
 #include "Commands/RealmPlayerController.h"
+#include "Commands/RealmOrderRouter.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Core/RealmGameMode.h"
 #include "Economy/RealmEconomyComponent.h"
 #include "Economy/RealmHarvestComponent.h"
@@ -223,6 +225,152 @@ void ObserveWalker(UWorld* World)
 
 FAutoConsoleCommandWithWorld WalkerProbe(TEXT("Realm.ObserveWalker"), TEXT("Sample visible walker health for PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&ObserveWalker));
+
+TAutoConsoleVariable<int32> ObservatorySample(TEXT("Realm.ObservatorySample"), -1,
+	TEXT("PIE meteor count verified against both seat views and target health"));
+
+void StageObservatory(UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!Lines || !Harvest || !Harvest->GetEconomy(1) || !Data || !Lines->Civilization.IsValid())
+	{
+		return;
+	}
+	ObservatorySample.AsVariable()->Set(-1, ECVF_SetByCode);
+	const FVector Center(-100.,-11400.,0.);
+	auto Place = [&](uint8 Seat, FName Type, FVector Offset, int32 Health)
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+		Site->Initialize(Seat, Type);
+		Site->SetMaxHealth(Health);
+		FRealmBlockout::Dress(Site, Data);
+		return Site;
+	};
+	Harvest->GetEconomy(1)->Refund(24000);
+	const uint32 Lab = Place(1, TEXT("ARC_B06"), {4400.,0.,0.}, 1350)->GetEntityId();
+	Place(1, TEXT("ARC_B07"), {4400.,-1500.,0.}, 1800);
+	for (const TCHAR* Key : {TEXT("Age2"),TEXT("Age3"),TEXT("ARC_T10"),TEXT("ARC_T11"),TEXT("ARC_T12")})
+	{
+		if (!Lines->Queue(1, Lab, FName(Key)))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Observatory research rejected %s"), Key);
+			return;
+		}
+		for (int32 I = 0; I < 2000 && !Lines->GetJobs(Lab).IsEmpty(); ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+	}
+	if (!Lines->HasTechnology(1, TEXT("ARC_T12")))
+	{
+		UE_LOG(LogTemp, Error, TEXT("Observatory research incomplete"));
+		return;
+	}
+	auto* Site = Place(1, TEXT("ARC_B12"), {0.,-930.,0.}, 2500);
+	Site->Tags.Add(TEXT("ObservatoryTestSite"));
+	World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	for (int32 I = 0; I < 3601; ++I)
+	{
+		Nav->Step();
+	}
+	auto* Target = Place(0, TEXT("FED_B10"), {0.,790.,0.}, 5000);
+	Target->Tags.Add(TEXT("ObservatoryTestTarget"));
+	Place(1, TEXT("ARC_B10"), {0.,1600.,0.}, 1450);
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	UE_LOG(LogTemp, Display, TEXT("Observatory research complete, cooldown %d"), Lines->Civilization->AbilityCooldown(*Site));
+}
+
+ARealmBuilding* ObservatoryBuilding(UWorld* World, FName Tag)
+{
+	if (World && World->WorldType == EWorldType::PIE && World->GetNetMode() == NM_ListenServer)
+	{
+		for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(Tag))
+			{
+				return *It;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void CastObservatory(UWorld* World)
+{
+	auto* Site = ObservatoryBuilding(World, TEXT("ObservatoryTestSite"));
+	auto* Target = ObservatoryBuilding(World, TEXT("ObservatoryTestTarget"));
+	if (!Site || !Target)
+	{
+		return;
+	}
+	FRealmOrder Order;
+	Order.Kind = ERealmOrderKind::Ability;
+	Order.Sequence = 1;
+	Order.DefinitionId = TEXT("ARC_A17");
+	Order.Destination = Target->GetActorLocation();
+	Order.UnitIds = {Site->GetEntityId()};
+	const auto Result = World->GetSubsystem<URealmOrderRouter>()->Submit(1, Order);
+	UE_LOG(LogTemp, Display, TEXT("Observatory guest cast result %d"), int32(Result));
+}
+
+void CheckObservatory(const TArray<FString>& Args, UWorld* World)
+{
+	ObservatorySample.AsVariable()->Set(-1, ECVF_SetByCode);
+	auto* Target = ObservatoryBuilding(World, TEXT("ObservatoryTestTarget"));
+	auto* Site = ObservatoryBuilding(World, TEXT("ObservatoryTestSite"));
+	if (!Site || !Target || Args.Num() != 1)
+	{
+		return;
+	}
+	const int32 Left = FCString::Atoi(*Args[0]);
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+	auto* Harvest = Mode->FindComponentByClass<URealmHarvestComponent>();
+	if (Left < 0 || Left > 6 || !Lines || !Harvest || Target->GetHealth() != 5000 - (6 - Left) * 320)
+	{
+		return;
+	}
+	for (uint8 Seat : {0,1})
+	{
+		const auto View = FRealmSeatView::Build(Seat, *Harvest, *Lines);
+		const auto* Cue = View.Areas.FindByPredicate([](const auto& Area) { return Area.Ability == TEXT("ARC_A17"); });
+		const auto* Row = View.Entities.FindByPredicate([Site](const auto& Item) { return Item.Id == Site->GetEntityId(); });
+		if (!Row || Row->bRemembered || (Row->AbilityCooldown > 0) != (Seat == 1)
+			|| (Left ? !Cue || Cue->Pulses != Left || Cue->Radius != 1200
+				|| !Cue->Center.Equals(Target->GetActorLocation(),1.) : Cue != nullptr))
+		{
+			return;
+		}
+	}
+	ObservatorySample.AsVariable()->Set(Left, ECVF_SetByCode);
+}
+
+void DestroyObservatory(UWorld* World)
+{
+	if (auto* Site = ObservatoryBuilding(World, TEXT("ObservatoryTestSite")))
+	{
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		Combat->ScheduleImpact(0,Site->GetEntityId(),5000,World->GetGameState<ARealmGameState>()->Step()+1);
+	}
+}
+
+FAutoConsoleCommandWithWorld ObservatoryStage(TEXT("Realm.StageObservatory"), TEXT("Set up researched telescope in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&StageObservatory));
+FAutoConsoleCommandWithWorld ObservatoryCast(TEXT("Realm.CastObservatory"), TEXT("Submit the guest meteor order in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&CastObservatory));
+FAutoConsoleCommandWithWorldAndArgs ObservatoryCheck(TEXT("Realm.CheckObservatory"), TEXT("Check public meteor state in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CheckObservatory));
+FAutoConsoleCommandWithWorld ObservatoryDestroy(TEXT("Realm.DestroyObservatory"), TEXT("Destroy the telescope in PIE"),
+	FConsoleCommandWithWorldDelegate::CreateStatic(&DestroyObservatory));
 
 void StageArcGate(UWorld* World)
 {
