@@ -1,0 +1,68 @@
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Buildings/RealmPlacement.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
+#include "Misc/AutomationTest.h"
+#include "Tests/RealmResearchMatch.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmShedAssets, "GardenOfRealms.Art.CrystalShedAssets",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmShedAssets::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	const auto* Spec = Data ? Data->GetCatalog().FindBuilding(TEXT("EMR_B02")) : nullptr;
+	if (!TestNotNull(TEXT("Shed definition"), Spec))
+	{
+		return false;
+	}
+	for (const TCHAR* Name : {TEXT("Mesh"), TEXT("Base"), TEXT("Frame"), TEXT("Roof"), TEXT("Lashings"),
+		TEXT("Beam"), TEXT("Weight"), TEXT("Pan"), TEXT("Sacks"), TEXT("Ropes"), TEXT("Door"), TEXT("Streamers")})
+	{
+		const bool bWhole = FCString::Strcmp(Name, TEXT("Mesh")) == 0;
+		const FString Path = FString::Printf(TEXT("/Game/Civilizations/Emerald/%sEMR_B02_%s.EMR_B02_%s"),
+			bWhole ? TEXT("") : TEXT("CrystalShed/"), Name, Name);
+		const auto* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+		if (!TestNotNull(Name, Mesh))
+		{
+			continue;
+		}
+		TestEqual(TEXT("Three detail levels"), Mesh->GetNumLODs(), 3);
+		if (FCString::Strcmp(Name, TEXT("Beam")) == 0)
+		{
+			TestTrue(TEXT("Scale crossbar spans the court"), Mesh->GetBoundingBox().GetSize().X > 460.);
+		}
+		if (FCString::Strcmp(Name, TEXT("Pan")) == 0)
+		{
+			const auto Bounds = Mesh->GetBoundingBox();
+			TestTrue(TEXT("Wide suspended weighing pan"), Bounds.GetSize().X > 165. && Bounds.Min.Z < -98.);
+		}
+		if (FCString::Strcmp(Name, TEXT("Roof")) == 0)
+		{
+			TestTrue(TEXT("Keep forecourt open from above"), Mesh->GetBoundingBox().GetSize().Y < 520.);
+		}
+		if (bWhole)
+		{
+			const auto Bounds = Mesh->GetBoundingBox();
+			TestTrue(TEXT("Full four by four foundation and raised roof"), Bounds.Min.Z >= -.1 && Bounds.Max.Z > 550.
+				&& Bounds.Min.X >= -400. && Bounds.Max.X <= 400. && Bounds.Min.Y >= -400. && Bounds.Max.Y <= 400.
+				&& Bounds.GetSize().X > 750. && Bounds.GetSize().Y > 750.);
+		}
+		if (bWhole || FCString::Strcmp(Name, TEXT("Base")) == 0)
+		{
+			for (FName Key : {FName(TEXT("Dock")), FName(TEXT("Exit"))})
+			{
+				const auto* Socket = Mesh->FindSocket(Key);
+				const FVector Point = Key == TEXT("Dock") ? FVector(0.,550.,0.) : FRealmPlacement::ExitPoint(*Spec, FVector::ZeroVector);
+				TestTrue(*Key.ToString(), Socket && Socket->RelativeLocation.Equals(Point, .1));
+			}
+		}
+	}
+	return true;
+}
+
+#endif
