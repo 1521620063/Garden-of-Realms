@@ -5146,6 +5146,13 @@ def check():
                 card = ability_bar(guest)
                 assert "半径 12 米" in card and "重叠" in card, card
                 ue.log("GARDEN spring " + card.replace("\n", " "))
+                pools = [b for b in buildings if b.actor_has_tag("EMR_B04_Mesh")]
+                assert pools, "Guest spring missing"
+                for pool in pools:
+                    parts = pool.get_components_by_class(ue.StaticMeshComponent)
+                    for tag in ("SpringRoots", "SpringWater", "SpringSpouts", "SpringCorolla", "SpringRipple"):
+                        assert sum(1 for part in parts if part.component_has_tag(tag) and part.is_visible()) == 1, tag
+                ue.log("GARDEN guest spring roots, flow and blossom active")
             select(home + ue.Vector(0, -2600, 0))
         elif phase == 12:
             click("EMR_U09")

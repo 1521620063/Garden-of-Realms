@@ -1,5 +1,6 @@
 #include "Core/RealmEntity.h"
 #include "Art/RealmWorkshopVisual.h"
+#include "Art/RealmLifeSpringVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmRefineryVisual.h"
@@ -226,6 +227,13 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 			if (auto* Visual = Actor->FindComponentByClass<URealmCouncilVisual>())
 			{
 				Visual->Present(Item.Health, Item.MaxHealth);
+			}
+		}
+		if (Item.Definition == TEXT("EMR_B04"))
+		{
+			if (auto* Spring = Actor->FindComponentByClass<URealmLifeSpringVisual>())
+			{
+				Spring->ObserveHealth(Item.Health);
 			}
 		}
 		if (Item.Definition == TEXT("EMR_B03"))
@@ -457,6 +465,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Workshop = Actor->FindComponentByClass<URealmWorkshopVisual>())
 					{
 						Workshop->Wreck();
+					}
+					if (auto* LifeSpring = Actor->FindComponentByClass<URealmLifeSpringVisual>())
+					{
+						LifeSpring->Wreck();
 					}
 					if (auto* Ship = Actor->FindComponentByClass<URealmSkyCarrier>())
 					{

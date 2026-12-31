@@ -37,6 +37,7 @@
 #include "Art/RealmTaiyue.h"
 #include "Art/RealmSkyCarrier.h"
 #include "Art/RealmWorkshopVisual.h"
+#include "Art/RealmLifeSpringVisual.h"
 #include "Art/RealmCouncilVisual.h"
 #include "Art/RealmStationVisual.h"
 #include "Art/RealmRefineryVisual.h"
@@ -343,6 +344,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("EMR_B01") && URealmCouncilVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("EMR_B04") && URealmLifeSpringVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

@@ -9232,6 +9232,218 @@ bool FRealmCouncilView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpringView, "GardenOfRealms.Art.LifeSpringViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FLifeSpringRun
+{
+	double Start = FPlatformTime::Seconds();
+	uint32 Site = 0;
+	uint32 Patient = 0;
+	uint32 Second = 0;
+	int32 Phase = 0;
+	int64 Since = 0;
+	int64 Last = -1;
+	int32 Baseline = 0;
+	bool bBuilding = false;
+	bool bWind = false;
+	bool bShook = false;
+	bool bSplit = false;
+	double Radius = 0.;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveLifeSpring, FAutomationTestBase*, Test, TSharedPtr<FLifeSpringRun>, Run);
+
+bool FObserveLifeSpring::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("Spring timed out at %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100.,-11400.,0.);
+	auto SpawnSpring = [&](FVector Point)
+	{
+		TArray<FString> Errors;
+		auto* Site = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+		Site->Initialize(0, TEXT("EMR_B04"));
+		Site->SetMaxHealth(950);
+		FRealmBlockout::Dress(Site, URealmCatalogAsset::LoadValidated(Errors));
+		Lines->Civilization->Support.RegisterSpring(Site);
+		return Site->GetEntityId();
+	};
+	if (!Run->Site)
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSpringFrames="), Run->Prefix);
+		Run->Site = SpawnSpring(Center);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center);
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("LifeSpring phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase == 0 || Run->Phase >= 4))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto* Patient = Cast<ARealmUnit>(Registry->Find(Run->Patient));
+	if (Run->Phase == 7)
+	{
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SpringRemnant")))
+			{
+				++Remnants;
+				auto* Stone = Part(*It, TEXT("SpringCoping"));
+				auto* Flow = Part(*It, TEXT("SpringSpouts"));
+				Run->bSplit |= Stone && Flow && !It->GetActorEnableCollision()
+					&& Stone->GetRelativeScale3D().X > 1.18 && !Flow->IsVisible();
+			}
+		}
+		Test->TestTrue(TEXT("One falling spring at most"), Remnants <= 1);
+		if (Age >= 45)
+		{
+			Test->TestTrue(TEXT("Spring drains, breaks and clears"), Run->bSplit && !Site && !Remnants
+				&& !Player->GetSelectedIds().Contains(Run->Site));
+			Test->TestTrue(TEXT("Other spring still heals"), Patient && Patient->GetHealth() > Run->Baseline);
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Spring exists"), Site))
+	{
+		return true;
+	}
+	const auto* Roots = Part(Site, TEXT("SpringRoots"));
+	const auto* Flow = Part(Site, TEXT("SpringSpouts"));
+	const auto* Leaves = Part(Site, TEXT("SpringLeaves"));
+	const auto* Wave = Part(Site, TEXT("SpringRipple"));
+	const auto* Rim = Part(Site, TEXT("SpringCoping"));
+	if (!Test->TestTrue(TEXT("Spring field rig"), Roots && Flow && Leaves && Wave && Rim))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bBuilding |= Roots->GetRelativeScale3D().Z < .5 && !Flow->IsVisible();
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Basin filled after roots rise"), Run->bBuilding && Flow->IsVisible()
+				&& Roots->GetRelativeScale3D().Z > .99);
+			Run->Radius = Wave->GetRelativeScale3D().X;
+			Next();
+		}
+	}
+	else if (Run->Phase <= 3)
+	{
+		const int32 Widths[] = {180,100,45};
+		const int32 Width = Widths[Run->Phase - 1];
+		Camera->SetViewWidth(Width);
+		Run->bWind |= FMath::Abs(Leaves->GetRelativeRotation().Roll) > .45
+			&& FMath::Abs(Wave->GetRelativeScale3D().X - Run->Radius) > .05;
+		if (Age >= 18)
+		{
+			FVector2D Pixel = FVector2D::ZeroVector;
+			if (!Test->TestTrue(TEXT("Frame pool"), FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1)
+				&& Player->ProjectWorldLocationToScreen(Center, Pixel)))
+			{
+				return true;
+			}
+			Player->SelectScreen(Pixel, Pixel, false, false);
+			Test->TestTrue(TEXT("Pick pool"), Player->GetSelectedIds().Contains(Run->Site));
+			Player->SelectScreen({-100,-100}, {-100,-100}, false, false);
+			if (!Run->Prefix.IsEmpty())
+			{
+				FScreenshotRequest::RequestScreenshot(Run->Prefix + TEXT("view-") + FString::FromInt(Width) + TEXT(".png"), false, false);
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 12)
+	{
+		Test->TestTrue(TEXT("Breeze and expanding ripples"), Run->bWind);
+		Run->Second = SpawnSpring(Center + FVector(0.,1500.,0.));
+		TArray<FString> Errors;
+		Patient = World->SpawnActor<ARealmUnit>(Center + FVector(0.,750.,0.), FRotator::ZeroRotator);
+		Run->Patient = Patient->Initialize(0, TEXT("EMR_U02"));
+		Patient->SetMaxHealth(160);
+		Patient->ApplyDamagePoints(90);
+		Run->Baseline = Patient->GetHealth();
+		FRealmBlockout::Dress(Patient, URealmCatalogAsset::LoadValidated(Errors));
+		Camera->FocusGround(Center + FVector(0.,750.,0.));
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 48)
+	{
+		Test->TestTrue(TEXT("Two springs give one heal per second"), Patient && Patient->GetHealth() == Run->Baseline + 12);
+		Test->TestTrue(TEXT("Strike stone"), Combat->ScheduleImpact(1, Run->Site, 130, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->bShook |= FMath::Abs(Rim->GetRelativeRotation().Pitch) > 1.;
+		if (Age >= 26)
+		{
+			Test->TestTrue(TEXT("Spring recoils and settles"), Run->bShook && Site->NeedsRepair()
+				&& FMath::Abs(Rim->GetRelativeRotation().Pitch) < .1);
+			Run->Baseline = Patient ? Patient->GetHealth() : 0;
+			Test->TestTrue(TEXT("Break basin"), Combat->ScheduleImpact(1, Run->Site, 5000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSpringView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveLifeSpring(this, MakeShared<FLifeSpringRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCarrierView, "GardenOfRealms.Art.CarrierViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
