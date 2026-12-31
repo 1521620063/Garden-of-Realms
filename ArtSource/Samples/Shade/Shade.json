@@ -1,0 +1,100 @@
+{
+  "MeshKey": "TAI_U12_Mesh",
+  "Source": "TAI_U12_Mesh.blend",
+  "Folder": "Civilizations/Taixu",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Hand_R": [
+      0.36,
+      -0.63,
+      1.19
+    ],
+    "Hand_L": [
+      0.36,
+      0.63,
+      1.19
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.2
+      ],
+      [
+        0.81,
+        1.15,
+        2.4
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    182.03,
+    182.32,
+    286.1
+  ],
+  "Triangles": 3232,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      1.11
+    ],
+    "Head": [
+      0.03,
+      0,
+      1.86
+    ],
+    "Thigh": [
+      0,
+      -0.165,
+      1.11
+    ],
+    "Boot": [
+      0.065,
+      -0.165,
+      0.6
+    ],
+    "Cape": [
+      -0.12,
+      0,
+      1.78
+    ],
+    "Sleeve": [
+      0,
+      -0.32,
+      1.75
+    ],
+    "SleeveFar": [
+      0,
+      0.32,
+      1.75
+    ],
+    "Palm": [
+      0.06,
+      -0.55,
+      1.44
+    ],
+    "PalmFar": [
+      0.06,
+      0.55,
+      1.44
+    ],
+    "Blade": [
+      0.36,
+      -0.63,
+      1.19
+    ]
+  }
+}
