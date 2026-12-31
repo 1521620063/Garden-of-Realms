@@ -40,6 +40,7 @@
 #include "Art/RealmBarracksVisual.h"
 #include "Art/RealmSpiritCircleVisual.h"
 #include "Art/RealmSwordWardVisual.h"
+#include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmScriptureHallVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
@@ -290,6 +291,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_B05") && URealmSwordWardVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("TAI_B09") && URealmThunderArrayVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

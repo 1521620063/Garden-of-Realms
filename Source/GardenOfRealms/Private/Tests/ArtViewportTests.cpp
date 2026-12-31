@@ -5,6 +5,7 @@
 #include "Art/RealmColossusVisual.h"
 #include "Art/RealmArcaneTowerVisual.h"
 #include "Art/RealmSwordWardVisual.h"
+#include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmQuantumVisual.h"
 #include "Tests/BridgeMarch.h"
@@ -3525,6 +3526,275 @@ bool FRealmArcTowersView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("ARC")),2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveArcTowers(this,MakeShared<FArcTowersRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmThunderArrayView, "GardenOfRealms.Art.ThunderArrayViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FThunderArrayRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Ground = 0;
+	uint32 Air = 0;
+	int32 Cycles = 0;
+	bool bGathered = false;
+	bool bSpread = false;
+	bool bDark = false;
+	bool bShook = false;
+	bool bSway = false;
+	FString Prefix;
+	bool bDropped = false;
+	bool bFolded = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveThunderArray, FAutomationTestBase*, Test, TSharedPtr<FThunderArrayRun>, Run);
+
+bool FObserveThunderArray::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("ThunderArray timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0.,-11500.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto Spawn = [&](FName Type, FVector Position, int32 HP)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Station = Spawn(TEXT("TAI_B09"), Center, 1000);
+		auto* Ground = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-670.,0.), FRotator::ZeroRotator);
+		Run->Ground = Ground->Initialize(1, TEXT("NGT_U01"));
+		Ground->SetMaxHealth(340);
+		FRealmBlockout::Dress(Ground,Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmThunderArrayFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("ThunderArray phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center + FVector(300.,230.,0.));
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("ThunderRemnant")))
+			{
+				++Count;
+				const auto* Needle = Part(*It,TEXT("ThunderNeedle0"));
+				const auto* Ring = Part(*It,TEXT("ThunderRing"));
+				const int32 Lamp = Ring ? Ring->GetMaterialIndex(TEXT("lamp")) : INDEX_NONE;
+				Run->bDropped |= Needle && Needle->GetUpVector().Z < -.1 && !It->GetActorEnableCollision();
+				Run->bDark |= Lamp != INDEX_NONE && Ring->GetMaterial(Lamp) && Ring->GetMaterial(Lamp) != Ring->GetStaticMesh()->GetMaterial(Lamp);
+			}
+		}
+		if (Age >= 42)
+		{
+			Test->TestTrue(TEXT("Needles fall, ring extinguishes, wreck clears and deselects"), Run->bDropped && Run->bDark && !Count
+				&& !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("TAI_B09"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Station"), Station))
+	{
+		return true;
+	}
+	auto* Spindle = Part(Station,TEXT("ThunderSpindle"));
+	auto* Ring = Part(Station,TEXT("ThunderRing"));
+	auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+	auto* First = Part(Station,TEXT("ThunderNeedle0"));
+	auto* Last = Part(Station,TEXT("ThunderNeedle5"));
+	if (!Test->TestTrue(TEXT("Crown and nearby ground unit"), Spindle && Ring && Ground && First && Last))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const FVector Tip = Spindle->GetSocketLocation(TEXT("Muzzle")) - Center;
+	double MeanRadius = 0.;
+	double MeanY = 0.;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		const auto* Needle = Part(Station,*FString::Printf(TEXT("ThunderNeedle%d"),I));
+		if (!Test->TestNotNull(TEXT("Articulated needle"),Needle))
+		{
+			return true;
+		}
+		const FVector Point = Needle->GetSocketLocation(TEXT("Tip")) - Center;
+		MeanY += Point.Y / 6.;
+		MeanRadius += FVector::Dist2D(Point,FVector(Tip.X,Tip.Y,0.) * .71) / 6.;
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bFolded |= First->IsVisible() && !Last->IsVisible();
+		Run->bSway |= Age > 34 && First->GetUpVector().Size2D() > .03;
+		if (Age >= 66)
+		{
+			Test->TestTrue(TEXT("Raise needles in order, sway and ignore ground"),Run->bFolded && Run->bSway
+				&& Ground->GetHealth() == 340 && Tip.Equals({0.,0.,812.},.1) && Pick(45));
+			auto* Air = World->SpawnActor<ARealmUnit>(Center + FVector(0.,1120.,1200.),FRotator::ZeroRotator);
+			Run->Air = Air->Initialize(1,TEXT("ARC_U10"));
+			Air->SetMaxHealth(1200);
+			TArray<FString> Errors;
+			FRealmBlockout::Dress(Air,URealmCatalogAsset::LoadValidated(Errors));
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+		if (!Test->TestNotNull(TEXT("Airborne target"),Air))
+		{
+			return true;
+		}
+		if (Tip.Y > 115. && MeanY > 81. && MeanRadius < 105. && FMath::Abs(Tip.X) < 2.)
+		{
+			if (Run->Cycles >= 3)
+			{
+				Test->AddInfo(FString::Printf(TEXT("ThunderArray cycles %d ground HP %d air HP %d tip Y %.2f radius %.2f"),
+					Run->Cycles,Ground->GetHealth(),Air->GetHealth(),Tip.Y,MeanRadius));
+				Test->TestTrue(TEXT("Only aircraft take damage"),Ground->GetHealth() == 340 && Air->GetHealth() < 1200);
+				auto* Rig = Station->FindComponentByClass<URealmThunderArrayVisual>();
+				if (!Test->TestNotNull(TEXT("Thunder rig"),Rig))
+				{
+					return true;
+				}
+				Station->SetActorHiddenInGame(true);
+				Rig->TickComponent(.01f,LEVELTICK_All,nullptr);
+				Station->SetActorHiddenInGame(false);
+				Test->TestTrue(TEXT("Hidden source clears aim immediately"),First->GetUpVector().Equals(FVector::UpVector,.01)
+					&& Last->GetUpVector().Equals(FVector::UpVector,.01) && Spindle->GetUpVector().Equals(FVector::UpVector,.01));
+				Air->SetActorLocation(Center + FVector(0.,2650.,1200.));
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				Next();
+				return false;
+			}
+			Run->bGathered = true;
+		}
+		Run->bSpread |= Run->bGathered && MeanRadius > 192.;
+		if (Run->bSpread && MeanRadius < 155. && Tip.Size2D() < 1.)
+		{
+			Run->bGathered = Run->bSpread = false;
+			++Run->Cycles;
+		}
+		if (Age >= 160)
+		{
+			Test->AddError(FString::Printf(TEXT("Missing thunder cycles %d ground %d air %d tip %.1f radius %.1f"),
+				Run->Cycles,Ground->GetHealth(),Air->GetHealth(),Tip.Y,MeanRadius));
+			return true;
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 40)
+	{
+		Test->TestTrue(TEXT("Return upright once the target leaves range"), Tip.Size2D() < 1.
+			&& Ground->GetHealth() == 340 && !Combat->RecentShots().ContainsByPredicate(
+				[&](const FRealmShot& Shot) { return Shot.Source == Run->Station; }));
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit array"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->bShook |= First->GetUpVector().Size2D() > .063 || Last->GetUpVector().Size2D() > .063;
+		if (Age >= 35)
+		{
+			Test->TestTrue(TEXT("Damaged crown shakes then settles"), Station->GetHealth() == 600 && Run->bShook
+				&& First->GetUpVector().Size2D() < .05);
+			Test->TestTrue(TEXT("Destroy array"),Combat->ScheduleImpact(1,Run->Station,2000,Step+1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmThunderArrayView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveThunderArray(this, MakeShared<FThunderArrayRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	return true;
 }

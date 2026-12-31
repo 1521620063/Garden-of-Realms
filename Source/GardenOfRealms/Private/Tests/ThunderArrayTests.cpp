@@ -1,6 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Core/RealmCatalogAsset.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RealmBlockout.h"
+#include "Tests/RealmResearchMatch.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
@@ -61,6 +64,61 @@ bool FRealmThunderArrayAssets::RunTest(const FString& Parameters)
 			&& Tip->RelativeLocation.Equals({0.,0.,324.},.1)
 			&& FMath::Abs(Needle->GetBoundingBox().Max.Z - Tip->RelativeLocation.Z) < .2
 			&& Needle->GetBoundingBox().Min.Z >= -.1 && Needle->GetBoundingBox().GetSize().X < 85.);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmThunderArrayRig, "GardenOfRealms.Art.ThunderArrayRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmThunderArrayRig::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch Match(Data, TEXT("TAI"));
+	const FVector Center(4300.,-7100.,0.);
+	auto* Site = Match.World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	Site->Initialize(0, TEXT("TAI_B09"));
+	Site->SetMaxHealth(1000);
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Site, Data);
+	auto Find = [&](FName Tag) -> UStaticMeshComponent*
+	{
+		const auto Parts = Site->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		if (!TestEqual(*Tag.ToString(), Parts.Num(), 1))
+		{
+			return nullptr;
+		}
+		auto* Part = CastChecked<UStaticMeshComponent>(Parts[0]);
+		TestTrue(TEXT("Visual only"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->CanEverAffectNavigation());
+		return Part;
+	};
+	const auto* Base = Find(TEXT("ThunderBase"));
+	if (!Base)
+	{
+		return false;
+	}
+	const int32 Stripe = Base->GetMaterialIndex(TEXT("lamp"));
+	TestTrue(TEXT("Seat color stays on the plinth"), Stripe != INDEX_NONE && Base->GetMaterial(Stripe)
+		&& Base->GetMaterial(Stripe) != Base->GetStaticMesh()->GetMaterial(Stripe));
+	const auto* Pier = Find(TEXT("ThunderPier"));
+	const auto* Ring = Find(TEXT("ThunderRing"));
+	const auto* Spindle = Find(TEXT("ThunderSpindle"));
+	TestTrue(TEXT("Ring and discharge point above the pier"), Pier && Ring && Spindle
+		&& Pier->GetRelativeLocation().Equals({0.,0.,64.},.1)
+		&& Ring->GetRelativeLocation().Equals({0.,0.,335.},.1)
+		&& Spindle->GetSocketLocation(TEXT("Muzzle")).Equals(Base->GetComponentLocation() + FVector(0.,0.,812.),.1));
+	for (int32 I = 0; I < 6; ++I)
+	{
+		const auto* Needle = Find(*FString::Printf(TEXT("ThunderNeedle%d"),I));
+		const double Angle = FMath::DegreesToRadians(-15. - 60. * I);
+		const FVector Foot(131. * FMath::Cos(Angle),131. * FMath::Sin(Angle),393.);
+		TestTrue(TEXT("Evenly spaced upright needles"), Needle && Needle->GetRelativeLocation().Equals(Foot,.1)
+			&& Needle->GetSocketLocation(TEXT("Tip")).Equals(Base->GetComponentLocation() + Foot + FVector(0.,0.,324.),.1));
 	}
 	return true;
 }

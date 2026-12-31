@@ -64,6 +64,7 @@ kiln_test = "-RealmCrystalKilnPIE" in ue.SystemLibrary.get_command_line()
 yard_test = "-RealmDiscipleYardPIE" in ue.SystemLibrary.get_command_line()
 circle_test = "-RealmSpiritCirclePIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
+thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
 peak_test = "-RealmSwordPeakPIE" in ue.SystemLibrary.get_command_line()
@@ -111,7 +112,7 @@ master_test = "-RealmFormationMasterPIE" in ue.SystemLibrary.get_command_line()
 lord_test = "-RealmSwordLordPIE" in ue.SystemLibrary.get_command_line()
 dragon_test = "-RealmSkyDragonPIE" in ue.SystemLibrary.get_command_line()
 if (puppet_test or disciple_test or mountain_test or taixu_infantry or taixu_riders or herbalist
-        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test or hall_test or forge_test or peak_test):
+        or sky_junk or shade or master_test or lord_test or dragon_test or kiln_test or yard_test or circle_test or ward_test or thunder_test or hall_test or forge_test or peak_test):
     guest_civ = "TAI"
 if station_test or refinery_test or barracks_test or fusion_test or sentry_test or lab_test or tier_two_site or quantum_test or relay_test:
     guest_civ = "FED"
@@ -129,7 +130,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((kiln_test or circle_test or ward_test or hall_test or forge_test or peak_test) and phase >= 6)
+            or ((kiln_test or circle_test or ward_test or thunder_test or hall_test or forge_test or peak_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -474,6 +475,64 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest hall research private, both saw destruction")
+                return True
+    elif thunder_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = [guest, host]
+
+        def thunder_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.ThunderArrayProbe " + action, host)
+
+        def thunder_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("TAI_B09_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            meshes = sites[0].get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("Thunder" + name)]
+                return mesh
+
+            muzzle = part("Spindle").get_socket_location("Muzzle") - center
+            tips = [part(f"Needle{i}").get_socket_location("Tip") - center for i in range(6)]
+            return (muzzle.y, sum(tip.y for tip in tips)/6,
+                    sum((tip.x**2 + tip.y**2)**.5 for tip in tips)/6)
+
+        if phase == 5:
+            thunder_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [False, False]
+        else:
+            poses = [thunder_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "ThunderRemnant")) for pc in pcs]
+            assert time.monotonic() - start_age < 24, (phase, poses, remains)
+            if phase == 6:
+                for i, pose in enumerate(poses):
+                    if pose and pose[0] > 115 and pose[1] > 80 and not original[i]:
+                        original[i] = True
+                        ue.log(f"GARDEN thunder {['guest', 'host'][i]} aim {pose}")
+                if not all(original):
+                    return False
+                thunder_command("Withdraw")
+                start_age = time.monotonic()
+            elif phase == 7:
+                if time.monotonic() - start_age < 1.3 or not all(poses):
+                    return False
+                assert all(abs(p[0]) < 1 and 110 < p[2] < 155 for p in poses), poses
+                ue.log(f"GARDEN thunder upright {poses}")
+                thunder_command("Destroy")
+            elif phase == 8:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN thunder remains {remains}")
+            elif phase == 9:
+                if any(remains) or any(poses):
+                    return False
+                ue.log("GARDEN PIE passed, guest thunder array and host saw aim, withdrawal and destruction")
                 return True
     elif ward_test:
         center = ue.Vector(0, -11500, 0)
