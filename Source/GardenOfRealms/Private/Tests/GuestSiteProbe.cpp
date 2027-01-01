@@ -2059,6 +2059,108 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+// Give the observing host real sight of a guest building and its exit before testing private cues.
+bool ObserveNightSite(UWorld* World, ARealmBuilding* Site)
+{
+	const FVector Position = Site->GetActorLocation() + FVector(810., 280., 1200.);
+	auto* Drone = World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
+	if (!Drone || !Drone->Initialize(0, TEXT("FED_U09")))
+	{
+		return false;
+	}
+	Drone->SetMaxHealth(255);
+	FRealmBlockout::Dress(Drone, World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData());
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->RefreshCurrent();
+	return Fog->CanObserve(0, Site->GetEntityId());
+}
+
+namespace NightGraveyardPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.GraveyardHP"), 0, TEXT("PIE observed graveyard health"));
+TAutoConsoleVariable<int32> Remaining(TEXT("Realm.GraveyardLeft"), -1, TEXT("PIE training steps remaining, -1 if no visible job"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.GraveyardResult"), 0, TEXT("PIE graveyard command or privacy check"));
+
+void Read(const FRealmSeatView& View)
+{
+	int32 HP = 0, Left = -1;
+	bool bValid = true;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.Definition != TEXT("NGT_B03") || Row.bRemembered)
+		{
+			continue;
+		}
+		bValid &= !HP && Row.Owner == 1 && Row.MaxHealth == 1100;
+		HP = Row.Health;
+		if (Row.Jobs.IsEmpty())
+		{
+			bValid &= Row.Producing.IsNone() && !Row.Unpaid && !Row.bPaused;
+			continue;
+		}
+		const auto& Job = Row.Jobs[0];
+		bValid &= View.Seat == Row.Owner && Row.Jobs.Num() == 1 && Job.Seat == 1 && Job.Definition == TEXT("NGT_U03")
+			&& Job.Cost == 90 && Job.Duration == 120 && Job.Steps >= 0 && Job.Steps <= Job.Duration
+			&& Job.Paid == Job.Cost * Job.Steps / Job.Duration;
+		Left = Job.Duration - Job.Steps;
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Remaining.AsVariable()->Set(Left, ECVF_SetByCode);
+	Result.AsVariable()->Set(bValid ? 1 : -1, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightGraveyardPIE")))
+	{
+		return;
+	}
+	Result.AsVariable()->Set(0, ECVF_SetByCode);
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("NGT_B03"))
+		{
+			continue;
+		}
+		bool bOK = false;
+		if (Args[0] == TEXT("Observe"))
+		{
+			const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+			const auto* Spec = Data->GetCatalog().FindBuilding(It->GetDefinitionId());
+			bOK = Spec && Spec->Grid == FIntPoint(4, 3)
+				&& FRealmPlacement::ExitPoint(*Spec, FVector::ZeroVector).Equals(FVector(0., 550., 0.), .1)
+				&& ObserveNightSite(World, *It);
+		}
+		else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+		{
+			const uint32 Id = It->GetEntityId();
+			const int32 Damage = Args[0] == TEXT("Hit") ? 500 : 600;
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			bOK = World->GetSubsystem<URealmFogOfWarSubsystem>()->CanObserve(0, Id) && Combat
+				&& Combat->ScheduleImpact(0, Id, Damage, World->GetGameState<ARealmGameState>()->Step() + 1);
+		}
+		Result.AsVariable()->Set(bOK ? 1 : -1, ECVF_SetByCode);
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightGraveyardProbe"), TEXT("Verify graveyard training and visible damage in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NightFurnacePIE
 {
 TAutoConsoleVariable<int32> Health(TEXT("Realm.FurnaceHP"), 0, TEXT("PIE observed furnace health"));
@@ -2135,14 +2237,7 @@ void Probe(const TArray<FString>& Args, UWorld* World)
 		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 		if (Args[0] == TEXT("Observe"))
 		{
-			// Require real sight of the building and dock so an unseen site cannot pass the privacy assertions.
-			const FVector Position = It->GetActorLocation() + FVector(810., 280., 1200.);
-			auto* Drone = World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
-			Drone->Initialize(0, TEXT("FED_U09"));
-			Drone->SetMaxHealth(255);
-			FRealmBlockout::Dress(Drone, World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData());
-			Fog->RefreshCurrent();
-			Result.AsVariable()->Set(Fog->CanObserve(0, Id) ? 1 : -1, ECVF_SetByCode);
+			Result.AsVariable()->Set(ObserveNightSite(World, *It) ? 1 : -1, ECVF_SetByCode);
 		}
 		else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
 		{

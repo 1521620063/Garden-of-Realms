@@ -109,7 +109,8 @@ puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
 pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
 cart_test = "-RealmSoulCartPIE" in ue.SystemLibrary.get_command_line()
 furnace_test = "-RealmNightFurnacePIE" in ue.SystemLibrary.get_command_line()
-if cart_test or furnace_test:
+graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line()
+if cart_test or furnace_test or graveyard_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -154,6 +155,7 @@ def check():
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
+            or (graveyard_test and phase >= 7)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
             or (airbase_test and phase >= 13)
@@ -229,7 +231,7 @@ def check():
         assert guest.get_selection_count() == 1
 
     def school_site(kind):
-        if rune_test or periodic_test or campus_test:
+        if rune_test or periodic_test or campus_test or graveyard_test:
             # Snap once so half-cell starting positions cannot shift the academy onto the flank road.
             x, y = {"B04": (1000, 1200), "B03": (-1400, 1200), "B06": (1400, 2400),
                     "B07": (-1400, 2400), "B11": (2000, 1200)}[kind]
@@ -4496,7 +4498,7 @@ def check():
                     ue.log(f"GARDEN fusion guest relay {tip}, host {remote}")
                     ue.log("GARDEN PIE passed, guest routes power and host sees idle relay")
                     return True
-    elif barracks_test or yard_test:
+    elif barracks_test or yard_test or graveyard_test:
         if phase == 5:
             core = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B01_Mesh")), None)
             if not core or len(units) != 3:
@@ -4504,7 +4506,132 @@ def check():
             home = core.get_actor_location()
             original = {u.get_name() for u in units}
             click(guest_civ + "_B03")
-            assert guest.confirm_building(screen(school_site("B03")))
+            position = school_site("B03")
+            assert guest.confirm_building(screen(position))
+            if graveyard_test:
+                start_age = ue.GameplayStatics.get_time_seconds(guest.get_world())
+                ue.log(f"GARDEN graveyard requested {position} from {home}")
+        elif graveyard_test:
+            def probe(action, pc=host):
+                ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightGraveyardProbe " + action, pc)
+                assert ue.SystemLibrary.get_console_variable_int_value("Realm.GraveyardResult") == 1, (phase, pc, action)
+
+            def view(pc):
+                probe("Read", pc)
+                return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Graveyard" + name) for name in ("HP", "Left"))
+
+            def piece(actor, name):
+                mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("Graveyard" + name)]
+                return mesh
+
+            def pose(actor):
+                doors = [piece(actor, "Door" + side).get_editor_property("relative_rotation").yaw for side in "LR"]
+                return piece(actor, "Sigil").is_visible(), doors[0], doors[1]
+
+            def closed(state):
+                return not state[0] and max(abs(state[1]), abs(state[2])) < .5
+
+            if phase == 6:
+                site = next((b for b in buildings if b.actor_has_tag("NGT_B03_Mesh")), None)
+                if not site:
+                    assert ue.GameplayStatics.get_time_seconds(guest.get_world()) - start_age < 24, (
+                        "Graveyard missing after construction", school_site("B03"), guest.observed_balance())
+                    return False
+                home = site.get_actor_location()
+                probe("Observe")
+                for pc in pcs:
+                    ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(home)
+                start_age = ue.GameplayStatics.get_time_seconds(guest.get_world())
+            else:
+                own, remote = view(guest), view(host)
+                assert ue.GameplayStatics.get_time_seconds(guest.get_world()) - start_age < 30, (phase, own, remote)
+                assert remote[1] == -1
+                if phase >= 15:
+                    remains = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "GraveyardRemnant") for pc in pcs]
+                    assert all(len(group) <= 1 for group in remains)
+                    if phase == 15:
+                        if not all(remains) or own[0] or remote[0]:
+                            return False
+                        fallen = []
+                        for wreck, in remains:
+                            assert (wreck.get_actor_location() - home).length() < 1
+                            assert not any(piece(wreck, key).is_visible() for key in ("FlameL", "FlameR", "Sigil"))
+                            walls = [piece(wreck, "Wall" + side).get_editor_property("relative_rotation").pitch for side in "LR"]
+                            rows = [piece(wreck, "Row" + row).get_editor_property("relative_location").x for row in "ABC"]
+                            if walls[0] > -54 or walls[1] < 54 or min(map(abs, rows)) < 5 or min(rows) * max(rows) >= 0:
+                                return False
+                            fallen.append((walls, rows))
+                        ue.log(f"GARDEN graveyard inward walls and scattered stones in both views {fallen}")
+                    else:
+                        if any(remains):
+                            return False
+                        assert own == remote == (0, -1)
+                        assert not any(b.actor_has_tag("NGT_B03_Mesh") for b in buildings)
+                        ue.log("GARDEN PIE passed, night graveyard private training, open gates, visible damage and cleanup")
+                        return True
+                else:
+                    site, = [b for b in buildings if b.actor_has_tag("NGT_B03_Mesh")]
+                    server, = [b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                               if b.actor_has_tag("NGT_B03_Mesh") and (b.get_actor_location() - home).length() < 1]
+                    if phase == 7 and (not remote[0] or server.get_editor_property("hidden")
+                                       or not all(piece(b, "FlameL").is_visible() for b in (site, server))):
+                        return False
+                    assert not any(b.get_editor_property("hidden") for b in (site, server))
+                    state, other = pose(site), pose(server)
+                    assert closed(other), (phase, other)
+                    if phase < 14:
+                        assert own[0] == remote[0] == 1100, (phase, own, remote)
+                    if phase == 7:
+                        assert closed(state) and own[1] == -1
+                        assert all((piece(b, "Base").get_socket_location("Exit") - home - ue.Vector(0, 550, 0)).length() < 1
+                                   for b in (site, server))
+                        select(home)
+                    elif phase == 8:
+                        click("NGT_U03")
+                        start_age = ue.GameplayStatics.get_time_seconds(guest.get_world())
+                    elif phase == 9:
+                        if own[1] < 0 or not state[0]:
+                            return False
+                        assert own[1] > 36 and max(abs(state[1]), abs(state[2])) < .5
+                        ue.log(f"GARDEN graveyard training owner {own} {state}, visible host {remote} {other}")
+                    elif phase == 10:
+                        assert state[0] and own[1] >= 0, (own, state)
+                        if own[1] > 36:
+                            assert max(abs(state[1]), abs(state[2])) < .5, (own, state)
+                        if state[1] < 1:
+                            return False
+                        ue.log(f"GARDEN graveyard gate opening with {own[1]} steps left {state}")
+                    elif phase == 11:
+                        if abs(state[1] - 86) > .5 or abs(state[2] + 86) > .5:
+                            return False
+                        assert state[0] and 0 <= own[1] <= 36
+                        ue.log(f"GARDEN graveyard open {state}, host {remote} {other}")
+                    elif phase == 12:
+                        recruits = [u for u in units if u.actor_has_tag("NGT_U03_Mesh") and u.get_name() not in original]
+                        if not recruits or own[1] != -1:
+                            return False
+                        assert len(recruits) == 1 and (recruits[0].get_actor_location() - home - ue.Vector(0, 550, 0)).length() < 1
+                        select(recruits[0].get_actor_location())
+                        elapsed = ue.GameplayStatics.get_time_seconds(guest.get_world()) - start_age
+                        ue.log(f"GARDEN graveyard NGT_U03 delivered at 550 cm after {elapsed:.2f}s")
+                        start_age = ue.GameplayStatics.get_time_seconds(guest.get_world())
+                    elif phase == 13:
+                        if not closed(state):
+                            return False
+                        elapsed = ue.GameplayStatics.get_time_seconds(guest.get_world()) - start_age
+                        assert elapsed <= .55 and own[1] == -1 and guest.get_selection_count() == 1, (elapsed, own)
+                        ue.log(f"GARDEN graveyard sigil hidden, both gates closed after {elapsed:.2f}s")
+                        probe("Hit")
+                    elif phase == 14:
+                        if own[0] != 600 or remote[0] != 600:
+                            return False
+                        shifts = [max(abs(piece(b, "Row" + row).get_editor_property("relative_location").x) for row in "ABC")
+                                  for b in (site, server)]
+                        if min(shifts) < 1:
+                            return False
+                        assert closed(state)
+                        ue.log(f"GARDEN graveyard hit {own} {remote}, stone movement {shifts}")
+                        probe("Destroy")
         else:
             site = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B03_Mesh")), None)
             if not site:

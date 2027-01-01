@@ -10437,8 +10437,41 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmYardView, "GardenOfRealms.Art.DiscipleYar
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightGraveyardView, "GardenOfRealms.Art.NightGraveyardViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBarracksViewSpec
+{
+	const TCHAR* Faction;
+	const TCHAR* Frames;
+	const TCHAR* Remnant;
+	const TCHAR* DoorL;
+	const TCHAR* DoorR;
+	const TCHAR* Drill;
+	const TCHAR* Wall;
+	const TCHAR* Top;
+};
+
+static constexpr FBarracksViewSpec BarracksSpec = {
+	TEXT("FED"), TEXT("RealmBarracksFrames="), TEXT("BarracksRemnant"), TEXT("BarracksDoorL"), TEXT("BarracksDoorR"),
+	TEXT("BarracksTarget"), TEXT("BarracksWallL"), TEXT("BarracksRoof")};
+static constexpr FBarracksViewSpec YardSpec = {
+	TEXT("TAI"), TEXT("RealmDiscipleYardFrames="), TEXT("YardRemnant"), TEXT("YardDoorL"), TEXT("YardDoorR"),
+	TEXT("YardSwords"), TEXT("YardWingL"), TEXT("YardGallery")};
+static constexpr FBarracksViewSpec GraveyardSpec = {
+	TEXT("NGT"), TEXT("RealmNightGraveyardFrames="), TEXT("GraveyardRemnant"), TEXT("GraveyardDoorL"), TEXT("GraveyardDoorR"),
+	TEXT("GraveyardSigil"), TEXT("GraveyardWallL"), TEXT("GraveyardBack")};
+
 struct FBarracksRun
 {
+	explicit FBarracksRun(const FBarracksViewSpec& InSpec)
+		: Spec(InSpec), Building(*(FString(Spec.Faction) + TEXT("_B03")))
+	{
+	}
+
+	const FBarracksViewSpec& Spec;
+	const FName Building;
 	FArtFrameSample Timing;
 	double Start = FPlatformTime::Seconds();
 	int64 Last = -1;
@@ -10450,7 +10483,6 @@ struct FBarracksRun
 	bool bFolded = false;
 	bool bStaggered = false;
 	bool bTrained = false;
-	bool bYard = false;
 	bool bSwing = false;
 	bool bSteppedOut = false;
 	bool bStartedInside = false;
@@ -10459,6 +10491,15 @@ struct FBarracksRun
 	TOptional<FVector> PausedPose;
 	int32 PausedSteps = 0;
 	int32 Recruits = 0;
+	bool bFirstRow = false;
+	bool bSecondRow = false;
+	bool bShook = false;
+	bool bGateOpen = false;
+	int32 Population = 0;
+	double FlameMin[2] = {DBL_MAX, DBL_MAX};
+	double FlameMax[2] = {-DBL_MAX, -DBL_MAX};
+	double GateAngle = 0.;
+	double Shift = 0.;
 };
 
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBarracks, FAutomationTestBase*, Test, TSharedPtr<FBarracksRun>, Run);
@@ -10488,17 +10529,20 @@ bool FObserveBarracks::Update()
 		return false;
 	}
 	Run->Last = Step;
+	const auto& Spec = Run->Spec;
+	const bool bYard = &Spec == &YardSpec;
+	const bool bGraveyard = &Spec == &GraveyardSpec;
 	if (!Run->Site)
 	{
 		TArray<FString> Errors;
 		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
 		auto* Site = World->SpawnActor<ARealmBuilding>(FVector(-100.,-11400.,0.), FRotator::ZeroRotator);
-		Run->Site = Site->Initialize(0, Run->bYard ? TEXT("TAI_B03") : TEXT("FED_B03"));
+		Run->Site = Site->Initialize(0, Run->Building);
 		Site->SetMaxHealth(1100);
 		FRealmBlockout::Dress(Site, Data);
 		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 		Run->Blocker = Harvest->GetWorkers(0)[1];
-		FParse::Value(FCommandLine::Get(), Run->bYard ? TEXT("RealmDiscipleYardFrames=") : TEXT("RealmBarracksFrames="), Run->Prefix);
+		FParse::Value(FCommandLine::Get(), Spec.Frames, Run->Prefix);
 		Camera->SetActorTickEnabled(false);
 		Camera->SetViewWidth(45);
 		Run->Timing.Start();
@@ -10508,7 +10552,7 @@ bool FObserveBarracks::Update()
 	const int64 Age = Step - Run->Since;
 	auto Next = [&]()
 	{
-		Test->AddInfo(FString::Printf(TEXT("Barracks phase %d step %lld"), Run->Phase, Step));
+		Test->AddInfo(FString::Printf(TEXT("%s phase %d step %lld"), bGraveyard ? TEXT("NightGraveyard") : TEXT("Barracks"), Run->Phase, Step));
 		++Run->Phase;
 		Run->Since = Step;
 	};
@@ -10527,21 +10571,48 @@ bool FObserveBarracks::Update()
 		int32 Count = 0;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (It->ActorHasTag(Run->bYard ? TEXT("YardRemnant") : TEXT("BarracksRemnant")))
+			if (It->ActorHasTag(Spec.Remnant))
 			{
 				++Count;
-				const auto* Roof = Part(*It, Run->bYard ? TEXT("YardGallery") : TEXT("BarracksRoof"));
+				const auto* Roof = Part(*It, Spec.Top);
+				if (bGraveyard)
+				{
+					const auto* Front = Part(*It, TEXT("GraveyardFront"));
+					const auto* WallL = Part(*It, Spec.Wall);
+					const auto* WallR = Part(*It, TEXT("GraveyardWallR"));
+					const auto* RowA = Part(*It, TEXT("GraveyardRowA"));
+					const auto* RowB = Part(*It, TEXT("GraveyardRowB"));
+					const auto* FlameL = Part(*It, TEXT("GraveyardFlameL"));
+					const auto* FlameR = Part(*It, TEXT("GraveyardFlameR"));
+					const auto* Sigil = Part(*It, Spec.Drill);
+					if (!Test->TestTrue(TEXT("One unlit, nonblocking graveyard wreck"), Count == 1 && !It->GetActorEnableCollision()
+						&& Front && Roof && WallL && WallR && RowA && RowB && FlameL && FlameR && Sigil
+						&& !FlameL->IsVisible() && !FlameR->IsVisible() && !Sigil->IsVisible()
+						&& !WallL->CanEverAffectNavigation() && !WallR->CanEverAffectNavigation()))
+					{
+						return true;
+					}
+					const double Shift = FMath::Abs(RowA->GetRelativeLocation().X - RowB->GetRelativeLocation().X);
+					Run->Shift = FMath::Max(Run->Shift, Shift);
+					Run->bFolded |= Shift > 25. && WallL->GetRelativeRotation().Pitch < -35. && WallR->GetRelativeRotation().Pitch > 35.
+						&& Front->GetRelativeRotation().Roll < -35. && Roof->GetRelativeRotation().Roll > 35.;
+					continue;
+				}
 				const auto* Dummy = Part(*It, TEXT("YardDummy"));
 				Run->bFolded |= Roof && Roof->GetRelativeRotation().Roll > 35. && !It->GetActorEnableCollision()
-					&& (!Run->bYard || (Dummy && Dummy->GetRelativeRotation().Roll > 60.));
+					&& (!bYard || (Dummy && Dummy->GetRelativeRotation().Roll > 60.));
 			}
 		}
 		if (Age >= 42)
 		{
 			Test->TestTrue(TEXT("Folded, deselected and cleared"), Run->bFolded && !Count && !Site
 				&& !Player->GetSelectedIds().Contains(Run->Site));
+			if (bGraveyard)
+			{
+				Test->AddInfo(FString::Printf(TEXT("NightGraveyard stagger %.1f cm, wrecks %d"), Run->Shift, Count));
+			}
 			Camera->SetActorTickEnabled(true);
-			Run->Timing.Report(Test, Run->bYard ? TEXT("TAI_B03") : TEXT("FED_B03"));
+			Run->Timing.Report(Test, *Run->Building.ToString());
 			Next();
 			return true;
 		}
@@ -10553,11 +10624,11 @@ bool FObserveBarracks::Update()
 	}
 	const auto Center = Site->GetActorLocation();
 	Camera->FocusGround(Center + FVector(0.,240.,0.));
-	auto* Left = Part(Site, Run->bYard ? TEXT("YardDoorL") : TEXT("BarracksDoorL"));
-	auto* Right = Part(Site, Run->bYard ? TEXT("YardDoorR") : TEXT("BarracksDoorR"));
-	auto* Target = Part(Site, Run->bYard ? TEXT("YardSwords") : TEXT("BarracksTarget"));
-	auto* Wall = Part(Site, Run->bYard ? TEXT("YardWingL") : TEXT("BarracksWallL"));
-	auto* Roof = Part(Site, Run->bYard ? TEXT("YardGallery") : TEXT("BarracksRoof"));
+	auto* Left = Part(Site, Spec.DoorL);
+	auto* Right = Part(Site, Spec.DoorR);
+	auto* Target = Part(Site, Spec.Drill);
+	auto* Wall = Part(Site, Spec.Wall);
+	auto* Roof = Part(Site, Spec.Top);
 	auto* Blocker = Registry->Find(Run->Blocker);
 	if (!Test->TestTrue(TEXT("Training shed assembled"), Left && Right && Target && Wall && Roof && Blocker))
 	{
@@ -10575,11 +10646,86 @@ bool FObserveBarracks::Update()
 	};
 	const FVector Exit = Center + FVector(0.,550.,0.);
 	const auto& Jobs = Lines->GetJobs(Run->Site);
-	const double L = -Left->GetRelativeLocation().X;
-	const double R = Right->GetRelativeLocation().X;
-	const FName Types[] = {Run->bYard ? TEXT("TAI_U03") : TEXT("FED_U03"),
-		Run->bYard ? TEXT("TAI_U04") : TEXT("FED_U04"), Run->bYard ? TEXT("TAI_U05") : TEXT("FED_U05")};
-	if (Run->bYard && Run->Recruits < 3 && Run->Phase <= 4)
+	const double L = bGraveyard ? Left->GetRelativeRotation().Yaw : -Left->GetRelativeLocation().X;
+	const double R = bGraveyard ? -Right->GetRelativeRotation().Yaw : Right->GetRelativeLocation().X;
+	const bool bClosed = bGraveyard ? FMath::Abs(L) < 1. && FMath::Abs(R) < 1. : L < 80. && R < 80.;
+	const FString Faction(Spec.Faction);
+	const FName Types[] = {FName(*(Faction + TEXT("_U03"))), FName(*(Faction + TEXT("_U04"))), FName(*(Faction + TEXT("_U05")))};
+	if (bGraveyard)
+	{
+		const auto* RowA = Part(Site, TEXT("GraveyardRowA"));
+		const auto* RowB = Part(Site, TEXT("GraveyardRowB"));
+		const auto* RowC = Part(Site, TEXT("GraveyardRowC"));
+		const auto* Front = Part(Site, TEXT("GraveyardFront"));
+		const auto* WallR = Part(Site, TEXT("GraveyardWallR"));
+		const auto* Base = Part(Site, TEXT("GraveyardBase"));
+		const auto* FlameL = Part(Site, TEXT("GraveyardFlameL"));
+		const auto* FlameR = Part(Site, TEXT("GraveyardFlameR"));
+		if (!Test->TestTrue(TEXT("Headstones, candles, gate and true exit"), RowA && RowB && RowC && Front && WallR
+			&& FlameL && FlameR && Base && Base->GetSocketLocation(TEXT("Exit")).Equals(Exit, .1)))
+		{
+			return true;
+		}
+		if (Run->Phase == 0)
+		{
+			const bool bEnclosed = Wall->GetRelativeScale3D().Z > .99 && WallR->GetRelativeScale3D().Z > .99
+				&& Front->GetRelativeScale3D().Z > .99 && Roof->GetRelativeScale3D().Z > .99;
+			const double A = RowA->GetRelativeScale3D().Z;
+			const double B = RowB->GetRelativeScale3D().Z;
+			const double C = RowC->GetRelativeScale3D().Z;
+			Run->bBuilt |= !bEnclosed && A < .5;
+			Run->bFirstRow |= bEnclosed && A > B + .1;
+			Run->bSecondRow |= Run->bFirstRow && B > C + .1;
+			if (Age >= 30 && FlameL->IsVisible() && FlameR->IsVisible())
+			{
+				for (int32 I = 0; I < 2; ++I)
+				{
+					const double Angle = (I ? FlameR : FlameL)->GetRelativeRotation().Pitch;
+					Run->FlameMin[I] = FMath::Min(Run->FlameMin[I], Angle);
+					Run->FlameMax[I] = FMath::Max(Run->FlameMax[I], Angle);
+				}
+			}
+			if (Age >= 65)
+			{
+				const double SweepL = Run->FlameMax[0] - Run->FlameMin[0];
+				const double SweepR = Run->FlameMax[1] - Run->FlameMin[1];
+				Test->TestTrue(TEXT("Stone rails enclose three successive rows, both candle banks sway"),
+					Run->bBuilt && Run->bSecondRow && bEnclosed && A > .99 && B > .99 && C > .99 && SweepL > 2. && SweepR > 2.);
+				Test->AddInfo(FString::Printf(TEXT("NightGraveyard candle sweeps %.1f and %.1f degrees"), SweepL, SweepR));
+				Run->Population = Lines->Population(0);
+			}
+		}
+		if ((Run->Phase == 0 || Run->Phase >= 5) && !Test->TestTrue(TEXT("No recruitment sign at rest"), !Target->IsVisible() && bClosed))
+		{
+			return true;
+		}
+		if (!Jobs.IsEmpty() && Jobs[0].Steps >= 6 && Jobs[0].Steps < Jobs[0].Duration)
+		{
+			const int32 Remaining = Jobs[0].Duration - Jobs[0].Steps;
+			if (!Test->TestTrue(TEXT("Recruitment sign during training, gate stays closed until final 36 steps"),
+				Target->IsVisible() && (Remaining <= 36 || Jobs[0].Steps < 25 || bClosed)))
+			{
+				return true;
+			}
+			Run->bTrained |= Remaining > 36 && bClosed;
+			if (Remaining <= 36)
+			{
+				Run->GateAngle = FMath::Max(Run->GateAngle, FMath::Min(L, R));
+				Run->bGateOpen |= L > 82. && R > 82.;
+			}
+		}
+		if (Run->Phase == 7)
+		{
+			const bool bSettled = RowA->GetRelativeRotation().IsNearlyZero(.1) && RowB->GetRelativeRotation().IsNearlyZero(.1)
+				&& FMath::Abs(RowA->GetRelativeLocation().X) < .1 && FMath::Abs(RowB->GetRelativeLocation().X) < .1;
+			Run->bShook |= !bSettled;
+			if (Age >= 25)
+			{
+				Test->TestTrue(TEXT("Headstones stagger then settle after impact"), Run->bShook && bSettled && Site->GetHealth() == 700);
+			}
+		}
+	}
+	if (bYard && Run->Recruits < 3 && Run->Phase <= 4)
 	{
 		const auto* March = Part(Site, TEXT("YardMarch"));
 		if (March && March->IsVisible())
@@ -10593,7 +10739,7 @@ bool FObserveBarracks::Update()
 	}
 	if (Run->Phase == 0)
 	{
-		if (Run->bYard)
+		if (bYard)
 		{
 			const auto* Dummy = Part(Site, TEXT("YardDummy"));
 			Run->bSwing |= Age > 29 && Dummy && FMath::Abs(Dummy->GetRelativeRotation().Pitch) > 3.;
@@ -10609,9 +10755,12 @@ bool FObserveBarracks::Update()
 		}
 		if (Age >= 65)
 		{
-			Test->TestTrue(TEXT("Assembly and idle drill"), (Run->bYard
-				? Run->bBuilt && Run->bSwing && Wall->GetRelativeScale3D().Z > .99 : Run->Lights == 15)
-				&& Roof->GetRelativeLocation().Z > 290. && Wall->GetRelativeRotation().IsNearlyZero());
+			if (!bGraveyard)
+			{
+				Test->TestTrue(TEXT("Assembly and idle drill"), (bYard
+					? Run->bBuilt && Run->bSwing && Wall->GetRelativeScale3D().Z > .99 : Run->Lights == 15)
+					&& Roof->GetRelativeLocation().Z > 290. && Wall->GetRelativeRotation().IsNearlyZero());
+			}
 			Blocker->SetActorLocation(Exit);
 			for (FName Unit : Types)
 			{
@@ -10623,9 +10772,43 @@ bool FObserveBarracks::Update()
 			Next();
 		}
 	}
+	else if (bGraveyard && Run->Phase <= 3)
+	{
+		if (!Test->TestTrue(TEXT("Three infantry orders remain queued behind the cart"), Jobs.Num() == 3
+			&& Jobs[0].Definition == Types[0] && Jobs[0].Duration == 120 && Jobs[0].Cost == 90
+			&& Jobs[1].Definition == Types[1] && Jobs[1].Duration == 200 && Jobs[1].Cost == 170
+			&& Jobs[2].Definition == Types[2] && Jobs[2].Duration == 200 && Jobs[2].Cost == 160
+			&& Lines->Population(0) == Run->Population))
+		{
+			return true;
+		}
+		if (Run->Phase == 1 && L > 3. && R > 3.)
+		{
+			Test->TestTrue(TEXT("Sign lights before both gates swing out"), Run->bTrained && Jobs[0].Steps >= 84 && Jobs[0].Steps < 120);
+			Next();
+		}
+		else if (Run->Phase == 2 && Jobs[0].Steps == Jobs[0].Duration)
+		{
+			Next();
+		}
+		else if (Run->Phase == 3)
+		{
+			if (!Test->TestTrue(TEXT("Both iron gates hold open at the blocked exit"), Jobs[0].Paid == 90 && L > 84. && R > 84.
+				&& Blocker->GetActorLocation().Equals(Exit, 1.)))
+			{
+				return true;
+			}
+			if (Age >= 15)
+			{
+				Test->AddInfo(FString::Printf(TEXT("NightGraveyard blocked %lld steps at %.1f and %.1f degrees"), Age, L, -R));
+				Blocker->SetActorLocation(Center + FVector(1300.,500.,0.));
+				Next();
+			}
+		}
+	}
 	else if (Run->Phase == 1 && !Jobs.IsEmpty())
 	{
-		Run->bTrained |= Target->GetRelativeLocation().Z > (Run->bYard ? 109. : 210.);
+		Run->bTrained |= Target->GetRelativeLocation().Z > (bYard ? 109. : 210.);
 		if (L > 128. && R < 82.)
 		{
 			Test->TestTrue(TEXT("Target raised during drill"), Run->bTrained);
@@ -10676,8 +10859,20 @@ bool FObserveBarracks::Update()
 				if (Recruit && Recruit->GetDefinitionId() == Types[Run->Recruits] && Recruit->GetActorLocation().Equals(Exit,1.))
 				{
 					Test->TestTrue(TEXT("Recruit selectable at exit"), Pick(Recruit));
-					Test->TestTrue(TEXT("Each production opens in sequence"), !Run->Recruits || Run->bStaggered);
-					if (Run->bYard)
+					if (bGraveyard)
+					{
+						Test->TestTrue(TEXT("Sign and both iron gates precede each recruit"), Run->bTrained && Run->bGateOpen
+							&& Jobs.Num() == 2 - Run->Recruits && Lines->Population(0) == Run->Population + Run->Recruits + 1);
+						Test->AddInfo(FString::Printf(TEXT("NightGraveyard release %s step %lld gate %.1f degrees at 550 cm"),
+							*Types[Run->Recruits].ToString(), Step, Run->GateAngle));
+						Run->bGateOpen = Run->bTrained = false;
+						Run->GateAngle = 0.;
+					}
+					else
+					{
+						Test->TestTrue(TEXT("Each production opens in sequence"), !Run->Recruits || Run->bStaggered);
+					}
+					if (bYard)
 					{
 						Test->TestTrue(TEXT("Correct disciple marches from the gallery before deployment"), Run->bSteppedOut);
 						Test->AddInfo(FString::Printf(TEXT("Yard release %s step %lld"), *Types[Run->Recruits].ToString(), Step));
@@ -10690,9 +10885,9 @@ bool FObserveBarracks::Update()
 				}
 			}
 		}
-		if (Run->Recruits == 3 && L < 80. && R < 80.)
+		if (Run->Recruits == 3 && bClosed)
 		{
-			if (Run->bYard)
+			if (bYard)
 			{
 				const auto* March = Part(Site, TEXT("YardMarch"));
 				Test->TestTrue(TEXT("Clear drill after release"), March && !March->IsVisible());
@@ -10720,7 +10915,10 @@ bool FObserveBarracks::Update()
 	{
 		if (Age >= 25)
 		{
-			Test->TestTrue(TEXT("Damaged fence tilts"), Wall->GetRelativeRotation().Pitch < -10. && Site->GetHealth() == 700);
+			if (!bGraveyard)
+			{
+				Test->TestTrue(TEXT("Damaged fence tilts"), Wall->GetRelativeRotation().Pitch < -10. && Site->GetHealth() == 700);
+			}
 			Test->TestTrue(TEXT("Destroy"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
 			Next();
 		}
@@ -10728,36 +10926,35 @@ bool FObserveBarracks::Update()
 	return false;
 }
 
-bool FRealmYardView::RunTest(const FString& Parameters)
+static bool StartBarracksView(FAutomationTestBase* Test, const FBarracksViewSpec& Spec)
 {
 	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
 	{
 		return false;
 	}
-	auto Run = MakeShared<FBarracksRun>();
-	Run->bYard = true;
+	auto Run = MakeShared<FBarracksRun>(Spec);
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("TAI")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(Test, FName(Spec.Faction), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
-	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(this, Run));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(Test, Run));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
-	FinishRealmArtSession(this);
+	FinishRealmArtSession(Test);
 	return true;
+}
+
+bool FRealmNightGraveyardView::RunTest(const FString& Parameters)
+{
+	return StartBarracksView(this, GraveyardSpec);
+}
+
+bool FRealmYardView::RunTest(const FString& Parameters)
+{
+	return StartBarracksView(this, YardSpec);
 }
 
 bool FRealmBarracksView::RunTest(const FString& Parameters)
 {
-	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
-	{
-		return false;
-	}
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
-	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("FED")), 2));
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
-	ADD_LATENT_AUTOMATION_COMMAND(FObserveBarracks(this, MakeShared<FBarracksRun>()));
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
-	FinishRealmArtSession(this);
-	return true;
+	return StartBarracksView(this, BarracksSpec);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRefineryView, "GardenOfRealms.Art.RefineryViewport",
