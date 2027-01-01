@@ -23,6 +23,19 @@ def capture_succeeded(report):
             and 'LogWindows: FPlatformMisc::RequestExitWithStatus(1, 0, FEngineLoop::Tick.GScopedTestExit)' in report)
 
 
+def sample_surface(tile):
+    # Keep probes outside the central silhouette and its immediate shadow.
+    return tuple(tile.crop((x, y, x+10, y+12)).resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+                 for x in (4, 162) for y in (21, 60, 84, 119))
+
+
+def different_surfaces(first, second):
+    # One patch on each side may coincide on a textured floor. A prominent
+    # feature on just one side is insufficient evidence of another surface.
+    changes = [max(abs(x-y) for x, y in zip(a, b)) >= 10 for a, b in zip(first, second)]
+    return sum(changes[:4]) >= 3 and sum(changes[4:]) >= 3
+
+
 def build(prefix, log):
     report = log.read_text(encoding='utf-8', errors='replace')
     if not capture_succeeded(report):
@@ -54,11 +67,10 @@ def build(prefix, log):
                 tile = shot.convert('RGB').crop((552, 271, 728, 407))
                 if max(high-low for low, high in tile.getextrema()) < 32:
                     raise ValueError(f'Empty view {path.name}')
-                # Probe beside the subject at ground level to detect an occluding road.
-                color = tile.crop((4, 84, 14, 96)).resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
-                if any(max(abs(x-y) for x, y in zip(color, prev)) < 10 for prev in backgrounds):
+                surface = sample_surface(tile)
+                if any(not different_surfaces(surface, prev) for prev in backgrounds):
                     raise ValueError(f'Indistinguishable surfaces for {name}')
-                backgrounds.append(color)
+                backgrounds.append(surface)
                 data = BytesIO()
                 tile.save(data, 'PNG', optimize=True)
                 payload = base64.b64encode(data.getvalue()).decode('ascii')

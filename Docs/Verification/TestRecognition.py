@@ -23,6 +23,30 @@ class RecognitionReview(unittest.TestCase):
         self.assertFalse(check(success + stop + status.replace(', 0,', ', 1,')))
         self.assertFalse(check(success + 'TEST COMPLETE. EXIT CODE: 1\n' + stop + status))
 
+    def test_surface_probes(self):
+        from PIL import Image
+        tools = runpy.run_path(str(HERE.parents[1] / 'ArtSource/Tools/build_recognition.py'))
+        sample, distinct = tools['sample_surface'], tools['different_surfaces']
+
+        grass = Image.new('RGB', (176, 136), (170, 191, 129))
+        moss = Image.new('RGB', grass.size, (165, 187, 116))
+        # A similar patch at the old probe must not hide a difference on both sides.
+        moss.paste((169, 190, 120), (4, 84, 14, 96))
+        self.assertTrue(distinct(sample(grass), sample(moss)))
+        road = grass.copy()
+        road.paste((205, 191, 165), (20, 10, 156, 130))
+        self.assertFalse(distinct(sample(grass), sample(road)))
+        road.paste((205, 191, 165), (0, 0, 20, 136))
+        self.assertFalse(distinct(sample(grass), sample(road)))
+        # Reject a duplicate surface with a single strongly contrasting feature.
+        road = grass.copy()
+        road.paste('white', (4, 84, 14, 96))
+        self.assertFalse(distinct(sample(grass), sample(road)))
+        self.assertFalse(distinct(sample(grass), sample(grass)))
+        for change in (9, 10):
+            shade = Image.new('RGB', grass.size, (170, 191, 129 - change))
+            self.assertEqual(distinct(sample(grass), sample(shade)), change == 10)
+
     def test_review_is_complete(self):
         html = (HERE / 'M07-Recognition.html').read_text(encoding='utf-8')
         images = re.findall(r'data:image/png;base64,([A-Za-z0-9+/=]+)', html)
