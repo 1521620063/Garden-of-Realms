@@ -1,8 +1,72 @@
 #include "AI/RealmTacticsPlanner.h"
 
 #include "AI/RealmReadiness.h"
+#include "Buildings/RealmPlacement.h"
 #include "Core/RealmCatalog.h"
 #include "Core/RealmTypes.h"
+
+namespace
+{
+// Support units have no attack target to draw them away from their spawn point.
+// Only clear a paid deployment. Current support orders take precedence in Think.
+TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEntity& Unit, const FRealmCatalog& Catalog)
+{
+	if (!Unit.bIdle || Unit.Health <= 0 || Unit.StunSteps || Unit.RootSteps || Unit.RetreatSteps
+		|| Unit.bCarryingSoul || Unit.CampPhase != MAX_uint8)
+	{
+		return {};
+	}
+	constexpr double Clearance = 2. * FRealmPlacement::ExitRadius;
+	for (const auto& Plant : View.Entities)
+	{
+		if (Plant.Owner != View.Seat || !Plant.bBuilding || Plant.bRemembered || Plant.Layer != Unit.Layer
+			|| Plant.Jobs.IsEmpty())
+		{
+			continue;
+		}
+		const auto& Job = Plant.Jobs[0];
+		if (Job.bPaused || !Job.bReserved || Job.Steps != Job.Duration || Job.Paid != Job.Cost)
+		{
+			continue;
+		}
+		const auto* Site = Catalog.FindBuilding(Plant.Definition);
+		const auto* Recruit = Catalog.FindUnit(Job.Definition);
+		if (!Site || !Recruit || Unit.bAir != (Recruit->Movement == TEXT("空")))
+		{
+			continue;
+		}
+		const FVector Exit = FRealmPlacement::ExitPoint(*Site, Plant.Location, Unit.bAir);
+		if (FVector::DistSquared2D(Exit, Unit.Location) >= FMath::Square(Clearance))
+		{
+			continue;
+		}
+		for (double Offset : {350., -350., 700., -700.})
+		{
+			const FVector Goal = Exit + FVector(Offset, 0., 0.);
+			const bool bOccupied = View.Entities.ContainsByPredicate([&](const auto& Other)
+			{
+				if (Other.Id == Unit.Id || Other.bRemembered || Other.Layer != Unit.Layer || Other.bAir != Unit.bAir)
+				{
+					return false;
+				}
+				if (const auto* Building = Catalog.FindBuilding(Other.Definition))
+				{
+					const FVector Delta = (Goal - Other.Location).GetAbs();
+					return (Delta.X < Building->Grid.X * 100. + FRealmPlacement::ExitRadius
+						&& Delta.Y < Building->Grid.Y * 100. + FRealmPlacement::ExitRadius)
+						|| FVector::DistSquared2D(Goal, FRealmPlacement::ExitPoint(*Building, Other.Location)) < FMath::Square(Clearance);
+				}
+				return FVector::DistSquared2D(Goal, Other.Location) < FMath::Square(Clearance);
+			});
+			if (!bOccupied)
+			{
+				return Goal;
+			}
+		}
+	}
+	return {};
+}
+}
 
 TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step, int32 Fronts,
 	int32 RoadSteps, const FRealmCatalog* Catalog, TConstArrayView<FVector> Approaches) const
@@ -17,6 +81,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	const auto Worker = View.Type(TEXT("_U01"));
 	const auto Scout = View.Type(TEXT("_U02"));
 	const auto Siege = View.Type(TEXT("_U08"));
+	const auto Support = View.Type(TEXT("_U09"));
 	const bool bReady = RealmReadiness::First(View, Siege) != nullptr;
 	const FRealmObservedEntity* Core = nullptr;
 	const FRealmObservedEntity* GroundThreat = nullptr;
@@ -133,7 +198,17 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		}
 		else if (!bCanFight)
 		{
-			continue;
+			if (!Catalog || Unit.Definition != Support)
+			{
+				continue;
+			}
+			const auto GoalPoint = YieldExit(View, Unit, *Catalog);
+			if (!GoalPoint)
+			{
+				continue;
+			}
+			Order.Kind = K::Move;
+			Order.Destination = *GoalPoint;
 		}
 		else if (!Threat && Miner && Unit.Definition == View.Type(TEXT("_U07")))
 		{

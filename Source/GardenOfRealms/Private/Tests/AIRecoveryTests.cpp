@@ -5,6 +5,124 @@
 #include "AI/RealmFactionPlanner.h"
 #include "Tests/RealmResearchMatch.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmClearFactoryExitTest, "GardenOfRealms.AI.ClearFactoryExit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmClearFactoryExitTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	const auto& Catalog = Data->GetCatalog();
+	for (const TCHAR* Code : {TEXT("NGT"), TEXT("EMR")})
+	{
+		FResearchMatch M(Data, Code);
+		if (!TestTrue(TEXT("Queue age two"), M.Queue(TEXT("Age2")) != 0))
+		{
+			return false;
+		}
+		M.Work(2400);
+		auto Observe = [&]()
+		{
+			M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			return FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+		};
+		const auto Start = Observe();
+		const auto* Plant = Start.Own(M.Type(TEXT("_B07")));
+		if (!TestTrue(TEXT("Working factory"), Plant && Start.Age == 2))
+		{
+			return false;
+		}
+		const FName Support = M.Type(TEXT("_U09"));
+		const FName Gun = M.Type(TEXT("_U08"));
+		if (!TestTrue(TEXT("Train support first"), M.Lines->Queue(0, Plant->Id, Support) != 0))
+		{
+			return false;
+		}
+		M.Work(600);
+		const auto Ready = Observe();
+		const auto* Helper = Ready.Own(Support);
+		const auto Exit = FRealmPlacement::ExitPoint(*Catalog.FindBuilding(Plant->Definition), Plant->Location);
+		if (!TestTrue(TEXT("Idle support stands in the doorway"), Helper && Helper->bIdle && Helper->Location.Equals(Exit, 1.))
+			|| !TestTrue(TEXT("Queue siege"), M.Lines->Queue(0, Plant->Id, Gun) != 0))
+		{
+			return false;
+		}
+		auto Plan = [&](const FRealmSeatView& View)
+		{
+			return FRealmTacticsPlanner().Choose(View, 10, 2, 0, &Catalog).ContainsByPredicate([&](const auto& Order)
+			{
+				return Order.Kind == ERealmOrderKind::Move && Order.UnitIds.Contains(Helper->Id);
+			});
+		};
+		M.Work(1);
+		TestFalse(TEXT("Leave support alone during production"), Plan(Observe()));
+		M.Work(600);
+		const auto& Jobs = M.Lines->GetJobs(Plant->Id);
+		const auto Blocked = Observe();
+		if (!TestTrue(TEXT("Paid, reserved siege waits for exit"), Jobs.Num() == 1 && Jobs[0].bReserved
+			&& Jobs[0].Steps == Jobs[0].Duration && Jobs[0].Paid == Jobs[0].Cost && !Blocked.Own(Gun)))
+		{
+			return false;
+		}
+		TestTrue(M.Code + TEXT(" clear the exit"), Plan(Blocked));
+		auto Busy = Blocked;
+		auto* Unit = Busy.Entities.FindByPredicate([&](const auto& Item) { return Item.Id == Helper->Id; });
+		if (!TestNotNull(TEXT("Visible blocker"), Unit))
+		{
+			return false;
+		}
+		Unit->bIdle = false;
+		TestFalse(TEXT("Do not interrupt another order"), Plan(Busy));
+		Unit->bIdle = true;
+		Unit->bCarryingSoul = true;
+		TestFalse(TEXT("Keep the soul carrier on task"), Plan(Busy));
+		Unit->bCarryingSoul = false;
+		Unit->CampPhase = uint8(ERealmCampPhase::Travelling);
+		TestFalse(TEXT("Keep a packed workshop on task"), Plan(Busy));
+		Unit->CampPhase = MAX_uint8;
+		Unit->Location.X += 2. * FRealmPlacement::ExitRadius;
+		TestFalse(TEXT("Touching the clearance boundary is legal"), Plan(Busy));
+		Unit->Location = Exit;
+		Unit->Layer = 1;
+		TestFalse(TEXT("Another layer is not blocking"), Plan(Busy));
+		Unit->Layer = 0;
+		Unit->bAir = true;
+		TestFalse(TEXT("Air support cannot block a ground exit"), Plan(Busy));
+		Unit->bAir = false;
+		Unit->StunSteps = 1;
+		TestFalse(TEXT("Do not move a stunned unit"), Plan(Busy));
+		Unit->StunSteps = 0;
+		Unit->Owner = 1;
+		TestFalse(TEXT("Never move another seat's blocker"), Plan(Busy));
+
+		auto* AI = NewObject<URealmAIStrategyComponent>(M.State);
+		FRealmSeat Seat;
+		Seat.ControllerKind = ERealmControllerKind::AI;
+		Seat.CivilizationId = FName(Code);
+		AI->Configure(Seat, {0.,3800.,0.}, M.Harvest, M.Lines);
+		M.Nav->AfterVision.RemoveAll(AI);
+		const int32 Balance = M.Wallet->GetBalance();
+		AI->Think(Blocked, 10);
+		for (int32 I = 0; I < 60 && !M.Lines->GetJobs(Plant->Id).IsEmpty(); ++I)
+		{
+			M.Nav->Step();
+		}
+		const auto Released = Observe();
+		AddInfo(FString::Printf(TEXT("%s checked exit after %lld steps, siege count %d"),
+			Code, M.Nav->SimulationStep(), Released.Count(Gun)));
+		TestTrue(M.Code + TEXT(" release the original siege exactly once"), Released.Count(Gun) == 1
+			&& Released.Count(Support) == 1 && M.Lines->GetJobs(Plant->Id).IsEmpty());
+		TestEqual(TEXT("Release the population reservation"), M.Lines->Reserved(0), 0);
+		TestEqual(TEXT("No second charge"), M.Wallet->GetBalance(), Balance);
+		TestEqual(TEXT("All orders accepted"), AI->RejectedOrders(), 0u);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSupportRecruitTest, "GardenOfRealms.AI.RecruitFieldSupport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
