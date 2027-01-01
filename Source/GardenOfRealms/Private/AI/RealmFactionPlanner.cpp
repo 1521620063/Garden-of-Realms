@@ -105,10 +105,8 @@ TOptional<FRealmOrder> RoutePower(const FRealmSeatView& View)
 
 TOptional<FRealmOrder> Weather(const FRealmSeatView& View, const FRealmCatalog& Catalog)
 {
-	if (View.Elements < FRealmElementField::CostOf(TEXT("ARC_A03")))
-	{
-		return {};
-	}
+	const double RainRadius = View.Technologies.Contains(TEXT("ARC_T04")) ? 1000. : 800.;
+	constexpr double FireRadius = 500.;
 	TOptional<FRealmOrder> Best;
 	int32 BestPriority = 0;
 	for (const auto& Caster : View.Entities)
@@ -125,27 +123,57 @@ TOptional<FRealmOrder> Weather(const FRealmSeatView& View, const FRealmCatalog& 
 		const FName Skill = Spec->AbilityId;
 		const bool bRain = Skill == TEXT("ARC_A03");
 		const bool bBolt = Skill == TEXT("ARC_A05");
-		if ((!bRain && !bBolt && Skill != TEXT("ARC_A04")) || View.Elements < FRealmElementField::CostOf(Skill))
+		const bool bFire = Skill == TEXT("ARC_A08");
+		if ((!bRain && !bBolt && !bFire && Skill != TEXT("ARC_A04")) || View.Elements < FRealmElementField::CostOf(Skill)
+			|| (bFire && RealmReadiness::Withdrawing(Caster)))
 		{
 			continue;
 		}
 		for (const auto& Target : View.Entities)
 		{
-			if (!EnemyUnit(View, Target) || Target.Layer != Caster.Layer || (Target.bAir && !bBolt)
+			if (Target.Layer != Caster.Layer || (Target.bAir && !bBolt)
 				|| FVector::DistSquared2D(Target.Location, Caster.Location) > FMath::Square(double(Spec->RangeCm)))
 			{
 				continue;
 			}
-			auto Covered = [&](FName Effect)
+			// A stationary core stays in the burn for all six ticks. Never cast at a remembered site.
+			if (bFire)
+			{
+				if (!Target.bBuilding || Target.bRemembered || Target.Owner >= MaxRealmSeats || Target.Owner == View.Seat
+					|| Target.Health <= 0 || !Target.Definition.ToString().EndsWith(TEXT("_B01")))
+				{
+					continue;
+				}
+			}
+			else if (!EnemyUnit(View, Target))
+			{
+				continue;
+			}
+			auto Overlaps = [&](FName Effect, double Radius = 0.)
 			{
 				return View.Surfaces.ContainsByPredicate([&](const FRealmSurfaceView& Surface)
 				{
 					return Surface.Effect == Effect && Surface.Layer == Target.Layer
-						&& FVector::DistSquared2D(Surface.Center, Target.Location) <= FMath::Square(double(Surface.Radius));
+						&& FVector::DistSquared2D(Surface.Center, Target.Location) <= FMath::Square(Surface.Radius + Radius);
 				});
 			};
-			const bool bWet = !Target.bAir && Covered(TEXT("ARC_A03"));
-			if ((!bBolt && Covered(TEXT("ARC_A04"))) || (bRain && (bWet || Covered(TEXT("ARC_A08")))))
+			// Rain and fire cancel on contact, even when neither centre lies in the other zone.
+			if (bFire)
+			{
+				if (Overlaps(TEXT("ARC_A08")) || Overlaps(TEXT("ARC_A03"), FireRadius))
+				{
+					continue;
+				}
+				FRealmOrder Fire;
+				Fire.Kind = ERealmOrderKind::Ability;
+				Fire.UnitIds = {Caster.Id};
+				Fire.RoadLayer = Caster.Layer;
+				Fire.DefinitionId = Skill;
+				Fire.Destination = FVector(Target.Location.X, Target.Location.Y, 0.);
+				return Fire;
+			}
+			const bool bWet = !Target.bAir && Overlaps(TEXT("ARC_A03"));
+			if ((!bBolt && Overlaps(TEXT("ARC_A04"))) || (bRain && (bWet || Overlaps(TEXT("ARC_A08"), RainRadius))))
 			{
 				continue;
 			}

@@ -1,0 +1,5 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Worker-01,RealmWorkerPilot1,Saved/Logs/RealmWorkerPilot1.log,BAY_2_001,7,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.7,52,3,2,20,72000,Timeout,-1,2,18.024
+Q03-Worker-01,RealmWorkerPilot1,Saved/Logs/RealmWorkerPilot1.log,BAY_2_001,9,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.9,52,3,2,4,17984,Victory,0,1,4.677
+Q03-Worker-01,RealmWorkerPilot1,Saved/Logs/RealmWorkerPilot1.log,BAY_2_005,2,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.2,52,3,2,4,15978,Victory,1,1,4.603
+Q03-Worker-01,RealmWorkerPilot1,Saved/Logs/RealmWorkerPilot1.log,BAY_2_005,7,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.7,52,3,2,5,19564,Victory,0,1,5.073

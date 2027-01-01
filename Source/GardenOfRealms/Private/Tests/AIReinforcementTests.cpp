@@ -94,4 +94,88 @@ bool FRealmReinforcementTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmFactoryDuringRecoveryTest, "GardenOfRealms.AI.RepairEconomyAndTrain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmFactoryDuringRecoveryTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	const auto& Catalog = Data->GetCatalog();
+	for (const TCHAR* Faction : {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")})
+	{
+		FRealmSeatView View;
+		View.Seat = 0;
+		View.Civilization = Faction;
+		View.Age = 2;
+		View.FreePopulation = 2;
+		for (const TCHAR* Suffix : {TEXT("_B01"), TEXT("_B02"), TEXT("_B03"), TEXT("_B04"), TEXT("_B05"),
+			TEXT("_B06"), TEXT("_B07"), TEXT("_U01"), TEXT("_U01")})
+		{
+			auto& Item = View.Entities.AddDefaulted_GetRef();
+			Item.Id = View.Entities.Num();
+			Item.Owner = View.Seat;
+			Item.Definition = View.Type(Suffix);
+			Item.bBuilding = Item.Id <= 7;
+			Item.Health = Item.MaxHealth = 100;
+			Item.Location = FVector(0., -18500., 0.);
+		}
+		View.Core = View.Entities[0].Id;
+		const auto Worker = View.Type(TEXT("_U01"));
+		const auto Siege = View.Type(TEXT("_U08"));
+		const auto* WorkerSpec = Catalog.FindUnit(Worker);
+		const auto* SiegeSpec = Catalog.FindUnit(Siege);
+		if (!TestTrue(TEXT("Worker and siege definitions"), WorkerSpec && SiegeSpec))
+		{
+			return false;
+		}
+		const int32 Funds = WorkerSpec->Cost + SiegeSpec->Cost;
+		View.Balance = Funds;
+		auto Plan = [&]() { return FRealmEconomyPlanner::Choose(View, View.Entities[0].Location, 120, FRealmAIProfile{}, Catalog); };
+		auto Trains = [](const TArray<FRealmOrder>& Orders, FName Unit, uint32 Source)
+		{
+			return Orders.ContainsByPredicate([&](const auto& Order)
+			{
+				return Order.Kind == ERealmOrderKind::Produce && Order.DefinitionId == Unit && Order.UnitIds.Contains(Source);
+			});
+		};
+		const auto Both = Plan();
+		TestTrue(FString(Faction) + TEXT(" queue worker and gun on independent lines"),
+			Both.Num() == 2 && Trains(Both, Worker, 2) && Trains(Both, Siege, 7));
+		View.ConstructionDue = 1;
+		const auto Short = Plan();
+		TestTrue(TEXT("Reserve unpaid construction first"), Trains(Short, Worker, 2) && !Trains(Short, Siege, 7));
+		View.ConstructionDue = 0;
+		View.FreePopulation = 1;
+		const auto Last = Plan();
+		TestTrue(TEXT("Last population goes to the worker"), Last.Num() == 1 && Trains(Last, Worker, 2));
+		auto& Station = View.Entities[1];
+		Station.Producing = Worker;
+		Station.Unpaid = WorkerSpec->Cost;
+		auto& Job = Station.Jobs.AddDefaulted_GetRef();
+		Job.Definition = Worker;
+		Job.Population = WorkerSpec->Population;
+		TestTrue(TEXT("An unreserved worker needs the last slot"), Plan().IsEmpty());
+		Job.bReserved = true;
+		const auto Pending = Plan();
+		TestTrue(FString(Faction) + TEXT(" count a worker already in production exactly once"),
+			Pending.Num() == 1 && Trains(Pending, Siege, 7));
+		Station.Jobs.Reset();
+		Station.Producing = NAME_None;
+		Station.Unpaid = 0;
+		View.FreePopulation = 2;
+		View.Entities.Pop();
+		const auto One = Plan();
+		TestTrue(TEXT("A single worker must rebuild the economy first"), One.Num() == 1 && Trains(One, Worker, 2));
+		View.Entities.Pop();
+		const auto Recover = Plan();
+		TestTrue(TEXT("No workers means recovery only"), Recover.Num() == 1 && Trains(Recover, Worker, 2));
+	}
+	return true;
+}
+
 #endif

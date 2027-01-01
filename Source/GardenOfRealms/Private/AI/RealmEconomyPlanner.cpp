@@ -102,10 +102,21 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		}
 		return Orders;
 	}
-	if (Workers < 3 && Station->Producing.IsNone() && View.FreePopulation > 0 && Available >= 250)
+	int32 Slots = View.FreePopulation;
+	bool bPendingWorker = Station->Producing == Worker;
+	if (bPendingWorker && !Station->Jobs.IsEmpty() && !Station->Jobs[0].bReserved)
+	{
+		// The seat view already deducts reserved slots, but a waiting job has not claimed its slot yet.
+		Slots -= Station->Jobs[0].Population;
+	}
+	const auto* WorkerSpec = Catalog.FindUnit(Worker);
+	if (Workers < 3 && Station->Producing.IsNone() && WorkerSpec
+		&& Slots >= WorkerSpec->Population && Available >= WorkerSpec->Cost)
 	{
 		Request(K::Produce, Station->Id, Worker);
-		Available -= 250;
+		Available -= WorkerSpec->Cost;
+		Slots -= WorkerSpec->Population;
+		bPendingWorker = true;
 	}
 	if (bRecovering || Step % Profile.StrategySteps != 0)
 	{
@@ -133,7 +144,7 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 			break;
 		}
 	}
-	if (Workers < 3)
+	if (Workers + int32(bPendingWorker) < 3)
 	{
 		return Orders;
 	}
@@ -143,7 +154,6 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		Request(K::Produce, Lab->Id, TEXT("Age2"));
 		Available -= 900;
 	}
-	int32 Slots = View.FreePopulation;
 	auto Train = [&](const TCHAR* Type, int32 Limit, bool bSupportUnit = false)
 	{
 		const auto Unit = View.Type(Type);
