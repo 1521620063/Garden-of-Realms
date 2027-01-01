@@ -18,6 +18,7 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmRoadGraph.h"
 #include "Navigation/RealmTideSubsystem.h"
+#include "Tests/RealmBayRoutes.h"
 #include "Units/RealmUnit.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayRosterTest, "GardenOfRealms.Map.BayRoster",
@@ -553,6 +554,11 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	return RealmMapTests::CheckBayRoutes(*this, Catalog) == 600;
+}
+
+int32 RealmMapTests::CheckBayRoutes(FAutomationTestBase& Test, const URealmCatalogAsset* Catalog)
+{
 	int32 Routes = 0;
 	int32 Reserved = 0;
 	int32 Approaches = 0;
@@ -563,9 +569,9 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 		const FString Key = FString::Printf(TEXT("BAY_%d"), Count);
 		const auto* Asset = LoadObject<URealmLayout>(nullptr, *FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Key, *Key));
 		FRealmLayoutData Sites;
-		if (!TestTrue(*Key, Asset && Asset->Resolve(TEXT("BAY"), Count, Sites)))
+		if (!Test.TestTrue(*Key, Asset && Asset->Resolve(TEXT("BAY"), Count, Sites)))
 		{
-			return false;
+			return 0;
 		}
 		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
 		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
@@ -582,14 +588,14 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 			Seat.SeatId = I;
 			Seat.ControllerKind = ERealmControllerKind::Human;
 			Seat.CivilizationId = TEXT("FED");
-			TestTrue(TEXT("Open test seat"), Harvest->OpenSeat(Seat, Sites.Starts[I]));
+			Test.TestTrue(TEXT("Open test seat"), Harvest->OpenSeat(Seat, Sites.Starts[I]));
 		}
 		Fog->Refresh(1, {});
 		auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 		Rules.Configure(World, Catalog, Harvest, Sites.HalfExtent);
 		Rules.ApplyLayout(TEXT("BAY"), Sites);
-		TestFalse(TEXT("Unknown seat"), Nav->Bay()->CanReach(0, Count, ERealmMobility::Air, {}));
-		TestFalse(TEXT("Unknown movement class"), Nav->Bay()->CanReach(0, 1, static_cast<ERealmMobility>(255), {}));
+		Test.TestFalse(TEXT("Unknown seat"), Nav->Bay()->CanReach(0, Count, ERealmMobility::Air, {}));
+		Test.TestFalse(TEXT("Unknown movement class"), Nav->Bay()->CanReach(0, 1, static_cast<ERealmMobility>(255), {}));
 		for (const auto& Site : Rules.ExpansionSites())
 		{
 			bool bClear = true;
@@ -600,7 +606,7 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 					bClear &= !Rules.IsReserved(Site.Key + FIntPoint(X, Y));
 				}
 			}
-			TestTrue(*FString::Printf(TEXT("%s expansion %s retains footprint"), *Key, *Site.Key.ToString()), bClear);
+			Test.TestTrue(*FString::Printf(TEXT("%s expansion %s retains footprint"), *Key, *Site.Key.ToString()), bClear);
 		}
 		for (int32 I = 0; I < Count; ++I)
 		{
@@ -614,7 +620,7 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 				Approaches += Result == ERealmPlacementResult::ProtectedRoad;
 				if (Result != ERealmPlacementResult::ProtectedRoad)
 				{
-					AddInfo(FString::Printf(TEXT("%s seat=%d side=%d construction=%d"), *Key, I, Side, int32(Result)));
+					Test.AddInfo(FString::Printf(TEXT("%s seat=%d side=%d construction=%d"), *Key, I, Side, int32(Result)));
 				}
 			}
 		}
@@ -627,6 +633,8 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 			for (int32 Step : {0, 3000, 3600, 7200, 4500})
 			{
 				const auto Tide = World->GetSubsystem<URealmTideSubsystem>()->Evaluate(Step);
+				Test.TestTrue(TEXT("Warning and passage follow tide steps"),
+					Tide.bWarning == (Step == 3000) && Tide.bOpen == (Step == 3600 || Step == 7200));
 				Nav->Bay()->SetOldRoad(Tide.bOpen);
 				for (int32 I = 0; I < Count; ++I)
 				{
@@ -640,7 +648,7 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 						}
 						const FVector Goal = Sites.Starts[J] + FVector(1050., 0., From.Z);
 						const auto Mobility = bAir ? ERealmMobility::Air : bHeavy ? ERealmMobility::Heavy : ERealmMobility::Light;
-						TestTrue(TEXT("Both permanent connections"), Nav->Bay()->CanReach(I, J, Mobility, Tide));
+						const bool bConnected = Nav->Bay()->CanReach(I, J, Mobility, Tide);
 						if (bHeavy && Step == 0)
 						{
 							for (int32 Side : {-1, 1})
@@ -664,7 +672,7 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 												{
 													if (bClear)
 													{
-														AddInfo(FString::Printf(TEXT("Gap %s %d->%d side=%d near %s"), *Key, I, J, Side, *Point.ToString()));
+														Test.AddInfo(FString::Printf(TEXT("Gap %s %d->%d side=%d near %s"), *Key, I, J, Side, *Point.ToString()));
 													}
 													bClear = false;
 												}
@@ -677,7 +685,7 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 							}
 						}
 						const auto Path = Nav->Plan(Id, Goal, 1);
-						bool bValid = Path.bAir == bAir && !Path.Points.IsEmpty() && Path.Points.Last().Location.Equals(Goal, .01);
+						bool bValid = bConnected && Path.bAir == bAir && !Path.Points.IsEmpty() && Path.Points.Last().Location.Equals(Goal, .01);
 						FVector Last = From;
 						bool bLower = false;
 						for (const auto& Point : Path.Points)
@@ -702,7 +710,7 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 						++Routes;
 						if (!bValid && ++Unreachable <= 5)
 						{
-							AddInfo(FString::Printf(TEXT("Invalid %s %d->%d %s at %d"), *Key, I, J, Type, Step));
+							Test.AddInfo(FString::Printf(TEXT("Invalid %s %d->%d %s at %d"), *Key, I, J, Type, Step));
 						}
 					}
 				}
@@ -710,13 +718,14 @@ bool FRealmReachableTest::RunTest(const FString& Parameters)
 		}
 		World->DestroyWorld(false);
 	}
-	AddInfo(FString::Printf(TEXT("Bay routes=%d invalid=%d lower=%d protected=%d"), Routes, Unreachable, Passages, Approaches));
-	TestEqual(TEXT("All three movement classes across five tide states"), Routes, 600);
-	TestTrue(TEXT("Temporary passage exercised"), Passages > 0);
-	TestEqual(TEXT("Unreachable"), Unreachable, 0);
-	TestEqual(TEXT("Reserved routes with 105 cm clearance"), Reserved, 80);
-	TestEqual(TEXT("Two protected approaches per starting core"), Approaches, 28);
-	return true;
+	Test.AddInfo(FString::Printf(TEXT("Bay routes=%d invalid=%d lower=%d protected=%d reserved=%d"),
+		Routes, Unreachable, Passages, Approaches, Reserved));
+	Test.TestEqual(TEXT("All three movement classes across five tide states"), Routes, 600);
+	Test.TestTrue(TEXT("Temporary passage exercised"), Passages > 0);
+	Test.TestEqual(TEXT("Unreachable"), Unreachable, 0);
+	Test.TestEqual(TEXT("Reserved routes with 105 cm clearance"), Reserved, 80);
+	Test.TestEqual(TEXT("Two protected approaches per starting core"), Approaches, 28);
+	return Routes - Unreachable;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayWoodlandTest, "GardenOfRealms.Map.BayWoodlands",

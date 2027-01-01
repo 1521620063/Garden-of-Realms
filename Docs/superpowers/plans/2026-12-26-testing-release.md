@@ -73,17 +73,19 @@
 
 **依赖**　G03、M04、M05、C08
 
+**实测记录**　[Q02 席位与通路](../../Verification/Q02.md)已验证 320 种开局、600 条路线、11 个反例和 140 组采集与行军样本。
+
 **目标文件**　`Docs/Data/TestMatrix.csv`、`Source/GardenOfRealms/Private/Tests/RealmMatrixTests.cpp`
 
 **验收入口**　`Source/GardenOfRealms/Private/Tests/RealmMatrixTests.cpp` 中的 `GardenOfRealms.RealmMatrix.UniqueLayouts`
 
 **接口**　`bool ValidateCase(const FRealmMatrixCase& Case, const FRealmMatchConfig& Config)`，测试输入取自打包外的 CSV。
 
-- [ ] 1. 设置测试场景。4 个布局、26 个文明组合、320 个有序配置、无效对照和 600 个路线检查。关键断言为 `TestTrue(TEXT("Matrix"), UniqueCases == 320 && Groups == 26 && Paths == 600)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.RealmMatrix.UniqueLayouts`，确认用例已注册，在实现前复现风险。名称重复、漏掉文明组合、非法排列被允许或开局找不到路线。
-- [ ] 3. 按固定顺序独立枚举所有合法排列，与表逐一比较并加载。检查席位、资源、文明、出生、潮态、永久道路及保护区。另注入重复文明、错图和错误人数。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.RealmMatrix.UniqueLayouts`，确认用例通过并核对以下结果。所有有效配置可初始化，所有反例被拒绝，M05 资源和行军公平性报告齐备。
-- [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Cover every map and seat assignment`。
+- [x] 1. 设置测试场景。4 个布局、26 个文明组合、320 个有序配置、无效对照和 600 个路线检查。关键断言为 `TestTrue(TEXT("Matrix"), UniqueCases == 320 && Groups == 26 && Paths == 600)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.RealmMatrix.UniqueLayouts`，确认用例已注册，在实现前复现风险。名称重复、漏掉文明组合、非法排列被允许或开局找不到路线。
+- [x] 3. 按固定顺序独立枚举所有合法排列，与表逐一比较并加载。检查席位、资源、文明、出生、潮态、永久道路及保护区。另注入重复文明、错图和错误人数。
+- [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.RealmMatrix.UniqueLayouts`，确认用例通过并核对以下结果。所有有效配置可初始化，所有反例被拒绝，M05 资源和行军公平性报告齐备。
+- [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Cover every map and seat assignment`。
 
 ### Q03　自动 AI 平衡与真人试玩
 
