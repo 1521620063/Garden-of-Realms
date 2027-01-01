@@ -135,7 +135,7 @@ assemblies += ('OrcRider', 'EagleKnight', 'ThunderEagle')
 assemblies += ('LeafHunter', 'ForestPriest', 'AncientMammoth', 'WorldTree')
 assemblies += ('CrystalShed', 'LifeSpring', 'VineTower', 'ElderCouncil', 'BeastPen', 'EagleNest', 'WindTree', 'MigrationCamp', 'AncientGrove', 'WorldBloom')
 assemblies += ('NightInfantry', 'Nightmare', 'NamePriest', 'NightWings', 'NightVeil', 'NightBone', 'NightFurnace', 'NightGraveyard', 'NameTower', 'BoneWatch', 'MemoryGallery', 'BlackIronFoundry', 'NightWingNest', 'SoulSpire', 'NetherStele', 'AncientTomb', 'SoulPalace')
-assemblies += ('BayStation',)
+assemblies += ('BayStation', 'BayCauseway')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)

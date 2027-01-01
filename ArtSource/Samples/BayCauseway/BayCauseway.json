@@ -1,0 +1,147 @@
+{
+  "MeshKey": "BAY_Causeway_Mesh",
+  "Source": "BAY_Causeway_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "centre of the permanent crossing at existing road level",
+  "Socket": {
+    "Paving": [
+      0,
+      0,
+      0
+    ],
+    "Edges": [
+      0,
+      0,
+      0
+    ],
+    "NorthMarkers": [
+      7.5,
+      0,
+      0
+    ],
+    "SouthMarkers": [
+      -7.5,
+      0,
+      0
+    ],
+    "NorthGauge1": [
+      7.5,
+      27,
+      0
+    ],
+    "NorthGauge2": [
+      7.5,
+      16,
+      0
+    ],
+    "NorthGauge3": [
+      7.5,
+      4,
+      0
+    ],
+    "NorthGauge4": [
+      7.5,
+      -4,
+      0
+    ],
+    "NorthGauge5": [
+      7.5,
+      -16,
+      0
+    ],
+    "NorthGauge6": [
+      7.5,
+      -27,
+      0
+    ],
+    "SouthGauge1": [
+      -7.5,
+      27,
+      0
+    ],
+    "SouthGauge2": [
+      -7.5,
+      16,
+      0
+    ],
+    "SouthGauge3": [
+      -7.5,
+      4,
+      0
+    ],
+    "SouthGauge4": [
+      -7.5,
+      -4,
+      0
+    ],
+    "SouthGauge5": [
+      -7.5,
+      -16,
+      0
+    ],
+    "SouthGauge6": [
+      -7.5,
+      -27,
+      0
+    ]
+  },
+  "Collision": [],
+  "Bones": [],
+  "SizeCm": [
+    1600.0,
+    5600.0,
+    254.3
+  ],
+  "Triangles": 27224,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Paving": [
+      0,
+      0,
+      0
+    ],
+    "Edges": [
+      0,
+      0,
+      0
+    ],
+    "NorthMarkers": [
+      7.5,
+      0,
+      0
+    ],
+    "SouthMarkers": [
+      -7.5,
+      0,
+      0
+    ]
+  },
+  "Palette": {
+    "saltLime": "D0CEC0",
+    "saltPearl": "DAD7CA",
+    "saltAsh": "C7C6B9",
+    "saltJoint": "B2B3A9",
+    "saltCoping": "E1DED0",
+    "saltPale": "E5E2D4",
+    "saltBed": "989E97",
+    "saltCopper": "33796F",
+    "saltVerdigris": "6AB3A0",
+    "saltDepth": "254E50",
+    "saltBronze": "BC905B"
+  },
+  "OriginUEcm": [
+    12500,
+    0,
+    10
+  ],
+  "Surface": "existing BAY_Road",
+  "MarkerCount": 12
+}

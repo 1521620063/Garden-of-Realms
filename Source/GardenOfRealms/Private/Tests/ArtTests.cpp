@@ -113,7 +113,10 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 		TEXT("/Game/Environment/Bay/Span/BAY_Span_Signal"),
 		TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Platform"), TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Colonnade"),
 		TEXT("/Game/Environment/Bay/BayStation/BAY_Station_NearRoof"), TEXT("/Game/Environment/Bay/BayStation/BAY_Station_FarRoof"),
-		TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Benches"), TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Case")})
+		TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Benches"), TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Case"),
+		TEXT("/Game/Environment/Bay/BayCauseway/BAY_Causeway_Paving"), TEXT("/Game/Environment/Bay/BayCauseway/BAY_Causeway_Edges"),
+		TEXT("/Game/Environment/Bay/BayCauseway/BAY_Causeway_NorthMarkers"),
+		TEXT("/Game/Environment/Bay/BayCauseway/BAY_Causeway_SouthMarkers")})
 	{
 		TestTrue(*Path, FPackageName::DoesPackageExist(Path));
 		CheckPackage(Path);

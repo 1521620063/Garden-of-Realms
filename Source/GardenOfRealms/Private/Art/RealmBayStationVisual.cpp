@@ -1,10 +1,7 @@
 #include "Art/RealmBayStationVisual.h"
 
 #include "Commands/RealmPlayerController.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshActor.h"
-#include "EngineUtils.h"
+#include "Art/RealmBayLandmark.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 
@@ -74,51 +71,25 @@ ARealmBayStationVisual* ARealmBayStationVisual::Install(UWorld* World)
 
 bool ARealmBayStationVisual::Build()
 {
-	UStaticMeshComponent* Platform = nullptr;
-	for (const TCHAR* Part : {TEXT("Platform"), TEXT("Colonnade"), TEXT("NearRoof"), TEXT("FarRoof"), TEXT("Benches"), TEXT("Case")})
+	auto* Platform = RealmBayLandmark::AddPart(*this, TEXT("Station"), TEXT("Platform"), nullptr);
+	if (!Platform)
 	{
-		const FString Path = FString::Printf(TEXT("/Game/Environment/Bay/BayStation/BAY_Station_%s.BAY_Station_%s"), Part, Part);
-		auto* Asset = LoadObject<UStaticMesh>(nullptr, *Path);
-		const FName Name(Part);
-		if (!Asset || (Platform && !Platform->DoesSocketExist(Name)))
+		return false;
+	}
+	Colonnade = RealmBayLandmark::AddPart(*this, TEXT("Station"), TEXT("Colonnade"), Platform);
+	NearRoof = RealmBayLandmark::AddPart(*this, TEXT("Station"), TEXT("NearRoof"), Platform);
+	for (const TCHAR* Part : {TEXT("FarRoof"), TEXT("Benches"), TEXT("Case")})
+	{
+		if (!RealmBayLandmark::AddPart(*this, TEXT("Station"), Part, Platform))
 		{
 			return false;
 		}
-		auto* Piece = NewObject<UStaticMeshComponent>(this);
-		if (Platform)
-		{
-			Piece->SetupAttachment(Platform, Name);
-		}
-		else
-		{
-			Piece->SetupAttachment(GetRootComponent());
-			Platform = Piece;
-		}
-		Piece->SetStaticMesh(Asset);
-		Piece->ComponentTags.Add(Name);
-		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Piece->SetGenerateOverlapEvents(false);
-		Piece->SetCanEverAffectNavigation(false);
-		Piece->RegisterComponent();
-		if (Name == TEXT("NearRoof"))
-		{
-			NearRoof = Piece;
-		}
-		else if (Name == TEXT("Colonnade"))
-		{
-			Colonnade = Piece;
-		}
 	}
-
-	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	if (!NearRoof || !Colonnade)
 	{
-		if (RealmBayStation::IsProxy(**It))
-		{
-			It->SetActorHiddenInGame(true);
-			It->GetStaticMeshComponent()->SetVisibility(false);
-			It->SetActorEnableCollision(false);
-		}
+		return false;
 	}
+	RealmBayLandmark::RetireProxies(GetWorld(), RealmBayStation::IsProxy);
 	return true;
 }
 
