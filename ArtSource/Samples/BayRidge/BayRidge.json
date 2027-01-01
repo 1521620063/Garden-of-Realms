@@ -1,0 +1,101 @@
+{
+  "MeshKey": "BAY_Ridge_Mesh",
+  "Source": "BAY_Ridge_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "common ground datum on ridge centre line",
+  "Socket": {
+    "Road": [
+      0,
+      0,
+      0
+    ],
+    "Rock": [
+      0,
+      0,
+      0
+    ],
+    "Rails": [
+      0,
+      0,
+      0
+    ],
+    "Beacons": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Pivots": {
+    "Road": [
+      0,
+      0,
+      0
+    ],
+    "Rock": [
+      0,
+      0,
+      0
+    ],
+    "Rails": [
+      0,
+      0,
+      0
+    ],
+    "Beacons": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Palette": {
+    "ridgeRoad": "9DA8A6",
+    "ridgeWear": "A5AEAC",
+    "ridgeGrout": "859593",
+    "ridgeCurb": "BDBEB1",
+    "ridgeGneiss": "637482",
+    "ridgeBlue": "536578",
+    "ridgeSlate": "788895",
+    "ridgeVein": "909D9F",
+    "ridgeShade": "435768",
+    "ridgePine": "406856",
+    "ridgeSage": "789565",
+    "ridgeNeedle": "508063",
+    "ridgeIron": "364957",
+    "ridgeEnamel": "438378",
+    "ridgeBrass": "BD8C54",
+    "ridgeLamp": "FFCC74"
+  },
+  "SizeCm": [
+    3145.147,
+    5603.664,
+    948.385
+  ],
+  "Triangles": 19368,
+  "PartTriangles": {
+    "Road": 5040,
+    "Rock": 5888,
+    "Rails": 5688,
+    "Beacons": 2752
+  },
+  "Collision": [],
+  "Bones": [],
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "OriginUEcm": [
+    -19500,
+    0,
+    0
+  ],
+  "RoadWidthCm": 1400,
+  "CrestHeightCm": 400,
+  "CrestLengthCm": 2800,
+  "BeaconCount": 8,
+  "ReferenceOnly": true,
+  "License": "Original Garden of Realms project geometry"
+}
