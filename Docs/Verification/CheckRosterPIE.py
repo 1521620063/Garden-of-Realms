@@ -118,8 +118,9 @@ memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_l
 black_iron_foundry_test = "-RealmBlackIronFoundryPIE" in ue.SystemLibrary.get_command_line()
 night_wing_nest_test = "-RealmNightWingNestPIE" in ue.SystemLibrary.get_command_line()
 ancient_tomb_test = "-RealmAncientTombPIE" in ue.SystemLibrary.get_command_line()
+soul_palace_test = "-RealmSoulPalacePIE" in ue.SystemLibrary.get_command_line()
 if (cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test
-        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test or nether_stele_test or ancient_tomb_test):
+        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test or nether_stele_test or ancient_tomb_test or soul_palace_test):
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -162,7 +163,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or nether_stele_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or ancient_tomb_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or nether_stele_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or ancient_tomb_test or soul_palace_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -3862,6 +3863,224 @@ def check():
                         return False
                     assert own[0] == remote[0] == 0 and studies == 1
                     ue.log("GARDEN PIE passed, memory gallery private pause, cancel, restart, seal, hit and cleanup on both peers")
+                    return True
+    elif soul_palace_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(guest.get_world())
+
+        def palace_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.SoulPalaceProbe " + action, pc)
+            result = ue.SystemLibrary.get_console_variable_int_value("Realm.SoulPalaceResult")
+            assert result == 1, (phase, action, pc, result)
+
+        def palace_view(pc):
+            palace_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.SoulPalace" + key)
+                         for key in ("HP", "Cooldown", "Stored", "Queued", "Progress", "Pages", "Seals", "Soldier"))
+
+        def palace(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B12_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(sites) <= 1
+            return sites[0] if sites else None
+
+        def part(site, name):
+            mesh, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("SoulPalace" + name)]
+            return mesh
+
+        def scale(site, name):
+            return part(site, name).get_editor_property("relative_scale3d").z
+
+        def pitch(site, name):
+            return part(site, name).get_editor_property("relative_rotation").pitch
+
+        def panes(site):
+            return tuple(part(site, "Pane" + suffix).is_visible() for suffix in "LMR")
+
+        def seals(site):
+            return [i for i in range(1, 6) if part(site, f"Seal{i}").is_visible()]
+
+        def book(site):
+            left, right = [pitch(site, n) for n in ("LeafL", "LeafR")]
+            assert abs(left + right) < .1, (phase, left, right)
+            return left
+
+        def rejection(expected):
+            message = guest.get_selection_message()
+            assert age < 1.8, (phase, expected, message)
+            return expected in message and age > .4
+
+        if phase == 5:
+            palace_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = {"hall": False, "frame": False, "open": set(), "seen": set(), "stamped": set(),
+                        "raised": set(), "hit": set(), "shards": set(), "closed": set()}
+            start_age = now
+        else:
+            age = now - start_age
+            own, remote = [palace_view(pc) for pc in pcs]
+            sites = [palace(pc) for pc in pcs]
+            dark = (False, False, False)
+            assert age < 8, (phase, own, remote, original, guest.get_selection_message())
+            assert remote[1:5] == (0, 0, 0, -1) and not remote[6], ("enemy charge or queue", phase, remote)
+            if phase < 18:
+                if not all(sites) or not own[0] or not remote[0]:
+                    assert phase == 6, (phase, own, remote)
+                    return False
+                if phase < 17:
+                    assert own[0] == remote[0] == 2500, (own, remote)
+                assert panes(sites[1]) == dark and not seals(sites[1]), ("enemy pane or seal", phase, remote)
+                leaves = [book(s) for s in sites]
+                if phase != 14:
+                    assert not own[5] and not remote[5] and not seals(sites[0]) and max(map(abs, leaves)) < .1
+                    if phase > 6:
+                        assert all(scale(s, "Beacon") < 1.07 for s in sites)
+                if phase < 14:
+                    assert own[3:5] == (0, -1) and not own[7] and not remote[7]
+            if phase == 6:
+                hall, frame = [scale(sites[0], name) for name in ("Hall", "Frame")]
+                original["hall"] |= .1 < hall < .9 and frame < .1
+                original["frame"] |= hall > .99 and .1 < frame < .9
+                if age < 2.4:
+                    return False
+                assert original["hall"] and original["frame"] and min(hall, frame) > .99
+                assert 3400 < own[1] < 3600 and not own[2] and panes(sites[0]) == dark
+                for site in sites:
+                    assert all(part(site, n).is_visible() for n in ("LeafL", "LeafR", "Beacon"))
+                    for socket, offset in (("Book", ue.Vector(-128, 0, 438)), ("Emitter", ue.Vector(269, 0, 855))):
+                        assert (part(site, "Base").get_socket_location(socket) - center - offset).length() < 1
+                select(center)
+                palace_command("Cast", guest)
+                start_age = now
+            elif phase == 7:
+                assert own[1] > 2400 and not own[2] and panes(sites[0]) == dark
+                if not rejection("技能尚未充能"):
+                    return False
+                ue.log("GARDEN SoulPalace phase 7 charging rejected, both books closed")
+                palace_command("First")
+                start_age = now
+            elif phase in (8, 9, 10):
+                threshold = (2400, 1200, 0)[phase - 8]
+                count = phase - 7
+                visible = panes(sites[0])
+                if own[1] > threshold:
+                    assert visible == tuple(i < count - 1 for i in range(3)), (phase, own, visible)
+                    return False
+                if visible != tuple(i < count for i in range(3)):
+                    assert age < 1.4, (phase, own, visible)
+                    return False
+                assert .7 < age < 1.5 and not own[2]
+                ue.log(f"GARDEN SoulPalace phase {phase} owner cooldown {own[1]}, panes {visible}, host dark")
+                if phase == 10:
+                    palace_command("Cast", guest)
+                else:
+                    palace_command("Second" if phase == 8 else "Ready")
+                start_age = now
+            elif phase == 11:
+                assert own[1:3] == (0, 0) and all(panes(sites[0]))
+                if not rejection("没有可重塑的魂灯记录"):
+                    return False
+                ue.log("GARDEN SoulPalace phase 11 empty library rejected, charge intact")
+                palace_command("Casualties")
+                start_age = now
+            elif phase == 12:
+                if age < .6:
+                    return False
+                palace_command("Collect")
+                start_age = now
+            elif phase == 13:
+                if own[2] != 6:
+                    return False
+                assert not own[1] and all(panes(sites[0])) and guest.get_selection_count() == 1
+                ue.log("GARDEN SoulPalace phase 13 six infantry souls recovered, guest casting NGT_A17")
+                palace_command("Cast", guest)
+                start_age = now
+            elif phase == 14:
+                for i, (state, site, angle) in enumerate(zip((own, remote), sites, leaves)):
+                    if state[5] and abs(angle - 26) < .1:
+                        assert abs(scale(site, "Beacon") - 1.55) < .02
+                        original["open"].add(i)
+                marks = seals(sites[0])
+                if own[5]:
+                    assert own[1] > 3500 and own[2:4] == (1, 5) and own[6] == 5 and not own[7], own
+                    if own[5] < 45:
+                        assert panes(sites[0]) == dark
+                    original["steps"] = max(original.get("steps", 0), own[4])
+                if marks:
+                    assert marks == list(range(1, len(marks) + 1)) and abs(leaves[0] - 26) < .1
+                    original["seen"].add(len(marks))
+                    for index in marks:
+                        key = f"Seal{index}"
+                        assert abs(pitch(sites[0], key) - (26 if index <= 3 else -26)) < .1
+                        offset = part(sites[0], key).get_editor_property("relative_location") - ue.Vector(0, 128, 438)
+                        assert abs(offset.x) < 1 and abs(offset.y) < 1 and -1 < offset.z < 46
+                        if offset.z > 1:
+                            assert index not in original["stamped"]
+                            original["raised"].add(index)
+                        else:
+                            original["stamped"].add(index)
+                if age < 2.45 or own[5] or remote[5] or marks or max(map(abs, leaves)) > .1:
+                    return False
+                assert original["open"] == {0, 1} and original["steps"] > 30, original
+                assert original["seen"] == original["raised"] == original["stamped"] == set(range(1, 6)), original
+                ue.log("GARDEN SoulPalace phase 14 five sequential owner stamps, both books and beacons pulsed, host saw no count")
+                start_age = now
+            elif phase == 15:
+                if not own[7] or not remote[7]:
+                    return False
+                assert own[7] == remote[7] and own[2:4] == (1, 4) and panes(sites[0]) == dark
+                original["first"] = own[7]
+                ue.log(f"GARDEN SoulPalace phase 15 first reformed infantry {own[7]}, four queued, one stored")
+                palace_command("Cast", guest)
+                start_age = now
+            elif phase == 16:
+                assert own[2:4] == (1, 4) and own[7] == remote[7] == original["first"]
+                if not rejection("技能尚未充能"):
+                    return False
+                ue.log("GARDEN SoulPalace phase 16 repeat rejected, no second cue")
+                palace_command("Hit")
+                start_age = now
+            elif phase == 17:
+                for i, site in enumerate(sites):
+                    if abs(part(site, "Hall").get_editor_property("relative_rotation").roll) > .5:
+                        original["hit"].add(i)
+                if age < .9:
+                    return False
+                assert len(original["hit"]) == 2 and own[0] == remote[0] == 2100
+                assert all(abs(part(s, "Hall").get_editor_property("relative_rotation").roll) < .1 for s in sites)
+                ue.log("GARDEN SoulPalace phase 17 both halls shook and settled at 2100 HP")
+                palace_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "SoulPalaceRemnant") for pc in pcs]
+                assert age < 4 and all(len(group) <= 1 for group in shells), (phase, shells)
+                if phase == 18:
+                    for i, group in enumerate(shells):
+                        if not group:
+                            continue
+                        wreck, = group
+                        assert (wreck.get_actor_location() - center).length() < 1
+                        assert not part(wreck, "Beacon").is_visible() and not seals(wreck)
+                        if all(panes(wreck)) and pitch(wreck, "PaneL") < -45 and pitch(wreck, "PaneR") > 45:
+                            assert all(part(wreck, n).get_editor_property("relative_location").y > -260
+                                       for n in ("PaneL", "PaneM", "PaneR"))
+                            original["shards"].add(i)
+                        if panes(wreck) == dark and abs(book(wreck) + 55) < .1:
+                            original["closed"].add(i)
+                    if len(original["closed"]) != 2:
+                        return False
+                    assert len(original["shards"]) == 2
+                    ue.log("GARDEN SoulPalace phase 18 both books closed and windows shattered")
+                else:
+                    if any(sites) or any(shells):
+                        return False
+                    assert own[0] == remote[0] == 0 and guest.get_selection_count() == 0
+                    assert own[2:4] == (1, 4) and own[7] == remote[7] == original["first"]
+                    ue.log("GARDEN PIE passed, soul palace private charge and stamps, witnessed book, real reform, rejections and cleanup")
                     return True
     elif name_tower_test:
         pcs = (guest, host)

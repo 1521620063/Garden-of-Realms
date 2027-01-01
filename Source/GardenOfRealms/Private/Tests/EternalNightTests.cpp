@@ -348,6 +348,69 @@ bool FRealmAncientTombWitness::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSoulPalaceWitness, "GardenOfRealms.Art.SoulPalaceWitness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmSoulPalaceWitness::RunTest(const FString& Parameters)
+{
+	using R = ERealmOrderResult;
+	FNightBattle B;
+	const uint32 Palace = B.Building(TEXT("NGT_B12"), -2000.)->GetEntityId();
+	const uint32 Tower = B.Building(TEXT("NGT_B04"), 0.)->GetEntityId();
+	auto* Scout = B.Unit(TEXT("FED_U09"), 14000., 9000., 1);
+	const uint32 Victim = B.Unit(TEXT("NGT_U03"), 900.)->GetEntityId();
+	if (!TestTrue(TEXT("Setup"), B.Start()))
+	{
+		return false;
+	}
+	auto CastReturn = [&]() { return B.CastOrder(Palace, TEXT("NGT_A17")); };
+	auto Cue = [&B, Palace](uint8 Seat)
+	{
+		const auto View = B.View(Seat);
+		const auto* Item = View.Entities.FindByPredicate([Palace](const auto& Row) { return Row.Id == Palace && !Row.bRemembered; });
+		return Item ? Item->TowerCue : FRealmTowerCue{};
+	};
+	B.Tick(3599);
+	TestTrue(TEXT("Last charge step, no book"), CastReturn() == R::Charging && !Cue(0).PalaceSteps);
+	B.Tick();
+	TestTrue(TEXT("Rejected without spending or stamping"), CastReturn() == R::NoStoredSoul
+		&& !B.Civ->Souls.Cooldown(Palace) && !Cue(0).PalaceSteps && !Cue(0).SealCount);
+	B.Kill(Victim);
+	B.Tick(40);
+	TestTrue(TEXT("Cast in fog"), !B.Fog->CanObserve(1, Palace) && CastReturn() == R::Accepted);
+	TestTrue(TEXT("Single actual admission"), Cue(0).PalaceSteps == 48 && Cue(0).SealCount == 1
+		&& B.Lines->GetJobs(Tower).Num() == 1 && B.Civ->Souls.Cooldown(Palace) == 3600);
+	B.Tick(8);
+	Scout->SetActorLocation(FVector(-1800., -600., 1200.));
+	B.Fog->RefreshCurrent();
+	TestTrue(TEXT("Late scout sees no book, progress or count"), B.Fog->CanObserve(1, Palace)
+		&& !Cue(1).PalaceSteps && !Cue(1).SealCount && B.View(1).Souls.IsEmpty());
+	TestTrue(TEXT("Rejection cannot replay the book"), CastReturn() == R::Charging && Cue(0).PalaceSteps == 40);
+	B.Tick(39);
+	TestTrue(TEXT("Last step"), Cue(0).PalaceSteps == 1 && Cue(0).SealCount == 1);
+	B.Tick();
+	TestTrue(TEXT("Both signals expired"), !Cue(0).PalaceSteps && !Cue(0).SealCount);
+
+	Scout->SetActorLocation(FVector(14000., 9000., 1200.));
+	B.Tick(3512);
+	for (int32 I = 0; I < 6; ++I)
+	{
+		B.Kill(B.Unit(TEXT("NGT_U03"), 900., I * 50.)->GetEntityId());
+		B.Tick(40);
+	}
+	Scout->SetActorLocation(FVector(-1800., -600., 1200.));
+	B.Fog->RefreshCurrent();
+	TestTrue(TEXT("Witnessed cast"), B.Fog->CanObserve(1, Palace) && CastReturn() == R::Accepted);
+	const auto Public = B.View(1);
+	const auto* Seen = Public.Entities.FindByPredicate([Palace](const auto& Row) { return Row.Id == Palace && !Row.bRemembered; });
+	TestTrue(TEXT("Witness sees the book alone"), Seen && Seen->TowerCue.PalaceSteps == 48 && !Seen->TowerCue.SealCount
+		&& !Seen->AbilityCooldown && Seen->Jobs.IsEmpty() && Public.Souls.IsEmpty());
+	TestTrue(TEXT("Only five seals for six entries"), Cue(0).SealCount == 5 && B.View().Souls.Num() == 1);
+	B.Tick(48);
+	TestTrue(TEXT("Public book expired"), !Cue(1).PalaceSteps && !Cue(1).SealCount);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightOnce, "GardenOfRealms.EternalNight.ConsumeOnce",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -421,6 +484,7 @@ bool FRealmNightOnce::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Ultimate at 79/80"), B.CastOrder(Palace, TEXT("NGT_A17")) == R::Accepted);
 	B.Tick();
+	TestEqual(TEXT("One stamp for the one remaining place"), B.Civ->Souls.TowerCue(Palace, 0).SealCount, uint8(1));
 	TestEqual(TEXT("One place left"), B.Lines->GetJobs(Tower).Num()
 		+ B.Lines->GetJobs(Other).Num(), 1);
 	TestEqual(TEXT("Population capped"), B.Lines->Population(0) + B.Lines->Reserved(0), 80);

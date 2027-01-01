@@ -9023,6 +9023,389 @@ bool FRealmAncientTombView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSoulPalaceView, "GardenOfRealms.Art.SoulPalaceViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSoulPalaceRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Tower = 0;
+	TArray<uint32> Fallen;
+	int32 Population = 0;
+	int32 Seen = 0;
+	int32 Stamped = 0;
+	double Shake = 0.;
+	bool bHall = false;
+	bool bFrame = false;
+	bool bSplit = false;
+	bool bClosed = false;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("SoulPalace")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSoulPalace, FAutomationTestBase*, Test, TSharedPtr<FSoulPalaceRun>, Run);
+
+bool FObserveSoulPalace::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 70.)
+	{
+		Test->AddError(FString::Printf(TEXT("SoulPalace timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto& Souls = Lines->Civilization->Souls;
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const FVector Center(0., -11400., 0.);
+	const FVector TowerPoint = Center + FVector(0., -3400., 0.);
+	const FName Soldier(TEXT("NGT_U03"));
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto Build = [&](FName Type, FVector Point)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+			const uint32 Id = Building->Initialize(0, Type);
+			Building->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Type).Health);
+			Souls.RegisterSite(Building, false);
+			FRealmBlockout::Dress(Building, Data);
+			return Id;
+		};
+		Run->Tower = Build(TEXT("NGT_B04"), TowerPoint);
+		Run->Site = Build(TEXT("NGT_B12"), Center);
+		Run->Population = Lines->Population(0);
+		Fog->RefreshCurrent();
+		Test->TestEqual(TEXT("Palace starts with a full 180 second charge to earn"), Souls.Cooldown(Run->Site), 3600);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSoulPalaceFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(290., 0., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulPalace phase %d step %lld"), Run->Phase, Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	const bool bWreck = Run->Phase == 11;
+	AActor* Display = Site;
+	if (bWreck)
+	{
+		Display = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SoulPalaceRemnant")))
+			{
+				if (!Test->TestTrue(TEXT("One nonblocking palace remnant"), !Display && !It->GetActorEnableCollision()))
+				{
+					return true;
+				}
+				Display = *It;
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Book closed, panes dispersed, shell and selection cleared"), Run->bSplit && Run->bClosed
+				&& !Site && !Display && !Player->GetSelectedIds().Contains(Run->Site));
+			Test->TestTrue(TEXT("Palace loss preserves tower queue and sixth soul"), Registry->Find(Run->Tower)
+				&& Souls.Stored(0).Num() == 1 && Lines->GetJobs(Run->Tower).Num() == 4);
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B12"));
+			Next();
+			return true;
+		}
+		if (!Display)
+		{
+			return false;
+		}
+	}
+	if (!Test->TestNotNull(TEXT("Soul palace"), Display))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Display, TEXT("Base"));
+	const auto* Hall = Run->Part(Display, TEXT("Hall"));
+	const auto* Frame = Run->Part(Display, TEXT("Frame"));
+	const auto* Beacon = Run->Part(Display, TEXT("Beacon"));
+	const auto* PaneL = Run->Part(Display, TEXT("PaneL"));
+	const auto* PaneM = Run->Part(Display, TEXT("PaneM"));
+	const auto* PaneR = Run->Part(Display, TEXT("PaneR"));
+	const auto* LeafL = Run->Part(Display, TEXT("LeafL"));
+	const auto* LeafR = Run->Part(Display, TEXT("LeafR"));
+	if (!Test->TestTrue(TEXT("Nave, lancets, book and finial"), Base && Hall && Frame && Beacon && PaneL && PaneM
+		&& PaneR && LeafL && LeafR && Base->DoesSocketExist(TEXT("Book")) && Base->DoesSocketExist(TEXT("Emitter"))
+		&& Base->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Base->CanEverAffectNavigation()))
+	{
+		return true;
+	}
+	const double Left = LeafL->GetRelativeRotation().Pitch;
+	const double Right = LeafR->GetRelativeRotation().Pitch;
+	const double Pulse = Beacon->GetRelativeScale3D().X;
+	const int32 Panes = int32(PaneL->IsVisible()) + 2 * int32(PaneM->IsVisible()) + 4 * int32(PaneR->IsVisible());
+	const FVector Book = Base->GetSocketLocation(TEXT("Book"));
+	int32 Visible = 0;
+	for (int32 I = 0; I < 5; ++I)
+	{
+		const auto* Seal = Run->Part(Display, *FString::Printf(TEXT("Seal%d"), I + 1));
+		if (!Test->TestNotNull(TEXT("Book seal"), Seal))
+		{
+			return true;
+		}
+		if (!Seal->IsVisible())
+		{
+			continue;
+		}
+		const double Height = Seal->GetComponentLocation().Z - Book.Z;
+		if (!Test->TestTrue(TEXT("Only a successful cast stamps seals in order on the open leaves"),
+			Run->Phase == 7 && Visible == I && Left > 25.9 && Right < -25.9 && Height >= -.1 && Height <= 45.1
+			&& FMath::Abs(Seal->GetRelativeRotation().Pitch - (I < 3 ? Left : Right)) < .1))
+		{
+			return true;
+		}
+		++Visible;
+		if (Height < .1)
+		{
+			Run->Stamped |= 1 << I;
+		}
+	}
+	if (bWreck)
+	{
+		Test->TestTrue(TEXT("Beacon and seals extinguished"), !Visible && !Beacon->IsVisible());
+		Run->bSplit |= Panes == 7 && PaneL->GetRelativeRotation().Pitch < -35. && PaneR->GetRelativeRotation().Pitch > 35.
+			&& PaneL->GetRelativeLocation().Y > -250. && PaneR->GetRelativeLocation().Y > -250.;
+		if (!Run->bClosed && !Panes && Left < -54.9 && Right > 54.9)
+		{
+			Run->bClosed = true;
+			Test->AddInfo(FString::Printf(TEXT("SoulPalace closed step %lld leaves %.1f/%.1f"), Step, Left, Right));
+		}
+		return false;
+	}
+	auto Pick = [&](int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Site)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	auto CastReturn = [&]() { return Player->UseAbility(TEXT("NGT_A17")); };
+	using R = ERealmOrderResult;
+	const int32 Cooldown = Souls.Cooldown(Run->Site);
+	const bool bIdle = FMath::Abs(Left) < .1 && FMath::Abs(Right) < .1 && !Visible && Pulse <= 1.061;
+	if (Run->Phase != 7 && Age >= 3 && !Test->TestTrue(TEXT("No cast cue on idle or rejected orders"), bIdle))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bHall |= Hall->GetRelativeScale3D().Z < .8 && Frame->GetRelativeScale3D().Z < .1 && !LeafL->IsVisible();
+		Run->bFrame |= Hall->GetRelativeScale3D().Z > .99 && Frame->GetRelativeScale3D().Z < .9 && LeafL->IsVisible();
+		if (Age >= 55)
+		{
+			if (!Test->TestTrue(TEXT("Hall before frame, book and beacon on sockets, reject early cast"),
+				Run->bHall && Run->bFrame && LeafL->IsVisible() && LeafR->IsVisible() && Beacon->IsVisible()
+				&& Frame->GetRelativeScale3D().Z > .99 && Book.Equals(LeafL->GetComponentLocation(), .1)
+				&& Book.Equals(LeafR->GetComponentLocation(), .1)
+				&& Base->GetSocketLocation(TEXT("Emitter")).Equals(Beacon->GetComponentLocation(), .1)
+				&& !Panes && Cooldown > 2400 && Pick(45) && CastReturn() == R::Charging && Souls.Cooldown(Run->Site) == Cooldown))
+			{
+				return true;
+			}
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase <= 3)
+	{
+		if (Age >= 24)
+		{
+			const int32 Thresholds[] = {2400, 1200, 0};
+			const int32 Target = Thresholds[Run->Phase - 1];
+			Test->AddInfo(FString::Printf(TEXT("SoulPalace charge %d windows %d"), Cooldown, Panes));
+			Test->TestTrue(TEXT("Only earned charge panes light left to right"), Cooldown > Target
+				&& Panes == (1 << (Run->Phase - 1)) - 1 && Lines->GetJobs(Run->Tower).IsEmpty());
+			// Leave the last eight steps to the real simulation so each threshold is crossed on screen.
+			for (int32 I = 0; I < Cooldown - Target - 8; ++I)
+			{
+				Souls.AdvanceOneStep();
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 26)
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulPalace charge %d windows %d"), Cooldown, Panes));
+		if (!Test->TestTrue(TEXT("Empty archive refuses cast without consuming charge"), !Cooldown && Panes == 7
+			&& CastReturn() == R::NoStoredSoul && !Souls.Cooldown(Run->Site) && Lines->GetJobs(Run->Tower).IsEmpty()))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Rejected cast leaves all windows lit"), Panes == 7 && bIdle && !Cooldown);
+		// Real damage and lamp drops. The sixth record must remain outside the five-entry batch.
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const FVector Point = TowerPoint + FVector(-1000. + I * 400., -700., 0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			const uint32 Id = Unit->Initialize(0, Soldier);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Soldier).Health);
+			Run->Fallen.Add(Id);
+			Test->TestTrue(TEXT("Schedule eligible casualty"), Combat->ScheduleImpact(1, Id, 1000, Step + 1));
+		}
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 12)
+	{
+		int32 Lamps = 0;
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			Lamps += Run->Fallen.Contains(It->DeathId);
+		}
+		Test->TestTrue(TEXT("Every casualty dropped one lamp"), Lamps > 0 && Lamps + Souls.Stored(0).Num() == 6);
+		for (int32 I = 0; I < 240 && Souls.Stored(0).Num() < 6; ++I)
+		{
+			Souls.AdvanceOneStep();
+		}
+		const auto Stored = Souls.Stored(0);
+		if (!Test->TestTrue(TEXT("Tower recovered all six before the palace admits one batch"), Stored.Num() == 6
+			&& Lines->Population(0) == Run->Population && Panes == 7 && CastReturn() == R::Accepted
+			&& CastReturn() == R::Charging && Souls.Cooldown(Run->Site) == 3600))
+		{
+			return true;
+		}
+		const auto& Jobs = Lines->GetJobs(Run->Tower);
+		const auto LeftOver = Souls.Stored(0);
+		if (!Test->TestTrue(TEXT("Five queued at the tower, sixth retained"), Jobs.Num() == 5
+			&& LeftOver.Num() == 1 && LeftOver[0].DeathId == Stored[5].DeathId && Lines->GetJobs(Run->Site).IsEmpty()))
+		{
+			return true;
+		}
+		for (int32 I = 0; I < 5; ++I)
+		{
+			Test->TestTrue(TEXT("Queue follows recovery order at accelerated price and duration"),
+				Run->Fallen.Contains(Stored[I].DeathId) && Jobs[I].DeathId == Stored[I].DeathId && Jobs[I].Definition == Soldier
+				&& Jobs[I].bAccelerated && Jobs[I].Duration == 50 && Jobs[I].Cost == 54);
+		}
+		Test->AddInfo(FString::Printf(TEXT("SoulPalace cast step %lld recovered %d queued %d retained %d"),
+			Step, Stored.Num(), Jobs.Num(), LeftOver.Num()));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		if (!Test->TestTrue(TEXT("Charge consumed, leaves mirror and permit only five stamps"),
+			Cooldown > 2400 && !Panes && FMath::Abs(Left + Right) < .1 && Left >= -.1 && Left <= 26.1
+			&& (!Visible || (FMath::Abs(Pulse - 1.55) < .01 && Visible >= Run->Seen))))
+		{
+			return true;
+		}
+		if (Visible > Run->Seen)
+		{
+			Test->TestEqual(TEXT("Next seal appears individually"), Visible, Run->Seen + 1);
+			Run->Seen = Visible;
+			Test->AddInfo(FString::Printf(TEXT("SoulPalace seal %d step %lld elapsed %lld leaf %.1f beacon %.2f"),
+				Visible, Step, Age, Left, Pulse));
+		}
+		if (Age >= 66)
+		{
+			const auto& Jobs = Lines->GetJobs(Run->Tower);
+			Test->TestTrue(TEXT("All seals land and retract, first soldier leaves the tower"), Run->Seen == 5
+				&& Run->Stamped == 31 && bIdle && Jobs.Num() == 4 && Jobs[0].Steps > 0
+				&& Lines->Population(0) == Run->Population + 1);
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 8 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Pick palace at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Pick palace at 180 m"), Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Strike palace"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 10)
+	{
+		const double Roll = FMath::Abs(Hall->GetRelativeRotation().Roll);
+		Run->Shake = FMath::Max(Run->Shake, Roll);
+		if (Age >= 30)
+		{
+			Test->AddInfo(FString::Printf(TEXT("SoulPalace damaged HP %d shake %.2f"), Site->GetHealth(), Run->Shake));
+			Test->TestTrue(TEXT("Palace shakes then settles"), Site->GetHealth() == 2100 && Run->Shake > .1 && Roll < .1);
+			Test->TestTrue(TEXT("Destroy selected palace"), Combat->ScheduleImpact(1, Run->Site, 3000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmSoulPalaceView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSoulPalace(this, MakeShared<FSoulPalaceRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordPeakView, "GardenOfRealms.Art.SwordPeakViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

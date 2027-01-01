@@ -38,6 +38,7 @@
 #include "Art/RealmSoulSpireVisual.h"
 #include "Art/RealmNetherSteleVisual.h"
 #include "Art/RealmAncientTombVisual.h"
+#include "Art/RealmSoulPalaceVisual.h"
 #include "Art/RealmBoneWatchVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
@@ -1061,6 +1062,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("NGT_B02") || Definition == TEXT("NGT_B03") || Definition == TEXT("NGT_B04") || Definition == TEXT("NGT_B05") || Definition == TEXT("NGT_B06") || Definition == TEXT("NGT_B07") || Definition == TEXT("NGT_B08") || Definition == TEXT("NGT_B09")
 				|| Definition == TEXT("NGT_B10")
 				|| Definition == TEXT("NGT_B11")
+				|| Definition == TEXT("NGT_B12")
 				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_B03") || Definition == TEXT("EMR_B04") || Definition == TEXT("EMR_B05") || Definition == TEXT("EMR_B06")
 				|| Definition == TEXT("EMR_B07") || Definition == TEXT("EMR_B08") || Definition == TEXT("EMR_B09") || Definition == TEXT("EMR_B10") || Definition == TEXT("EMR_B11") || Definition == TEXT("EMR_B12")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
@@ -1327,6 +1329,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* AncientTomb = Entity->FindComponentByClass<URealmAncientTombVisual>())
 				{
 					AncientTomb->Wreck();
+				}
+				if (auto* SoulPalace = Entity->FindComponentByClass<URealmSoulPalaceVisual>())
+				{
+					SoulPalace->Wreck();
 				}
 				if (auto* BoneWatch = Entity->FindComponentByClass<URealmBoneWatchVisual>())
 				{

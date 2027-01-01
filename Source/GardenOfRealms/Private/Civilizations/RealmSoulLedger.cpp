@@ -175,15 +175,15 @@ void FRealmSoulLedger::LoseSeat(uint8 Seat)
 	}
 }
 
-FRealmSoulLedger::FWitnessedAction FRealmSoulLedger::Witnesses(uint32 TowerId) const
+FRealmSoulLedger::FWitnessedAction FRealmSoulLedger::Witnesses(uint32 SiteId, uint8 Duration) const
 {
 	FWitnessedAction Action;
-	if (const auto* Tower = Registry->Find(TowerId))
+	if (const auto* Site = Registry->Find(SiteId))
 	{
-		Action.Until = Clock + 20;
+		Action.Until = Clock + Duration;
 		for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 		{
-			if (Tower->IsVisibleTo(Seat))
+			if (Site->IsVisibleTo(Seat))
 			{
 				Action.Seats |= 1u << Seat;
 			}
@@ -208,6 +208,9 @@ FRealmTowerCue FRealmSoulLedger::TowerCue(uint32 TowerId, uint8 Seat) const
 	Cue.Lantern = Remaining(Recent->Lantern);
 	Cue.Release = Remaining(Recent->Release);
 	Cue.bAir = Cue.Release && Recent->bAir;
+	Cue.PalaceSteps = Remaining(Recent->Palace);
+	// Witnesses may see the book, but only its owner knows how many jobs were admitted.
+	Cue.SealCount = Cue.PalaceSteps && Recent->Owner == Seat ? Recent->SealCount : 0;
 	return Cue;
 }
 
@@ -464,6 +467,10 @@ ERealmOrderResult FRealmSoulLedger::ApplyOrder(const FRealmOrder& Order, const A
 	{
 		return R::InvalidTarget;
 	}
+	auto& Recent = Actions.FindOrAdd(Id);
+	Recent.Palace = Witnesses(Id, PalaceDuration);
+	Recent.Owner = Seat;
+	Recent.SealCount = uint8(Queued);
 	ReadyAt.Add(Id, Clock + PalaceCharge);
 	return R::Accepted;
 }

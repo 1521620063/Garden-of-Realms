@@ -42,10 +42,15 @@ struct FRealmTowerCue
 	uint8 Release = 0;
 	UPROPERTY()
 	bool bAir = false;
+	UPROPERTY()
+	uint8 PalaceSteps = 0;
+	UPROPERTY()
+	uint8 SealCount = 0;
 };
 
 struct GARDENOFREALMS_API FRealmSoulLedger
 {
+	static constexpr uint8 PalaceDuration = 48;
 	void Configure(URealmProductionComponent* Lines);
 	void RegisterSite(const ARealmBuilding* Site, bool bBuiltThisStep);
 	void Drop(const ARealmUnit& Unit);
@@ -92,10 +97,13 @@ private:
 	{
 		FWitnessedAction Lantern;
 		FWitnessedAction Release;
+		FWitnessedAction Palace;
+		uint8 SealCount = 0;
+		uint8 Owner = 0;
 		bool bAir = false;
 	};
 	TMap<uint32, FTowerActions> Actions;
-	FWitnessedAction Witnesses(uint32 TowerId) const;
+	FWitnessedAction Witnesses(uint32 SiteId, uint8 Duration = 20) const;
 	void Store(FRecord& Record, uint32 TowerId);
 	uint32 NearestTower(const ARealmEntity& Unit) const;
 	bool Enqueue(uint32 DeathId, uint32 TowerId, bool bAccelerated);

@@ -30,6 +30,7 @@
 #include "Art/RealmSoulSpireVisual.h"
 #include "Art/RealmNetherSteleVisual.h"
 #include "Art/RealmAncientTombVisual.h"
+#include "Art/RealmSoulPalaceVisual.h"
 #include "Art/RealmBoneWatchVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
@@ -427,6 +428,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("NGT_B11") && URealmAncientTombVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("NGT_B12") && URealmSoulPalaceVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

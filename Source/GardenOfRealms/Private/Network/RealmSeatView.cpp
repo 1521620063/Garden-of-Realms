@@ -126,7 +126,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 		{
 			Item.LampSteps = Lamp->Remaining;
 		}
-		if (Civ && Item.Definition == TEXT("NGT_B04"))
+		if (Civ && (Item.Definition == TEXT("NGT_B04") || Item.Definition == TEXT("NGT_B12")))
 		{
 			Item.TowerCue = Civ->Souls.TowerCue(Item.Id, SeatId);
 		}

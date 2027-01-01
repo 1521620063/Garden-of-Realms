@@ -3155,6 +3155,225 @@ FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.MemoryGalleryProbe"), TE
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
 }
 
+namespace SoulPalacePIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.SoulPalaceHP"), 0, TEXT("PIE visible palace health"));
+TAutoConsoleVariable<int32> Cooldown(TEXT("Realm.SoulPalaceCooldown"), 0, TEXT("PIE palace charge"));
+TAutoConsoleVariable<int32> Stored(TEXT("Realm.SoulPalaceStored"), 0, TEXT("PIE owner stored souls"));
+TAutoConsoleVariable<int32> Queued(TEXT("Realm.SoulPalaceQueued"), 0, TEXT("PIE owner reform queue"));
+TAutoConsoleVariable<int32> Progress(TEXT("Realm.SoulPalaceProgress"), -1, TEXT("PIE first job paid steps"));
+TAutoConsoleVariable<int32> Pages(TEXT("Realm.SoulPalacePages"), 0, TEXT("PIE witnessed book animation"));
+TAutoConsoleVariable<int32> Seals(TEXT("Realm.SoulPalaceSeals"), 0, TEXT("PIE owner batch size"));
+TAutoConsoleVariable<int32> Soldier(TEXT("Realm.SoulPalaceSoldier"), 0, TEXT("PIE visible reformed soldier"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.SoulPalaceResult"), 0, TEXT("PIE palace probe result"));
+const FVector Center(-100., -11400., 0.);
+const FVector Tower = Center + FVector(1300., 0., 0.);
+const FVector Exit = Tower + FVector(0., 550., 0.);
+
+bool Stage(UWorld* World, FRealmSoulLedger& Souls)
+{
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	if (!Data)
+	{
+		return false;
+	}
+	auto Build = [&](FName Type, FVector Position) -> ARealmBuilding*
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Position, FRotator::ZeroRotator);
+		if (!Site || !Site->Initialize(1, Type))
+		{
+			return nullptr;
+		}
+		Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Site, Data);
+		Souls.RegisterSite(Site, false);
+		return Site;
+	};
+	auto* Palace = Build(TEXT("NGT_B12"), Center);
+	auto* Library = Build(TEXT("NGT_B04"), Tower);
+	auto* Drone = NightWingNestPIE::Place(World, 0, TEXT("FED_U09"), Center + FVector(650., 600., 1200.));
+	if (!Palace || !Library || !Drone || Souls.Cooldown(Palace->GetEntityId()) != 3600)
+	{
+		return false;
+	}
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->RefreshCurrent();
+	return Fog->CanObserve(0, Palace->GetEntityId()) && Fog->CanObserve(0, Library->GetEntityId());
+}
+
+bool Act(UWorld* World, const FString& Action)
+{
+	auto* Mode = World->GetAuthGameMode();
+	auto* Civ = Mode->FindComponentByClass<URealmCivilizationComponent>();
+	if (!Civ)
+	{
+		return false;
+	}
+	auto& Souls = Civ->Souls;
+	if (Action == TEXT("Stage"))
+	{
+		return Stage(World, Souls);
+	}
+	auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+	const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+	if (Action == TEXT("Casualties"))
+	{
+		for (int32 I = 0; I < 6; ++I)
+		{
+			auto* Unit = NightWingNestPIE::Place(World, 1, TEXT("NGT_U03"), Tower + FVector(740., 240. * I - 600., 0.));
+			if (!Unit || !Combat || !Combat->ScheduleImpact(0, Unit->GetEntityId(), 1000, Due))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	if (Action == TEXT("Collect"))
+	{
+		int32 Lamps = 0;
+		int32 Survivors = 0;
+		auto* Entities = World->GetSubsystem<URealmEntityRegistry>();
+		for (uint32 Id : Entities->OwnedIds(1))
+		{
+			const auto* Subject = Entities->Find(Id);
+			if (Subject && FVector::DistSquared2D(Subject->GetActorLocation(), Tower) < FMath::Square(1600.))
+			{
+				Lamps += Subject->IsA<ARealmSoulLamp>();
+				Survivors += Subject->GetDefinitionId() == TEXT("NGT_U03");
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("GARDEN palace casualties survivors %d lamps %d stored %d"), Survivors, Lamps, Souls.Stored(1).Num());
+		if (Survivors || Lamps + Souls.Stored(1).Num() != 6)
+		{
+			return false;
+		}
+		// Advance only the slow collection period. The guest must issue the actual cast.
+		for (int32 I = 0; I < 240; ++I)
+		{
+			Souls.AdvanceOneStep();
+		}
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return Souls.Stored(1).Num() == 6;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		const auto* Site = Registry->Find(Id);
+		if (!Site || Site->GetDefinitionId() != TEXT("NGT_B12") || !Site->GetActorLocation().Equals(Center, 1.))
+		{
+			continue;
+		}
+		if (Action == TEXT("Hit") || Action == TEXT("Destroy"))
+		{
+			return Combat && Combat->ScheduleImpact(0, Id, Action == TEXT("Hit") ? 400 : 2100, Due);
+		}
+		// Stop one second before each threshold and let the live server cross it.
+		const int32 Goal = Action == TEXT("First") ? 2420 : Action == TEXT("Second") ? 1220 : Action == TEXT("Ready") ? 20 : 0;
+		const int32 Skip = Souls.Cooldown(Id) - Goal;
+		if (!Goal || Skip <= 0)
+		{
+			return false;
+		}
+		for (int32 I = 0; I < Skip; ++I)
+		{
+			Souls.AdvanceOneStep();
+		}
+		return Souls.Cooldown(Id) == Goal;
+	}
+	return false;
+}
+
+bool Read(const FRealmSeatView& View)
+{
+	const bool bOwner = View.Seat == 1;
+	int32 HP = 0, Charge = 0, Count = 0, Steps = -1, Remaining = 0, Stamps = 0, Recruit = 0;
+	bool bValid = bOwner || View.Souls.IsEmpty();
+	bool bTower = false;
+	uint32 LastDeath = 0;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bRemembered || Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("NGT_B12") && Row.Location.Equals(Center, 1.))
+		{
+			bValid &= !HP && Row.MaxHealth == 2500 && Row.Jobs.IsEmpty();
+			HP = Row.Health;
+			Charge = Row.AbilityCooldown;
+			Remaining = Row.TowerCue.PalaceSteps;
+			Stamps = Row.TowerCue.SealCount;
+			bValid &= Charge >= 0 && Charge <= 3600 && Remaining <= 48 && Stamps <= 5
+				&& (bOwner ? (Stamps > 0) == (Remaining > 0) : !Stamps && !Charge);
+		}
+		if (Row.Definition == TEXT("NGT_B04") && Row.Location.Equals(Tower, 1.))
+		{
+			bTower = true;
+			bValid &= bOwner || (Row.Jobs.IsEmpty() && !Row.AbilityCooldown && Row.Producing.IsNone() && !Row.Unpaid);
+			Count = Row.Jobs.Num();
+			for (const auto& Job : Row.Jobs)
+			{
+				bValid &= Job.Id && Job.DeathId > LastDeath && Job.Definition == TEXT("NGT_U03") && Job.Seat == 1
+					&& Job.bAccelerated && Job.Cost == 54 && Job.Duration == 50 && Job.Steps >= 0 && Job.Steps <= 50
+					&& Job.Paid == 54 * Job.Steps / 50 && (!LastDeath || Job.Steps == 0);
+				if (!LastDeath)
+				{
+					Steps = Job.Steps;
+				}
+				LastDeath = Job.DeathId;
+			}
+		}
+		if (Row.Definition == TEXT("NGT_U03") && Row.Location.Equals(Exit, 1.))
+		{
+			bValid &= !Recruit && Row.Health == 123;
+			Recruit = int32(Row.Id);
+		}
+	}
+	for (const auto& Entry : View.Souls)
+	{
+		bValid &= Entry.Definition == TEXT("NGT_U03") && Entry.DeathId > LastDeath;
+		LastDeath = Entry.DeathId;
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Cooldown.AsVariable()->Set(Charge, ECVF_SetByCode);
+	Stored.AsVariable()->Set(View.Souls.Num(), ECVF_SetByCode);
+	Queued.AsVariable()->Set(Count, ECVF_SetByCode);
+	Progress.AsVariable()->Set(Steps, ECVF_SetByCode);
+	Pages.AsVariable()->Set(Remaining, ECVF_SetByCode);
+	Seals.AsVariable()->Set(Stamps, ECVF_SetByCode);
+	Soldier.AsVariable()->Set(Recruit, ECVF_SetByCode);
+	return bValid && (!HP || bTower);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmSoulPalacePIE")))
+	{
+		return;
+	}
+	auto* Player = World->GetFirstPlayerController<ARealmPlayerController>();
+	bool bOk = false;
+	if (Args[0] == TEXT("Read"))
+	{
+		bOk = Player && Read(Player->BattleView());
+	}
+	else if (Args[0] == TEXT("Cast"))
+	{
+		bOk = Player && World->GetNetMode() == NM_Client && Player->GetSeatId() == 1
+			&& Player->UseAbility(TEXT("NGT_A17")) == ERealmOrderResult::Pending;
+	}
+	else if (World->GetNetMode() == NM_ListenServer)
+	{
+		bOk = Act(World, Args[0]);
+	}
+	Result.AsVariable()->Set(bOk ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.SoulPalaceProbe"), TEXT("PIE witnessed palace cast and private batch"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NameTowerPIE
 {
 TAutoConsoleVariable<int32> Health(TEXT("Realm.NameTowerHP"), 0, TEXT("PIE observed tower health"));
