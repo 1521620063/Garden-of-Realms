@@ -24,7 +24,7 @@ TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 }
 
 TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVector NearMine, int64 Step,
-	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog)
+	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog, bool bWorkshopPaused)
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -129,7 +129,7 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		int32 Age;
 	};
 	const auto* Carrier = View.Own(TEXT("EMR_U09"));
-	const bool bMigrating = Carrier && Carrier->CampPhase != MAX_uint8;
+	const bool bMigrating = bWorkshopPaused || (Carrier && Carrier->CampPhase != MAX_uint8);
 	for (const auto& Plan : {FProject{TEXT("_B03"),320,1}, FProject{TEXT("_B04"),350,1},
 		FProject{TEXT("_B05"),300,1}, FProject{TEXT("_B06"),650,1}, FProject{TEXT("_B07"),800,2}})
 	{

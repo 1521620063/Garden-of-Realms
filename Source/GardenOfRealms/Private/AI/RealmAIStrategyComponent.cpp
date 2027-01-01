@@ -68,6 +68,10 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		return;
 	}
 	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	const auto* Civ = Lines.IsValid() ? Lines->Civilization.Get() : nullptr;
+	const auto* Workshop = View.Civilization == TEXT("EMR") ? View.Own(TEXT("EMR_B03")) : nullptr;
+	// The workshop is visible for one step before it can pack or train again.
+	auto WorkshopPaused = [&]() { return Workshop && Civ && Civ->Workshops.Paused(Workshop->Id); };
 	uint32 Busy = 0;
 	if (const auto* Data = Rules.GetData())
 	{
@@ -76,7 +80,6 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			const uint32 Source = Ability->UnitIds[0];
 			if (Ability->DefinitionId == TEXT("EMR_A09") && !Ability->TargetEntityId)
 			{
-				const auto* Civ = Lines->Civilization.Get();
 				const FIntPoint Origin = FRealmPlacement::Snap(Ability->Destination);
 				for (const auto& Offset : {FIntPoint(0,3), FIntPoint(0,-3), FIntPoint(3,0), FIntPoint(-4,0)})
 				{
@@ -88,7 +91,7 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 					}
 				}
 			}
-			else
+			else if (Ability->DefinitionId != TEXT("EMR_A09") || !WorkshopPaused())
 			{
 				const bool bMoving = Ability->Kind == ERealmOrderKind::Move && View.Entities.ContainsByPredicate([&](const auto& Unit)
 				{
@@ -143,7 +146,8 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 	{
 		return;
 	}
-	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog))
+	// Packing can have started since the seat view was built. Reserve no funds or slots for that line.
+	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog, WorkshopPaused()))
 	{
 		if (Order.Kind == ERealmOrderKind::Build)
 		{

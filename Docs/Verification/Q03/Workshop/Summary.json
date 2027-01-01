@@ -1,0 +1,18 @@
+{
+  "observed": 16,
+  "missing": 294,
+  "natural": 6,
+  "timeouts": 10,
+  "draws": 0,
+  "controllerSetups": 15,
+  "distinctReportsWithoutSeedOrDuration": 16,
+  "reviewPairs": [
+    "FED/EMR"
+  ],
+  "duels": {
+    "FED/EMR": {
+      "Timeout": 1,
+      "FED": 1
+    }
+  }
+}
