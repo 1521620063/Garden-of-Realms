@@ -1,0 +1,21 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_001,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.11,52,3,2,4,17230,Victory,0,1,4.423
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_002,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_002.11,52,3,2,9,34521,Victory,0,1,10.537
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_003,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_003.11,52,3,2,7,25624,Victory,0,1,6.162
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_004,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_004.11,52,3,2,20,72000,Timeout,-1,2,36.403
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_005,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.11,52,3,2,5,21347,Victory,0,1,5.377
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_006,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_006.11,52,3,2,4,15780,Victory,0,1,3.750
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_007,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_007.11,52,3,2,20,72000,Timeout,-1,2,18.052
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_008,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_008.11,52,3,2,20,72000,Timeout,-1,2,27.267
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_009,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_009.11,52,3,2,4,16582,Victory,1,1,4.539
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_010,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_010.11,52,3,2,3,14365,Victory,0,1,3.449
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_011,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_011.11,52,3,2,12,45456,Victory,1,1,11.082
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_012,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_012.11,52,3,2,20,72000,Timeout,-1,2,31.694
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_013,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_013.11,52,3,2,15,55937,Victory,1,1,17.013
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_014,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_014.11,52,3,2,3,12911,Victory,0,1,3.092
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_015,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_015.11,52,3,2,3,12674,Victory,0,1,2.774
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_016,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_016.11,52,3,2,20,72000,Timeout,-1,2,24.312
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_017,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_017.11,52,3,2,2,8312,Victory,0,1,1.906
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_018,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_018.11,52,3,2,4,16401,Victory,0,1,4.467
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_019,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_019.11,52,3,2,3,11779,Victory,0,1,2.885
+Q03-Medic-01,RealmMedicExtra1,Saved/Logs/RealmMedicExtra1.log,BAY_2_020,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_020.11,52,3,2,20,72000,Timeout,-1,2,24.635
