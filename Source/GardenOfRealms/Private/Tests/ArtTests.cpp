@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Units/RealmUnit.h"
+#include "Civilizations/RealmCivilizationComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Misc/FileHelper.h"
@@ -62,6 +63,18 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 		Require(Pair.Key, Pair.Value.IconKey, false);
 	}
 	TestTrue(TEXT("Catalog scope"), Meshes.Num() == 135 && Owners.Num() == 330);
+	TSet<FName> AbilityKeys;
+	for (const auto& Pair : Data->GetCatalog().GetAbilities())
+	{
+		if (GetDefault<URealmCivilizationComponent>()->HasAbilityOrder(Pair.Key))
+		{
+			const FName Key(*(Pair.Key.ToString() + TEXT("_Icon")));
+			Require(Pair.Key, Key, false);
+			AbilityKeys.Add(Key);
+		}
+	}
+	TestEqual(TEXT("Commandable abilities"), AbilityKeys.Num(), 71);
+	const int32 ExpectedKeys = Owners.Num();
 	FString Manifest;
 	TSet<FString> Cooked;
 	const bool bAuditPackage = FParse::Value(FCommandLine::Get(), TEXT("RealmArtManifest="), Manifest);
@@ -105,6 +118,7 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	TArray<FString> Missing, Temporary, Unlicensed, Unloadable;
 	int32 Models = 0;
 	int32 BaseIcons = 0;
+	int32 AbilityIcons = 0;
 	int32 FirstBatch = 0;
 	FString Register;
 	if (FFileHelper::LoadFileToString(Register, *(FPaths::ProjectDir() / TEXT("ArtSource/AssetRegister.csv"))))
@@ -127,9 +141,10 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 			Seen.Add(Key);
 			const FString Role = Id.ToString().Right(3);
 			const bool bMesh = Meshes.Contains(Key);
+			const bool bAbility = AbilityKeys.Contains(Key);
 			const bool bFirst = bMesh && (Role == TEXT("U01") || Role == TEXT("U02") || Role == TEXT("U06")
 				|| Role == TEXT("U08") || Role == TEXT("B01"));
-			TestEqual(*Key.ToString(), FString(Row[6]), FString(!bMesh ? TEXT("Icons") :
+			TestEqual(*Key.ToString(), FString(Row[6]), FString(bAbility ? TEXT("Abilities") : !bMesh ? TEXT("Icons") :
 				bFirst ? TEXT("First25") : TEXT("Remaining110")));
 			const FString Path(Row[2]), Status(Row[3]), Source(Row[4]), License(Row[5]);
 			if (Status == TEXT("Planned"))
@@ -159,10 +174,11 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 				continue;
 			}
 			Models += bMesh;
-			BaseIcons += !bMesh;
+			BaseIcons += !bMesh && !bAbility;
+			AbilityIcons += bAbility;
 			FirstBatch += bFirst;
 		}
-		TestEqual(TEXT("Every catalog key tracked"), Seen.Num(), 330);
+		TestEqual(TEXT("Every catalog key tracked"), Seen.Num(), ExpectedKeys);
 	}
 	for (const auto& Pair : Owners)
 	{
@@ -184,12 +200,13 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	Report(TEXT("Omitted"), Omitted);
 	AddInfo(FString::Printf(TEXT("Art models %d/135 icons %d/195 first %d/25 package %s"), Models, BaseIcons,
 		FirstBatch, bAuditPackage ? TEXT("checked") : TEXT("unchecked")));
-	TestTrue(TEXT("Registered art intact"), Models >= 27 && FirstBatch == 25 && Unlicensed.IsEmpty()
-		&& Unloadable.IsEmpty() && Missing.Num() == Owners.Num());
+	AddInfo(FString::Printf(TEXT("Art ability icons %d/71"), AbilityIcons));
+	const bool bComplete = Models == 135 && FirstBatch == 25 && BaseIcons == 195 && AbilityIcons == 71
+		&& Unlicensed.IsEmpty() && Unloadable.IsEmpty() && Temporary.IsEmpty() && Missing.IsEmpty();
+	TestTrue(TEXT("Registered art intact"), bComplete);
 	if (bAuditPackage || FParse::Param(FCommandLine::Get(), TEXT("RealmRequireReleaseArt")))
 	{
-		TestTrue(TEXT("Art"), Models == 135 && BaseIcons == 195 && Missing.IsEmpty() && FirstBatch == 25
-			&& Temporary.IsEmpty() && bAuditPackage && Omitted.IsEmpty());
+		TestTrue(TEXT("Art"), bComplete && bAuditPackage && Omitted.IsEmpty());
 	}
 	return true;
 }
