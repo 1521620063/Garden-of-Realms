@@ -543,6 +543,214 @@ void WindTreeProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs WindTreeCommand(TEXT("Realm.WindTreeProbe"),TEXT("PIE test of anti-air tracking"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WindTreeProbe));
 
+namespace SoulSpirePIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.SoulSpireHP"), 0, TEXT("PIE spire HP, -1 for remembered position"));
+TAutoConsoleVariable<int32> DroneHP(TEXT("Realm.SoulSpireDrone"), 0, TEXT("PIE visible test drone health"));
+TAutoConsoleVariable<int32> TruckHP(TEXT("Realm.SoulSpireTruck"), 0, TEXT("PIE visible ground observer health"));
+TAutoConsoleVariable<int32> Canopy(TEXT("Realm.SoulSpireCanopy"), 0, TEXT("PIE local canopy timer"));
+TAutoConsoleVariable<int32> Shot(TEXT("Realm.SoulSpireShot"), 0, TEXT("PIE visible shot target"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.SoulSpireResult"), 0, TEXT("PIE spire probe result"));
+
+const FVector Center(0., -11500., 0.);
+const FVector Observer(0., -850., 0.);
+const FVector Scout(400., 1800., 0.);
+const FVector Outside(0., 2301., 1200.);
+
+ARealmUnit* PlaceUnit(UWorld* World, uint8 Seat, FName Type, FVector Offset, FName Tag)
+{
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+	if (!Unit || !Unit->Initialize(Seat, Type))
+	{
+		return nullptr;
+	}
+	Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+	Unit->Tags.Add(Tag);
+	FRealmBlockout::Dress(Unit, Data);
+	return Unit;
+}
+
+bool Stage(UWorld* World)
+{
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+	auto* Harvest = Mode->FindComponentByClass<URealmHarvestComponent>();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	if (!Data || !Lines || !Harvest || !Harvest->GetEconomy(1))
+	{
+		return false;
+	}
+	auto Place = [&](FName Type, FVector Offset) -> ARealmBuilding*
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+		if (!Site || !Site->Initialize(1, Type))
+		{
+			return nullptr;
+		}
+		Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Site, Data);
+		return Site;
+	};
+	// Advance prerequisite research only. The actual kill and the five-second timer use live steps.
+	auto* Lab = Place(TEXT("NGT_B06"), {4400., 0., 0.});
+	if (!Lab || !Place(TEXT("NGT_B07"), {4400., -1500., 0.}))
+	{
+		return false;
+	}
+	Harvest->GetEconomy(1)->Refund(4450);
+	for (const auto* Key : {TEXT("NGT_T07"), TEXT("Age2"), TEXT("NGT_T08"), TEXT("Age3"), TEXT("NGT_T09")})
+	{
+		if (!Lines->Queue(1, Lab->GetEntityId(), FName(Key)))
+		{
+			return false;
+		}
+		for (int32 I = 0; I < 1800 && !Lines->GetJobs(Lab->GetEntityId()).IsEmpty(); ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+	}
+	if (!Lines->HasTechnology(1, TEXT("NGT_T09")) || !Place(TEXT("NGT_B09"), FVector::ZeroVector)
+		|| !PlaceUnit(World, 1, TEXT("NGT_U01"), Scout, TEXT("SpireSpotter"))
+		|| !PlaceUnit(World, 0, TEXT("FED_U01"), Observer, TEXT("SpireObserver"))
+		|| !PlaceUnit(World, 0, TEXT("FED_U09"), Outside, TEXT("SpireDrone")))
+	{
+		return false;
+	}
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	return true;
+}
+
+bool Move(UWorld* World, FName Tag, FVector Offset)
+{
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(Tag))
+		{
+			return It->SetActorLocation(Center + Offset);
+		}
+	}
+	return false;
+}
+
+bool Act(UWorld* World, const FString& Action)
+{
+	if (Action == TEXT("Stage"))
+	{
+		return Stage(World);
+	}
+	if (Action == TEXT("Edge"))
+	{
+		return Move(World, TEXT("SpireDrone"), {0., 2300., 1200.});
+	}
+	if (Action == TEXT("Turn"))
+	{
+		return Move(World, TEXT("SpireDrone"), {900., 1750., 1200.});
+	}
+	if (Action == TEXT("LoseSight") || Action == TEXT("Spot"))
+	{
+		return Move(World, TEXT("SpireSpotter"), Action == TEXT("Spot") ? Scout : FVector(-4100., 500., 0.));
+	}
+	if (Action == TEXT("Outside"))
+	{
+		return Move(World, TEXT("SpireDrone"), Outside);
+	}
+	if (Action == TEXT("Blind"))
+	{
+		return Move(World, TEXT("SpireObserver"), {0., -3800., 0.});
+	}
+	if (Action == TEXT("Return"))
+	{
+		return Move(World, TEXT("SpireObserver"), Observer)
+			&& PlaceUnit(World, 0, TEXT("FED_U09"), {0., 950., 1200.}, TEXT("SpireDrone"));
+	}
+	if (Action == TEXT("Hit") || Action == TEXT("Destroy"))
+	{
+		auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+		for (uint32 Id : Registry->OwnedIds(1))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == TEXT("NGT_B09") && Site->GetActorLocation().Equals(Center, 1.))
+			{
+				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+				const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+				return Combat && Combat->ScheduleImpact(0, Id, Action == TEXT("Hit") ? 400 : 600, Due);
+			}
+		}
+	}
+	return false;
+}
+
+bool Read(const FRealmSeatView& View)
+{
+	int32 Tower = 0, Air = 0, Ground = 0, Timer = 0;
+	uint32 Target = 0, Drone = 0;
+	bool bValid = View.Seat == 1 || !View.Technologies.Contains(TEXT("NGT_T09"));
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.Location.Equals(Center, 1.) && Row.bBuilding)
+		{
+			if (Row.bRemembered)
+			{
+				bValid &= View.Seat == 0 && !Row.Health && !Row.CanopySteps && Row.ShotTargets.IsEmpty()
+					&& Row.Definition.IsNone() && Row.Owner == MAX_uint8;
+				Tower = -1;
+				continue;
+			}
+			bValid &= Row.Owner == 1 && Row.Definition == TEXT("NGT_B09") && Row.MaxHealth == 1000
+				&& Row.ShotTargets.Num() <= 1 && (View.Seat == 1 ? View.Technologies.Contains(TEXT("NGT_T09")) : !Row.CanopySteps);
+			Tower = Row.Health;
+			Timer = Row.CanopySteps;
+			Target = Row.ShotTargets.IsEmpty() ? 0 : Row.ShotTargets[0];
+		}
+		if (Row.Owner == 0 && !Row.bRemembered && FVector::Dist2D(Row.Location, Center) < 4000.)
+		{
+			if (Row.Definition == TEXT("FED_U09"))
+			{
+				bValid &= !Drone && Row.MaxHealth == 255 && FMath::IsNearlyEqual(Row.Location.Z, 1200., 1.);
+				Drone = Row.Id;
+				Air = Row.Health;
+			}
+			else if (Row.Definition == TEXT("FED_U01"))
+			{
+				bValid &= !Ground && Row.Health == 340;
+				Ground = Row.Health;
+			}
+		}
+	}
+	Health.AsVariable()->Set(Tower, ECVF_SetByCode);
+	DroneHP.AsVariable()->Set(Air, ECVF_SetByCode);
+	TruckHP.AsVariable()->Set(Ground, ECVF_SetByCode);
+	Canopy.AsVariable()->Set(Timer, ECVF_SetByCode);
+	Shot.AsVariable()->Set(int32(Target), ECVF_SetByCode);
+	return bValid && (!Target || Target == Drone);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmSoulSpirePIE")))
+	{
+		return;
+	}
+	bool bOk = false;
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>();
+		bOk = Player && Read(Player->BattleView());
+	}
+	else if (World->GetNetMode() == NM_ListenServer)
+	{
+		bOk = Act(World, Args[0]);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
+	Result.AsVariable()->Set(bOk ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.SoulSpireProbe"), TEXT("PIE visible spire anti-air and canopy"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 TAutoConsoleVariable<int32> BoneWatchHP(TEXT("Realm.BoneWatchHP"), 0, TEXT("PIE visible watch health"));
 TAutoConsoleVariable<int32> BoneTruckHP(TEXT("Realm.BoneTruckHP"), 0, TEXT("PIE visible target health"));
 TAutoConsoleVariable<int32> BoneDroneHP(TEXT("Realm.BoneDroneHP"), 0, TEXT("PIE visible spotter health"));

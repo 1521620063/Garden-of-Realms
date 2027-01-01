@@ -1,0 +1,153 @@
+{
+  "MeshKey": "NGT_B09_Mesh",
+  "Source": "NGT_B09_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Tower": [
+      0,
+      0,
+      0.21
+    ],
+    "Crown": [
+      0,
+      0,
+      5.23
+    ],
+    "Prism": [
+      0,
+      0,
+      6.0
+    ],
+    "Tip": [
+      0,
+      0,
+      7.44
+    ],
+    "FinL": [
+      0,
+      1.13,
+      5.28
+    ],
+    "FinR": [
+      0,
+      -1.13,
+      5.28
+    ],
+    "Flare": [
+      0,
+      0,
+      8.6
+    ],
+    "Ray": [
+      0,
+      0,
+      8.6
+    ],
+    "Muzzle": [
+      0,
+      0,
+      8.6
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.62
+      ],
+      [
+        3.32,
+        3.32,
+        1.24
+      ]
+    ],
+    [
+      [
+        0,
+        0,
+        3.07
+      ],
+      [
+        1.49,
+        1.49,
+        3.66
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    386.0,
+    386.0,
+    960.0
+  ],
+  "Triangles": 4872,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Tower": [
+      0,
+      0,
+      0.21
+    ],
+    "Crown": [
+      0,
+      0,
+      5.23
+    ],
+    "Prism": [
+      0,
+      0,
+      6.0
+    ],
+    "Tip": [
+      0,
+      0,
+      7.44
+    ],
+    "FinL": [
+      0,
+      1.13,
+      5.28
+    ],
+    "FinR": [
+      0,
+      -1.13,
+      5.28
+    ],
+    "Flare": [
+      0,
+      0,
+      8.6
+    ],
+    "Ray": [
+      0,
+      0,
+      8.6
+    ]
+  },
+  "Palette": {
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF"
+  }
+}

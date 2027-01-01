@@ -5025,6 +5025,372 @@ bool FRealmWindTreeView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSoulSpireView, "GardenOfRealms.Art.SoulSpireViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FSoulSpireRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int64 LastShot = -1;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Air = 0;
+	uint32 Spotter = 0;
+	uint32 Ground = 0;
+	int32 Health = 2000;
+	int32 Recovery[2] = {MAX_int32, MAX_int32};
+	bool bCadence[2] = {};
+	bool bRaised = false;
+	bool bScanning = false;
+	bool bSpread = false;
+	bool bTracked = false;
+	bool bShook = false;
+	bool bSplit = false;
+	bool bFolded = false;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("SoulSpire")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveSoulSpire, FAutomationTestBase*, Test, TSharedPtr<FSoulSpireRun>, Run);
+
+bool FObserveSoulSpire::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("SoulSpire timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Run->Last == Step)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0., -11500., 0.);
+	const FVector Watch = Center + FVector(0., 1660., 0.);
+	const FVector Edge = Center + FVector(0., 2300., 1200.);
+	const FVector Outside = Edge + FVector(0., 1., 0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point, int32 HP)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(HP);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto* Tower = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Site = Tower->Initialize(0, TEXT("NGT_B09"));
+		Tower->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B09")).Health);
+		FRealmBlockout::Dress(Tower, Data);
+		Run->Ground = Spawn(1, TEXT("FED_U01"), Center + FVector(0., -710., 0.), 340);
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmSoulSpireFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(300., 650., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulSpire phase %d step %lld"), Run->Phase, Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	AActor* Display = Site;
+	if (Run->Phase == 11)
+	{
+		Display = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("SoulSpireRemnant")))
+			{
+				if (!Test->TestTrue(TEXT("One nonblocking spire wreck"), !Display && !It->GetActorEnableCollision()))
+				{
+					return true;
+				}
+				Display = *It;
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Prism splits, fins fold, selection and wreck clear"), Run->bSplit && Run->bFolded
+				&& !Site && !Display && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B09"));
+			Next();
+			return true;
+		}
+		if (!Display)
+		{
+			return false;
+		}
+	}
+	if (!Test->TestNotNull(TEXT("Spire"), Display))
+	{
+		return true;
+	}
+	const auto* Tower = Run->Part(Display, TEXT("Tower"));
+	const auto* Crown = Run->Part(Display, TEXT("Crown"));
+	const auto* Prism = Run->Part(Display, TEXT("Prism"));
+	const auto* Tip = Run->Part(Display, TEXT("Tip"));
+	const auto* Left = Run->Part(Display, TEXT("FinL"));
+	const auto* Right = Run->Part(Display, TEXT("FinR"));
+	const auto* Flare = Run->Part(Display, TEXT("Flare"));
+	const auto* Ray = Run->Part(Display, TEXT("Ray"));
+	if (!Test->TestTrue(TEXT("Jointed prism and muzzle"), Tower && Crown && Prism && Tip && Left && Right && Flare && Ray
+		&& Prism->DoesSocketExist(TEXT("Muzzle")) && !Tower->CanEverAffectNavigation()
+		&& Tower->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+	{
+		return true;
+	}
+	const double L = Left->GetRelativeRotation().Roll;
+	const double R = Right->GetRelativeRotation().Roll;
+	const double Pitch = Prism->GetRelativeRotation().Pitch;
+	const double Yaw = Crown->GetRelativeRotation().Yaw;
+	const bool bRay = Ray->IsVisible();
+	if (Run->Phase == 11)
+	{
+		Test->TestTrue(TEXT("Wreck goes dark"), !bRay && !Flare->IsVisible());
+		Run->bSplit |= !Tip->GetRelativeLocation().Equals(FVector(0., 0., 144.), 35.);
+		Run->bFolded |= L > 60. && R < -60. && Tower->GetRelativeScale3D().Z < .6;
+		return false;
+	}
+	auto Pick = [&](int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Site)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	const auto* Ground = Cast<ARealmUnit>(Registry->Find(Run->Ground));
+	const auto* Shot = Combat->RecentShots().FindByPredicate([&](const FRealmShot& Event)
+	{
+		return Event.Source == Run->Site;
+	});
+	if (!Test->TestTrue(TEXT("Never targets ground, mirrored fins and no stray flashes"), Ground && Ground->GetHealth() == 340
+		&& Fog->CanObserve(0, Run->Ground) && (!Shot || Shot->Target == Run->Air)
+		&& FMath::Abs(L + R) < .1 && Flare->IsVisible() == bRay))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Tower->GetRelativeScale3D().Z < .9 && Crown->GetRelativeLocation().Z < 470.;
+		Run->bScanning |= Age >= 30 && FMath::Abs(Yaw) > 34. && Pitch >= -16.1 && Pitch <= -7.9;
+		if (Age >= 84)
+		{
+			Test->TestTrue(TEXT("Raise tower and scan above an ignored ground vehicle"), Run->bRaised && Run->bScanning
+				&& FMath::Abs(Crown->GetRelativeLocation().Z - 523.) < .1 && Tower->GetRelativeScale3D().Z > .99
+				&& !bRay && !Shot && Pick(45));
+			// Use an unarmed spotter and a durable aircraft so the actual volleys can repeat.
+			Run->Spotter = Spawn(0, TEXT("NGT_U01"), Watch, 340);
+			Run->Air = Spawn(1, TEXT("FED_U09"), Outside, Run->Health);
+			Fog->RefreshCurrent();
+			Next();
+		}
+		return false;
+	}
+	auto* Spotter = Registry->Find(Run->Spotter);
+	auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+	const bool bVisible = Fog->CanObserve(0, Run->Air);
+	if (!Test->TestTrue(TEXT("Aircraft observed only with the friendly spotter"), Air && Spotter && bVisible == (Run->Phase != 4)))
+	{
+		return true;
+	}
+	const bool bActive = Run->Phase == 2 || Run->Phase == 3 || Run->Phase == 5;
+	if (!bActive)
+	{
+		// A shot can remain in history for four steps after the spotter moves.
+		if (!Test->TestTrue(TEXT("Lost sight or range clears tracking and further hits"), Air->GetHealth() == Run->Health
+			&& (Age < 5 || (!Shot && !bRay && FMath::Abs(R) < .1 && FMath::Abs(Yaw) < 53. && Pitch >= -16.1 && Pitch <= -7.9))))
+		{
+			return true;
+		}
+	}
+	else
+	{
+		if (Air->GetHealth() != Run->Health)
+		{
+			// 55 anti-air damage against an aircraft at 125%, rounded once per volley.
+			Test->TestEqual(TEXT("Only one direct anti-air hit"), Run->Health - Air->GetHealth(), 69);
+			Run->Health = Air->GetHealth();
+		}
+		const int32 ModeIndex = Run->Phase == 5 ? 1 : 0;
+		if (Shot && Shot->Step != Run->LastShot)
+		{
+			const int64 Gap = Shot->Step - Run->LastShot;
+			const int32 Interval = ModeIndex ? 15 : 20;
+			if (Run->LastShot > Run->Since)
+			{
+				Test->TestTrue(TEXT("Observed shots respect the effective cooldown"), Gap > 0 && Gap % Interval == 0);
+				Run->bCadence[ModeIndex] |= Gap == Interval;
+			}
+			Run->LastShot = Shot->Step;
+			Run->bSpread = false;
+			Test->AddInfo(FString::Printf(TEXT("SoulSpire shot %lld HP %d canopy %d"), Shot->Step, Run->Health,
+				int32(Site->GetCanopySteps())));
+		}
+		const FVector Target = Air->GetActorLocation();
+		const FVector Aim = (Target - Prism->GetComponentLocation()).GetSafeNormal();
+		const bool bAimed = Prism->GetUpVector().Equals(Aim, .01);
+		if (bRay)
+		{
+			const FVector Muzzle = Prism->GetSocketLocation(TEXT("Muzzle"));
+			const FVector End = Ray->GetComponentTransform().TransformPosition(FVector(0., 0., 100.));
+			if (!Test->TestTrue(TEXT("Confirmed anti-air ray spans the moving muzzle and current aircraft"), bAimed
+				&& Muzzle.Equals(Flare->GetComponentLocation(), .5) && Muzzle.Equals(Ray->GetComponentLocation(), .5)
+				&& End.Equals(Target, 2.)))
+			{
+				return true;
+			}
+		}
+		Run->bSpread |= R > 12. && L < -12.;
+		if (Run->bSpread && !bRay && FMath::Abs(R) < .2 && Run->LastShot > Run->Since)
+		{
+			const int32 Elapsed = int32(Step - Run->LastShot);
+			Run->Recovery[ModeIndex] = FMath::Min(Run->Recovery[ModeIndex], Elapsed);
+			Run->bSpread = false;
+		}
+	}
+	if (Run->Phase == 1 && Age >= 32)
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulSpire seen at 2301 cm HP %d"), Run->Health));
+		Air->SetActorLocation(Edge);
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 2 && Age >= 56 && bRay && Run->bCadence[0] && Run->Recovery[0] < 20)
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulSpire 2300 cm tracking begins step %lld yaw %.1f pitch %.1f"), Step, Yaw, Pitch));
+		Air->SetActorLocation(Center + FVector(-480., 1530., 1200.));
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 3)
+	{
+		Run->bTracked |= Age <= 9 && Yaw > 100.
+			&& Prism->GetUpVector().Equals((Air->GetActorLocation() - Prism->GetComponentLocation()).GetSafeNormal(), .01);
+		if (Age >= 14 && bRay)
+		{
+			Test->TestTrue(TEXT("Track changed heading between actual volleys"), Run->bTracked);
+			Test->AddInfo(FString::Printf(TEXT("SoulSpire withdraw spotter step %lld yaw %.1f HP %d"), Step, Yaw, Run->Health));
+			Spotter->SetActorLocation(Center + FVector(-850., 0., 0.));
+			Fog->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 4 && Age >= 32)
+	{
+		// Exercise the real accelerated cooldown without using a kill as the timing fixture.
+		Site->RefreshCanopy();
+		Spotter->SetActorLocation(Watch);
+		Air->SetActorLocation(Edge);
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 56 && bRay && Run->bCadence[1] && Run->Recovery[1] < 15)
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulSpire reset normal %d canopy %d ground HP %d air HP %d"),
+			Run->Recovery[0], Run->Recovery[1], Ground->GetHealth(), Run->Health));
+		Test->TestTrue(TEXT("Canopy shortens both firing interval and observed fin recovery"),
+			Site->GetCanopySteps() > 0 && Run->Recovery[1] < Run->Recovery[0]);
+		Air->SetActorLocation(Outside);
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 32)
+	{
+		Test->AddInfo(FString::Printf(TEXT("SoulSpire stopped at 2301 cm HP %d"), Run->Health));
+		Next();
+	}
+	else if (Run->Phase >= 7 && Run->Phase <= 9 && Age >= 22)
+	{
+		const int32 Widths[] = {45, 100, 180, 45};
+		Test->TestTrue(TEXT("Pick only the spire"), Pick(Widths[Run->Phase - 7]));
+		Camera->SetViewWidth(Widths[Run->Phase - 6]);
+		if (Run->Phase == 9)
+		{
+			Test->TestTrue(TEXT("Hit spire"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 10)
+	{
+		Run->bShook |= FMath::Abs(Tower->GetRelativeRotation().Roll) > .5;
+		if (Age >= 30)
+		{
+			Test->TestTrue(TEXT("Tower shakes and settles"), Run->bShook && Site->GetHealth() == 600
+				&& FMath::Abs(Tower->GetRelativeRotation().Roll) < .1);
+			Test->TestTrue(TEXT("Destroy spire"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+			Next();
+		}
+	}
+	else if (bActive && Step - Run->Since >= 92)
+	{
+		Test->AddError(FString::Printf(TEXT("SoulSpire missing volley or recovery in phase %d HP %d normal %d canopy %d"),
+			Run->Phase, Run->Health, Run->Recovery[0], Run->Recovery[1]));
+		return true;
+	}
+	return false;
+}
+
+bool FRealmSoulSpireView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveSoulSpire(this, MakeShared<FSoulSpireRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmThunderArrayView, "GardenOfRealms.Art.ThunderArrayViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

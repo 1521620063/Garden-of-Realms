@@ -112,11 +112,12 @@ furnace_test = "-RealmNightFurnacePIE" in ue.SystemLibrary.get_command_line()
 graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line()
 name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
 bone_watch_test = "-RealmBoneWatchPIE" in ue.SystemLibrary.get_command_line()
+soul_spire_test = "-RealmSoulSpirePIE" in ue.SystemLibrary.get_command_line()
 memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_line()
 black_iron_foundry_test = "-RealmBlackIronFoundryPIE" in ue.SystemLibrary.get_command_line()
 night_wing_nest_test = "-RealmNightWingNestPIE" in ue.SystemLibrary.get_command_line()
 if (cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test
-        or black_iron_foundry_test or night_wing_nest_test):
+        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test):
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -159,7 +160,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -1249,6 +1250,220 @@ def check():
                     return False
                 ue.log("GARDEN PIE passed, guest thunder array and host saw aim, withdrawal and destruction")
                 return True
+    elif soul_spire_test:
+        center = ue.Vector(0, -11500, 0)
+        edge = center + ue.Vector(0, 2300, 1200)
+        turned = center + ue.Vector(900, 1750, 1200)
+        near = center + ue.Vector(0, 950, 1200)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(host.get_world())
+
+        def spire_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.SoulSpireProbe " + action, pc)
+            assert ue.SystemLibrary.get_console_variable_int_value("Realm.SoulSpireResult") == 1, (phase, action, pc)
+
+        def spire_view(pc):
+            spire_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.SoulSpire" + key)
+                         for key in ("HP", "Drone", "Truck", "Canopy", "Shot"))
+
+        def spire(pc):
+            found = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B09_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(found) <= 1
+            return found[0] if found else None
+
+        def part(actor, name):
+            mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("SoulSpire" + name)]
+            return mesh
+
+        def scale(site, key):
+            return part(site, key).get_editor_property("relative_scale3d").z
+
+        def fins(site):
+            left, right = [part(site, key).get_editor_property("relative_rotation").roll for key in ("FinL", "FinR")]
+            assert abs(left + right) < .1, (phase, left, right)
+            return right
+
+        def firing(site):
+            ray, flare = [part(site, name).is_visible() for name in ("Ray", "Flare")]
+            assert ray == flare, (phase, ray, flare)
+            return ray
+
+        def idle(site):
+            yaw = part(site, "Crown").get_editor_property("relative_rotation").yaw
+            pitch = part(site, "Prism").get_editor_property("relative_rotation").pitch
+            return not firing(site) and abs(fins(site)) < .1 and abs(yaw) <= 52.1 and -16.1 <= pitch <= -7.9
+
+        def aimed(site, target):
+            prism = part(site, "Prism")
+            pivot = prism.get_world_location()
+            muzzle = prism.get_socket_location("Muzzle")
+            distance = (target - pivot).length()
+            assert (pivot - center - ue.Vector(0, 0, 600)).length() < 1
+            if (muzzle - pivot - (target - pivot) * (260. / distance)).length() > 1:
+                return False
+            if firing(site):
+                assert all((part(site, n).get_world_location() - muzzle).length() < 1 for n in ("Ray", "Flare"))
+                assert abs(scale(site, "Ray") * 100 - (target - muzzle).length()) < 1
+            return True
+
+        if phase == 5:
+            spire_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = {"rise": False, "edge": {}, "fast": {}, "reset": {}, "hit": set(), "split": set()}
+            start_age = now
+        else:
+            age = now - start_age
+            own, remote = [spire_view(pc) for pc in pcs]
+            sites = [spire(pc) for pc in pcs]
+            assert age < 8, (phase, own, remote, sites, original)
+            assert not remote[3], ("public canopy timer", phase, remote)
+            if 7 <= phase < 17:
+                assert own[0] == 1000 and remote[2] == 340, (phase, own, remote)
+            if phase == 6:
+                if not all(sites) or not own[0] or not remote[0]:
+                    return False
+                rise = scale(sites[0], "Tower")
+                original["rise"] |= .06 < rise < .98
+                assert abs(part(sites[0], "Crown").get_world_location().z - 21 - 502 * rise) < 1
+                assert own == remote == (1000, 255, 340, 0, 0), (own, remote)
+                assert not any(firing(site) for site in sites)
+                if age < 2:
+                    return False
+                assert original["rise"] and rise > .99 and all(idle(site) for site in sites)
+                ue.log("GARDEN spire ground truck ignored, visible drone safe at 2301 cm")
+                spire_command("Edge")
+                start_age = now
+            elif phase == 7:
+                for i, (view, site) in enumerate(zip((own, remote), sites)):
+                    if view[4] and firing(site) and aimed(site, edge):
+                        assert view[:4] == (1000, 186, 340, 0), view
+                        original["edge"][i] = view[4]
+                if len(original["edge"]) < 2:
+                    return False
+                assert original["edge"][0] == original["edge"][1]
+                ue.log(f"GARDEN spire 2300 cm air hit on both seats, 255 to 186 HP, drone {original['edge'][0]}")
+                spire_command("Turn")
+            elif phase == 8:
+                assert age < .9 and own[1] == remote[1] == 186, (age, own, remote)
+                if not all(aimed(site, turned) and fins(site) > 5 for site in sites):
+                    return False
+                ue.log("GARDEN spire both followed the moving drone in one volley")
+                spire_command("LoseSight")
+                start_age = now
+            elif phase == 9:
+                if not own[1] and age > .18:
+                    assert not own[4] and idle(sites[0]), (own, age)
+                if age < 1.35:
+                    return False
+                assert own == (1000, 0, 340, 0, 0) and remote == (1000, 186, 340, 0, 0), (own, remote)
+                assert all(idle(site) for site in sites)
+                ue.log("GARDEN spire lost guest spotter inside range, no continued aim or damage")
+                spire_command("Spot")
+                start_age = now
+            elif phase == 10:
+                if not all(v[1] == 117 and v[4] == original["edge"][0] for v in (own, remote)):
+                    return False
+                if not all(firing(site) and aimed(site, turned) for site in sites):
+                    return False
+                spire_command("Outside")
+                start_age = now
+            elif phase == 11:
+                if age < .3:
+                    return False
+                assert own == remote == (1000, 117, 340, 0, 0) and all(idle(site) for site in sites), (own, remote)
+                if age < 1.35:
+                    return False
+                ue.log("GARDEN spire reacquired at 117 HP then reset on crossing 2300 cm")
+                spire_command("Blind")
+                start_age = now
+            elif phase == 12:
+                if remote[0] != -1 or sites[1] or own[2]:
+                    return False
+                assert remote == (-1, 117, 340, 0, 0)
+                spire_command("Edge")
+                start_age = now
+            elif phase == 13:
+                assert sites[1] is None and remote == (-1, remote[1], 340, 0, 0), remote
+                if own[1] == 48 and own[4] and firing(sites[0]) and aimed(sites[0], edge):
+                    original["hidden"] = own[4]
+                if not own[3] or remote[1]:
+                    return False
+                assert own[1] == 0 and 90 <= own[3] <= 100 and original["hidden"] == original["edge"][0]
+                ue.log(f"GARDEN spire live kill, guest canopy {own[3]}, host retained only a position {remote}")
+                spire_command("Return")
+                start_age = now
+            elif phase == 14:
+                if not all(sites):
+                    return False
+                for i, (view, site) in enumerate(zip((own, remote), sites)):
+                    if firing(site) and aimed(site, near) and view[4]:
+                        assert view[:3] == (1000, 186, 340) and view[4] != original["hidden"], view
+                        original["fast"].setdefault(i, (now, view[4]))
+                if len(original["fast"]) < 2:
+                    return False
+                assert original["fast"][0][1] == original["fast"][1][1] and 0 < own[3] < 90
+            elif phase == 15:
+                for i, site in enumerate(sites):
+                    elapsed = now - original["fast"][i][0]
+                    if elapsed > .3 and abs(fins(site)) < .2:
+                        original["reset"].setdefault(i, elapsed)
+                if len(original["reset"]) < 2:
+                    return False
+                first, second = [original["reset"][i] for i in range(2)]
+                assert .35 < first < .66 and first + .05 < second < .85, original
+                ue.log(f"GARDEN spire fin recovery guest {first:.3f}s vs host {second:.3f}s, timers {own[3]}/{remote[3]}")
+                spire_command("Outside")
+                start_age = now
+            elif phase == 16:
+                if age < .35:
+                    return False
+                assert own == (1000, remote[1], 340, own[3], 0) and remote[1] in (186, 117), (own, remote)
+                assert all(idle(site) for site in sites)
+                if own[3]:
+                    return False
+                assert 2.8 < age < 4.4, age
+                ue.log(f"GARDEN spire canopy expired, drone {remote[1]} HP, untouched truck {remote[2]} HP")
+                spire_command("Hit")
+                start_age = now
+            elif phase == 17:
+                for i, site in enumerate(sites):
+                    if abs(part(site, "Tower").get_editor_property("relative_rotation").roll) > .5:
+                        original["hit"].add(i)
+                if age < 1:
+                    return False
+                assert len(original["hit"]) == 2 and own[0] == remote[0] == 600
+                assert all(abs(part(site, "Tower").get_editor_property("relative_rotation").roll) < .1 for site in sites)
+                ue.log("GARDEN spire both towers shook and settled at 600 HP")
+                spire_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "SoulSpireRemnant") for pc in pcs]
+                assert age < 4 and all(len(group) <= 1 for group in shells), (phase, shells)
+                if phase == 18:
+                    for i, group in enumerate(shells):
+                        if not group:
+                            continue
+                        wreck, = group
+                        assert (wreck.get_actor_location() - center).length() < 1 and not firing(wreck)
+                        tip = part(wreck, "Tip").get_editor_property("relative_location")
+                        if tip.x > 15 and tip.z > 150 and abs(fins(wreck)) < 1:
+                            original["split"].add(i)
+                    if not all(shells) or any(scale(g[0], "Tower") > .06 for g in shells):
+                        return False
+                    assert len(original["split"]) == 2
+                    assert all(abs(fins(g[0]) + 65) < .1 and not part(g[0], "Prism").is_visible() for g in shells)
+                    ue.log("GARDEN spire both tips broke away before fins folded and towers sank")
+                else:
+                    if any(sites) or any(shells):
+                        return False
+                    assert own[0] == remote[0] == 0 and remote[2] == 340
+                    ue.log("GARDEN PIE passed, soul spire air hit, ground exclusion, moving aim, fog, private canopy and cleanup")
+                    return True
     elif bone_watch_test:
         center = ue.Vector(0, -11500, 0)
         pcs = (guest, host)
