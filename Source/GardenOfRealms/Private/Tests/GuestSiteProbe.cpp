@@ -1228,6 +1228,138 @@ FAutoConsoleCommandWithWorldAndArgs HeavenShrineCheck(TEXT("Realm.CheckHeavenShr
 FAutoConsoleCommandWithWorld HeavenShrineDestroy(TEXT("Realm.DestroyHeavenShrine"), TEXT("Destroy the heaven shrine in PIE"),
 	FConsoleCommandWithWorldDelegate::CreateStatic(&DestroyHeavenShrine));
 
+const FVector BloomCenter(-100., -11400., 0.);
+const FVector BloomTarget = BloomCenter + FVector(0., 790., 0.);
+TAutoConsoleVariable<int32> BloomCooldown(TEXT("Realm.BloomCooldown"), -1, TEXT("PIE world tree cooldown visible to this seat"));
+TAutoConsoleVariable<int32> BloomHealth(TEXT("Realm.BloomHealth"), -1, TEXT("PIE patient health visible to this seat"));
+TAutoConsoleVariable<int32> BloomArea(TEXT("Realm.BloomArea"), -1, TEXT("PIE remaining valid restoration area steps"));
+TAutoConsoleVariable<int32> BloomWard(TEXT("Realm.BloomWard"), -1, TEXT("PIE restoration badge visible to this seat"));
+
+void ReadWorldBloom(const ARealmPlayerController* Player)
+{
+	// Read each controller's actual snapshot, including the remote client's replicated fields.
+	int32 Cooldown = -1;
+	int32 Health = -1;
+	int32 Ward = -1;
+	int32 Steps = 0;
+	if (Player)
+	{
+		const auto& View = Player->BattleView();
+		for (const auto& Row : View.Entities)
+		{
+			if (Row.bRemembered || Row.Owner != 1)
+			{
+				continue;
+			}
+			if (Row.Definition == TEXT("EMR_B12") && Row.Location.Equals(BloomCenter, 1.))
+			{
+				Cooldown = Row.AbilityCooldown;
+			}
+			if (Row.Definition == TEXT("EMR_U09") && Row.Location.Equals(BloomTarget, 1.))
+			{
+				Health = Row.Health;
+				Ward = int32(Row.bRestorationWard);
+			}
+		}
+		for (const auto& Cue : View.Areas)
+		{
+			if (Cue.Ability == TEXT("EMR_A17"))
+			{
+				Steps = Steps == 0 && Cue.Center.Equals(BloomTarget, 1.) && Cue.Radius == 1500
+					&& Cue.Steps > 0 && Cue.Pulses == (Cue.Steps + 19) / 20 ? Cue.Steps : -1;
+			}
+		}
+	}
+	BloomCooldown.AsVariable()->Set(Cooldown, ECVF_SetByCode);
+	BloomHealth.AsVariable()->Set(Health, ECVF_SetByCode);
+	BloomArea.AsVariable()->Set(Steps, ECVF_SetByCode);
+	BloomWard.AsVariable()->Set(Ward, ECVF_SetByCode);
+}
+
+void WorldBloomProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmWorldBloomPIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		ReadWorldBloom(Cast<ARealmPlayerController>(World->GetFirstPlayerController()));
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
+	if (!Lines || !Lines->Civilization.IsValid())
+	{
+		return;
+	}
+	auto* Site = FindProbeBuilding(World, TEXT("WorldBloomTestSite"));
+	if (!Site && Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		Site = World->SpawnActor<ARealmBuilding>(BloomCenter, FRotator::ZeroRotator);
+		Site->Initialize(1, TEXT("EMR_B12"));
+		Site->SetMaxHealth(2500);
+		Site->Tags.Add(TEXT("WorldBloomTestSite"));
+		World->GetSubsystem<URealmConstructionSubsystem>()->Rules.OnBuilt.Broadcast(Site);
+		auto* Patient = World->SpawnActor<ARealmUnit>(BloomTarget, FRotator::ZeroRotator);
+		Patient->Initialize(1, TEXT("EMR_U09"));
+		Patient->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("EMR_U09")).Health);
+		Patient->ApplyDamagePoints(780);
+		FRealmBlockout::Dress(Patient, Data);
+		auto* Observer = World->SpawnActor<ARealmUnit>(BloomCenter + FVector(750., 360., 0.), FRotator::ZeroRotator);
+		Observer->Initialize(0, TEXT("FED_U01"));
+		Observer->SetMaxHealth(340);
+		FRealmBlockout::Dress(Observer, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	if (!Site)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Charge"))
+	{
+		// Fast-forward only the initial three-minute charge, leaving all healing and expiry on the live clock.
+		auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+		for (int32 I = 0; I < 3601 && Lines->Civilization->AbilityCooldown(*Site) > 0; ++I)
+		{
+			Nav->Step();
+		}
+	}
+	else if (Args[0] == TEXT("Cast"))
+	{
+		auto* Router = World->GetSubsystem<URealmOrderRouter>();
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.Sequence = Router->LastConsumed(1) + 1;
+		Order.DefinitionId = TEXT("EMR_A17");
+		Order.Destination = BloomTarget;
+		Order.UnitIds = {Site->GetEntityId()};
+		const auto Result = Router->Submit(1, Order);
+		UE_LOG(LogTemp, Display, TEXT("WorldBloom guest cast result %d"), int32(Result));
+	}
+	else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+	{
+		auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+		const int32 Damage = Args[0] == TEXT("Hit") ? 1500 : 3000;
+		Combat->ScheduleImpact(0, Site->GetEntityId(), Damage, World->GetGameState<ARealmGameState>()->Step() + 1);
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs WorldBloomCommand(TEXT("Realm.WorldBloomProbe"), TEXT("Observe private world tree restoration in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WorldBloomProbe));
+
 void StageArcGate(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)

@@ -17,6 +17,7 @@
 #include "Art/RealmWindTreeVisual.h"
 #include "Art/RealmMigrationCampVisual.h"
 #include "Art/RealmAncientGroveVisual.h"
+#include "Art/RealmWorldBloomVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -472,6 +473,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Grove = Actor->FindComponentByClass<URealmAncientGroveVisual>())
 					{
 						Grove->Wreck();
+					}
+					if (auto* Bloom = Actor->FindComponentByClass<URealmWorldBloomVisual>())
+					{
+						Bloom->Wreck();
 					}
 					if (auto* Forge = Actor->FindComponentByClass<URealmSpiritForgeVisual>())
 					{

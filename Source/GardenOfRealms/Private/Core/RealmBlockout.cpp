@@ -54,6 +54,7 @@
 #include "Art/RealmWindTreeVisual.h"
 #include "Art/RealmMigrationCampVisual.h"
 #include "Art/RealmAncientGroveVisual.h"
+#include "Art/RealmWorldBloomVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -97,6 +98,13 @@ void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URe
 			if (auto* Grove = It->FindComponentByClass<URealmAncientGroveVisual>())
 			{
 				Grove->RestoreBuilt(*Production);
+			}
+		}
+		else if (It->GetDefinitionId() == TEXT("EMR_B12"))
+		{
+			if (auto* Bloom = It->FindComponentByClass<URealmWorldBloomVisual>())
+			{
+				Bloom->RestoreBuilt(*Production);
 			}
 		}
 	}
@@ -351,6 +359,14 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		if (Id == TEXT("EMR_B11") && URealmAncientGroveVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
+		}
+		if (Id == TEXT("EMR_B12"))
+		{
+			const auto* Skill = Data->GetCatalog().GetAbilities().Find(TEXT("EMR_A17"));
+			if (Skill && URealmWorldBloomVisual::Attach(Cast<ARealmBuilding>(Entity), Color, FMath::RoundToInt(Skill->CooldownS * 20.f)))
+			{
+				return;
+			}
 		}
 		if (Id == TEXT("TAI_B06") && URealmScriptureHallVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{

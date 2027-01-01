@@ -73,6 +73,7 @@ migration_test = "-RealmMigrationCampPIE" in ue.SystemLibrary.get_command_line()
 nest_test = "-RealmEagleNestPIE" in ue.SystemLibrary.get_command_line()
 pen_test = "-RealmBeastPenPIE" in ue.SystemLibrary.get_command_line()
 grove_test = "-RealmAncientGrovePIE" in ue.SystemLibrary.get_command_line()
+bloom_test = "-RealmWorldBloomPIE" in ue.SystemLibrary.get_command_line()
 elder_test = "-RealmElderCouncilPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
@@ -130,7 +131,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if migration_test or wind_test or nest_test or pen_test or grove_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -144,7 +145,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -2119,6 +2120,139 @@ def check():
                         return False
                     ue.log("GARDEN PIE passed, taixu infantry shared motion and cleanup")
                     return True
+    elif bloom_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+        now = ue.GameplayStatics.get_time_seconds(host.get_world())
+
+        def bloom_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.WorldBloomProbe " + action, pc)
+
+        def bloom_view(pc):
+            bloom_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Bloom" + name)
+                         for name in ("Cooldown", "Health", "Area", "Ward"))
+
+        def bloom_actor(pc, tag):
+            actors = [a for a in ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), tag)
+                      if (a.get_actor_location() - center).length() < 5]
+            assert len(actors) <= 1, (tag, actors)
+            if actors and tag == "BloomRemnant":
+                assert not actors[0].get_editor_property("hidden"), actors
+            return actors[0] if actors else None
+
+        def bloom_part(actor, name):
+            part, = [p for p in actor.get_components_by_class(ue.StaticMeshComponent)
+                     if p.component_has_tag("Bloom" + name)]
+            return part
+
+        def bloom_pose(actor):
+            petal = bloom_part(actor, "Petal0")
+            bowl = bloom_part(actor, "Bowl")
+            heart = bloom_part(actor, "Heart")
+            seeds = bloom_part(actor, "Seeds")
+            assert heart.does_socket_exist("Emitter")
+            rise = seeds.get_world_location().z - heart.get_socket_location("Emitter").z
+            return (petal.get_editor_property("relative_rotation").pitch,
+                    bowl.get_editor_property("relative_rotation").roll, seeds.is_visible(), rise)
+
+        if phase == 5:
+            bloom_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = now
+        else:
+            sites = [bloom_actor(pc, "EMR_B12_Mesh") for pc in pcs]
+            wrecks = [bloom_actor(pc, "BloomRemnant") for pc in pcs]
+            views = [bloom_view(pc) for pc in pcs]
+            assert now - start_age < 32, (phase, views, sites, wrecks)
+            cooldown, hp, area, ward = views[0]
+            enemy_cd, enemy_hp, enemy_area, enemy_ward = views[1]
+            if phase <= 11:
+                assert not any(wrecks), wrecks
+                visible = all(a and not a.get_editor_property("hidden") for a in sites)
+                if phase == 6 and (not visible or min(cooldown, hp, enemy_cd, enemy_hp) < 0):
+                    return False
+                assert visible and min(cooldown, hp, enemy_hp, area) >= 0, (phase, views, sites)
+                assert (enemy_cd, enemy_area, enemy_ward) == (0, 0, 0), views
+                poses = [bloom_pose(site) for site in sites]
+                pitch, roll, seeds, rise = poses[0]
+                assert not poses[1][2], poses
+                if phase == 6 and now - start_age < 2.6:
+                    return False
+                if phase < 11:
+                    assert -12 <= poses[1][0] <= -2 and all(abs(p[1]) < .2 for p in poses), poses
+                if phase <= 7:
+                    assert not seeds and (hp, area, ward, enemy_hp) == (113, 0, 0, 113), (views, poses)
+                if area:
+                    # The 12 one-second pulses and the three-minute cooldown start on the same simulation step.
+                    assert 0 < area <= 240 and cooldown == 3360 + area, views
+                    assert hp == 113 + ((240 - area) // 20) * 60 and (ward or area == 240), views
+            if phase == 6:
+                if not all(bloom_part(site, tag).is_visible() for site in sites
+                           for tag in ("Base", "Stump", "Bowl", "Heart", *(f"Petal{i}" for i in range(8)))):
+                    return False
+                assert cooldown > 3400 and -12 <= pitch <= -2, (poses, views)
+                ue.log(f"GARDEN bloom initial guest and host {poses} views {views}")
+                bloom_command("Charge")
+            elif phase == 7:
+                if cooldown or pitch > -40:
+                    return False
+                assert -50 <= pitch <= -40, poses
+                ue.log(f"GARDEN bloom charged guest and host {poses} views {views}")
+                bloom_command("Cast")
+                start_age = now
+                original = None
+            elif phase == 8:
+                assert now - start_age < 4, (views, poses)
+                if not area or not seeds:
+                    return False
+                assert area >= 210, views
+                ue.log(f"GARDEN bloom seed release guest and host {poses} views {views}")
+            elif phase == 9:
+                assert area and seeds, (views, poses)
+                if rise < 300:
+                    return False
+                ue.log(f"GARDEN bloom seeds above emitter {rise:.1f} cm, guest and host {views}")
+            elif phase == 10:
+                if area > 184:
+                    return False
+                assert not seeds and -14 <= pitch <= -2 and 3300 < cooldown < 3550, (poses, views)
+                if area:
+                    if hp == enemy_hp and hp > 113 and hp != original:
+                        ue.log(f"GARDEN bloom healing guest and host {views}, petals closed {poses}")
+                        original = hp
+                    return False
+                if ward or enemy_hp != hp:
+                    return False
+                assert original is not None and hp == 833 and now - start_age >= 11.8, views
+                ue.log(f"GARDEN bloom expired after twelve heals, guest and host {views}")
+                bloom_command("Hit")
+            elif phase == 11:
+                assert hp == enemy_hp == 833 and not area and not ward and not seeds, views
+                if any(abs(p[1] - 12) > 1 for p in poses):
+                    return False
+                ue.log(f"GARDEN bloom damaged guest and host {poses}")
+                bloom_command("Destroy")
+                start_age = now
+            elif phase == 12:
+                assert now - start_age < 3, (sites, wrecks)
+                if not all(wrecks):
+                    return False
+                lifetimes = [w.get_game_time_since_creation() + w.get_life_span() for w in wrecks]
+                assert all(abs(t - 2) < .2 for t in lifetimes), lifetimes
+                assert not any(bloom_part(w, "Seeds").is_visible() for w in wrecks)
+                rolls = [bloom_part(w, "Bowl").get_editor_property("relative_rotation").roll for w in wrecks]
+                if min(rolls) < 65:
+                    return False
+                ue.log(f"GARDEN bloom collapsed guest and host {rolls}, lifetimes {lifetimes}")
+            elif phase == 13:
+                assert now - start_age < 3.5, (sites, wrecks)
+                if any(sites) or any(wrecks) or cooldown != -1 or enemy_cd != -1:
+                    return False
+                assert views == [(-1, 833, 0, 0)] * 2, views
+                ue.log("GARDEN PIE passed, private world bloom, shared healing, expiry and wreck cleanup")
+                return True
     elif shrine_test:
         center = ue.Vector(-100, -11400, 0)
 

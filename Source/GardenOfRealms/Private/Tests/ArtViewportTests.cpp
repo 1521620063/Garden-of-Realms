@@ -8,6 +8,7 @@
 #include "Art/RealmSwordWardVisual.h"
 #include "Art/RealmVineTowerVisual.h"
 #include "Art/RealmWindTreeVisual.h"
+#include "Art/RealmWorldBloomVisual.h"
 #include "Art/RealmThunderArrayVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmQuantumVisual.h"
@@ -3863,6 +3864,330 @@ bool FRealmArcTowersView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("ARC")),2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveArcTowers(this,MakeShared<FArcTowersRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWorldBloomView, "GardenOfRealms.Art.WorldBloomViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FWorldBloomRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int64 Skipped = 0;
+	uint32 Site = 0;
+	uint32 Patient = 0;
+	int32 Phase = 0;
+	double Minimum = 90.;
+	double Maximum = 0.;
+	double Peak = 0.;
+	bool bRaised = false;
+	bool bHalf = false;
+	bool bWilting = false;
+	bool bScattered = false;
+	int32 PulseCount = 0;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveWorldBloom, FAutomationTestBase*, Test, TSharedPtr<FWorldBloomRun>, Run);
+
+bool FObserveWorldBloom::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	auto* Civ = Lines ? Lines->Civilization.Get() : nullptr;
+	auto* State = World ? World->GetGameState<ARealmGameState>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 125.)
+	{
+		Test->AddError(FString::Printf(TEXT("WorldBloom timed out in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Civ || !State || !State->Step() || State->Step() == Run->Last)
+	{
+		return false;
+	}
+	const int64 Step = State->Step();
+	Run->Last = Step;
+	const FVector Point(-100., -11900., 0.);
+	const FVector Aim = Point + FVector(0., 1060., 0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto CastBloom = [&]()
+	{
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.DefinitionId = TEXT("EMR_A17");
+		Order.Destination = Aim;
+		Order.UnitIds = {Run->Site};
+		return Router->Submit(0, Order);
+	};
+	if (!Run->Site)
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0, TEXT("EMR_B12"));
+		Site->SetMaxHealth(2500);
+		auto* Construction = World->GetSubsystem<URealmConstructionSubsystem>();
+		Construction->Rules.OnBuilt.Broadcast(Site);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Aim, FRotator::ZeroRotator);
+		Run->Patient = Unit->Initialize(0, TEXT("EMR_U14"));
+		Unit->SetMaxHealth(1344);
+		Unit->ApplyDamagePoints(1000);
+		FRealmBlockout::Dress(Unit, Construction->Rules.GetData());
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Test->TestTrue(TEXT("Fresh flower requires full charge"), Civ->AbilityCooldown(*Site) == 3600
+			&& CastBloom() == ERealmOrderResult::InvalidSource);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Point + FVector(340., 370., 0.));
+		FParse::Value(FCommandLine::Get(), TEXT("RealmWorldBloomFrames="), Run->Prefix);
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	const int64 Frame = Step - Run->Skipped;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("WorldBloom phase %d step %lld frame %lld"), Run->Phase, Step, Frame));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Frame), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	auto* Patient = Cast<ARealmUnit>(Registry->Find(Run->Patient));
+	if (!Test->TestNotNull(TEXT("Mammoth remains in the healing area"), Patient))
+	{
+		return true;
+	}
+	if (Run->Phase == 9)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("BloomRemnant")))
+			{
+				++Count;
+				const auto* Cup = Part(*It, TEXT("BloomBowl"));
+				const auto* Petal = Part(*It, TEXT("BloomPetal0"));
+				const auto* Seeds = Part(*It, TEXT("BloomSeeds"));
+				Run->bWilting |= Cup && Seeds && !It->GetActorEnableCollision()
+					&& Cup->GetRelativeRotation().Roll > 60. && !Seeds->IsVisible();
+				Run->bScattered |= Petal && Petal->GetRelativeLocation().Z < 100.;
+			}
+		}
+		Test->TestTrue(TEXT("One wreck at most"), Count <= 1);
+		if (Age >= 50)
+		{
+			Test->TestTrue(TEXT("Petals fall, bowl tips and selection clears"), Run->bWilting && Run->bScattered
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Run->Timing.Report(Test, TEXT("EMR_B12"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("World tree altar"), Site))
+	{
+		return true;
+	}
+	const auto* Base = Part(Site, TEXT("BloomBase"));
+	const auto* Trunk = Part(Site, TEXT("BloomStump"));
+	const auto* Bowl = Part(Site, TEXT("BloomBowl"));
+	const auto* Heart = Part(Site, TEXT("BloomHeart"));
+	const auto* Seeds = Part(Site, TEXT("BloomSeeds"));
+	const auto* Petal = Part(Site, TEXT("BloomPetal0"));
+	if (!Test->TestTrue(TEXT("Assembled world bloom"), Base && Trunk && Bowl && Heart && Seeds && Petal))
+	{
+		return true;
+	}
+	const int32 Remaining = Civ->AbilityCooldown(*Site);
+	const double Angle = -Petal->GetRelativeRotation().Pitch;
+	const FVector Emitter = Heart->GetSocketLocation(TEXT("Emitter"));
+	const auto* Area = Player->BattleView().Areas.FindByPredicate([](const auto& Cue) { return Cue.Ability == TEXT("EMR_A17"); });
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	if (Run->Phase < 5)
+	{
+		Test->TestTrue(TEXT("No premature seeds, ward or healing"), !Seeds->IsVisible() && !Area
+			&& !Civ->Abilities.Protected(Run->Patient) && Patient->GetHealth() == 344);
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= Trunk->GetRelativeScale3D().Z > .67 && !Heart->IsVisible();
+		if (Age >= 46)
+		{
+			Run->Minimum = FMath::Min(Run->Minimum, Angle);
+			Run->Maximum = FMath::Max(Run->Maximum, Angle);
+		}
+		if (Age >= 108)
+		{
+			Test->TestTrue(TEXT("Stump lifts a breathing bud before charge"), Run->bRaised && Run->Maximum < 12.
+				&& Run->Maximum - Run->Minimum > 2. && Emitter.Equals(Base->GetSocketLocation(TEXT("Emitter")), .2));
+			Test->AddInfo(FString::Printf(TEXT("WorldBloom idle %.2f to %.2f emitter Z %.2f"),
+				Run->Minimum, Run->Maximum, Emitter.Z - Point.Z));
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		// Compress only the waiting interval. Keep each authoritative charge step and label the capture separately.
+		if (!Run->bHalf && FMath::Abs(Remaining - 1800) < 45)
+		{
+			Run->bHalf = true;
+			Test->TestTrue(TEXT("Half charged petals are between idle and ready"), Angle > 20. && Angle < 33.);
+			Test->AddInfo(FString::Printf(TEXT("WorldBloom partial %d angle %.2f"), Remaining, Angle));
+		}
+		if (Remaining > 0)
+		{
+			auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+			const int32 Extra = FMath::Min(24, Remaining);
+			for (int32 I = 0; I < Extra; ++I)
+			{
+				Nav->Step();
+			}
+			Run->Skipped += Extra;
+			Run->Last = Nav->SimulationStep();
+		}
+		else
+		{
+			Test->TestTrue(TEXT("Fully charged before launch"), Run->bHalf && Angle > 43. && Angle <= 45.1);
+			Test->AddInfo(FString::Printf(TEXT("WorldBloom full %.2f skipped capture steps %lld"), Angle, Run->Skipped));
+			for (int32 I = 0; I < 8; ++I)
+			{
+				const auto* Blade = Part(Site, *FString::Printf(TEXT("BloomPetal%d"), I));
+				const FVector Radial = FRotator(0., I * 45., 0.).RotateVector(FVector::ForwardVector);
+				Test->TestTrue(TEXT("Eight petals open radially"), Blade && Blade->IsVisible()
+					&& FVector::DotProduct(Blade->GetUpVector(), Radial) > .67);
+			}
+			Run->Timing.Start();
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 26)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Select charged bloom at each view width"), Pick(Widths[Run->Phase - 2]));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			if (!Test->TestTrue(TEXT("Launch once at a visible ally"), CastBloom() == ERealmOrderResult::Accepted
+				&& CastBloom() == ERealmOrderResult::InvalidSource && Civ->AbilityCooldown(*Site) == 3600))
+			{
+				return true;
+			}
+			auto* Rig = Site->FindComponentByClass<URealmWorldBloomVisual>();
+			if (!Test->TestNotNull(TEXT("Live bloom rig"), Rig))
+			{
+				return true;
+			}
+			// Exercise the frame between order acceptance and the next offline vision update.
+			Rig->TickComponent(0.f, LEVELTICK_All, nullptr);
+			Test->TestTrue(TEXT("Launch from the emitter before the next area update"),
+				!Area && Seeds->IsVisible() && Seeds->GetComponentLocation().Equals(Emitter, .2));
+			Test->TestTrue(TEXT("Compare identical impacts during and after protection"),
+				Combat->ScheduleImpact(1, Run->Patient, 100, Step + 30)
+				&& Combat->ScheduleImpact(1, Run->Patient, 100, Step + 250));
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (Seeds->IsVisible())
+		{
+			Run->Peak = FMath::Max(Run->Peak, Seeds->GetComponentLocation().Z - Emitter.Z);
+		}
+		if (Age >= 3 && Age < 240)
+		{
+			if (!Test->TestTrue(TEXT("Owner sees only the active restoration circle"), Area && Area->Radius == 1500
+				&& Area->Center.Equals(Aim, .1) && Civ->Abilities.Protected(Run->Patient)))
+			{
+				return true;
+			}
+			const int32 Pulses = 12 - Area->Pulses;
+			if (Pulses > Run->PulseCount)
+			{
+				Test->TestEqual(TEXT("One pulse per second"), Pulses, Run->PulseCount + 1);
+				Run->PulseCount = Pulses;
+			}
+			const int32 Expected = 344 + 60 * Pulses - (Age >= 30 ? 80 : 0);
+			if (!Test->TestEqual(TEXT("Healing and 20 percent reduction"), Patient->GetHealth(), Expected))
+			{
+				return true;
+			}
+		}
+		if (Age >= 55 && Age < 240)
+		{
+			Test->TestTrue(TEXT("Petals reset while restoration continues"), !Seeds->IsVisible() && Angle < 12.);
+		}
+		if (Age >= 244)
+		{
+			Test->AddInfo(FString::Printf(TEXT("WorldBloom peak %.2f ward %d health %d cooldown %d"),
+				Run->Peak, Civ->Abilities.Protected(Run->Patient), Patient->GetHealth(), Remaining));
+			Test->TestTrue(TEXT("Seed flight and twelve pulses end, protection expires"),
+				Run->Peak > 300. && !Seeds->IsVisible() && Run->PulseCount == 11 && !Area
+				&& !Civ->Abilities.Protected(Run->Patient) && Patient->GetHealth() == 984 && Remaining > 3300);
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 18)
+	{
+		Test->TestEqual(TEXT("Expired ward permits full hit"), Patient->GetHealth(), 884);
+		Test->TestTrue(TEXT("Hit altar"), Combat->ScheduleImpact(1, Run->Site, 1400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Damaged cup carries emitter with it"), Site->GetHealth() == 1100
+			&& FMath::IsNearlyEqual(Bowl->GetRelativeRotation().Roll, 12., .2)
+			&& FMath::Abs(Emitter.Y - Point.Y) > 65. && !Seeds->IsVisible());
+		Test->AddInfo(FString::Printf(TEXT("WorldBloom tilted %.2f emitter offset %.2f health %d"),
+			Bowl->GetRelativeRotation().Roll, Emitter.Y - Point.Y, Site->GetHealth()));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 10)
+	{
+		Test->TestTrue(TEXT("Fell altar"), Combat->ScheduleImpact(1, Run->Site, 2500, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmWorldBloomView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveWorldBloom(this, MakeShared<FWorldBloomRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	FinishRealmArtSession(this);
 	return true;
