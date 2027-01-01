@@ -30,6 +30,20 @@ struct FRealmSoulEntry
 	FName Definition;
 };
 
+// Only transient, witnessed actions. No record, queue or recruit identifiers.
+USTRUCT()
+struct FRealmTowerCue
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 Lantern = 0;
+	UPROPERTY()
+	uint8 Release = 0;
+	UPROPERTY()
+	bool bAir = false;
+};
+
 struct GARDENOFREALMS_API FRealmSoulLedger
 {
 	void Configure(URealmProductionComponent* Lines);
@@ -44,6 +58,8 @@ struct GARDENOFREALMS_API FRealmSoulLedger
 	bool Collect(uint32 DeathId, uint32 CollectorId);
 	bool QueueReform(uint32 DeathId, uint32 TowerId);
 	void Finish(uint32 DeathId, bool bCancelled);
+	void RecordRelease(uint32 TowerId, bool bAir);
+	FRealmTowerCue TowerCue(uint32 TowerId, uint8 Seat) const;
 	TArray<FRealmSoulEntry> Stored(uint8 Seat) const;
 	bool Carrying(uint32 Id) const;
 	int32 Cooldown(uint32 Id) const;
@@ -67,7 +83,20 @@ private:
 	uint32 NextRecovery = 1;
 	static bool EligibleSoul(FName Type);
 	bool TransferSouls(FArchive& Ar, int64 ExpectedStep);
-	void Store(FRecord& Record);
+	struct FWitnessedAction
+	{
+		int64 Until = 0;
+		uint8 Seats = 0;
+	};
+	struct FTowerActions
+	{
+		FWitnessedAction Lantern;
+		FWitnessedAction Release;
+		bool bAir = false;
+	};
+	TMap<uint32, FTowerActions> Actions;
+	FWitnessedAction Witnesses(uint32 TowerId) const;
+	void Store(FRecord& Record, uint32 TowerId);
 	uint32 NearestTower(const ARealmEntity& Unit) const;
 	bool Enqueue(uint32 DeathId, uint32 TowerId, bool bAccelerated);
 };

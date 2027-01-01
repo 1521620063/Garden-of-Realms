@@ -10,6 +10,7 @@
 #include "Core/RealmGameState.h"
 #include "Economy/RealmHarvestComponent.h"
 #include "Economy/RealmEconomyComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Misc/AutomationTest.h"
@@ -33,7 +34,16 @@ struct FNightBattle
 	URealmEntityRegistry* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	uint32 Sequence = 0;
 
-	~FNightBattle() { World->DestroyWorld(false); }
+	FNightBattle()
+	{
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	}
+
+	~FNightBattle()
+	{
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	}
 
 	ARealmBuilding* Building(FName Type, double X, double Y = 0.)
 	{
@@ -106,6 +116,48 @@ struct FNightBattle
 
 	bool Kill(uint32 Id, int32 Delay = 1) { return Combat->ScheduleImpact(1, Id, 9999, State->Step() + Delay); }
 };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNameTowerWitness, "GardenOfRealms.Art.NameTowerWitness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmNameTowerWitness::RunTest(const FString& Parameters)
+{
+	FNightBattle B;
+	const uint32 Tower = B.Building(TEXT("NGT_B04"), 0)->GetEntityId();
+	const uint32 Infantry = B.Unit(TEXT("NGT_U03"), 1050)->GetEntityId();
+	auto* Scout = B.Unit(TEXT("FED_U09"), 14000., 9000., 1);
+	if (!TestTrue(TEXT("Setup"), B.Start() && B.Kill(Infantry)))
+	{
+		return false;
+	}
+	B.Tick(40);
+	auto& Souls = B.Civ->Souls;
+	TestTrue(TEXT("Only the owner witnessed pickup"), Souls.TowerCue(Tower, 0).Lantern > 0
+		&& !Souls.TowerCue(Tower, 1).Lantern && !B.Fog->CanObserve(1, Tower));
+	Scout->SetActorLocation(FVector(700., -600., 1200.));
+	B.Fog->RefreshCurrent();
+	auto Observed = [&B, Tower]() -> FRealmTowerCue
+	{
+		const auto View = B.View(1);
+		const auto* Row = View.Entities.FindByPredicate([Tower](const auto& Item) { return Item.Id == Tower; });
+		return Row ? Row->TowerCue : FRealmTowerCue{};
+	};
+	TestTrue(TEXT("No pickup replay on reveal"), B.Fog->CanObserve(1, Tower) && !Observed().Lantern);
+	TestTrue(TEXT("Request ground reform"), B.CastOrder(Tower, TEXT("NGT_A16"), Infantry) == ERealmOrderResult::Accepted);
+	B.Tick(90);
+	Scout->SetActorLocation(FVector(14000., 9000., 1200.));
+	B.Fog->RefreshCurrent();
+	B.Tick(10);
+	TestTrue(TEXT("Deployment hidden at the instant of release"), !B.Fog->CanObserve(1, Tower)
+		&& Souls.TowerCue(Tower, 0).Release && !Souls.TowerCue(Tower, 1).Release);
+	Scout->SetActorLocation(FVector(700., -600., 1200.));
+	B.Fog->RefreshCurrent();
+	const auto Late = Observed();
+	TestTrue(TEXT("No release or lane hint on reveal"), B.Fog->CanObserve(1, Tower) && !Late.Release && !Late.bAir);
+	B.Tick(21);
+	TestTrue(TEXT("Cues expire"), !Souls.TowerCue(Tower, 0).Release && !Souls.TowerCue(Tower, 0).Lantern);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightOnce, "GardenOfRealms.EternalNight.ConsumeOnce",

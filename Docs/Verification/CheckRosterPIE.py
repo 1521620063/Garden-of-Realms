@@ -110,7 +110,8 @@ pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
 cart_test = "-RealmSoulCartPIE" in ue.SystemLibrary.get_command_line()
 furnace_test = "-RealmNightFurnacePIE" in ue.SystemLibrary.get_command_line()
 graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line()
-if cart_test or furnace_test or graveyard_test:
+name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
+if cart_test or furnace_test or graveyard_test or name_tower_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -155,7 +156,7 @@ def check():
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
-            or (graveyard_test and phase >= 7)
+            or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
             or (airbase_test and phase >= 13)
@@ -231,7 +232,7 @@ def check():
         assert guest.get_selection_count() == 1
 
     def school_site(kind):
-        if rune_test or periodic_test or campus_test or graveyard_test:
+        if rune_test or periodic_test or campus_test or graveyard_test or name_tower_test:
             # Snap once so half-cell starting positions cannot shift the academy onto the flank road.
             x, y = {"B04": (1000, 1200), "B03": (-1400, 1200), "B06": (1400, 2400),
                     "B07": (-1400, 2400), "B11": (2000, 1200)}[kind]
@@ -2458,6 +2459,181 @@ def check():
                 assert values("Lamps") == [4, 3] and not any(values("Seen")) and not any(p[0] for p in poses), views
                 ue.log("GARDEN PIE passed, night wings fire, boost, nightfall visibility, private cooldowns, witnessed losses and cleanup")
                 return True
+    elif name_tower_test:
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(guest.get_world())
+
+        def probe(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NameTowerProbe " + action, pc)
+            value = ue.SystemLibrary.get_console_variable_int_value("Realm.NameTowerResult")
+            assert value > 0, (phase, action, pc, value)
+            return value
+
+        def view(pc):
+            probe("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.NameTower" + key)
+                         for key in ("HP", "Cooldown", "Stored", "Queued", "Steps", "Lamps", "Soldier"))
+
+        def piece(actor, name):
+            mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("NameTower" + name)]
+            return mesh
+
+        def pose(actor):
+            return (piece(actor, "Wick").get_editor_property("relative_scale3d").z, piece(actor, "Ink").is_visible(),
+                    piece(actor, "ArmorL").get_editor_property("relative_location").x,
+                    piece(actor, "ArmorR").get_editor_property("relative_location").x,
+                    piece(actor, "Gate").get_editor_property("relative_scale3d").z,
+                    piece(actor, "AirGate").get_editor_property("relative_location").z)
+
+        def closed(state):
+            return abs(state[2] + 125) < 1 and abs(state[3] - 125) < 1 and state[4] > .99
+
+        def spire_angle(actor):
+            rot = piece(actor, "Spire").get_editor_property("relative_rotation")
+            return max(abs(rot.pitch), abs(rot.roll), abs(rot.yaw))
+
+        if phase == 5:
+            core = next((b for b in buildings if b.actor_has_tag("NGT_B01_Mesh")), None)
+            if not core or len(units) != 3:
+                return False
+            home = core.get_actor_location()
+            # Use the clear northern pad. The southern corner at this spawn is protected road.
+            position = school_site("B03")
+            click("NGT_B04")
+            assert guest.confirm_building(screen(position))
+            start_age = now
+            ue.log(f"GARDEN name tower requested {position}")
+        elif phase == 6:
+            tower = next((b for b in buildings if b.actor_has_tag("NGT_B04_Mesh")), None)
+            if not tower:
+                assert now - start_age < 26, ("Tower missing after construction", guest.observed_balance())
+                return False
+            home = tower.get_actor_location()
+            probe("Observe")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(home)
+            start_age = now
+        else:
+            own, remote = view(guest), view(host)
+            assert now - start_age < 15, (phase, own, remote, guest.get_selection_message())
+            assert remote[1:5] == (0, 0, 0, -1), ("private tower data", remote)
+            if phase >= 19:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NameTowerRemnant") for pc in pcs]
+                assert all(len(group) <= 1 for group in shells)
+                if phase == 19:
+                    if not all(shells) or own[0] or remote[0]:
+                        return False
+                    fallen = []
+                    for wreck, in shells:
+                        assert (wreck.get_actor_location() - home).length() < 1
+                        assert not any(piece(wreck, name).is_visible() for name in ("Wick", "Ink"))
+                        height = piece(wreck, "Spire").get_editor_property("relative_location").z
+                        book, cover = [piece(wreck, name).get_editor_property("relative_rotation").pitch for name in ("Book", "Cover")]
+                        if height > 410 or book > -75 or cover < 75:
+                            return False
+                        fallen.append((height, book, cover))
+                    ue.log(f"GARDEN name tower spires down and ledgers closed on guest and host {fallen}")
+                else:
+                    if any(shells):
+                        return False
+                    assert not any(b.actor_has_tag("NGT_B04_Mesh") for b in buildings)
+                    assert own[0] == remote[0] == 0 and own[2:6] == (0, 0, -1, 0)
+                    ue.log("GARDEN PIE passed, name tower recovery, private reform, cancellation, visible release and cleanup")
+                    return True
+            else:
+                site, = [b for b in buildings if b.actor_has_tag("NGT_B04_Mesh")]
+                server, = [b for b in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmBuilding)
+                           if b.actor_has_tag("NGT_B04_Mesh") and (b.get_actor_location() - home).length() < 1]
+                sites = (site, server)
+                if phase == 7 and (now - start_age < 1.7 or not remote[0] or server.get_editor_property("hidden")
+                                   or own[1] < 25 or not all(piece(b, "Wick").is_visible() for b in sites)):
+                    return False
+                assert not any(b.get_editor_property("hidden") for b in sites)
+                states = [pose(b) for b in sites]
+                assert not states[1][1], ("private engraving visible on host", states)
+                assert all(abs(s[5] - 258) < 1 for s in states), ("ground job raised air ring", states)
+                if phase < 17:
+                    assert own[0] == remote[0] == 950, (phase, own, remote)
+                if phase <= 14 or phase >= 17:
+                    assert all(map(closed, states)), ("unconfirmed assembly", phase, states)
+                if phase >= 11:
+                    assert all(s[0] < 1.3 for s in states), ("replayed collection", phase, states)
+                if phase == 7:
+                    assert own[2:] == (0, 0, -1, 0, 0) and remote[5:] == (0, 0)
+                    for b in sites:
+                        for key, z in (("Exit", 0), ("AirExit", 1200)):
+                            assert (piece(b, "Base").get_socket_location(key) - home - ue.Vector(0, 550, z)).length() < 1
+                    select(home)
+                    original = probe("Casualty")
+                    start_age = now
+                elif phase == 8:
+                    if own[5] != 1 or remote[5] != 1:
+                        return False
+                    assert own[2:5] == (0, 0, -1) and all(s[0] < 1.3 for s in states)
+                    ue.log(f"GARDEN name tower ground lamp for {original} in both views {own} {remote}")
+                elif phase == 9:
+                    if own[2] != original or own[5] or remote[5] or min(s[0] for s in states) <= 1.3:
+                        return False
+                    assert own[3:5] == (0, -1) and "已入库 1 盏" in guest.get_selection_message()
+                    ue.log(f"GARDEN name tower receipt {own} {remote} wick scales {[s[0] for s in states]}")
+                    start_age = now
+                elif phase == 10:
+                    if now - start_age < 1.2 or max(s[0] for s in states) >= 1.3 or states[0][1]:
+                        return False
+                    click("NGT_A16")
+                elif phase == 11:
+                    if own[4] < 20 or not states[0][1]:
+                        return False
+                    assert own[2:4] == (0, original) and own[4] < 80 and not own[6]
+                    ue.log(f"GARDEN name tower private reform {own} {states[0]} host {remote} {states[1]}")
+                    assert guest.cancel_production()
+                elif phase == 12:
+                    if own[2] != original or states[0][1]:
+                        return False
+                    assert own[3:] == (0, -1, 0, 0)
+                    start_age = now
+                elif phase == 13:
+                    assert own[2:] == (original, 0, -1, 0, 0) and not states[0][1] and not remote[6]
+                    if now - start_age < 1.1:
+                        return False
+                    ue.log(f"GARDEN name tower cancelled, same record {original} without collection or release")
+                    click("NGT_A16")
+                    start_age = now
+                elif phase == 14:
+                    if own[4] < 85:
+                        return False
+                    assert own[2:4] == (0, original) and states[0][1] and not own[6]
+                    ue.log(f"GARDEN name tower still closed at step {own[4]} of 100 {states}")
+                elif phase == 15:
+                    if not own[6] or not remote[6]:
+                        for observation, state in zip((own, remote), states):
+                            assert observation[6] or closed(state), ("release before deployment", observation, state)
+                        return False
+                    assert own[6] == remote[6] != original and own[2:6] == (0, 0, -1, 0)
+                    if not all(abs(s[2] + 43) < 2 and abs(s[3] - 43) < 2 and s[4] < .08 for s in states):
+                        return False
+                    for pc in pcs:
+                        recruit, = [u for u in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                                    if u.actor_has_tag("NGT_U03_Mesh") and not u.get_editor_property("hidden")]
+                        assert (recruit.get_actor_location() - home - ue.Vector(0, 550, 0)).length() < 1
+                    ue.log(f"GARDEN name tower ground release {own[6]} at 550 cm after {now-start_age:.2f}s {states}")
+                    start_age = now
+                elif phase == 16:
+                    if not all(map(closed, states)):
+                        return False
+                    assert now - start_age < 1.1 and not states[0][1]
+                    probe("Hit")
+                elif phase == 17:
+                    angles = [spire_angle(b) for b in sites]
+                    if own[0] != 550 or remote[0] != 550 or min(angles) < .2:
+                        return False
+                    ue.log(f"GARDEN name tower both peers hit, 550 HP, spire rotations {angles}")
+                    start_age = now
+                elif phase == 18:
+                    if now - start_age < .75 or max(spire_angle(b) for b in sites) > .1:
+                        return False
+                    assert own[0] == remote[0] == 550 and own[6] == remote[6] != original
+                    probe("Destroy")
     elif name_priest_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = (guest, host)

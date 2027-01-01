@@ -372,6 +372,11 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 	}
 	Recruit->SetMaxHealth(Spec.Health);
 	Recruit->ApplyResearch(Research.FindChecked(Job.Seat), 0);
+	if (Job.DeathId && Civilization.IsValid())
+	{
+		// A paid but blocked job, cancellation or loss of the facility never gets here.
+		Civilization->Souls.RecordRelease(Facility->GetEntityId(), bAir);
+	}
 	Harvest->RegisterWorker(Recruit->GetEntityId());
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->FollowRally(Facility->GetEntityId(), Recruit->GetEntityId());
 	return Recruit;

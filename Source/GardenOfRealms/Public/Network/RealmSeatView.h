@@ -146,6 +146,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	bool bCarryingSoul = false;
 	UPROPERTY()
+	FRealmTowerCue TowerCue;
+	UPROPERTY()
 	uint8 SupportState = 0;
 	UPROPERTY()
 	uint8 Layer = 0;

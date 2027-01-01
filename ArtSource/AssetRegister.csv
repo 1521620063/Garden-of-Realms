@@ -320,7 +320,7 @@ EMR_B11,EMR_B11_Mesh,/Game/Civilizations/Emerald/EMR_B11_Mesh,Accepted,ArtSource
 EMR_B12,EMR_B12_Mesh,/Game/Civilizations/Emerald/EMR_B12_Mesh,Accepted,ArtSource/Samples/WorldBloom/EMR_B12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,世界树圣坛,巨型冠花
 NGT_B02,NGT_B02_Mesh,/Game/Civilizations/EternalNight/NGT_B02_Mesh,Accepted,ArtSource/Samples/NightFurnace/NGT_B02_Mesh.blend,Original Garden of Realms project geometry,Remaining110,冥晶熔炉,横轨与炉口
 NGT_B03,NGT_B03_Mesh,/Game/Civilizations/EternalNight/NGT_B03_Mesh,Accepted,ArtSource/Samples/NightGraveyard/NGT_B03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,招魂墓园,成排矮碑
-NGT_B04,NGT_B04_Mesh,,Planned,,,Remaining110,守名塔,高悬灯与书台
+NGT_B04,NGT_B04_Mesh,/Game/Civilizations/EternalNight/NGT_B04_Mesh,Accepted,ArtSource/Samples/NameTower/NGT_B04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,守名塔,高悬灯与书台
 NGT_B05,NGT_B05_Mesh,,Planned,,,Remaining110,白骨哨塔,矮位肋架
 NGT_B06,NGT_B06_Mesh,,Planned,,,Remaining110,记忆长廊,横列长拱
 NGT_B07,NGT_B07_Mesh,,Planned,,,Remaining110,黑铁铸造场,双烟道与方铸台

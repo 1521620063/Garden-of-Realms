@@ -23,6 +23,7 @@
 #include "Art/RealmBlackKnightVisual.h"
 #include "Art/RealmNightmareVisual.h"
 #include "Art/RealmNamePriestVisual.h"
+#include "Art/RealmNameTowerVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
 #include "Art/RealmNightBoneVisual.h"
@@ -391,6 +392,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_B12") && URealmHeavenShrineVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("NGT_B04") && URealmNameTowerVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

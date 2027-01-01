@@ -15008,6 +15008,411 @@ bool FRealmNightWingsView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNameTowerView, "GardenOfRealms.Art.NameTowerViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNameTowerRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Deaths[2] = {};
+	uint32 Recruits[2] = {};
+	uint32 Blocker = 0;
+	int64 Received[2] = {};
+	double Flame[2] = {};
+	bool bRising = false;
+	bool bBothLamps = false;
+	bool bFolded = false;
+	bool bInscribed = false;
+	bool bJoined = false;
+	bool bReleased = false;
+	double IdlePage = 0.;
+	double WorkPage = 0.;
+	double Recoil = 0.;
+
+	static const UStaticMeshComponent* Part(AActor* Owner, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("NameTower")) + Name));
+		const auto Pieces = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNameTower, FAutomationTestBase*, Test, TSharedPtr<FNameTowerRun>, Run);
+
+bool FObserveNameTower::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 95.)
+	{
+		Test->AddError(FString::Printf(TEXT("NameTower timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Lines || !Lines->Civilization.IsValid() || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100., -11400., 0.);
+	const FVector Exit = Center + FVector(0., 550., 0.);
+	const FVector AirExit = Exit + FVector(0., 0., 1200.);
+	const FName Types[] = {TEXT("NGT_U03"), TEXT("NGT_U10")};
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	const auto& Souls = Lines->Civilization->Souls;
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto* Tower = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Site = Tower->Initialize(0, TEXT("NGT_B04"));
+		Tower->SetMaxHealth(Rules.GetData()->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B04")).Health);
+		Rules.OnBuilt.Broadcast(Tower);
+		Fog->RefreshCurrent();
+		Run->Blocker = Harvest->GetWorkers(0)[0];
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNameTowerFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(230., 120., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NameTower phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 14)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NameTowerRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto* Top = Run->Part(*It, TEXT("Spire"));
+			const auto* Book = Run->Part(*It, TEXT("Book"));
+			const auto* Cover = Run->Part(*It, TEXT("Cover"));
+			const auto* Wick = Run->Part(*It, TEXT("Wick"));
+			const auto* Ink = Run->Part(*It, TEXT("Ink"));
+			if (!Test->TestTrue(TEXT("One dark, nonblocking tower wreck"), Count == 1 && Top && Book && Cover && Wick && Ink
+				&& !Wick->IsVisible() && !Ink->IsVisible() && !It->GetActorEnableCollision() && !Top->CanEverAffectNavigation()
+				&& Top->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+			{
+				return true;
+			}
+			Run->bFolded |= Top->GetRelativeLocation().Z < 300. && Book->GetRelativeRotation().Pitch < -60.
+				&& Cover->GetRelativeRotation().Pitch > 60.;
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Register closes, spire falls, selection and wreck clear"),
+				Run->bFolded && !Site && !Count && !Player->GetSelectedIds().Contains(Run->Site));
+			Test->TestTrue(TEXT("Both releases survive with no duplicate record"), Registry->Find(Run->Recruits[0])
+				&& Registry->Find(Run->Recruits[1]) && Souls.Stored(0).IsEmpty() && Lines->GetJobs(Run->Site).IsEmpty());
+			Run->Timing.Report(Test, TEXT("NGT_B04"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Tower and blocker remain in play"), Site && Blocker))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Site, TEXT("Base"));
+	const auto* Tower = Run->Part(Site, TEXT("Tower"));
+	const auto* Spire = Run->Part(Site, TEXT("Spire"));
+	const auto* Lantern = Run->Part(Site, TEXT("Lantern"));
+	const auto* Wick = Run->Part(Site, TEXT("Wick"));
+	const auto* Desk = Run->Part(Site, TEXT("Desk"));
+	const auto* Page = Run->Part(Site, TEXT("Page"));
+	const auto* Ink = Run->Part(Site, TEXT("Ink"));
+	const auto* Left = Run->Part(Site, TEXT("ArmorL"));
+	const auto* Right = Run->Part(Site, TEXT("ArmorR"));
+	const auto* Gate = Run->Part(Site, TEXT("Gate"));
+	const auto* Ring = Run->Part(Site, TEXT("AirGate"));
+	if (!Test->TestTrue(TEXT("Articulated tower and fixed ground and flight exits"),
+		Base && Tower && Spire && Lantern && Wick && Desk && Page && Ink && Left && Right && Gate && Ring
+		&& Base->GetSocketLocation(TEXT("Exit")).Equals(Exit, .1) && Base->GetSocketLocation(TEXT("AirExit")).Equals(AirExit, .1)))
+	{
+		return true;
+	}
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Site);
+	};
+	auto Reform = [&](int32 I)
+	{
+		Run->bInscribed = Run->bJoined = Run->bReleased = false;
+		Run->WorkPage = 0.;
+		return Pick() && Player->UseAbility(TEXT("NGT_A16"), Run->Deaths[I]) == ERealmOrderResult::Accepted;
+	};
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const auto Stored = Souls.Stored(0);
+	const double L = Left->GetRelativeLocation().X;
+	const double R = Right->GetRelativeLocation().X;
+	const double Ground = Gate->GetRelativeScale3D().Z;
+	const double Air = Ring->GetRelativeLocation().Z;
+	const bool bIdle = FMath::Abs(L + 125.) < 1. && FMath::Abs(R - 125.) < 1. && Ground > .99 && FMath::Abs(Air - 258.) < 1.;
+	const double Angle = FMath::RadiansToDegrees(Page->GetRelativeRotation().Quaternion().AngularDistance(FQuat::Identity));
+	const double Bright = Wick->GetRelativeScale3D().Z;
+	if ((Run->Phase == 1 || Run->Phase == 2 || Run->Phase == 3 || Run->Phase == 4 || Run->Phase == 6
+		|| ((Run->Phase == 5 || Run->Phase == 8) && !Jobs.IsEmpty())) && !bIdle)
+	{
+		Test->AddError(FString::Printf(TEXT("Premature release in phase %d step %lld: armor %.1f/%.1f gate %.2f ring %.1f"),
+			Run->Phase, Step, L, R, Ground, Air));
+		return true;
+	}
+	if (!Jobs.IsEmpty() && Jobs[0].Steps > 0 && Jobs[0].Steps < Jobs[0].Duration)
+	{
+		Run->bInscribed |= Ink->IsVisible();
+		Run->WorkPage = FMath::Max(Run->WorkPage, Angle);
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Tower->GetRelativeScale3D().Z < .95 && Desk->GetRelativeScale3D().Z < .95;
+		if (Age >= 32)
+		{
+			Run->IdlePage = FMath::Max(Run->IdlePage, Angle);
+			if (!Test->TestTrue(TEXT("Spire, lantern and desk assembled before first collection"),
+				Tower->GetRelativeScale3D().Z > .99 && Spire->GetRelativeLocation().Z > 575. && Lantern->IsVisible()
+				&& Desk->GetRelativeScale3D().Z > .99 && Page->IsVisible() && !Ink->IsVisible() && bIdle && Bright < 1.3))
+			{
+				return true;
+			}
+		}
+		if (Age >= 95)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NameTower idle page %.1f"), Run->IdlePage));
+			Test->TestTrue(TEXT("Tower rises and the register turns a page at rest"), Run->bRising && Run->IdlePage > 35.);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				const FVector Point = Center + (I ? FVector(0., -1050., 1200.) : FVector(0., 1050., 0.));
+				auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+				Run->Deaths[I] = Unit->Initialize(0, Types[I]);
+				Unit->SetMaxHealth(Rules.GetData()->GetCatalog().GetUnits().FindChecked(Types[I]).Health);
+				FRealmBlockout::Dress(Unit, Rules.GetData());
+			}
+			Fog->RefreshCurrent();
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 11)
+	{
+		for (uint32 Id : Run->Deaths)
+		{
+			Test->TestTrue(TEXT("Eligible casualty near the tower"), Combat->ScheduleImpact(1, Id, 1000, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 2)
+	{
+		int32 Lamps = 0;
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			Lamps += It->DeathId == Run->Deaths[0] || It->DeathId == Run->Deaths[1];
+		}
+		Run->bBothLamps |= Lamps == 2;
+		if (Stored.IsEmpty())
+		{
+			Test->TestTrue(TEXT("No pickup light before a real deposit"), Bright < 1.3);
+		}
+		else if (Test->TestTrue(TEXT("Lamps become records in order"), Stored.Num() <= 2 && Lamps + Stored.Num() == 2
+			&& Stored[0].DeathId == Run->Deaths[0] && (Stored.Num() == 1 || Stored[1].DeathId == Run->Deaths[1])))
+		{
+			const int32 I = Stored.Num() - 1;
+			if (!Run->Received[I])
+			{
+				Run->Received[I] = Step;
+			}
+			Run->Flame[I] = FMath::Max(Run->Flame[I], Wick->IsVisible() ? Bright : 0.);
+			if (I == 1 && Step - Run->Received[1] >= 23)
+			{
+				const int64 Gap = Run->Received[1] - Run->Received[0];
+				Test->AddInfo(FString::Printf(TEXT("NameTower deposits %lld/%lld wick %.2f/%.2f"),
+					Run->Received[0], Run->Received[1], Run->Flame[0], Run->Flame[1]));
+				Test->TestTrue(TEXT("Separate pickups on consecutive two-second pulses"),
+					Run->bBothLamps && Run->Received[0] && FMath::Abs(Gap - 40) <= 4 && Run->Flame[0] > 1.3 && Run->Flame[1] > 1.3);
+				Test->TestTrue(TEXT("Select stored infantry for reform"), Reform(0));
+				Next();
+			}
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 46)
+	{
+		if (!Test->TestTrue(TEXT("Cancel the partially paid infantry, once"), Jobs.Num() == 1
+			&& Jobs[0].DeathId == Run->Deaths[0] && Jobs[0].Paid > 0 && Jobs[0].Paid < 54
+			&& Run->bInscribed && Player->CancelProduction() && !Player->CancelProduction()))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		Test->TestTrue(TEXT("No second receipt on cancellation"), Bright < 1.3);
+		if (Age < 25)
+		{
+			return false;
+		}
+		Test->TestTrue(TEXT("Cancellation restores the same record in place without a new pickup or assembly"),
+			Jobs.IsEmpty() && Stored.Num() == 2 && Stored[0].DeathId == Run->Deaths[0] && Stored[1].DeathId == Run->Deaths[1]
+			&& !Ink->IsVisible() && Bright < 1.3 && !Lines->Reserved(0));
+		Blocker->SetActorLocation(Exit);
+		Test->TestTrue(TEXT("Retry original record"), Reform(0));
+		Next();
+	}
+	else if (Run->Phase == 5 || Run->Phase == 8)
+	{
+		const bool bAir = Run->Phase == 8;
+		const int32 I = bAir ? 1 : 0;
+		if (bAir && Jobs.IsEmpty())
+		{
+			Next();
+		}
+		else if (!Test->TestTrue(TEXT("One reform at 60 percent cost and 75 percent rounded time"),
+			Jobs.Num() == 1 && Jobs[0].Definition == Types[I] && Jobs[0].DeathId == Run->Deaths[I]
+			&& Jobs[0].Duration == (bAir ? 360 : 100) && Jobs[0].Cost == (bAir ? 312 : 54) && Stored.Num() == 1 - I))
+		{
+			return true;
+		}
+		else if (!bAir && Jobs[0].Steps == Jobs[0].Duration)
+		{
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		if (!Test->TestTrue(TEXT("Paid order and closed gates held at blocked ground exit"), Jobs.Num() == 1
+			&& Jobs[0].Paid == 54 && Jobs[0].Steps == 100 && Blocker->GetActorLocation().Equals(Exit, .1)))
+		{
+			return true;
+		}
+		if (Age >= 20)
+		{
+			Blocker->SetActorLocation(Center + FVector(0., 1650., 0.));
+			Next();
+		}
+	}
+	else if (Run->Phase == 7 || Run->Phase == 9)
+	{
+		const bool bAir = Run->Phase == 9;
+		const int32 I = bAir ? 1 : 0;
+		if (!Test->TestTrue(TEXT("Paid order clears before release"), Jobs.IsEmpty()))
+		{
+			return true;
+		}
+		if (!Run->Recruits[I])
+		{
+			for (uint32 Id : Registry->OwnedIds(0))
+			{
+				auto* Recruit = Registry->Find(Id);
+				if (Recruit && Recruit->GetDefinitionId() == Types[I])
+				{
+					Test->TestTrue(TEXT("Exactly one fresh recruit on its own lane"), !Run->Recruits[I] && Id != Run->Deaths[I]
+						&& Recruit->GetActorLocation().Equals(bAir ? AirExit : Exit, 1.));
+					Run->Recruits[I] = Id;
+				}
+			}
+			Test->AddInfo(FString::Printf(TEXT("NameTower release %s step %lld page %.1f"), *Types[I].ToString(), Step, Run->WorkPage));
+			Test->TestTrue(TEXT("Engrave and turn pages, deploy once"), Run->Recruits[I] && Run->bInscribed && Run->WorkPage > 35.);
+		}
+		Run->bJoined |= FMath::Abs(L + 43.) < 5. && FMath::Abs(R - 43.) < 5.;
+		Run->bReleased |= bAir ? Air > 350. : Ground < .1;
+		Test->TestTrue(TEXT("Other lane stays closed"), bAir ? Ground > .99 : FMath::Abs(Air - 258.) < 1.);
+		if (Age >= 25)
+		{
+			Test->TestTrue(TEXT("Armor closes, matching exit opens, all mechanisms reset"),
+				Run->bJoined && Run->bReleased && bIdle && !Ink->IsVisible());
+			if (!bAir)
+			{
+				// Leave the infantry on the ground exit to verify that it cannot obstruct the air lane.
+				Test->TestTrue(TEXT("Reform the fallen gargoyle over the infantry"), Reform(1));
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase >= 10 && Run->Phase <= 12 && Age >= 20)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		const int32 I = Run->Phase - 10;
+		Test->TestTrue(TEXT("Pick the tower at each width"), Pick() && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[I] * 50., .1));
+		Camera->SetViewWidth(Widths[(I + 1) % 3]);
+		if (I == 2)
+		{
+			Test->TestTrue(TEXT("Nonlethal impact"), Combat->ScheduleImpact(1, Run->Site, 250, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 13)
+	{
+		Run->Recoil = FMath::Max(Run->Recoil, FMath::RadiansToDegrees(Spire->GetRelativeRotation().Quaternion().AngularDistance(FQuat::Identity)));
+		if (Age >= 26)
+		{
+			Test->TestTrue(TEXT("Spire rocks and settles after impact"), Site->GetHealth() == 700 && Run->Recoil > 1.
+				&& Spire->GetRelativeRotation().IsNearlyZero(1.));
+			Test->TestTrue(TEXT("Destroy the selected tower"), Combat->ScheduleImpact(1, Run->Site, 1000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNameTowerView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNameTower(this, MakeShared<FNameTowerRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNamePriestView, "GardenOfRealms.Art.NamePriestViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

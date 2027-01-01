@@ -2075,6 +2075,134 @@ bool ObserveNightSite(UWorld* World, ARealmBuilding* Site)
 	return Fog->CanObserve(0, Site->GetEntityId());
 }
 
+namespace NameTowerPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.NameTowerHP"), 0, TEXT("PIE observed tower health"));
+TAutoConsoleVariable<int32> Cooldown(TEXT("Realm.NameTowerCooldown"), 0, TEXT("PIE owner collection cooldown"));
+TAutoConsoleVariable<int32> Stored(TEXT("Realm.NameTowerStored"), 0, TEXT("PIE recovered soul ID"));
+TAutoConsoleVariable<int32> Queued(TEXT("Realm.NameTowerQueued"), 0, TEXT("PIE queued soul ID"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.NameTowerSteps"), -1, TEXT("PIE observed reform steps"));
+TAutoConsoleVariable<int32> Lamps(TEXT("Realm.NameTowerLamps"), 0, TEXT("PIE visible ground lamps"));
+TAutoConsoleVariable<int32> Soldier(TEXT("Realm.NameTowerSoldier"), 0, TEXT("PIE visible infantry ID"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.NameTowerResult"), 0, TEXT("PIE probe result or casualty ID"));
+
+void Read(const FRealmSeatView& View)
+{
+	const bool bOwner = View.Seat == 1;
+	bool bValid = View.Souls.IsEmpty() || (bOwner && View.Souls.Num() == 1 && View.Souls[0].DeathId
+		&& View.Souls[0].Definition == TEXT("NGT_U03"));
+	int32 HP = 0, Wait = 0, JobSteps = -1, LampCount = 0;
+	uint32 RecruitId = 0, QueuedId = 0;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.Owner != 1 || Row.bRemembered)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("SoulLamp"))
+		{
+			bValid &= Row.LampSteps > 0 && Row.LampSteps <= 600;
+			++LampCount;
+		}
+		else if (Row.Definition == TEXT("NGT_U03"))
+		{
+			bValid &= !RecruitId && Row.Id != 0;
+			RecruitId = Row.Id;
+		}
+		else if (Row.Definition == TEXT("NGT_B04"))
+		{
+			bValid &= !HP && Row.MaxHealth == 950 && (bOwner || !Row.AbilityCooldown);
+			HP = Row.Health;
+			Wait = Row.AbilityCooldown;
+			if (Row.Jobs.IsEmpty())
+			{
+				bValid &= Row.Producing.IsNone() && !Row.Unpaid && !Row.bPaused;
+				continue;
+			}
+			const auto& Job = Row.Jobs[0];
+			bValid &= bOwner && View.Souls.IsEmpty() && Row.Jobs.Num() == 1 && Job.Seat == 1 && Job.DeathId
+				&& Job.Definition == TEXT("NGT_U03") && !Job.bAccelerated && Job.Cost == 54 && Job.Duration == 100
+				&& Job.Steps >= 0 && Job.Steps <= 100 && Job.Paid == 54 * Job.Steps / 100;
+			QueuedId = Job.DeathId;
+			JobSteps = Job.Steps;
+		}
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Cooldown.AsVariable()->Set(Wait, ECVF_SetByCode);
+	Stored.AsVariable()->Set(View.Souls.IsEmpty() ? 0 : int32(View.Souls[0].DeathId), ECVF_SetByCode);
+	Queued.AsVariable()->Set(int32(QueuedId), ECVF_SetByCode);
+	Steps.AsVariable()->Set(JobSteps, ECVF_SetByCode);
+	Lamps.AsVariable()->Set(LampCount, ECVF_SetByCode);
+	Soldier.AsVariable()->Set(int32(RecruitId), ECVF_SetByCode);
+	Result.AsVariable()->Set(bValid ? 1 : -1, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNameTowerPIE")))
+	{
+		return;
+	}
+	Result.AsVariable()->Set(0, ECVF_SetByCode);
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("NGT_B04"))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Observe"))
+		{
+			Result.AsVariable()->Set(ObserveNightSite(World, *It) ? 1 : -1, ECVF_SetByCode);
+			return;
+		}
+		auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+		if (!Combat || !Fog->CanObserve(0, It->GetEntityId()))
+		{
+			return;
+		}
+		if (Args[0] == TEXT("Casualty"))
+		{
+			// One combat death in range of the live tower. Its regular scan must claim the lamp.
+			const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+			const FVector At = It->GetActorLocation() + FVector(650., 450., 0.);
+			auto* Unit = World->SpawnActor<ARealmUnit>(At, FRotator::ZeroRotator);
+			if (Unit && Unit->Initialize(1, TEXT("NGT_U03")))
+			{
+				Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("NGT_U03")).Health);
+				FRealmBlockout::Dress(Unit, Data);
+				Fog->RefreshCurrent();
+				const uint32 Id = Unit->GetEntityId();
+				Result.AsVariable()->Set(Combat->ScheduleImpact(0, Id, 1000, Due) ? int32(Id) : -1, ECVF_SetByCode);
+			}
+		}
+		else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+		{
+			const int32 Damage = Args[0] == TEXT("Hit") ? 400 : 550;
+			Result.AsVariable()->Set(Combat->ScheduleImpact(0, It->GetEntityId(), Damage, Due) ? 1 : -1, ECVF_SetByCode);
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NameTowerProbe"), TEXT("Verify soul recovery, private reform and public release in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NightGraveyardPIE
 {
 TAutoConsoleVariable<int32> Health(TEXT("Realm.GraveyardHP"), 0, TEXT("PIE observed graveyard health"));

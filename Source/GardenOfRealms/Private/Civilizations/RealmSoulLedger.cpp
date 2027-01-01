@@ -6,6 +6,7 @@
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmBlockout.h"
 #include "Core/RealmCatalogAsset.h"
+#include "Core/RealmTypes.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Units/RealmUnit.h"
 
@@ -140,6 +141,7 @@ void FRealmSoulLedger::Remove(const ARealmEntity& Entity)
 {
 	const uint32 Id = Entity.GetEntityId();
 	Towers.Remove(Id);
+	Actions.Remove(Id);
 	ReadyAt.Remove(Id);
 	if (const auto* Lamp = Cast<ARealmSoulLamp>(&Entity))
 	{
@@ -173,8 +175,52 @@ void FRealmSoulLedger::LoseSeat(uint8 Seat)
 	}
 }
 
-void FRealmSoulLedger::Store(FRecord& Record)
+FRealmSoulLedger::FWitnessedAction FRealmSoulLedger::Witnesses(uint32 TowerId) const
 {
+	FWitnessedAction Action;
+	if (const auto* Tower = Registry->Find(TowerId))
+	{
+		Action.Until = Clock + 20;
+		for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+		{
+			if (Tower->IsVisibleTo(Seat))
+			{
+				Action.Seats |= 1u << Seat;
+			}
+		}
+	}
+	return Action;
+}
+
+FRealmTowerCue FRealmSoulLedger::TowerCue(uint32 TowerId, uint8 Seat) const
+{
+	FRealmTowerCue Cue;
+	const auto* Recent = Actions.Find(TowerId);
+	if (!Recent || Seat >= MaxRealmSeats)
+	{
+		return Cue;
+	}
+	// A scout arriving after the event cannot reconstruct a hidden delivery.
+	auto Remaining = [this, Seat](const FWitnessedAction& Action) -> uint8
+	{
+		return (Action.Seats & (1u << Seat)) && Action.Until > Clock ? uint8(Action.Until - Clock) : 0;
+	};
+	Cue.Lantern = Remaining(Recent->Lantern);
+	Cue.Release = Remaining(Recent->Release);
+	Cue.bAir = Cue.Release && Recent->bAir;
+	return Cue;
+}
+
+void FRealmSoulLedger::RecordRelease(uint32 TowerId, bool bAir)
+{
+	auto& Recent = Actions.FindOrAdd(TowerId);
+	Recent.Release = Witnesses(TowerId);
+	Recent.bAir = bAir;
+}
+
+void FRealmSoulLedger::Store(FRecord& Record, uint32 TowerId)
+{
+	Actions.FindOrAdd(TowerId).Lantern = Witnesses(TowerId);
 	Record.Phase = EPhase::Stored;
 	Record.Holder = 0;
 	Record.Recovery = NextRecovery++;
@@ -257,7 +303,7 @@ bool FRealmSoulLedger::Collect(uint32 DeathId, uint32 CollectorId)
 	}
 	if (bTower)
 	{
-		Store(*Record);
+		Store(*Record, CollectorId);
 	}
 	else
 	{
@@ -301,7 +347,7 @@ void FRealmSoulLedger::AdvanceOneStep()
 			else if (Tower && !Priest->GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->GetLayer(Record.Holder)
 				&& FVector::DistSquared2D(Priest->GetActorLocation(), Tower->GetActorLocation()) <= FMath::Square(DeliveryRadius))
 			{
-				Store(Record);
+				Store(Record, Tower->GetEntityId());
 			}
 		}
 	}
