@@ -52,8 +52,8 @@ bool ARealmBridgeVisual::Build()
 	auto* Archway = Load(TEXT("Arch"));
 	auto* Road = Load(TEXT("Lower"));
 	auto* Lamp = Load(TEXT("Signal"));
-	Open = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
-	Closed = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Clay.MI_Clay"));
+	Open = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Aqua.MI_Aqua"));
+	Closed = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Clay.MI_Clay"));
 	if (!Top || !Archway || !Road || !Lamp || !Open || !Closed)
 	{
 		return false;

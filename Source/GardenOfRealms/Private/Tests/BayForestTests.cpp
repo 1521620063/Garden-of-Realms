@@ -96,7 +96,7 @@ bool FRealmBayForestLayout::RunTest(const FString& Parameters)
 			auto* Mesh = Actor->GetStaticMeshComponent();
 			Mesh->SetMobility(EComponentMobility::Movable);
 			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")));
-			const FString Material = TEXT("/Game/Practice/") + Name.ToString() + TEXT(".") + Name.ToString();
+			const FString Material = TEXT("/Game/Environment/Bay/Surface/") + Name.ToString() + TEXT(".") + Name.ToString();
 			Mesh->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, *Material));
 			Mesh->SetWorldScale3D(Scale);
 			Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);

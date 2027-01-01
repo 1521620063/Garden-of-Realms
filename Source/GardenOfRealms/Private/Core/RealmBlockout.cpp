@@ -132,10 +132,10 @@ void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URe
 void FRealmBlockout::ShortRing(UWorld* World)
 {
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	auto* Road = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Road.MI_Road"));
+	auto* Road = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Road.MI_Road"));
 	const double Radius = FRealmRoadGraph::ShortRingRadius;
-	auto* Curb = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Iron.MI_Iron"));
-	auto* Marker = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Gold.MI_Gold"));
+	auto* Curb = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Iron.MI_Iron"));
+	auto* Marker = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Gold.MI_Gold"));
 	auto Segment = [World, Box, Road, Curb, Marker](FVector Center, FVector Scale)
 	{
 		auto* Actor = World->SpawnActor<AActor>();
@@ -188,9 +188,9 @@ void FRealmBlockout::Woodland(UWorld* World, FVector Center, FVector Direction)
 	auto* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
 	auto* Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	auto* Moss = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Moss.MI_Moss"));
-	auto* Fern = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Fern.MI_Fern"));
-	auto* Jade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Jade.MI_Jade"));
+	auto* Moss = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Moss.MI_Moss"));
+	auto* Fern = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Fern.MI_Fern"));
+	auto* Jade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Jade.MI_Jade"));
 	auto* Grove = World->SpawnActor<AActor>();
 	auto* Root = NewObject<USceneComponent>(Grove);
 	Grove->SetRootComponent(Root);
@@ -224,12 +224,12 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	auto* Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	auto* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
-	auto* Iron = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Iron.MI_Iron"));
-	auto* Ivory = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Tile.MI_Tile"));
-	auto* Jade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Jade.MI_Jade"));
-	auto* Gold = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Gold.MI_Gold"));
-	auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
-	auto* Clay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Clay.MI_Clay"));
+	auto* Iron = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Iron.MI_Iron"));
+	auto* Ivory = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Tile.MI_Tile"));
+	auto* Jade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Jade.MI_Jade"));
+	auto* Gold = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Gold.MI_Gold"));
+	auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Aqua.MI_Aqua"));
+	auto* Clay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Signals/MI_Clay.MI_Clay"));
 	auto Part = [Entity](UStaticMesh* Shape, UMaterialInterface* Material, FVector Offset, FVector Scale)
 	{
 		auto* Mesh = NewObject<UStaticMeshComponent>(Entity);

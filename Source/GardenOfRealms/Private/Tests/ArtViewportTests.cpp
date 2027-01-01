@@ -209,7 +209,7 @@ bool FCaptureRecognition::Update()
 		const FString Name = !Run->SingleUnit.IsNone() ? Run->SingleUnit.ToString() :
 			Slot == 25 ? TEXT("EMR_B03") : FString::Printf(TEXT("%s_%s"), Factions[Faction], Roles[Role]);
 		const FName Id(*Name);
-		const FString MaterialPath = FString::Printf(TEXT("/Game/Practice/MI_%s.MI_%s"), Surfaces[Ground], Surfaces[Ground]);
+		const FString MaterialPath = FString::Printf(TEXT("/Game/Environment/Bay/Surface/MI_%s.MI_%s"), Surfaces[Ground], Surfaces[Ground]);
 		auto* Material = LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
 		if (!Test->TestTrue(TEXT("Catalog and surface loaded"), Data && Material))
 		{
@@ -243,7 +243,7 @@ bool FCaptureRecognition::Update()
 			for (int32 I = 0; I < Mesh->GetNumMaterials(); ++I)
 			{
 				const auto* Mat = Mesh->GetMaterial(I);
-				if (Run->SingleUnit.IsNone() && Mat && Mat->GetPathName().StartsWith(TEXT("/Game/Practice/MI_")))
+				if (Run->SingleUnit.IsNone() && Mat && Mat->GetPathName().StartsWith(TEXT("/Game/Environment/Bay/Signals/MI_")))
 				{
 					Mesh->SetMaterial(I, nullptr);
 				}

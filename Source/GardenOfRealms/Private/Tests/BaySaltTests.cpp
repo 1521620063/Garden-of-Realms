@@ -65,9 +65,9 @@ bool FRealmBaySaltSurface::RunTest(const FString& Parameters)
 	FOfflineWorld Battle(*Data);
 	auto* World = Battle.World;
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	auto* Pond = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Pond.MI_Pond"));
-	auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Aqua.MI_Aqua"));
-	auto* Road = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Practice/MI_Road.MI_Road"));
+	auto* Pond = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Pond.MI_Pond"));
+	auto* Aqua = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Aqua.MI_Aqua"));
+	auto* Road = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Bay/Surface/MI_Road.MI_Road"));
 	if (!TestTrue(TEXT("Original surface assets available"), Cube && Pond && Aqua && Road))
 	{
 		return false;

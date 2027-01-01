@@ -99,6 +99,13 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(TEXT("Manifest includes the boot map"), Cooked.Contains(TEXT("/Game/Maps/L_Boot")));
+		for (const auto& Path : Cooked)
+		{
+			if (Path.StartsWith(TEXT("/Game/Practice/")))
+			{
+				AddError(TEXT("Practice asset in battle package ") + Path);
+			}
+		}
 	}
 	TSet<FString> Required;
 	auto CheckPackage = [&](const FString& Path)
@@ -187,6 +194,8 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 	};
 	CheckDirectory(TEXT("Civilizations"), 1428);
 	CheckDirectory(TEXT("Environment/RealmPalette"), 134);
+	CheckDirectory(TEXT("Environment/Bay/Surface"), 18);
+	CheckDirectory(TEXT("Environment/Bay/Signals"), 6);
 	int32 Models = 0;
 	int32 BaseIcons = 0;
 	int32 AbilityIcons = 0;
