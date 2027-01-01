@@ -19,6 +19,8 @@ public:
 
 private:
 	static URealmRefineryVisual* Assemble(AActor* Owner, UMaterialInterface* Color, FName Definition);
+	void AnimateNightFurnace(int32 Unload);
+	void BreakRails(double T);
 	void AnimateShed(int32 Unload);
 	void PositionScale(double Pitch, double Reach, double Drop);
 	void AnimateKiln(int32 Unload);
@@ -71,6 +73,17 @@ private:
 	TObjectPtr<UStaticMeshComponent> Sacks;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Streamers;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Stack;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> RailL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> RailR;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> OreLift;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> OreTray;
 
 	int32 LastHealth = 0;
 	double Clock = 0.;

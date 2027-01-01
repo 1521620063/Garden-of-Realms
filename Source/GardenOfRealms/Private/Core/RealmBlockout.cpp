@@ -399,7 +399,7 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 		{
 			return;
 		}
-		if ((Id == TEXT("FED_B02") || Id == TEXT("TAI_B02") || Id == TEXT("EMR_B02"))
+		if ((Id == TEXT("FED_B02") || Id == TEXT("TAI_B02") || Id == TEXT("EMR_B02") || Id == TEXT("NGT_B02"))
 			&& URealmRefineryVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;

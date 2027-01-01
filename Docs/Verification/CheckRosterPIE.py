@@ -108,7 +108,8 @@ collector_test = "-RealmCollectorPIE" in ue.SystemLibrary.get_command_line()
 puppet_test = "-RealmPuppetPIE" in ue.SystemLibrary.get_command_line()
 pack_test = "-RealmPackTrainPIE" in ue.SystemLibrary.get_command_line()
 cart_test = "-RealmSoulCartPIE" in ue.SystemLibrary.get_command_line()
-if cart_test:
+furnace_test = "-RealmNightFurnacePIE" in ue.SystemLibrary.get_command_line()
+if cart_test or furnace_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -151,7 +152,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -4572,7 +4573,56 @@ def check():
                 ue.log("GARDEN PIE passed, guest yard launch and host privacy" if yard_test else
                        "GARDEN PIE passed, guest barracks launch and host privacy")
                 return True
-    elif refinery_test or kiln_test or shed_test:
+    elif refinery_test or kiln_test or shed_test or furnace_test:
+        def furnace_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightFurnaceProbe " + action, pc)
+            assert ue.SystemLibrary.get_console_variable_int_value("Realm.FurnaceResult") == 1, (phase, action, pc)
+
+        def furnace_view(pc):
+            furnace_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Furnace" + name)
+                         for name in ("HP", "Unload", "Job"))
+
+        def furnace_part(actor, name):
+            piece, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent)
+                      if m.component_has_tag("Furnace" + name)]
+            return piece
+
+        def furnace_pose(actor):
+            tray = furnace_part(actor, "Tray").get_editor_property("relative_location")
+            lift = furnace_part(actor, "Lift").get_editor_property("relative_location")
+            lid = furnace_part(actor, "Lid").get_editor_property("relative_rotation").roll
+            return furnace_part(actor, "Crystals").is_visible(), tray.x, tray.z, lift.x, lid
+
+        def furnace_empty(pose):
+            loaded, x, z, carriage, lid = pose
+            return not loaded and abs(x) < 1 and abs(z - 126) < 1 and abs(carriage) < 1 and abs(lid) < 15
+
+        if furnace_test and phase >= 13:
+            pcs = (guest, host)
+            remains = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "FurnaceRemnant") for pc in pcs]
+            views = [furnace_view(pc) for pc in pcs]
+            assert all(len(group) <= 1 for group in remains), remains
+            if phase == 13:
+                if not all(remains) or any(view[0] for view in views):
+                    return False
+                angles = []
+                for wreck, in remains:
+                    assert (wreck.get_actor_location() - home).length() < 1
+                    assert not furnace_part(wreck, "Crystals").is_visible() and not furnace_part(wreck, "Vent").is_visible()
+                    angles.append(tuple(furnace_part(wreck, name).get_editor_property("relative_rotation").pitch
+                                        for name in ("RailL", "RailR")))
+                if not all(left * right < 0 and min(abs(left), abs(right)) > 10 for left, right in angles):
+                    return False
+                ue.log(f"GARDEN furnace broken rails on guest and host {angles}")
+                phase += 1
+                last = frames
+                return False
+            if any(remains):
+                return False
+            assert not any(view[0] for view in views) and not any(b.actor_has_tag("NGT_B02_Mesh") for b in buildings)
+            ue.log("GARDEN PIE passed, night furnace transfer, private cargo and production, visible damage and cleanup")
+            return True
         site = next((b for b in buildings if b.actor_has_tag(guest_civ + "_B02_Mesh")), None)
         if not site:
             return False
@@ -4582,12 +4632,54 @@ def check():
 
         def shutter(building):
             door, = [m for m in building.get_components_by_class(ue.StaticMeshComponent)
-                     if m.component_has_tag("ShedDoor" if shed_test else "KilnDoor" if kiln_test else "RefineryGarage")]
+                     if m.component_has_tag("FurnaceDoor" if furnace_test else "ShedDoor" if shed_test else
+                                         "KilnDoor" if kiln_test else "RefineryGarage")]
             return door.get_editor_property("relative_scale3d").z
 
-        assert shutter(server) > .99, "Guest production visible at host refinery"
+        if not furnace_test or phase >= 8:
+            assert shutter(server) > .99, "Guest production visible at host refinery"
         workers = [u for u in units if u.actor_has_tag(guest_civ + "_U01_Mesh")]
-        if kiln_test or shed_test:
+        if furnace_test:
+            if phase == 5:
+                furnace_command("Observe")
+                ue.GameplayStatics.get_player_pawn(host.get_world(), 0).focus_ground(home)
+                start_age = ue.GameplayStatics.get_time_seconds(host.get_world())
+            else:
+                own, remote = furnace_view(guest), furnace_view(host)
+                pose, other = furnace_pose(site), furnace_pose(server)
+                assert ue.GameplayStatics.get_time_seconds(host.get_world()) - start_age < 65, (phase, own, remote, pose, other)
+                if phase == 6 and (not remote[0] or server.get_editor_property("hidden")
+                                   or furnace_part(server, "Frame").get_editor_property("relative_scale3d").z < .99):
+                    return False
+                assert not server.get_editor_property("hidden") and not site.get_editor_property("hidden")
+                assert furnace_empty(other) and remote[1:] == (0, 0), (other, remote)
+                if phase < 12:
+                    assert own[0] == remote[0] == 1500, (own, remote)
+                if phase == 6:
+                    loaded, x, z, carriage, lid = pose
+                    if not (loaded and x < -110 and z > 300 and carriage < -110 and lid < -40 and own[1]):
+                        return False
+                    dock = home + ue.Vector(0, 550, 0)
+                    assert any((w.get_actor_location() - dock).length() < 1 for w in workers)
+                    host_carts = ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                    cart, = [u for u in host_carts if u.actor_has_tag("NGT_U01_Mesh") and not u.get_editor_property("hidden")
+                             and (u.get_actor_location() - dock).length() < 1]
+                    cargo, = [m for m in cart.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("SoulCartCargo")]
+                    assert not cargo.is_visible(), "Cart load leaked to the observing seat"
+                    ue.log(f"GARDEN furnace guest unloading 100 at 550 cm {own} {pose}, visible host {remote} {other}")
+                elif phase == 7:
+                    if own[1] or not furnace_empty(pose):
+                        return False
+                    ue.log(f"GARDEN furnace returned empty after transfer {pose}")
+                elif phase == 9 and shutter(site) < .1:
+                    assert own[2] == 1, own
+                    ue.log(f"GARDEN furnace cart queue owner {own}, visible host {remote}")
+                elif phase == 12:
+                    if own[0] != 1000 or remote[0] != 1000:
+                        return False
+                    ue.log(f"GARDEN furnace nonlethal impact {own} {remote}")
+                    furnace_command("Destroy")
+        if kiln_test or shed_test or furnace_test:
             def charge(building):
                 meshes = building.get_components_by_class(ue.StaticMeshComponent)
                 crystals, = [m for m in meshes if m.component_has_tag("ShedSacks" if shed_test else "KilnCrystals")]
@@ -4598,7 +4690,8 @@ def check():
                 loaded, height = charge(building)
                 return not loaded and (abs(height - 228) < 5 if shed_test else height == 175)
 
-            assert resting(server), charge(server)
+            if not furnace_test:
+                assert resting(server), charge(server)
             if phase == 5:
                 worker = min(workers, key=lambda u: u.get_actor_location().x)
                 point = worker.get_actor_location()
@@ -4606,14 +4699,14 @@ def check():
                 mines = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmDeposit)
                 mine = min(mines, key=lambda m: (m.get_actor_location() - point).length())
                 guest.command_at(screen(mine.get_actor_location()), False, False)
-            elif phase == 6:
+            elif phase == 6 and not furnace_test:
                 loaded, height = charge(site)
                 if not loaded or (height > 190 if shed_test else height < 425):
                     return False
                 ue.log(f"GARDEN {guest_civ} guest charge {charge(site)} host {charge(server)}")
-            elif phase == 7 and not resting(site):
+            elif phase == 7 and not furnace_test and not resting(site):
                 return False
-        stage = phase - 2 if kiln_test or shed_test else phase
+        stage = phase - 2 if kiln_test or shed_test or furnace_test else phase
         if stage == 5:
             original = {u.get_name() for u in workers}
             assert len(original) == 2 and shutter(site) > .99
@@ -4638,10 +4731,14 @@ def check():
             if shutter(site) < .99:
                 return False
             assert guest.get_selection_count() == 1 and len(workers) == 3
-            ue.log("GARDEN PIE passed, crystal shed transfer, launch and host privacy" if shed_test else
-                   "GARDEN PIE passed, guest kiln transfer, launch and host privacy" if kiln_test else
-                   "GARDEN PIE passed, guest refinery launch and host privacy")
-            return True
+            if furnace_test:
+                assert own[2] == 0 and remote[2] == 0
+                furnace_command("Hit")
+            else:
+                ue.log("GARDEN PIE passed, crystal shed transfer, launch and host privacy" if shed_test else
+                       "GARDEN PIE passed, guest kiln transfer, launch and host privacy" if kiln_test else
+                       "GARDEN PIE passed, guest refinery launch and host privacy")
+                return True
     elif station_test:
         station = next((b for b in buildings if b.actor_has_tag("FED_B01_Mesh")), None)
         if not station:

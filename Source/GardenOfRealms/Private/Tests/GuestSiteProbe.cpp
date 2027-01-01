@@ -2059,6 +2059,107 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+namespace NightFurnacePIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.FurnaceHP"), 0, TEXT("PIE observed furnace health"));
+TAutoConsoleVariable<int32> Haul(TEXT("Realm.FurnaceUnload"), 0, TEXT("PIE observed full cart unloading progress"));
+TAutoConsoleVariable<int32> Queue(TEXT("Realm.FurnaceJob"), 0, TEXT("PIE observed worker production"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.FurnaceResult"), 0, TEXT("PIE furnace command or privacy check"));
+
+void Read(const FRealmSeatView& View)
+{
+	int32 HP = 0, Progress = 0, Jobs = 0;
+	bool bValid = true;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.Owner != 1 || Row.bRemembered)
+		{
+			continue;
+		}
+		if (View.Seat != Row.Owner && (Row.CarriedCrystals || Row.HaulProgress || Row.bFullAtLoading
+			|| !Row.Jobs.IsEmpty() || Row.Target || !Row.Waypoints.IsEmpty()))
+		{
+			bValid = false;
+		}
+		if (Row.Definition == TEXT("NGT_B02"))
+		{
+			bValid &= !HP && Row.MaxHealth == 1500;
+			HP = Row.Health;
+			Jobs = Row.Jobs.Num();
+			if (Jobs)
+			{
+				const auto& Job = Row.Jobs[0];
+				bValid &= Jobs == 1 && Job.Seat == 1 && Job.Definition == TEXT("NGT_U01")
+					&& Job.Cost == 250 && Job.Duration == 280 && Job.Steps <= Job.Duration;
+			}
+		}
+		if (Row.Definition == TEXT("NGT_U01") && Row.CarriedCrystals && Row.HaulProgress)
+		{
+			bValid &= Row.CarriedCrystals == 100 && Row.bFullAtLoading && Row.HaulProgress <= 100;
+			Progress = Row.HaulProgress;
+		}
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Haul.AsVariable()->Set(Progress, ECVF_SetByCode);
+	Queue.AsVariable()->Set(Jobs, ECVF_SetByCode);
+	Result.AsVariable()->Set(bValid ? 1 : -1, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightFurnacePIE")))
+	{
+		return;
+	}
+	Result.AsVariable()->Set(0, ECVF_SetByCode);
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+	{
+		if (It->GetOwnerSeat() != 1 || It->GetDefinitionId() != TEXT("NGT_B02"))
+		{
+			continue;
+		}
+		const uint32 Id = It->GetEntityId();
+		auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+		if (Args[0] == TEXT("Observe"))
+		{
+			// Require real sight of the building and dock so an unseen site cannot pass the privacy assertions.
+			const FVector Position = It->GetActorLocation() + FVector(810., 280., 1200.);
+			auto* Drone = World->SpawnActor<ARealmUnit>(Position, FRotator::ZeroRotator);
+			Drone->Initialize(0, TEXT("FED_U09"));
+			Drone->SetMaxHealth(255);
+			FRealmBlockout::Dress(Drone, World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData());
+			Fog->RefreshCurrent();
+			Result.AsVariable()->Set(Fog->CanObserve(0, Id) ? 1 : -1, ECVF_SetByCode);
+		}
+		else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+		{
+			const int32 Damage = Args[0] == TEXT("Hit") ? 500 : 1000;
+			auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+			const bool bQueued = Fog->CanObserve(0, Id) && Combat && Combat->ScheduleImpact(0, Id, Damage,
+				World->GetGameState<ARealmGameState>()->Step() + 1);
+			Result.AsVariable()->Set(bQueued ? 1 : -1, ECVF_SetByCode);
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightFurnaceProbe"), TEXT("Verify furnace visibility and damage in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NightBonePIE
 {
 const FVector Center(-100., -11400., 0.);
