@@ -1,0 +1,17 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_002,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_002.14,52,3,2,9,32820,Victory,0,1,8.422
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_004,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_004.14,52,3,2,4,15311,Victory,1,1,4.518
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_006,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_006.14,52,3,2,4,16962,Victory,0,1,4.157
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_007,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_007.14,52,3,2,6,21642,Victory,0,1,5.004
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_008,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_008.14,52,3,2,5,20899,Victory,0,1,6.151
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_009,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_009.14,52,3,2,8,30611,Victory,1,1,8.751
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_010,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_010.14,52,3,2,10,38401,Victory,0,1,10.836
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_011,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_011.14,52,3,2,4,16878,Victory,0,1,4.328
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_012,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_012.14,52,3,2,13,46844,Victory,1,1,16.434
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_014,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_014.14,52,3,2,4,17496,Victory,0,1,4.578
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_015,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_015.14,52,3,2,7,28183,Victory,0,1,6.185
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_016,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_016.14,52,3,2,13,47730,Victory,0,1,16.626
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_017,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_017.14,52,3,2,7,27800,Victory,0,1,6.736
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_018,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_018.14,52,3,2,5,21573,Victory,0,1,5.493
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_019,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_019.14,52,3,2,7,26805,Victory,0,1,7.083
+Q03-Exit-01,RealmExitReview14,Saved/Logs/RealmExitReview14.log,BAY_2_020,14,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_020.14,52,3,2,3,11148,Victory,0,1,2.846
