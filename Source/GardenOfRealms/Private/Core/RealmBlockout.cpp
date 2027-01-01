@@ -53,6 +53,7 @@
 #include "Art/RealmEagleNestVisual.h"
 #include "Art/RealmWindTreeVisual.h"
 #include "Art/RealmMigrationCampVisual.h"
+#include "Art/RealmAncientGroveVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -90,6 +91,14 @@ void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URe
 	for (TActorIterator<ARealmEntity> It(World); It; ++It)
 	{
 		Dress(*It, Data);
+		// Existing buildings have already finished construction when a match is restored.
+		if (It->GetDefinitionId() == TEXT("EMR_B11"))
+		{
+			if (auto* Grove = It->FindComponentByClass<URealmAncientGroveVisual>())
+			{
+				Grove->RestoreBuilt(*Production);
+			}
+		}
 	}
 	auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	Rules.OnBuilt.AddWeakLambda(Production, [Data](ARealmBuilding* Site) { Dress(Site, Data); });
@@ -336,6 +345,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("EMR_B10") && URealmMigrationCampVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("EMR_B11") && URealmAncientGroveVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

@@ -72,6 +72,7 @@ wind_test = "-RealmWindTreePIE" in ue.SystemLibrary.get_command_line()
 migration_test = "-RealmMigrationCampPIE" in ue.SystemLibrary.get_command_line()
 nest_test = "-RealmEagleNestPIE" in ue.SystemLibrary.get_command_line()
 pen_test = "-RealmBeastPenPIE" in ue.SystemLibrary.get_command_line()
+grove_test = "-RealmAncientGrovePIE" in ue.SystemLibrary.get_command_line()
 elder_test = "-RealmElderCouncilPIE" in ue.SystemLibrary.get_command_line()
 hall_test = "-RealmScriptureHallPIE" in ue.SystemLibrary.get_command_line()
 forge_test = "-RealmSpiritForgePIE" in ue.SystemLibrary.get_command_line()
@@ -129,7 +130,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if migration_test or wind_test or nest_test or pen_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if migration_test or wind_test or nest_test or pen_test or grove_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -143,7 +144,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -534,6 +535,158 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest peak production private and destruction witnessed")
+                return True
+    elif grove_test:
+        center = ue.Vector(-100, -11400, 0)
+        exit_point = center + ue.Vector(0, 750, 0)
+        pcs = [guest, host]
+        now = ue.GameplayStatics.get_time_seconds(host.get_world())
+
+        def grove_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.AncientGroveProbe " + action, pc)
+
+        def grove_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("EMR_B11_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 5]
+            if not sites:
+                return None
+            site, = sites
+            meshes = site.get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("Grove" + name)]
+                return mesh
+
+            base = part("Base")
+            assert (base.get_socket_location("Exit") - exit_point).length() < .2
+            left = part("CrownL").get_editor_property("relative_location").x
+            right = part("CrownR").get_editor_property("relative_location").x
+            bridge = part("Bridge").get_editor_property("relative_rotation").roll
+            cracks = (part("CrackL").is_visible(), part("CrackR").is_visible())
+            ready = all(part(tag).is_visible() for tag in ("Base", "TrunkL", "TrunkR", "CrownL", "CrownR", "Bridge", "Motes"))
+            grove_command("Read", pc)
+            remaining = ue.SystemLibrary.get_console_variable_int_value("Realm.GroveRemaining")
+            paused = ue.SystemLibrary.get_console_variable_int_value("Realm.GrovePaused")
+            return (left, right, bridge), cracks, ready, remaining, paused
+
+        def grove_units(pc):
+            hunters = []
+            blocked = False
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden"):
+                    continue
+                if unit.actor_has_tag("EMR_U12_Mesh"):
+                    # Check every hunter, including an extra recruit spawned away from the socket.
+                    assert (unit.get_actor_location() - exit_point).length() < 10, unit.get_actor_location()
+                    hunters.append(unit.get_name())
+                elif unit.actor_has_tag("EMR_U02_Mesh") and (unit.get_actor_location() - exit_point).length() < 10:
+                    blocked = True
+            return hunters, blocked
+
+        def smooth(value):
+            t = min(1., max(0., value / 32.))
+            return t * t * (3 - 2 * t)
+
+        if phase == 5:
+            grove_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = now
+        else:
+            poses = [grove_pose(pc) for pc in pcs]
+            units_at_grove = [grove_units(pc) for pc in pcs]
+            hunters = [group for group, _ in units_at_grove]
+            blocked = [present for _, present in units_at_grove]
+            wrecks = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "GroveRemnant") for pc in pcs]
+            assert now - start_age < 35, (phase, poses, hunters, wrecks)
+            assert all(len(group) <= 1 for group in hunters + wrecks), (phase, hunters, wrecks)
+            if phase < 16:
+                assert not any(wrecks)
+                if phase == 6 and (now - start_age < 2.5 or not all(poses) or not all(p[2] for p in poses)):
+                    return False
+                assert all(poses) and all(p[2] for p in poses), (phase, poses)
+                (left, right, bridge), _, _, remaining, paused = poses[0]
+                if phase == 6:
+                    if any(p[3] == -2 for p in poses):
+                        return False
+                    home = poses[1][0][:2]
+                # Compare both crowns to their assembled pivots, including after delivery.
+                opening = home[0] - left
+                assert abs(opening - (right - home[1])) < .2 and -.2 <= opening <= 108.2, poses
+                assert -64.2 <= bridge <= .2 and (bridge < -63.8 or opening > 107.8 or phase == 13), poses
+                assert poses[1][3:] == (-1, 0) and poses[1][0][:2] == home and abs(poses[1][0][2] + 64) < .2, poses
+                assert remaining >= -1, poses
+                if phase < 15:
+                    assert not any(any(p[1]) for p in poses), poses
+                if phase < 13:
+                    assert not any(hunters) and all(blocked), (phase, units_at_grove)
+            if phase >= 14:
+                assert hunters == original, (phase, hunters, original)
+            if phase == 6:
+                assert remaining == -1 and abs(opening) < .2 and abs(bridge + 64) < .2, poses
+                ue.log(f"GARDEN grove idle guest and host {poses}")
+                grove_command("Queue")
+            elif phase in (7, 9):
+                # Stop once in each motion, letting the guest receive the server's final paid step.
+                if remaining < 0 or paused or remaining > (68 if phase == 7 else 30):
+                    return False
+                assert (0 < opening < 108 if phase == 7 else -64 < bridge < 0), poses
+                grove_command("Pause")
+                original = None
+            elif phase in (8, 10):
+                if not paused:
+                    assert original is None, poses
+                    return False
+                if original is None:
+                    original = remaining, now
+                assert remaining == original[0] and (48 < remaining < 80 if phase == 8 else 8 < remaining < 40), poses
+                assert abs(opening - 108 * smooth(80 - remaining)) < .2, poses
+                assert abs(bridge + 64 - 64 * smooth(40 - remaining)) < .2, poses
+                if now - original[1] < .7:
+                    return False
+                ue.log(f"GARDEN grove paused guest and host {poses}")
+                grove_command("Resume")
+            elif phase == 11:
+                if remaining != 0 or paused:
+                    return False
+                original = now
+            elif phase == 12:
+                assert remaining == 0 and not paused and opening > 107.8 and abs(bridge) < .2, poses
+                if now - original < 1.2:
+                    return False
+                ue.log(f"GARDEN grove paid and blocked guest and host {poses}")
+                grove_command("Clear")
+            elif phase == 13:
+                if remaining != -1 or not all(hunters) or abs(opening) > .2 or abs(bridge + 64) > .2:
+                    return False
+                assert not any(blocked), units_at_grove
+                original = hunters
+                start_age = now
+            elif phase == 14:
+                assert remaining == -1 and abs(opening) < .2 and abs(bridge + 64) < .2, poses
+                if now - start_age < .8:
+                    return False
+                ue.log(f"GARDEN grove single hunter at exit guest and host {hunters}")
+                grove_command("Hit")
+            elif phase == 15:
+                if not all(all(p[1]) for p in poses):
+                    return False
+                ue.log(f"GARDEN grove bark cracked guest and host {poses}")
+                grove_command("Destroy")
+                start_age = now
+            elif phase == 16:
+                if not all(wrecks):
+                    return False
+                assert not any(group[0].get_editor_property("hidden") for group in wrecks)
+                lifetimes = [w.get_game_time_since_creation() + w.get_life_span() for group in wrecks for w in group]
+                assert all(abs(t - 1.8) < .15 for t in lifetimes), lifetimes
+                ue.log(f"GARDEN grove remnants guest and host {lifetimes}")
+            elif phase == 17:
+                assert now - start_age < 3, (poses, wrecks)
+                if any(poses) or any(wrecks):
+                    return False
+                ue.log("GARDEN PIE passed, private grove production, single delivery, shared damage and wreck cleanup")
                 return True
     elif pen_test:
         center = ue.Vector(-100, -11400, 0)

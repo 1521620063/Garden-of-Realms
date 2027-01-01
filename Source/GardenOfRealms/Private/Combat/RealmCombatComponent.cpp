@@ -49,6 +49,7 @@
 #include "Art/RealmEagleNestVisual.h"
 #include "Art/RealmWindTreeVisual.h"
 #include "Art/RealmMigrationCampVisual.h"
+#include "Art/RealmAncientGroveVisual.h"
 #include "Art/RealmSpiritForgeVisual.h"
 #include "Art/RealmSwordPeakVisual.h"
 #include "Art/RealmTribulationAltarVisual.h"
@@ -1038,7 +1039,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("FED_B10") || Definition == TEXT("FED_B09") || Definition == TEXT("FED_B08") || Definition == TEXT("FED_B06")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_B03") || Definition == TEXT("EMR_B04") || Definition == TEXT("EMR_B05") || Definition == TEXT("EMR_B06")
-				|| Definition == TEXT("EMR_B07") || Definition == TEXT("EMR_B08") || Definition == TEXT("EMR_B09") || Definition == TEXT("EMR_B10")
+				|| Definition == TEXT("EMR_B07") || Definition == TEXT("EMR_B08") || Definition == TEXT("EMR_B09") || Definition == TEXT("EMR_B10") || Definition == TEXT("EMR_B11")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
 				|| Definition == TEXT("EMR_U03") || Definition == TEXT("EMR_U04") || Definition == TEXT("EMR_U05")
 				|| Definition == TEXT("EMR_U07") || Definition == TEXT("EMR_U10") || Definition == TEXT("EMR_U11")
@@ -1227,6 +1228,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Camp = Entity->FindComponentByClass<URealmMigrationCampVisual>())
 				{
 					Camp->Wreck();
+				}
+				if (auto* Grove = Entity->FindComponentByClass<URealmAncientGroveVisual>())
+				{
+					Grove->Wreck();
 				}
 				if (auto* Forge = Entity->FindComponentByClass<URealmSpiritForgeVisual>())
 				{

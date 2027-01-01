@@ -316,7 +316,7 @@ EMR_B07,EMR_B07_Mesh,/Game/Civilizations/Emerald/EMR_B07_Mesh,Accepted,ArtSource
 EMR_B08,EMR_B08_Mesh,/Game/Civilizations/Emerald/EMR_B08_Mesh,Accepted,ArtSource/Samples/EagleNest/EMR_B08_Mesh.blend,Original Garden of Realms project geometry,Remaining110,鹰巢,枝头巢盘
 EMR_B09,EMR_B09_Mesh,/Game/Civilizations/Emerald/EMR_B09_Mesh,Accepted,ArtSource/Samples/WindTree/EMR_B09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,风语巨树,高叉枝弓
 EMR_B10,EMR_B10_Mesh,/Game/Civilizations/Emerald/EMR_B10_Mesh,Accepted,ArtSource/Samples/MigrationCamp/EMR_B10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,迁徙营地,三角围帐与界旗
-EMR_B11,EMR_B11_Mesh,,Planned,,,Remaining110,远古圣林,双树根拱
+EMR_B11,EMR_B11_Mesh,/Game/Civilizations/Emerald/EMR_B11_Mesh,Accepted,ArtSource/Samples/AncientGrove/EMR_B11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,远古圣林,双树根拱
 EMR_B12,EMR_B12_Mesh,,Planned,,,Remaining110,世界树圣坛,巨型冠花
 NGT_B02,NGT_B02_Mesh,,Planned,,,Remaining110,冥晶熔炉,横轨与炉口
 NGT_B03,NGT_B03_Mesh,,Planned,,,Remaining110,招魂墓园,成排矮碑

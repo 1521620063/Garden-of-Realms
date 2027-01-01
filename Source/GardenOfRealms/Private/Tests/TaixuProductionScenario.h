@@ -17,8 +17,9 @@ namespace TaixuProductionScenario
 
 	inline bool StageSite(UWorld* World, uint8 Seat, uint32& SiteId, uint32& GuardId, FName SiteType, bool bAir)
 	{
-		const bool bAltar = SiteType == TEXT("TAI_B11");
-		const bool bEmerald = SiteType == TEXT("EMR_B07") || SiteType == TEXT("EMR_B08");
+		const bool bGrove = SiteType == TEXT("EMR_B11");
+		const bool bAdvanced = bGrove || SiteType == TEXT("TAI_B11");
+		const bool bEmerald = bGrove || SiteType == TEXT("EMR_B07") || SiteType == TEXT("EMR_B08");
 		auto* Mode = World->GetAuthGameMode();
 		auto* Lines = Mode ? Mode->FindComponentByClass<URealmProductionComponent>() : nullptr;
 		auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
@@ -29,7 +30,7 @@ namespace TaixuProductionScenario
 		{
 			return false;
 		}
-		Harvest->GetEconomy(Seat)->Refund(bAltar ? 20000 : 10000);
+		Harvest->GetEconomy(Seat)->Refund(bAdvanced ? 20000 : 10000);
 		auto* Library = World->SpawnActor<ARealmBuilding>(Center + FVector(4100.,0.,0.),FRotator::ZeroRotator);
 		const uint32 Lab = Library->Initialize(Seat,bEmerald ? TEXT("EMR_B06") : TEXT("TAI_B06"));
 		Library->SetMaxHealth(1350);
@@ -46,10 +47,10 @@ namespace TaixuProductionScenario
 		{
 			return false;
 		}
-		if (bAltar)
+		if (bAdvanced)
 		{
 			auto* Forge = World->SpawnActor<ARealmBuilding>(Center + FVector(4100., 1800., 0.), FRotator::ZeroRotator);
-			Forge->Initialize(Seat, TEXT("TAI_B07"));
+			Forge->Initialize(Seat, bGrove ? TEXT("EMR_B07") : TEXT("TAI_B07"));
 			Forge->SetMaxHealth(2100);
 			if (!Lines->Queue(Seat, Lab, TEXT("Age3")))
 			{
@@ -66,15 +67,15 @@ namespace TaixuProductionScenario
 		}
 		auto* Site = World->SpawnActor<ARealmBuilding>(Center,FRotator::ZeroRotator);
 		SiteId = Site->Initialize(Seat,Spec->Id);
-		Site->SetMaxHealth(bAltar ? 2300 : bAir ? 1700 : 2100);
-		if (bAltar)
+		Site->SetMaxHealth(Spec->Health);
+		if (bAdvanced)
 		{
-			if (Lines->Queue(Seat, SiteId, TEXT("TAI_U15")))
+			if (Lines->Queue(Seat, SiteId, bGrove ? TEXT("EMR_U15") : TEXT("TAI_U15")))
 			{
 				return false;
 			}
 			auto* Shrine = World->SpawnActor<ARealmBuilding>(Center + FVector(4100., -1800., 0.), FRotator::ZeroRotator);
-			Shrine->Initialize(Seat, TEXT("TAI_B12"));
+			Shrine->Initialize(Seat, bGrove ? TEXT("EMR_B12") : TEXT("TAI_B12"));
 			Shrine->SetMaxHealth(2500);
 		}
 		FRealmBlockout::Dress(Site,Data);
@@ -87,7 +88,7 @@ namespace TaixuProductionScenario
 		FRealmBlockout::Dress(Guard,Data);
 		if (Seat == 1)
 		{
-			auto* Observer = World->SpawnActor<ARealmUnit>(Center + FVector(0.,-940.,0.),FRotator::ZeroRotator);
+			auto* Observer = World->SpawnActor<ARealmUnit>(Center + (bGrove ? FVector(750.,360.,0.) : FVector(0.,-940.,0.)),FRotator::ZeroRotator);
 			Observer->Initialize(0,TEXT("FED_U01"));
 			Observer->SetMaxHealth(5000);
 			FRealmBlockout::Dress(Observer,Data);

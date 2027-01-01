@@ -3868,6 +3868,332 @@ bool FRealmArcTowersView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAncientGroveView, "GardenOfRealms.Art.AncientGroveViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FAncientGroveRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Guard = 0;
+	uint32 Job = 0;
+	int32 PaidSteps = 0;
+	int32 Delivered = 0;
+	TSet<uint32> Seen;
+	int64 BlockedSteps = 0;
+	double MoteMin = 5000.;
+	double MoteMax = -5000.;
+	bool bRooted = false;
+	bool bCrownFirst = false;
+	bool bFell = false;
+	bool bDark = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveAncientGrove, FAutomationTestBase*, Test, TSharedPtr<FAncientGroveRun>, Run);
+
+bool FObserveAncientGrove::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 165.)
+	{
+		Test->AddError(FString::Printf(TEXT("Grove timeout in phase %d after %d deliveries"),Run->Phase,Run->Delivered));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center = TaixuProductionScenario::Center;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (!Run->Site)
+	{
+		if (!Test->TestTrue(TEXT("Advance to age three, require the shrine for U15, block the grove"),
+			TaixuProductionScenario::StageSite(World,0,Run->Site,Run->Guard,TEXT("EMR_B11"),false)))
+		{
+			return true;
+		}
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(240.,250.,0.));
+		FParse::Value(FCommandLine::Get(),TEXT("RealmAncientGroveFrames="),Run->Prefix);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("AncientGrove phase %d step %lld"),Run->Phase,Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"),*Run->Prefix,Run->Phase,Step),false,false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(),Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("GroveRemnant")))
+			{
+				++Count;
+				const auto* L = Part(*It, TEXT("GroveTrunkL"));
+				const auto* R = Part(*It, TEXT("GroveTrunkR"));
+				const auto* Lights = Part(*It, TEXT("GroveMotes"));
+				Run->bFell |= L && R && !It->GetActorEnableCollision() && L->GetRelativeRotation().Pitch < -42.
+					&& R->GetRelativeRotation().Pitch > 42.;
+				Run->bDark |= Lights && !Lights->IsVisible();
+			}
+		}
+		Test->TestTrue(TEXT("No duplicate grove remnant"), Count <= 1);
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Arches fold inwards, motes fade and selection clears"), Run->bFell && Run->bDark
+				&& !Count && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("EMR_B11"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Grove still present"), Site))
+	{
+		return true;
+	}
+	const auto* Base = Part(Site, TEXT("GroveBase"));
+	const auto* RootL = Part(Site, TEXT("GroveRootL"));
+	const auto* RootR = Part(Site, TEXT("GroveRootR"));
+	const auto* TrunkL = Part(Site, TEXT("GroveTrunkL"));
+	const auto* TrunkR = Part(Site, TEXT("GroveTrunkR"));
+	const auto* CrownL = Part(Site, TEXT("GroveCrownL"));
+	const auto* CrownR = Part(Site, TEXT("GroveCrownR"));
+	const auto* CrackL = Part(Site, TEXT("GroveCrackL"));
+	const auto* CrackR = Part(Site, TEXT("GroveCrackR"));
+	const auto* Bridge = Part(Site, TEXT("GroveBridge"));
+	const auto* Motes = Part(Site, TEXT("GroveMotes"));
+	if (!Test->TestTrue(TEXT("All grove parts"), Base && RootL && RootR && TrunkL && TrunkR
+		&& CrownL && CrownR && CrackL && CrackR && Bridge && Motes))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center,Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel,Pixel,false,false);
+		return Player->GetSelectedIds().Contains(Run->Site) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y,Width * 50.,.1);
+	};
+	const FVector Exit = Base->GetSocketLocation(TEXT("Exit"));
+	const double Left = Base->GetSocketLocation(TEXT("CrownL")).X - CrownL->GetComponentLocation().X;
+	const double Right = CrownR->GetComponentLocation().X - Base->GetSocketLocation(TEXT("CrownR")).X;
+	const double Roll = Bridge->GetRelativeRotation().Roll;
+	const FVector Landing = Bridge->GetSocketLocation(TEXT("Landing")) - Center;
+	const bool bOpen = Left > 107.9 && Right > 107.9 && FMath::Abs(Roll) < .1;
+	const bool bShut = FMath::Abs(Left) < .1 && FMath::Abs(Right) < .1 && FMath::Abs(Roll + 64.) < .1;
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const FName Types[] = {TEXT("EMR_U12"), TEXT("EMR_U13"), TEXT("EMR_U14"), TEXT("EMR_U15")};
+	auto Recruit = [&](FName Type) -> ARealmUnit*
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+			if (Unit && !Run->Seen.Contains(Id) && Unit->GetDefinitionId() == Type)
+			{
+				return Unit;
+			}
+		}
+		return nullptr;
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bRooted |= RootL->GetRelativeScale3D().Z > .92 && RootR->GetRelativeScale3D().Z > .92
+			&& TrunkL->GetRelativeScale3D().Z < .3 && TrunkR->GetRelativeScale3D().Z < .3;
+		if (Age > 46 && Motes->IsVisible())
+		{
+			Run->MoteMin = FMath::Min(Run->MoteMin, Motes->GetRelativeLocation().Z);
+			Run->MoteMax = FMath::Max(Run->MoteMax, Motes->GetRelativeLocation().Z);
+		}
+		if (Age >= 86)
+		{
+			Test->TestTrue(TEXT("Roots settle before trunks, grove lights drift"), Run->bRooted && bShut
+				&& Run->MoteMax - Run->MoteMin > 12. && !CrackL->IsVisible() && !CrackR->IsVisible());
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Run->Job = TaixuProductionScenario::PrepareRecruit(Lines, 0, Run->Site, Types[0]);
+			if (!Test->TestTrue(TEXT("Prepare first hunter"), Run->Job != 0))
+			{
+				return true;
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->bCrownFirst |= Left > 106. && Right > 106. && Roll < -63.;
+		if (!Jobs.IsEmpty() && Jobs[0].Duration - Jobs[0].Steps <= 30)
+		{
+			Test->TestTrue(TEXT("Crowns clear the lane before the bridge moves"), Run->bCrownFirst);
+			Test->TestTrue(TEXT("Pause before touchdown"), Lines->SetPaused(0, Run->Site, true));
+			Run->PaidSteps = Jobs[0].Steps;
+			Next();
+		}
+	}
+	else if (Run->Phase == 2)
+	{
+		if (!Test->TestTrue(TEXT("Hold payment"), Jobs.Num() == 1 && Jobs[0].bPaused && Jobs[0].Steps == Run->PaidSteps))
+		{
+			return true;
+		}
+		const double Expected = -64. * (1. - FMath::SmoothStep(0., 32., 40. - (Jobs[0].Duration - Run->PaidSteps)));
+		if (Age >= 5)
+		{
+			Test->TestTrue(TEXT("Frozen bridge angle follows paid work"), Roll > -63. && Roll < -1.
+				&& FMath::Abs(Roll - Expected) < .1 && Left > 107.9 && Right > 107.9);
+		}
+		if (Age >= 24)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Grove pause steps %d roll %.2f landing Z %.2f"), Run->PaidSteps, Roll, Landing.Z));
+			Test->TestTrue(TEXT("Resume hunter"), Lines->SetPaused(0, Run->Site, false));
+			Next();
+		}
+	}
+	else if (Run->Phase == 3 && Age >= 12)
+	{
+		Test->TestTrue(TEXT("Bridge lowers after resume"), !Jobs.IsEmpty() && Jobs[0].Steps > Run->PaidSteps && Roll > -31.);
+		Test->TestTrue(TEXT("Cancel before delivery"), Lines->Cancel(Run->Job));
+		Next();
+	}
+	else if (Run->Phase == 4)
+	{
+		if (Run->Job && Age >= 25)
+		{
+			Test->TestTrue(TEXT("Cancel retracts the empty lane"), Jobs.IsEmpty() && bShut && !Recruit(Types[0]));
+			if (!Test->TestTrue(TEXT("Restart hunter"), Lines->Queue(0, Run->Site, Types[0]) != 0))
+			{
+				return true;
+			}
+			Run->Job = 0;
+		}
+		if (!Run->Job && Jobs.Num() == 1 && Jobs[0].Steps == Jobs[0].Duration)
+		{
+			auto* Blocker = Registry->Find(Run->Guard);
+			if (!Test->TestTrue(TEXT("Paid hunter waits, lane clear to ground"), Blocker && bOpen && !Recruit(Types[0])
+				&& CrownL->Bounds.GetBox().Min.X >= Center.X - 500. && CrownR->Bounds.GetBox().Max.X <= Center.X + 500.
+				&& Jobs[0].Steps == 460 && Landing.Equals({0.,472.,0.}, .2) && Exit.Equals(Center + FVector(0.,750.,0.), .2)))
+			{
+				return true;
+			}
+			if (!Run->BlockedSteps)
+			{
+				Run->BlockedSteps = Step;
+			}
+			if (Step - Run->BlockedSteps >= 24)
+			{
+				Test->AddInfo(FString::Printf(TEXT("Grove blocked %lld steps crown offsets %.2f %.2f landing %s"),
+					Step - Run->BlockedSteps, Left, Right, *Landing.ToString()));
+				Blocker->SetActorLocation(Center + FVector(0.,1520.,0.));
+				Next();
+			}
+		}
+	}
+	else if (Run->Phase == 5)
+	{
+		if (auto* Unit = Recruit(Types[Run->Delivered]))
+		{
+			Test->AddInfo(FString::Printf(TEXT("Grove delivered %s step %lld offset %s roll %.2f"), *Unit->GetDefinitionId().ToString(),
+				Step, *(Unit->GetActorLocation() - Center).ToString(), Roll));
+			Test->TestTrue(TEXT("Delivered on the lowered bridge axis"), Jobs.IsEmpty() && Left > 105. && Right > 105.
+				&& FMath::Abs(Roll) < .1 && Unit->GetActorLocation().Equals(Exit, .2));
+			Run->Seen.Add(Unit->GetEntityId());
+			Unit->SetActorLocation(Center + FVector(-960. + 640. * Run->Delivered,1180.,0.));
+			++Run->Delivered;
+			if (Run->Delivered == 4)
+			{
+				Test->TestEqual(TEXT("Only one avatar per seat"), Lines->Queue(0,Run->Site,Types[3]), 0u);
+				Next();
+			}
+			else if (!Test->TestTrue(TEXT("Queue next elite"), TaixuProductionScenario::PrepareRecruit(Lines,0,Run->Site,Types[Run->Delivered]) != 0))
+			{
+				return true;
+			}
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 27)
+	{
+		Test->TestTrue(TEXT("All four deployed and lane reset"),Run->Seen.Num() == 4 && bShut);
+		for (const FName Type : Types)
+		{
+			Test->TestNull(TEXT("No duplicate recruit"),Recruit(Type));
+		}
+		Camera->SetViewWidth(100);
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"),Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"),Pick(180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Damage grove"), Combat->ScheduleImpact(1, Run->Site, 800, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 32)
+	{
+		Test->TestTrue(TEXT("Both trunks split, exit stays fixed"), Site->GetHealth() == 1500
+			&& CrackL->IsVisible() && CrackR->IsVisible() && Exit.Equals(Center + FVector(0.,750.,0.), .1));
+		Test->TestTrue(TEXT("Destroy grove"), Combat->ScheduleImpact(1, Run->Site, 3000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmAncientGroveView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this,FName(TEXT("EMR")),2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveAncientGrove(this,MakeShared<FAncientGroveRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMigrationCampView, "GardenOfRealms.Art.MigrationCampViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

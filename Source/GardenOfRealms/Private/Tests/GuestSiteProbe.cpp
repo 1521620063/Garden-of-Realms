@@ -252,22 +252,71 @@ void SpiritForgeProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs SpiritForgeCommand(TEXT("Realm.SpiritForgeProbe"),TEXT("PIE test of hidden forge production"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SpiritForgeProbe));
 
-void BeastPenProbe(const TArray<FString>& Args, UWorld* World)
+TAutoConsoleVariable<int32> GroveRemaining(TEXT("Realm.GroveRemaining"), -2, TEXT("PIE observed steps remaining, -1 idle, -2 absent"));
+TAutoConsoleVariable<int32> GrovePaused(TEXT("Realm.GrovePaused"), 0, TEXT("PIE observed grove queue pause"));
+
+void ReadGroveQueue(const ARealmPlayerController* Player)
 {
-	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
-		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(),TEXT("RealmBeastPenPIE")))
+	int32 Remaining = -2;
+	bool bPaused = false;
+	if (Player)
+	{
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.bRemembered || Row.Owner != 1 || Row.Definition != TEXT("EMR_B11")
+				|| FVector::Dist2D(Row.Location, TaixuProductionScenario::Center) > 5.)
+			{
+				continue;
+			}
+			if (Row.Jobs.IsEmpty() && Row.Producing.IsNone() && !Row.Unpaid && !Row.bPaused)
+			{
+				Remaining = -1;
+			}
+			else if (Row.Jobs.Num() == 1)
+			{
+				const auto& Job = Row.Jobs[0];
+				if (Job.Definition == TEXT("EMR_U12") && Job.Duration > 0 && Job.Steps <= Job.Duration
+					&& Job.Paid == int64(Job.Cost) * Job.Steps / Job.Duration)
+				{
+					Remaining = Job.Duration - Job.Steps;
+					bPaused = Job.bPaused;
+				}
+			}
+			break;
+		}
+	}
+	GroveRemaining.AsVariable()->Set(Remaining, ECVF_SetByCode);
+	GrovePaused.AsVariable()->Set(int32(bPaused), ECVF_SetByCode);
+}
+
+void EmeraldGroundProductionProbe(const TArray<FString>& Args, UWorld* World, bool bGrove)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), bGrove ? TEXT("RealmAncientGrovePIE") : TEXT("RealmBeastPenPIE")))
 	{
 		return;
 	}
+	if (bGrove && Args[0] == TEXT("Read"))
+	{
+		ReadGroveQueue(Cast<ARealmPlayerController>(World->GetFirstPlayerController()));
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	const FName SiteTag = bGrove ? TEXT("GroveSiteProbe") : TEXT("PenSiteProbe");
+	const FName BlockerTag = bGrove ? TEXT("GroveBlockerProbe") : TEXT("PenBlockerProbe");
 	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	if (Args[0] == TEXT("Stage"))
 	{
-		uint32 Pen = 0;
+		uint32 Site = 0;
 		uint32 Guard = 0;
-		if (TaixuProductionScenario::StageSite(World,1,Pen,Guard,TEXT("EMR_B07"),false))
+		const FName Definition = bGrove ? TEXT("EMR_B11") : TEXT("EMR_B07");
+		if (TaixuProductionScenario::StageSite(World, 1, Site, Guard, Definition, false))
 		{
-			Registry->Find(Pen)->Tags.Add(TEXT("PenSiteProbe"));
-			Registry->Find(Guard)->Tags.Add(TEXT("PenBlockerProbe"));
+			Registry->Find(Site)->Tags.Add(SiteTag);
+			Registry->Find(Guard)->Tags.Add(BlockerTag);
 		}
 		return;
 	}
@@ -280,33 +329,43 @@ void BeastPenProbe(const TArray<FString>& Args, UWorld* World)
 	for (uint32 Id : Registry->OwnedIds(1))
 	{
 		auto* Entity = Registry->Find(Id);
-		if (Entity && Entity->ActorHasTag(TEXT("PenBlockerProbe")) && Args[0] == TEXT("Clear"))
+		if (Entity && Entity->ActorHasTag(BlockerTag) && Args[0] == TEXT("Clear"))
 		{
 			Entity->SetActorLocation(TaixuProductionScenario::Center + FVector(0.,1520.,0.));
 			return;
 		}
-		if (!Entity || !Entity->ActorHasTag(TEXT("PenSiteProbe")))
+		if (!Entity || !Entity->ActorHasTag(SiteTag))
 		{
 			continue;
 		}
 		if (Args[0] == TEXT("Queue"))
 		{
-			Lines->Queue(1,Id,TEXT("EMR_U07"));
+			if (bGrove)
+			{
+				TaixuProductionScenario::PrepareRecruit(Lines, 1, Id, TEXT("EMR_U12"));
+			}
+			else
+			{
+				Lines->Queue(1, Id, TEXT("EMR_U07"));
+			}
 		}
 		else if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
 		{
-			Lines->SetPaused(1,Id,Args[0] == TEXT("Pause"));
+			Lines->SetPaused(1, Id, Args[0] == TEXT("Pause"));
 		}
-		else if (Args[0] == TEXT("Destroy"))
+		else if (Args[0] == TEXT("Destroy") || (bGrove && Args[0] == TEXT("Hit")))
 		{
 			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
-			Combat->ScheduleImpact(0,Id,3000,World->GetGameState<ARealmGameState>()->Step()+1);
+			const int32 Damage = Args[0] == TEXT("Hit") ? 800 : 3000;
+			Combat->ScheduleImpact(0, Id, Damage, World->GetGameState<ARealmGameState>()->Step() + 1);
 		}
 	}
 }
 
 FAutoConsoleCommandWithWorldAndArgs BeastPenCommand(TEXT("Realm.BeastPenProbe"),TEXT("PIE test of hidden beast pen production"),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&BeastPenProbe));
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldGroundProductionProbe, false));
+FAutoConsoleCommandWithWorldAndArgs AncientGroveCommand(TEXT("Realm.AncientGroveProbe"), TEXT("PIE test of private grove production"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldGroundProductionProbe, true));
 
 void ScriptureHallProbe(const TArray<FString>& Args, UWorld* World)
 {
