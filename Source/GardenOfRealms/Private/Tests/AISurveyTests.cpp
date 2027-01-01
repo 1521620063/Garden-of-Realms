@@ -217,4 +217,99 @@ bool FRealmAIHoldFront::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAICoveredRaid, "GardenOfRealms.AI.CoveredHomeRaid",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAICoveredRaid::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+
+	// BAY_2_012.9, step 12000. The second catapult can fire on the raider from home.
+	FRealmSeatView View;
+	View.Seat = 0;
+	View.Civilization = TEXT("NGT");
+	auto Add = [&](uint8 Owner, FName Type, FVector Position)
+	{
+		auto& Unit = View.Entities.AddDefaulted_GetRef();
+		Unit.Id = View.Entities.Num();
+		Unit.Owner = Owner;
+		Unit.Definition = Type;
+		Unit.Location = Position;
+		Unit.Health = Unit.MaxHealth = 100;
+		Unit.bBuilding = Type.ToString().Contains(TEXT("_B"));
+		Unit.Targets = TEXT("地");
+		Unit.bIdle = true;
+		return Unit.Id;
+	};
+	View.Core = Add(0, TEXT("NGT_B01"), FVector(0, 18500, 0));
+	const uint32 Gun = Add(0, TEXT("NGT_U08"), FVector(-48, -3533, 0));
+	const uint32 Raid = Add(1, TEXT("TAI_U04"), FVector(1032, 17288, 0));
+	const uint32 Reserve = Add(0, TEXT("NGT_U08"), FVector(-1492, 15436, 0));
+	const TArray<FVector> Sites{{1050, -18500, 0}};
+	auto Plan = [&]()
+	{
+		return FRealmTacticsPlanner().Choose(View, 12000, 2, 0, &Data->GetCatalog(), Sites);
+	};
+	auto Attacks = [](const TArray<FRealmOrder>& Orders, uint32 Source, uint32 Target)
+	{
+		return Orders.ContainsByPredicate([&](const auto& Order)
+		{
+			return Order.UnitIds.Contains(Source) && Order.Kind == ERealmOrderKind::Attack && Order.TargetEntityId == Target;
+		});
+	};
+	const auto Orders = Plan();
+	TestTrue(TEXT("Home gun defends the core"), Attacks(Orders, Reserve, Raid));
+	TestTrue(TEXT("Forward gun keeps the public approach without an unseen target"), Orders.ContainsByPredicate([&](const auto& Order)
+	{
+		return Order.UnitIds.Contains(Gun) && Order.Kind == ERealmOrderKind::AttackMove
+			&& Order.Destination == Sites[0] && !Order.TargetEntityId;
+	}));
+
+	auto& Guard = View.Entities.Last();
+	Guard.Health = 29;
+	TestTrue(TEXT("A withdrawing defender needs help"), Attacks(Plan(), Gun, Raid));
+	Guard.Health = 100;
+	Guard.StunSteps = 5;
+	TestTrue(TEXT("A stunned defender cannot cover the raid"), Attacks(Plan(), Gun, Raid));
+	Guard.StunSteps = 0;
+	Guard.Location.X -= 200.;
+	TestTrue(TEXT("An out-of-range defender needs help"), Attacks(Plan(), Gun, Raid));
+
+	// BAY_2_012.7 has a skeleton in range instead of a second gun.
+	Guard.Location = FVector(659, 16919, 0);
+	Guard.Definition = TEXT("NGT_U03");
+	View.Entities[2].Location = FVector(1723, 16373, 0);
+	const uint32 Core = Add(1, TEXT("TAI_B01"), FVector(0, -18500, 0));
+	TestTrue(TEXT("Infantry covers a gun attacking a visible core"), Attacks(Plan(), Gun, Core));
+	View.Entities[1].Health = 29;
+	TestTrue(TEXT("The wounded gun still retreats"), Plan().ContainsByPredicate([&](const auto& Order)
+	{
+		return Order.UnitIds.Contains(Gun) && Order.Kind == ERealmOrderKind::Move && Order.Destination.Y > 0.;
+	}));
+
+	View.Entities[1].Health = 100;
+	View.Entities[2].Location = FVector(0, 17300, 0);
+	View.Entities[3].Location = FVector(0, 18100, 0);
+	View.Entities[3].Definition = TEXT("NGT_U15");
+	View.Entities[3].Targets = TEXT("地空");
+	View.Entities[3].bAir = true;
+	const uint32 Flyer = Add(1, TEXT("TAI_U10"), FVector(0, 17700, 0));
+	View.Entities.Last().bAir = true;
+	const auto Mixed = Plan();
+	TestTrue(TEXT("The dragon engages the closer aircraft"), Attacks(Mixed, Reserve, Flyer));
+	TestTrue(TEXT("A defender targeting air cannot cover the ground raid"), Attacks(Mixed, Gun, Raid));
+	View.Entities.Pop();
+	const auto Ground = Plan();
+	TestTrue(TEXT("The dragon switches to the raider when air is clear"), Attacks(Ground, Reserve, Raid));
+	TestTrue(TEXT("Ground coverage releases the forward gun"), Attacks(Ground, Gun, Core));
+	View.Entities.RemoveAt(3);
+	TestTrue(TEXT("An undefended core calls the gun back"), Attacks(Plan(), Gun, Raid));
+	return true;
+}
+
 #endif

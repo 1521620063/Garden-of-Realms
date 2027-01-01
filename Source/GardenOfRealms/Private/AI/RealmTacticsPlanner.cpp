@@ -147,6 +147,44 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		: Approaches[(Step / SearchSteps) % Approaches.Num()];
 	const FVector Goal = Memory && !Core ? FVector(Memory->Location.X, Memory->Location.Y, 0.) : Site;
 	const bool bDuel = Approaches.Num() == 1 && Fronts >= 2;
+	auto CanHitGround = [](const FRealmObservedEntity& Unit)
+	{
+		return Unit.Targets == TEXT("地") || Unit.Targets == TEXT("地空");
+	};
+	auto CanHitAir = [](const FRealmObservedEntity& Unit)
+	{
+		return Unit.Targets == TEXT("空") || Unit.Targets == TEXT("地空");
+	};
+	auto SelectThreat = [&](const FRealmObservedEntity& Unit)
+	{
+		// Only nearby guards respond to a raid on a distant worker.
+		auto CanRespond = [&](const FRealmObservedEntity* Enemy)
+		{
+			return Enemy && (Distance(*Enemy) < FMath::Square(4200.)
+				|| FVector::DistSquared2D(Unit.Location, Enemy->Location) < FMath::Square(4200.));
+		};
+		const auto* Threat = CanHitGround(Unit) && CanRespond(GroundThreat) ? GroundThreat : nullptr;
+		if (CanHitAir(Unit) && CanRespond(AirThreat) && (!Threat || Distance(*AirThreat) < Distance(*Threat)))
+		{
+			return AirThreat;
+		}
+		return Threat;
+	};
+	// Keep the siege across the bay only if a defender selects this raider inside its base range.
+	const bool bCovered = bDuel && Catalog && GroundThreat && Distance(*GroundThreat) < FMath::Square(4200.)
+		&& View.Entities.ContainsByPredicate([&](const auto& Guard)
+		{
+			if (Guard.Owner != View.Seat || Guard.bBuilding || Guard.bRemembered || Guard.Definition == Scout
+				|| Guard.Layer != GroundThreat->Layer || Guard.StunSteps || Guard.RetreatSteps
+				|| Guard.Health <= 0 || RealmReadiness::Withdrawing(Guard)
+				|| SelectThreat(Guard) != GroundThreat)
+			{
+				return false;
+			}
+			const auto* Spec = Catalog->FindUnit(Guard.Definition);
+			return Spec && Spec->HasWeapon()
+				&& FVector::DistSquared2D(Guard.Location, GroundThreat->Location) <= FMath::Square(double(Spec->RangeCm));
+		});
 	const FVector Flank(Site.X < 0. ? -19500. : 12500., -8200. * Side, 0.);
 	TMap<uint32, FAdvance> Active;
 	int32 Column = 0;
@@ -159,22 +197,15 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		FRealmOrder Order;
 		Order.UnitIds = {Unit.Id};
 		const bool bHurt = RealmReadiness::Withdrawing(Unit);
-		const bool bGround = Unit.Targets == TEXT("地") || Unit.Targets == TEXT("地空");
-		const bool bAir = Unit.Targets == TEXT("空") || Unit.Targets == TEXT("地空");
-		const bool bCanFight = (bGround || bAir) && Unit.Definition != Scout;
-		// A raid on a distant worker calls nearby guards, not every column on the map.
-		auto CanRespond = [&](const FRealmObservedEntity* Enemy)
-		{
-			return Enemy && (Distance(*Enemy) < FMath::Square(4200.)
-				|| FVector::DistSquared2D(Unit.Location, Enemy->Location) < FMath::Square(4200.));
-		};
-		const auto* Threat = bGround && CanRespond(GroundThreat) ? GroundThreat : nullptr;
-		if (bAir && CanRespond(AirThreat) && (!Threat || Distance(*AirThreat) < Distance(*Threat)))
-		{
-			Threat = AirThreat;
-		}
+		const bool bGround = CanHitGround(Unit);
+		const bool bCanFight = (bGround || CanHitAir(Unit)) && Unit.Definition != Scout;
+		const auto* Threat = SelectThreat(Unit);
 		// Finish an existing assault after the guns withdraw. Keep the home reserve in place.
 		const bool bAcross = bDuel && Unit.Location.Y * Side <= -2800. && Goal.Y * Side < 0.;
+		if (bCovered && bAcross && Unit.Definition == Siege && Threat == GroundThreat)
+		{
+			Threat = nullptr;
+		}
 		const bool bAdvance = bGround && (bReady || bAcross);
 		if (bHurt && (bCanFight || Unit.Definition == Scout))
 		{
