@@ -31,6 +31,7 @@
 #include "Art/RealmBlackKnightVisual.h"
 #include "Art/RealmNightmareVisual.h"
 #include "Art/RealmNamePriestVisual.h"
+#include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmCorrosionCartVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -1043,7 +1044,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("FED_B10") || Definition == TEXT("FED_B09") || Definition == TEXT("FED_B08") || Definition == TEXT("FED_B06")
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U03") || Definition == TEXT("NGT_U04")
 				|| Definition == TEXT("NGT_U05") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U07") || Definition == TEXT("NGT_U08")
-				|| Definition == TEXT("NGT_U09")
+				|| Definition == TEXT("NGT_U09") || Definition == TEXT("NGT_U10") || Definition == TEXT("NGT_U11")
 				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_B03") || Definition == TEXT("EMR_B04") || Definition == TEXT("EMR_B05") || Definition == TEXT("EMR_B06")
 				|| Definition == TEXT("EMR_B07") || Definition == TEXT("EMR_B08") || Definition == TEXT("EMR_B09") || Definition == TEXT("EMR_B10") || Definition == TEXT("EMR_B11") || Definition == TEXT("EMR_B12")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
@@ -1106,6 +1107,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* NamePriest = Entity->FindComponentByClass<URealmNamePriestVisual>())
 				{
 					NamePriest->Wreck();
+				}
+				if (auto* NightWings = Entity->FindComponentByClass<URealmNightWingsVisual>())
+				{
+					NightWings->Wreck();
 				}
 				if (auto* BlackKnight = Entity->FindComponentByClass<URealmBlackKnightVisual>())
 				{

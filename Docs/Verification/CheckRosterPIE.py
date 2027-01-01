@@ -116,7 +116,8 @@ wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
 night_infantry = "-RealmNightInfantryPIE" in ue.SystemLibrary.get_command_line()
 nightmare_test = "-RealmNightmarePIE" in ue.SystemLibrary.get_command_line()
 name_priest_test = "-RealmNamePriestPIE" in ue.SystemLibrary.get_command_line()
-if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test:
+night_wings_test = "-RealmNightWingsPIE" in ue.SystemLibrary.get_command_line()
+if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test or night_wings_test:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
@@ -158,7 +159,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
+            or ((night_wings_test or name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -2020,6 +2021,144 @@ def check():
                         return False
                     ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
                     return True
+    elif night_wings_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+
+        def wings_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightWingsProbe " + action, pc)
+            if action != "Read":
+                assert ue.SystemLibrary.get_console_variable_int_value("Realm.WingCheck") == 1, (phase, action)
+
+        def wings_view(pc):
+            wings_command("Read", pc)
+            keys = ("Seen", "Shots", "Air", "Ground", "Boost", "SpeedCD", "MistCD", "Cast",
+                    "Areas", "Steps", "Dark", "Lamps", "Error")
+            return {key: ue.SystemLibrary.get_console_variable_int_value("Realm.Wing" + key) for key in keys}
+
+        def wings_pose(pc):
+            mask = projectiles = trails = 0
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden"):
+                    continue
+                stone = unit.actor_has_tag("NGT_U10_Mesh")
+                if not stone and not unit.actor_has_tag("NGT_U11_Mesh"):
+                    continue
+                at = unit.get_actor_location() - center
+                if abs(at.x) > 4100 or abs(at.y) > 1600:
+                    continue
+                bit = (1 if at.x < 0 else 4) if stone else (8 if at.x < -2400 else 2)
+                assert not mask & bit and (pc == guest or bit != 8) and abs(at.z - 1200) < 1, (bit, mask, at)
+                mask |= bit
+                pieces = unit.get_components_by_class(ue.StaticMeshComponent)
+
+                def part(name):
+                    matches = [m for m in pieces if m.component_has_tag("NightWings" + name)]
+                    assert len(matches) == 1, (bit, name, len(matches))
+                    return matches[0]
+
+                shared = ("Body", "Head", "Tail", "TailTip", "WingL", "WingR", "FingerL", "FingerR")
+                unique = ("ArmL", "ArmR", "ClawL", "ClawR") if stone else ("Throat", "Jaw")
+                for name in shared + unique:
+                    assert part(name).is_visible(), (bit, name, "hidden part")
+                if part("Projectile").is_visible():
+                    projectiles |= bit
+                if stone:
+                    left, right = [part("Trail" + side).is_visible() for side in ("L", "R")]
+                    assert left == right, ("single wing trail", bit)
+                    if left:
+                        trails |= bit
+            return mask, projectiles, trails
+
+        if phase == 5:
+            wings_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [dict(shots=0, objects=0, heading=0) for pc in pcs]
+        else:
+            views = [wings_view(pc) for pc in pcs]
+            poses = [wings_pose(pc) for pc in pcs]
+            wrecks = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NightWingsRemnant") for pc in pcs]
+            counts = [len(group) for group in wrecks]
+
+            def values(key):
+                return [v[key] for v in views]
+
+            def match(host_mask):
+                return values("Seen") == [15, host_mask] and [p[0] for p in poses] == [15, host_mask]
+
+            assert time.monotonic() - start_age < 75, (phase, views, poses, counts, original)
+            assert not any(values("Error")), ("malformed wing data", views)
+            assert not (views[1]["Seen"] & 8 or views[1]["Areas"] & 2 or views[1]["Cast"] & 8), views
+            assert not (views[1]["SpeedCD"] or views[1]["MistCD"]), ("enemy cooldown leaked", views)
+            assert all((a.get_actor_location() - center).x > -2400 for a in wrecks[1]), ("unseen loss", counts)
+            if phase <= 11:
+                assert counts == [0, 0] and not any(values("Lamps")), ("fog treated as death", views, counts)
+            for view, pose, log in zip(views, poses, original):
+                log["shots"] |= view["Shots"]
+                log["objects"] |= pose[1]
+                log["heading"] |= view["Cast"]
+                assert pose[2] in (0, 1), ("uncast trail", pose)
+                if view["Air"] and view["Ground"]:
+                    assert (5001 - view["Air"]) % 85 == 0 and (5002 - view["Ground"]) % 130 == 0, view
+            if phase == 6:
+                if not match(7) or not all(s["shots"] == s["objects"] == 3 for s in original):
+                    return False
+                if not (0 < views[0]["Air"] < 5001 and 0 < views[0]["Ground"] < 5002):
+                    return False
+                if any(views[0][key] != views[1][key] for key in ("Air", "Ground")):
+                    return False
+                assert not any(v[k] for v in views for k in ("Boost", "SpeedCD", "MistCD", "Areas", "Dark", "Cast")), views
+                assert not any(p[2] for p in poses), poses
+                ue.log(f"GARDEN night wings 12/10 parts, air 85 and ground 130, guest/host {views} {original}")
+                wings_command("Cast")
+            elif phase == 7:
+                if not match(3) or values("Areas") != [3, 1] or values("Dark") != [1, 1]:
+                    return False
+                if [s["heading"] for s in original] != [10, 2] or not all(p[2] == 1 for p in poses):
+                    return False
+                assert all(0 < v["Boost"] <= 100 and 0 < v["Steps"] <= 120 for v in views), views
+                assert 0 < views[0]["SpeedCD"] <= 440 and 0 < views[0]["MistCD"] <= 600, views
+                ue.log(f"GARDEN night wings dual trails and north headings, 600 cm hides 771 cm {views} {poses} {original}")
+                wings_command("Exit")
+            elif phase == 8:
+                if not match(7) or values("Dark") != [0, 0]:
+                    return False
+                assert values("Areas") == [3, 1] and all(values("Boost")), views
+                ue.log(f"GARDEN night wings 601 cm restores sight during nightfall {views}")
+                wings_command("Return")
+            elif phase == 9:
+                if not match(3) or values("Dark") != [1, 1]:
+                    return False
+                assert values("Areas") == [3, 1] and all(values("Boost")), views
+                ue.log(f"GARDEN night wings 600 cm reentry, no extra loss {views}")
+            elif phase == 10:
+                if any(values("Boost")) or any(p[2] for p in poses):
+                    return False
+                assert match(3) and values("Areas") == [3, 1] and values("Dark") == [1, 1], views
+                assert not any(values("Cast")) and all(0 < v["Steps"] <= 21 for v in views), views
+                ue.log(f"GARDEN night wings boost expired first, nightfall ongoing {views} {poses}")
+            elif phase == 11:
+                if not match(7) or any(values("Areas") + values("Dark") + values("Steps")):
+                    return False
+                assert 0 < views[0]["SpeedCD"] <= 321 and 0 < views[0]["MistCD"] <= 481, views
+                ue.log(f"GARDEN night wings nightfall expired, contact returned {views} {poses}")
+                wings_command("Destroy")
+            elif phase == 12:
+                assert counts[0] <= 4 and counts[1] <= 3, counts
+                if counts != [4, 3] or values("Lamps") != [4, 3] or any(values("Seen")) or any(p[0] for p in poses):
+                    return False
+                for group, expected in zip(wrecks, ((2, 2), (2, 1))):
+                    assert tuple(sum(a.actor_has_tag(tag) for a in group) for tag in ("NGT_U10", "NGT_U11")) == expected, group
+                wings_command("Verify")
+                ue.log(f"GARDEN night wings four unique lamps, only witnessed wrecks {views} {counts}")
+            else:
+                if any(counts):
+                    return False
+                assert values("Lamps") == [4, 3] and not any(values("Seen")) and not any(p[0] for p in poses), views
+                ue.log("GARDEN PIE passed, night wings fire, boost, nightfall visibility, private cooldowns, witnessed losses and cleanup")
+                return True
     elif name_priest_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = (guest, host)

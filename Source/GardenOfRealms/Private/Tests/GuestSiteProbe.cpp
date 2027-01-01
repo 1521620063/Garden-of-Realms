@@ -2059,6 +2059,234 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+namespace NightWingsPIE
+{
+const FVector Center(-100., -11400., 0.);
+const FVector Flank = Center + FVector(-3200., 0., 0.);
+TAutoConsoleVariable<int32> Seen(TEXT("Realm.WingSeen"), 0, TEXT("PIE visible aircraft mask"));
+TAutoConsoleVariable<int32> Shots(TEXT("Realm.WingShots"), 0, TEXT("PIE witnessed air/ground fire"));
+TAutoConsoleVariable<int32> Air(TEXT("Realm.WingAir"), 0, TEXT("PIE drone HP"));
+TAutoConsoleVariable<int32> Ground(TEXT("Realm.WingGround"), 0, TEXT("PIE truck HP"));
+TAutoConsoleVariable<int32> Boost(TEXT("Realm.WingBoost"), 0, TEXT("PIE visible night wing steps"));
+TAutoConsoleVariable<int32> SpeedCD(TEXT("Realm.WingSpeedCD"), 0, TEXT("PIE observed speed cooldown"));
+TAutoConsoleVariable<int32> MistCD(TEXT("Realm.WingMistCD"), 0, TEXT("PIE observed nightfall cooldown"));
+TAutoConsoleVariable<int32> Cast(TEXT("Realm.WingCast"), 0, TEXT("PIE visible cast heading mask"));
+TAutoConsoleVariable<int32> Areas(TEXT("Realm.WingAreas"), 0, TEXT("PIE visible nightfall centers"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.WingSteps"), 0, TEXT("PIE nightfall remaining steps"));
+TAutoConsoleVariable<int32> Dark(TEXT("Realm.WingDark"), 0, TEXT("PIE truck in nightfall"));
+TAutoConsoleVariable<int32> Lamps(TEXT("Realm.WingLamps"), 0, TEXT("PIE ground soul lamps"));
+TAutoConsoleVariable<int32> Error(TEXT("Realm.WingError"), 0, TEXT("PIE malformed or private data"));
+TAutoConsoleVariable<int32> Check(TEXT("Realm.WingCheck"), 0, TEXT("PIE authoritative checks"));
+
+void Read(const FRealmSeatView& View)
+{
+	int32 Mask = 0, Fire = 0, AirHP = 0, GroundHP = 0, Mobile = 0, Speed = 0, Mist = 0;
+	int32 Heading = 0, Zones = 0, Remaining = 0, Night = 0, Fallen = 0, Invalid = 0;
+	for (const auto& Cue : View.Areas)
+	{
+		if (Cue.Ability != TEXT("NGT_A11"))
+		{
+			continue;
+		}
+		const int32 Bit = Cue.Center.Equals(Center, .1) ? 1 : Cue.Center.Equals(Flank, .1) ? 2 : 0;
+		Invalid |= !Bit || (Zones & Bit) || Cue.Radius != 600 || Cue.Steps <= 0 || Cue.Steps > 120 ? 1 : 0;
+		Zones |= Bit;
+		Remaining = Cue.Steps;
+	}
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bRemembered || FVector::DistSquared2D(Row.Location, Center) > FMath::Square(4100.))
+		{
+			continue;
+		}
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U09") && Row.MaxHealth == 5001)
+		{
+			AirHP = Row.Health;
+			Invalid |= Row.bInNightfall ? 2 : 0;
+		}
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U01") && Row.MaxHealth == 5002)
+		{
+			GroundHP = Row.Health;
+			Night = Row.bInNightfall;
+		}
+		if (Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("SoulLamp"))
+		{
+			++Fallen;
+			Invalid |= Row.LampSteps <= 0 || Row.LampSteps > 600 || Row.Location.Z >= 1000. ? 4 : 0;
+			Invalid |= View.Seat == 0 && Row.Location.X < Center.X - 2400. ? 8 : 0;
+		}
+		const bool bStone = Row.Definition == TEXT("NGT_U10");
+		if (!bStone && Row.Definition != TEXT("NGT_U11"))
+		{
+			continue;
+		}
+		// Bits 1 and 2 are public. Bit 4 crosses the visibility boundary. Bit 8 stays in fog.
+		const double X = Row.Location.X - Center.X;
+		const int32 Bit = bStone ? (X < 0. ? 1 : 4) : (X < -2400. ? 8 : 2);
+		Invalid |= (Mask & Bit) || Row.Location.Z != 1200. || Row.bInNightfall ? 16 : 0;
+		Invalid |= View.Seat == 0 && (Row.AbilityCooldown || Row.Target || !Row.Waypoints.IsEmpty()) ? 32 : 0;
+		Mask |= Bit;
+		if (Row.CastHeading)
+		{
+			Heading |= Bit;
+			Invalid |= bStone || Row.CastHeading != 9001 ? 64 : 0;
+		}
+		if (Bit == 1)
+		{
+			Speed = Row.AbilityCooldown;
+			Mobile = Row.MobileSteps;
+		}
+		if (Bit == 2)
+		{
+			Mist = Row.AbilityCooldown;
+		}
+		for (uint32 Id : Row.ShotTargets)
+		{
+			const auto* Target = View.Entities.FindByPredicate([Id](const auto& Other) { return Other.Id == Id; });
+			const FName Expected = bStone ? TEXT("FED_U09") : TEXT("FED_U01");
+			Invalid |= Bit > 2 || !Target || Target->bRemembered || Target->Owner != 0 || Target->Definition != Expected ? 128 : 0;
+			Fire |= Bit;
+		}
+	}
+	Seen.AsVariable()->Set(Mask, ECVF_SetByCode);
+	Shots.AsVariable()->Set(Fire, ECVF_SetByCode);
+	Air.AsVariable()->Set(AirHP, ECVF_SetByCode);
+	Ground.AsVariable()->Set(GroundHP, ECVF_SetByCode);
+	Boost.AsVariable()->Set(Mobile, ECVF_SetByCode);
+	SpeedCD.AsVariable()->Set(Speed, ECVF_SetByCode);
+	MistCD.AsVariable()->Set(Mist, ECVF_SetByCode);
+	Cast.AsVariable()->Set(Heading, ECVF_SetByCode);
+	Areas.AsVariable()->Set(Zones, ECVF_SetByCode);
+	Steps.AsVariable()->Set(Remaining, ECVF_SetByCode);
+	Dark.AsVariable()->Set(Night, ECVF_SetByCode);
+	Lamps.AsVariable()->Set(Fallen, ECVF_SetByCode);
+	Error.AsVariable()->Set(Invalid, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightWingsPIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	Check.AsVariable()->Set(0, ECVF_SetByCode);
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	static TArray<uint32> Planes;
+	static uint32 Observer = 0;
+	if (Args[0] == TEXT("Stage"))
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Offset, int32 HP)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(HP ? HP : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit->GetEntityId();
+		};
+		Planes.Reset();
+		Planes.Add(Spawn(1, TEXT("NGT_U10"), {-1350., -450., 1200.}, 0));
+		Planes.Add(Spawn(1, TEXT("NGT_U11"), {0., -400., 1200.}, 0));
+		Planes.Add(Spawn(1, TEXT("NGT_U10"), {1371., 0., 1200.}, 0));
+		Planes.Add(Spawn(1, TEXT("NGT_U11"), {-3200., -400., 1200.}, 0));
+		Spawn(0, TEXT("FED_U09"), {-1500., 300., 1200.}, 5001);
+		Observer = Spawn(0, TEXT("FED_U01"), {600., 0., 0.}, 5002);
+		Fog->RefreshCurrent();
+		Check.AsVariable()->Set(1, ECVF_SetByCode);
+		return;
+	}
+	if (!Combat || Planes.Num() != 4)
+	{
+		return;
+	}
+	bool bOK = true;
+	if (Args[0] == TEXT("Cast"))
+	{
+		auto Use = [&](int32 Index, FName Skill, FVector Point)
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {Planes[Index]};
+			Order.DefinitionId = Skill;
+			Order.Destination = Point;
+			const auto Result = Router->Submit(1, Order);
+			UE_LOG(LogTemp, Display, TEXT("NightWings %s index %d result %d"), *Skill.ToString(), Index, int32(Result));
+			return Result == ERealmOrderResult::Accepted;
+		};
+		bOK = Use(0, TEXT("NGT_A10"), FVector::ZeroVector) && Use(1, TEXT("NGT_A11"), Center)
+			&& Use(3, TEXT("NGT_A11"), Flank) && !Use(0, TEXT("NGT_A10"), FVector::ZeroVector)
+			&& !Use(1, TEXT("NGT_A11"), Center);
+	}
+	else if (Args[0] == TEXT("Exit") || Args[0] == TEXT("Return"))
+	{
+		auto* Truck = Registry->Find(Observer);
+		bOK = Truck && Truck->SetActorLocation(Center + FVector(Args[0] == TEXT("Exit") ? 601. : 600., 0., 0.));
+		Fog->RefreshCurrent();
+	}
+	else if (Args[0] == TEXT("Destroy"))
+	{
+		const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+		for (uint32 Id : Planes)
+		{
+			bOK &= Combat->ScheduleImpact(0, Id, 1000, Due);
+		}
+	}
+	else if (Args[0] == TEXT("Verify"))
+	{
+		TSet<uint32> Pending;
+		for (uint32 Id : Planes)
+		{
+			Pending.Add(Id);
+			bOK &= !Registry->Find(Id);
+		}
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1)
+			{
+				bOK &= Pending.Remove(It->DeathId) == 1;
+			}
+		}
+		bOK &= Pending.IsEmpty();
+	}
+	else
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Cast") || Args[0] == TEXT("Exit") || Args[0] == TEXT("Return"))
+	{
+		const bool bOutside = Args[0] == TEXT("Exit");
+		bOK &= Fog->Visible(0, Center + FVector(1370., 0., 0.), 0);
+		bOK &= Fog->Visible(0, Center + FVector(1371., 0., 0.), 0) == bOutside;
+		bOK &= Fog->CanObserve(0, Planes[2]) == bOutside && !Fog->CanObserve(0, Planes[3]);
+	}
+	Check.AsVariable()->Set(bOK ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightWingsProbe"), TEXT("Exercise Night Wings in two PIE worlds"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 const FVector NamePriestCenter(-100., -11400., 0.);
 TAutoConsoleVariable<int32> PriestCount(TEXT("Realm.PriestCount"), 0, TEXT("PIE visible priests"));
 TAutoConsoleVariable<int32> PriestLit(TEXT("Realm.PriestLit"), 0, TEXT("PIE visible soul carriers"));

@@ -13219,6 +13219,463 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightWingsView, "GardenOfRealms.Art.NightWingsViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNightWingsRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int64 Boost = 0;
+	int64 Cast = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	uint32 Targets[2] = {};
+	uint32 Worker = 0;
+	double Low[2] = {180., 180.};
+	double High[2] = {-180., -180.};
+	double Speed[2] = {};
+	double Fast = 0.;
+	double Tail = 0.;
+	double Claw = 0.;
+	FQuat Grip = FQuat::Identity;
+	FVector Breath = FVector::ZeroVector;
+	double Throat = 0.;
+	double Sweep = 0.;
+	double Spray = 0.;
+	double Open = 0.;
+	double Reach[2] = {};
+	double Attack[2] = {};
+	double Kick[2] = {};
+	double Drop[2] = {};
+	double Fold[2] = {};
+	bool bShot[2] = {};
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNightWings, FAutomationTestBase*, Test, TSharedPtr<FNightWingsRun>, Run);
+
+bool FObserveNightWings::Update()
+{
+	using R = ERealmOrderResult;
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 90.)
+	{
+		Test->AddError(FString::Printf(TEXT("NightWings timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const FName Types[] = {TEXT("NGT_U10"), TEXT("NGT_U11")};
+	const FVector End[] = {{-100., -11990., 0.}, {-100., -10810., 0.}};
+	const FVector Back(-2200., 0., 0.);
+	const FVector Across(0., 1400., 0.);
+	const FVector Height(0., 0., 1200.);
+	const FVector Zone = End[1] + FVector(500., 1200., 0.);
+	const FVector Edge = Zone + FVector(600., 0., 0.);
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Unit->GetEntityId();
+	};
+	if (!Run->Ids[0])
+	{
+		// Keep unarmed contacts on their marks.
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->Ids[I] = Spawn(0, Types[I], End[I] + Back + Across + Height);
+		}
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNightWingsFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround((End[0] + End[1]) * .5 + Back + Across + FVector(915., 0., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightWings phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 4))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Matches = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Matches.Num() == 1 ? Cast<UStaticMeshComponent>(Matches[0]) : nullptr;
+	};
+	if (Run->Phase == 10)
+	{
+		int32 Count[2] = {};
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NightWingsRemnant")))
+			{
+				continue;
+			}
+			const int32 I = It->ActorHasTag(Types[0]) ? 0 : 1;
+			const auto* Body = Part(*It, TEXT("NightWingsBody"));
+			const auto* Finger = Part(*It, TEXT("NightWingsFingerL"));
+			if (!Test->TestTrue(TEXT("One nonblocking shell per fallen flyer"), ++Count[I] == 1
+				&& It->ActorHasTag(Types[I]) && Body && Finger && !It->GetActorEnableCollision()
+				&& !Body->CanEverAffectNavigation() && Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+			{
+				return true;
+			}
+			Run->Drop[I] = FMath::Max(Run->Drop[I], 1200. - Body->GetComponentLocation().Z);
+			const auto Pose = Finger->GetRelativeRotation();
+			Run->Fold[I] = FMath::Max(Run->Fold[I], I ? FMath::Abs(Body->GetRelativeRotation().Roll)
+				: FMath::Max(FMath::Abs(Pose.Yaw), FMath::Abs(Pose.Roll)));
+		}
+		if (Age >= 46)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				int32 Lamps = 0;
+				for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+				{
+					if (It->DeathId == Run->Ids[I])
+					{
+						++Lamps;
+						Test->TestTrue(TEXT("Lamp grounded on the same bank"), It->GetActorLocation().Equals(End[I], .1)
+							&& !It->IsHidden() && !Nav->GetLayer(It->GetEntityId()));
+					}
+				}
+				Test->AddInfo(FString::Printf(TEXT("NightWings %s drop %.1f fold/roll %.1f remnants %d lamps %d"),
+					*Types[I].ToString(), Run->Drop[I], Run->Fold[I], Count[I], Lamps));
+				Test->TestTrue(Types[I].ToString() + TEXT(" falls, leaves one lamp and clears selection"),
+					Run->Drop[I] > 500. && Run->Fold[I] > 35. && !Count[I] && Lamps == 1
+					&& !Registry->Find(Run->Ids[I]) && !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test, TEXT("NGT_U10-U11"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	ARealmUnit* Units[2];
+	const UStaticMeshComponent* Body[2];
+	const UStaticMeshComponent* Projectile[2];
+	for (int32 I = 0; I < 2; ++I)
+	{
+		Units[I] = Cast<ARealmUnit>(Registry->Find(Run->Ids[I]));
+		if (!Test->TestTrue(Types[I].ToString() + TEXT(" keeps flight altitude"), Units[I]
+			&& FMath::IsNearlyEqual(Units[I]->GetActorLocation().Z, 1200., .1)))
+		{
+			return true;
+		}
+		Body[I] = Part(Units[I], TEXT("NightWingsBody"));
+		Projectile[I] = Part(Units[I], TEXT("NightWingsProjectile"));
+		const auto* Wing = Part(Units[I], TEXT("NightWingsWingL"));
+		const auto* Other = Part(Units[I], TEXT("NightWingsWingR"));
+		if (!Test->TestTrue(TEXT("Paired wings and projectile"), Body[I] && Wing && Other && Projectile[I]))
+		{
+			return true;
+		}
+		if (!Run->Phase)
+		{
+			const double Beat = .5 * (Wing->GetRelativeRotation().Roll - Other->GetRelativeRotation().Roll);
+			Run->Low[I] = FMath::Min(Run->Low[I], Beat);
+			Run->High[I] = FMath::Max(Run->High[I], Beat);
+		}
+	}
+	const auto* Claw = Part(Units[0], TEXT("NightWingsClawR"));
+	const auto* Tail = Part(Units[0], TEXT("NightWingsTailTip"));
+	const auto* Left = Part(Units[0], TEXT("NightWingsFingerL"));
+	const auto* Right = Part(Units[0], TEXT("NightWingsFingerR"));
+	const auto* TrailL = Part(Units[0], TEXT("NightWingsTrailL"));
+	const auto* TrailR = Part(Units[0], TEXT("NightWingsTrailR"));
+	const auto* Head = Part(Units[1], TEXT("NightWingsHead"));
+	const auto* Jaw = Part(Units[1], TEXT("NightWingsJaw"));
+	const auto* Throat = Part(Units[1], TEXT("NightWingsThroat"));
+	const auto* LongTail = Part(Units[1], TEXT("NightWingsTailTip"));
+	if (!Test->TestTrue(TEXT("Claw, fingers, tail tips, twin trails and throat"), Claw && Tail && Left && Right
+		&& TrailL && TrailR && Head && Jaw && Throat && LongTail && Claw->DoesSocketExist(TEXT("Claw"))
+		&& Head->DoesSocketExist(TEXT("Mouth"))))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 I, bool bExtend = false)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Units[I]->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, bExtend, false);
+		return Player->GetSelectionCount() == (bExtend ? 2 : 1) && Player->GetSelectedIds().Contains(Run->Ids[I]);
+	};
+	const FVector Mid = (Units[0]->GetActorLocation() + Units[1]->GetActorLocation()) * .5;
+	Camera->FocusGround(Mid + (Run->Phase < 6 ? FVector(915., 0., 0.) : FVector(730., 150., 0.)));
+	auto MovePair = [&](FVector Offset)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" move"), Pick(I)
+				&& Player->Issue(ERealmOrderKind::Move, End[I] + Offset, 0, false) == R::Accepted);
+		}
+	};
+	auto Range = [&](int32 I)
+	{
+		const FVector Origin = I ? Head->GetSocketLocation(TEXT("Mouth")) : Claw->GetSocketLocation(TEXT("Claw"));
+		return Projectile[I]->IsVisible() ? FVector::Dist(Origin, Projectile[I]->GetComponentLocation()) : 0.;
+	};
+	auto Sight = [&](double Distance)
+	{
+		return Fog->Visible(1, Edge + FVector(Distance, 0., 0.), 0);
+	};
+	auto InZone = [&]() { return Router->Civilization->Abilities.InNightfall(1, Edge, 0); };
+	if (Run->Phase >= 6)
+	{
+		const bool bActive = Step - Run->Cast < 120;
+		if (!Test->TestTrue(TEXT("Enemy sight at the six metre edge follows the six second effect"),
+			InZone() == bActive && Sight(770.) && Sight(771.) != bActive))
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWings nightfall age %lld zone %d sight %d/%d"),
+				Step - Run->Cast, InZone(), Sight(770.), Sight(771.)));
+			return true;
+		}
+	}
+	if (Run->Phase == 0)
+	{
+		if (Run->Breath.IsZero())
+		{
+			Run->Grip = Claw->GetRelativeRotation().Quaternion();
+			Run->Breath = Throat->GetRelativeScale3D();
+		}
+		Run->Claw = FMath::Max(Run->Claw, FMath::RadiansToDegrees(Run->Grip.AngularDistance(Claw->GetRelativeRotation().Quaternion())));
+		Run->Throat = FMath::Max(Run->Throat, FVector::Dist(Run->Breath, Throat->GetRelativeScale3D()));
+		if (Age >= 52)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWings beats %.1f..%.1f and %.1f..%.1f, claw %.1f throat %.3f"),
+				Run->Low[0], Run->High[0], Run->Low[1], Run->High[1], Run->Claw, Run->Throat));
+			Test->TestTrue(TEXT("Idle wingbeats, moving claws, breathing and a hanging tail"),
+				Run->High[0] - Run->Low[0] > 14. && Run->High[1] - Run->Low[1] > 14.
+				&& Run->Claw > 2. && Run->Throat > .01 && LongTail->GetComponentLocation().Z < Body[1]->GetComponentLocation().Z
+				&& !TrailL->IsVisible() && !TrailR->IsVisible());
+			MovePair(Back);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->Tail = FMath::Max(Run->Tail, FMath::Abs(Tail->GetRelativeRotation().Yaw));
+		if (Age >= 6 && Age <= 22)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Run->Speed[I] = FVector::Dist2D(Units[I]->GetActorLocation(), End[I] + Back + Across) * 20. / Age;
+			}
+		}
+		if (Age >= 44)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWings cruise %.2f and %.2f cm/s, tail %.1f"),
+				Run->Speed[0], Run->Speed[1], Run->Tail));
+			Test->TestTrue(TEXT("Turn and cruise on two independent paths"), Run->Tail > 6.
+				&& FMath::IsNearlyEqual(Run->Speed[0], 1128., .1) && FMath::IsNearlyEqual(Run->Speed[1], 846., .1)
+				&& Units[0]->GetActorLocation().Equals(End[0] + Back + Height, .1)
+				&& Units[1]->GetActorLocation().Equals(End[1] + Back + Height, .1));
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 18)
+	{
+		const int32 Width[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Individually selectable across all zooms"), Pick(0) && Pick(1)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Width[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			Test->TestTrue(TEXT("Reject targeted boost without activating"), Pick(0)
+				&& Player->UseAbility(TEXT("NGT_A10"), Run->Ids[1]) != R::Accepted
+				&& !Units[0]->MobileSteps() && !Units[0]->MobileCooldown());
+			Test->TestTrue(TEXT("Five second self boost, twenty-two second cooldown"),
+				Player->UseAbility(TEXT("NGT_A10")) == R::Accepted && Units[0]->MobileSteps() == 100
+				&& Units[0]->MobileCooldown() == 440 && Player->UseAbility(TEXT("NGT_A10")) != R::Accepted);
+			Run->Boost = Step;
+			MovePair(FVector::ZeroVector);
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (Age >= 6 && Age <= 24)
+		{
+			Run->Fast = FVector::Dist2D(Units[0]->GetActorLocation(), End[0] + Back) * 20. / Age;
+			if (TrailL->IsVisible() && TrailR->IsVisible())
+			{
+				Run->Sweep = FMath::Max(Run->Sweep, .5 * FMath::Abs(Left->GetRelativeRotation().Yaw - Right->GetRelativeRotation().Yaw));
+			}
+		}
+		if (Age >= 60)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWings boost %.2f cm/s, sweep %.1f steps %d cooldown %d"),
+				Run->Fast, Run->Sweep, Units[0]->MobileSteps(), Units[0]->MobileCooldown()));
+			Test->TestTrue(TEXT("Boost adds 35 percent, sweeps both fingers and shows two trails"),
+				FMath::IsNearlyEqual(Run->Fast, Run->Speed[0] * 1.35, .1) && Run->Sweep > 12.
+				&& Units[0]->MobileSteps() == 100 - Age && Units[0]->MobileCooldown() == 440 - Age
+				&& Units[0]->GetActorLocation().Equals(End[0] + Height, .1)
+				&& Units[1]->GetActorLocation().Equals(End[1] + Height, .1));
+			// The observer stands at radius six, outside ordinary weapon reach. Its own sight is eleven metres.
+			Run->Worker = Spawn(1, TEXT("FED_U01"), Edge);
+			Fog->RefreshCurrent();
+			Test->TestTrue(TEXT("Reject nightfall at 1301 cm without a cue"), Pick(1) && Sight(1100.) && !Sight(1101.)
+				&& Player->UseAbility(TEXT("NGT_A11"), 0, false, End[1] + FVector(1301., 0., 0.)) != R::Accepted
+				&& !Units[1]->CombatSkillCooldown() && !Combat->VisibleCastHeading(Run->Ids[1], 0) && !InZone());
+			if (!Test->TestTrue(TEXT("Nightfall at exactly 1300 cm"), Player->UseAbility(TEXT("NGT_A11"), 0, false, Zone) == R::Accepted))
+			{
+				return true;
+			}
+			Run->Cast = Step;
+			Test->TestTrue(TEXT("Only witness gets the heading, enemy sight falls to seventy percent"),
+				Combat->VisibleCastHeading(Run->Ids[1], 0) == 6739 && !Combat->VisibleCastHeading(Run->Ids[1], 1)
+				&& Units[1]->CombatSkillCooldown() == 600 && InZone() && Sight(770.) && !Sight(771.)
+				&& !Router->Civilization->Abilities.InNightfall(1, Edge + FVector(1., 0., 0.), 0)
+				&& !Router->Civilization->Abilities.InNightfall(0, Zone, 0)
+				&& Player->UseAbility(TEXT("NGT_A11"), 0, false, Zone) != R::Accepted);
+			Test->TestTrue(TEXT("Keep the caster selected"), Pick(1));
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		Run->Spray = FMath::Max(Run->Spray, Range(1));
+		Run->Open = FMath::Min(Run->Open, Jaw->GetRelativeRotation().Pitch);
+		if (Age >= 54)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWings nightfall jaw %.1f shot %.1f edge 770/771 %d/%d"),
+				Run->Open, Run->Spray, Sight(770.), Sight(771.)));
+			Test->TestTrue(TEXT("Cast exhales once, all boost trails and the heading expire"),
+				Run->Spray > 90. && Run->Open < -5. && !Projectile[1]->IsVisible() && !Combat->VisibleCastHeading(Run->Ids[1], 0)
+				&& !Units[0]->MobileSteps() && Units[0]->MobileCooldown() == 440 - (Step - Run->Boost)
+				&& !TrailL->IsVisible() && !TrailR->IsVisible());
+			Run->Targets[0] = Spawn(1, TEXT("FED_U09"), End[0] + Height + FVector(400., -850., 0.));
+			Run->Targets[1] = Spawn(1, TEXT("FED_U01"), End[1] + FVector(150., 790., 0.));
+			Fog->RefreshCurrent();
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->TestTrue(Types[I].ToString() + TEXT(" attack order"), Pick(I)
+					&& Player->Issue(ERealmOrderKind::Attack, FVector::ZeroVector, Run->Targets[I], false) == R::Accepted);
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 7)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->bShot[I] |= Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+			{
+				return Shot.Source == Run->Ids[I] && Shot.Target == Run->Targets[I];
+			});
+			Run->Reach[I] = FMath::Max(Run->Reach[I], Range(I));
+			Run->Attack[I] = FMath::Max(Run->Attack[I], I ? -Jaw->GetRelativeRotation().Pitch : FMath::Abs(Body[I]->GetRelativeRotation().Roll));
+		}
+		if (Age >= 22)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				auto* Target = Cast<ARealmUnit>(Registry->Find(Run->Targets[I]));
+				if (!Test->TestNotNull(TEXT("First hit is survivable"), Target))
+				{
+					return true;
+				}
+				Test->AddInfo(FString::Printf(TEXT("NightWings %s attack %.1f launch %.1f target HP %d"),
+					*Types[I].ToString(), Run->Attack[I], Run->Reach[I], Target->GetHealth()));
+				Test->TestTrue(Types[I].ToString() + TEXT(" fires at the matching class with one confirmed hit"),
+					Run->bShot[I] && Run->Reach[I] > 90. && Run->Attack[I] > 5. && Target->GetHealth() == (I ? 210 : 170));
+				// A lost attack target normally sends the flyer to its last known position.
+				Test->TestTrue(TEXT("Stop before removing the contact"), Pick(I)
+					&& Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false) == R::Accepted);
+				Target->Destroy();
+				Test->TestTrue(TEXT("Nonlethal strike"), Combat->ScheduleImpact(1, Run->Ids[I], 40, Step + 1));
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 8)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->Kick[I] = FMath::Max(Run->Kick[I], FMath::Abs(Body[I]->GetRelativeRotation().Roll));
+		}
+		if (Age >= 28)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWings recoil %.1f/%.1f HP %d/%d"),
+				Run->Kick[0], Run->Kick[1], Units[0]->GetHealth(), Units[1]->GetHealth()));
+			Test->TestTrue(TEXT("Both flinch without losing altitude"),
+				Run->Kick[0] > 5. && Run->Kick[1] > 5. && Units[0]->GetHealth() == 247 && Units[1]->GetHealth() == 333);
+			Next();
+		}
+	}
+	else if (Run->Phase == 9 && Step - Run->Cast >= 126)
+	{
+		const auto* Worker = Cast<ARealmUnit>(Registry->Find(Run->Worker));
+		Test->AddInfo(FString::Printf(TEXT("NightWings age %lld restored 1100/1101 %d/%d cooldown %d"),
+			Step - Run->Cast, Sight(1100.), Sight(1101.), Units[1]->CombatSkillCooldown()));
+		Test->TestTrue(TEXT("Nightfall expires, full sight restored, worker untouched"),
+			Worker && Worker->GetHealth() == 340 && !InZone() && Sight(1100.) && !Sight(1101.)
+			&& Units[1]->CombatSkillCooldown() == 600 - (Step - Run->Cast));
+		Test->TestTrue(TEXT("Select both before loss"), Pick(0) && Pick(1, true));
+		Camera->FocusGround(Mid + FVector(440., 0., 0.));
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Test->TestTrue(TEXT("Lethal strike"), Combat->ScheduleImpact(1, Run->Ids[I], Units[I]->GetHealth(), Step + 1));
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmNightWingsView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightWings(this, MakeShared<FNightWingsRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNamePriestView, "GardenOfRealms.Art.NamePriestViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

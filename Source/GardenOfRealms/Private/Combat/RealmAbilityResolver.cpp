@@ -336,6 +336,11 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 				return R::InvalidDestination;
 			}
 		}
+		if (const auto* Civ = Production->Civilization.Get(); Civ && Civ->Combat.IsValid())
+		{
+			// Capture witnesses before Nightfall reduces sight at the impact point.
+			Civ->Combat->RecordCastHeading(*Unit, Point - Unit->GetActorLocation());
+		}
 		Nightfalls.Add({Point, Seat, Order.RoadLayer, Clock + NightfallDuration});
 		Unit->StartCombatCooldown(Cooldown);
 		Fog->RefreshCurrent();

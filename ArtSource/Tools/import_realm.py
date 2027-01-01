@@ -134,13 +134,16 @@ assemblies += ('LongbowElf', 'VineGuard', 'HawkArcher')
 assemblies += ('OrcRider', 'EagleKnight', 'ThunderEagle')
 assemblies += ('LeafHunter', 'ForestPriest', 'AncientMammoth', 'WorldTree')
 assemblies += ('CrystalShed', 'LifeSpring', 'VineTower', 'ElderCouncil', 'BeastPen', 'EagleNest', 'WindTree', 'MigrationCamp', 'AncientGrove', 'WorldBloom')
-assemblies += ('NightInfantry', 'Nightmare', 'NamePriest')
+assemblies += ('NightInfantry', 'Nightmare', 'NamePriest', 'NightWings')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
 if assembly:
     base = base / assembly
-    manifests = ('NGT_U03', 'NGT_U04', 'NGT_U05') if assembly == 'NightInfantry' else (assembly,)
+    manifests = {
+        'NightInfantry': ('NGT_U03', 'NGT_U04', 'NGT_U05'),
+        'NightWings': ('NGT_U10', 'NGT_U11'),
+    }.get(assembly, (assembly,))
     for manifest in manifests:
         entry = json.loads((base/(manifest+'.json')).read_text(encoding='utf-8'))
         data['Palette'].update(entry.get('Palette', {}))

@@ -1,0 +1,161 @@
+{
+  "MeshKey": "NGT_U11_Mesh",
+  "Source": "NGT_U11_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Body": [
+      0,
+      0,
+      1.42
+    ],
+    "Head": [
+      1.01,
+      0,
+      1.52
+    ],
+    "Tail": [
+      -1.21,
+      0,
+      1.34
+    ],
+    "TailTip": [
+      -2.87,
+      0,
+      0.71
+    ],
+    "Throat": [
+      1.94,
+      0,
+      1.24
+    ],
+    "Jaw": [
+      2.29,
+      0,
+      1.44
+    ],
+    "WingL": [
+      0.34,
+      0.56,
+      1.71
+    ],
+    "FingerL": [
+      0.83,
+      2.58,
+      2.14
+    ],
+    "WingR": [
+      0.34,
+      -0.56,
+      1.71
+    ],
+    "FingerR": [
+      0.83,
+      -2.58,
+      2.14
+    ],
+    "WingTipL": [
+      -1.21,
+      5.26,
+      1.71
+    ],
+    "WingTipR": [
+      -1.21,
+      -5.26,
+      1.71
+    ],
+    "Mouth": [
+      3.03,
+      0,
+      1.18
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.41
+      ],
+      [
+        3.4,
+        1.57,
+        1.85
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    799.79,
+    1055.15,
+    267.47
+  ],
+  "Triangles": 3724,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Body": [
+      0,
+      0,
+      1.42
+    ],
+    "Head": [
+      1.01,
+      0,
+      1.52
+    ],
+    "Tail": [
+      -1.21,
+      0,
+      1.34
+    ],
+    "TailTip": [
+      -2.87,
+      0,
+      0.71
+    ],
+    "Throat": [
+      1.94,
+      0,
+      1.24
+    ],
+    "Jaw": [
+      2.29,
+      0,
+      1.44
+    ],
+    "WingL": [
+      0.34,
+      0.56,
+      1.71
+    ],
+    "FingerL": [
+      0.83,
+      2.58,
+      2.14
+    ],
+    "WingR": [
+      0.34,
+      -0.56,
+      1.71
+    ],
+    "FingerR": [
+      0.83,
+      -2.58,
+      2.14
+    ]
+  },
+  "Palette": {
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF"
+  }
+}
