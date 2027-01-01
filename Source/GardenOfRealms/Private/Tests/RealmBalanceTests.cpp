@@ -615,4 +615,74 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmCrowdedBankFactory, "GardenOfRealms.AI.FactoryOnCrowdedBank",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmCrowdedBankFactory::RunTest(const FString& Parameters)
+{
+	TArray<RealmMatrix::FRealmMatrixCase> Rows;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data) || !TestTrue(TEXT("Load matrix"), RealmMatrix::Load(Rows)))
+	{
+		return false;
+	}
+	for (const TCHAR* Id : {TEXT("BAY_3_049"), TEXT("BAY_5_097")})
+	{
+		const auto* Row = Rows.FindByPredicate([Id](const auto& R) { return R.Id == Id; });
+		if (!TestTrue(Id, Row && !Row->Spawns.IsEmpty() && Row->Spawns[0] == TEXT("NGT")))
+		{
+			return false;
+		}
+		const auto Run = RealmBalance::MakeRun(*Row, 1);
+		const auto* Seat = Run.Config.Seats.FindByPredicate([](const auto& S) { return S.SpawnIndex == 0; });
+		FOfflineWorld Game(*Data);
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
+		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
+		if (!TestTrue(TEXT("Start BAY at spawn zero"), Seat && Game.Start(Run.Config)))
+		{
+			return false;
+		}
+		const uint8 Index = Seat->SeatId;
+		auto& Rules = Game.World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		int64 Started = 0;
+		int64 Built = 0;
+		int64 Trained = 0;
+		Rules.OnBuilt.AddLambda([&](ARealmBuilding* Building)
+		{
+			if (!Built && Building->GetOwnerSeat() == Index && Building->GetDefinitionId() == TEXT("NGT_B07"))
+			{
+				Built = Game.State->Step();
+			}
+		});
+		Game.Match.Production.OnProduced.AddLambda([&](ARealmUnit* Unit)
+		{
+			if (!Trained && Unit->GetOwnerSeat() == Index && Unit->GetDefinitionId() == TEXT("NGT_U08"))
+			{
+				Trained = Game.State->Step();
+			}
+		});
+		while (Game.State->Step() < 12000 && !Game.State->IsFinished() && !Game.State->Eliminated(Index))
+		{
+			Game.Nav->Step();
+			const auto* Job = Rules.Current(Index);
+			if (!Started && Job && Job->Definition == TEXT("NGT_B07"))
+			{
+				Started = Game.State->Step();
+			}
+			if (Trained && Game.Match.Production.Studies(Index) >= 2)
+			{
+				break;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%s start=%lld built=%lld catapult=%lld studies=%d at step=%lld"),
+			Id, Started, Built, Trained, Game.Match.Production.Studies(Index), Game.State->Step()));
+		TestTrue(Row->Id + TEXT(" starts a foundry"), Started > 0);
+		TestTrue(Row->Id + TEXT(" completes a foundry"), Built > Started);
+		TestTrue(Row->Id + TEXT(" trains a catapult"), Trained > Built);
+		TestTrue(Row->Id + TEXT(" researches both upgrades"), Game.Match.Production.Studies(Index) >= 2);
+	}
+	return true;
+}
+
 #endif

@@ -22,6 +22,17 @@ TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 			Result.AddUnique(Center + FIntPoint(X,Y));
 		}
 	}
+	// A producer's protected exit can block a whole row of otherwise usable plots.
+	// Keep the original opening, then try one grid step beside each preferred anchor.
+	const int32 Preferred = Result.Num();
+	Result.Reserve(Preferred * 5);
+	for (FIntPoint Offset : {FIntPoint(0,1), FIntPoint(0,-1), FIntPoint(-1,0), FIntPoint(1,0)})
+	{
+		for (int32 I = 0; I < Preferred; ++I)
+		{
+			Result.Add(Result[I] + Offset);
+		}
+	}
 	return Result;
 }
 
