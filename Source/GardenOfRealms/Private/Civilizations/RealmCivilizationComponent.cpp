@@ -344,6 +344,18 @@ ERealmOrderResult URealmCivilizationComponent::ApplyOrder(const FRealmOrder& Ord
 			Knight->StartBlackGuard(Production->HasTechnology(Knight->GetOwnerSeat(), TEXT("NGT_T05")), FMath::RoundToInt(Skill->CooldownS * 20.f));
 			return R::Accepted;
 		}
+		if (Order.DefinitionId == TEXT("NGT_A09"))
+		{
+			// Collection destroys the ground lamp. Remember its bearing but publish it only after acceptance.
+			const auto* Lamp = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Order.TargetEntityId);
+			const FVector Direction = Lamp ? Lamp->GetActorLocation() - Source->GetActorLocation() : FVector::ZeroVector;
+			const auto Result = Souls.ApplyOrder(Order, *Source);
+			if (Result == R::Accepted && Combat.IsValid())
+			{
+				Combat->RecordCastHeading(*Source, Direction);
+			}
+			return Result;
+		}
 		return Souls.ApplyOrder(Order, *Source);
 	}
 	if (Source && Arcane && Arcane->Orders.Contains(Order.DefinitionId))

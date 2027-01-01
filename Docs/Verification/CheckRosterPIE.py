@@ -115,7 +115,8 @@ elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
 night_infantry = "-RealmNightInfantryPIE" in ue.SystemLibrary.get_command_line()
 nightmare_test = "-RealmNightmarePIE" in ue.SystemLibrary.get_command_line()
-if wraith_test or court_test or night_infantry or nightmare_test:
+name_priest_test = "-RealmNamePriestPIE" in ue.SystemLibrary.get_command_line()
+if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
@@ -157,7 +158,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
+            or ((name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -2018,6 +2019,120 @@ def check():
                     if any(counts) or any(f & 7 for f in flags):
                         return False
                     ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
+                    return True
+    elif name_priest_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+
+        def priest_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NamePriestProbe " + action, pc)
+
+        def priest_view(pc):
+            priest_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Priest" + key)
+                         for key in ("Count", "Lit", "Lamps", "Cooldown", "Routes", "Stored"))
+
+        def priest_pose(pc):
+            seen = {}
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden") or not unit.actor_has_tag("NGT_U09_Mesh"):
+                    continue
+                at = unit.get_actor_location() - center
+                flank = at.x < -1500
+                assert pc == guest or not flank, ("hidden priest rendered", at)
+                assert flank not in seen, (seen, at)
+                light, = [part for part in unit.get_components_by_class(ue.StaticMeshComponent)
+                          if part.component_has_tag("NamePriestCargo")]
+                seen[flank] = (light.is_visible(), round(at.x), round(at.y))
+            return seen
+
+        if phase == 5:
+            priest_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center + ue.Vector(-1200, 800, 0))
+            start_age = time.monotonic()
+        else:
+            views = [priest_view(pc) for pc in pcs]
+            poses = [priest_pose(pc) for pc in pcs]
+            counts, lit, lamps, cooldowns, routes, stored = map(list, zip(*views))
+            assert time.monotonic() - start_age < 25, (phase, views, poses, guest.get_selection_message())
+            assert counts[1] <= 1 and lamps[1] <= 2, ("hidden flank in host view", views)
+            assert cooldowns[1] == routes[1] == stored[1] == 0, ("private priest data leaked", views)
+            assert stored[0] in (0, 1), ("unexpected soul record", views)
+            if phase <= 11:
+                if counts != [2, 1] or [set(p) for p in poses] != [{False, True}, {False}]:
+                    return False
+                public = [p[False] for p in poses]
+                visible = [p[0] for p in public]
+                flank_lit = poses[0][True][0]
+                if phase <= 10:
+                    assert not flank_lit, ("unassigned flank lamp", poses)
+                if phase in (7, 8) and not stored[0]:
+                    assert lamps[0] in (2, 3) and lamps[1] in (1, 2), ("unrelated lamp disappeared", views)
+            if phase == 6:
+                if lamps != [3, 2]:
+                    return False
+                assert not any(lit + visible + cooldowns + routes + stored), (views, poses)
+                select(center)
+                assert "右键 6 米" in guest.get_selection_message(), guest.get_selection_message()
+                ue.log(f"GARDEN priest empty staff and ground lamps, guest and host {views} {poses}")
+                guest.command_at(screen(center - ue.Vector(0, 450, 0)), False, False)
+            elif phase == 7:
+                if not all(visible) or lit != [1, 1] or lamps != [2, 1]:
+                    return False
+                assert 0 < cooldowns[0] <= 40 and routes == [1, 0] and stored == [0, 0], views
+                assert "携行魂灯" in guest.get_selection_message(), guest.get_selection_message()
+                ue.log(f"GARDEN priest pickup and private return route {views} {poses}")
+            elif phase == 8:
+                if cooldowns[0] or min(p[2] for p in public) < 950:
+                    return False
+                assert all(visible) and lit == [1, 1] and routes == [1, 0] and not any(stored), (views, poses)
+                ue.log(f"GARDEN priest returning after cooldown {views} {poses}")
+            elif phase == 9:
+                if stored != [1, 0] or any(visible + lit + routes) or any(abs(p[2] - 2100) > 1 for p in public):
+                    return False
+                assert lamps == [2, 1] and "自动返塔" in guest.get_selection_message(), (views, poses)
+                select(center + ue.Vector(450, 2100, 0))
+                assert "已入库 1 盏" in guest.get_selection_message(), guest.get_selection_message()
+                ue.log(f"GARDEN priest delivered one infantry soul {views} {poses}")
+                select(center + ue.Vector(0, 2100, 0))
+                guest.command_at(screen(center), False, False)
+            elif phase == 10:
+                if any(routes) or any(abs(p[2]) > 50 for p in public):
+                    return False
+                assert not any(lit + visible) and stored == [1, 0] and lamps == [2, 1], (views, poses)
+                # Both orders go through the guest controller. Only the eastern carrier is in host sight.
+                flank = center - ue.Vector(3200, 0, 0)
+                select(flank)
+                guest.command_at(screen(flank - ue.Vector(0, 450, 0)), False, False)
+                select(center)
+                guest.command_at(screen(center + ue.Vector(0, 450, 0)), False, False)
+            elif phase == 11:
+                if not flank_lit or not all(visible) or lit != [2, 1] or any(lamps):
+                    return False
+                assert stored == [1, 0] and routes == [2, 0] and 0 < cooldowns[0] <= 40, views
+                ue.log(f"GARDEN priest two loaded carriers, one visible to host {views} {poses}")
+                priest_command("Intercept")
+            else:
+                wrecks = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NamePriestRemnant") for pc in pcs]
+                losses = [len(group) for group in wrecks]
+                assert losses[0] <= 2 and losses[1] <= 1 and stored == [1, 0], (views, losses)
+                assert all((actor.get_actor_location() - center).x > -1500 for actor in wrecks[1])
+                assert not any(part.is_visible() for group in wrecks for actor in group
+                               for part in actor.get_components_by_class(ue.StaticMeshComponent)
+                               if part.component_has_tag("NamePriestCargo")), ("wreck still carries cargo", losses)
+                if phase == 12:
+                    if losses != [2, 1] or lamps != [2, 1] or any(counts + poses):
+                        return False
+                    priest_command("Verify")
+                    assert ue.SystemLibrary.get_console_variable_int_value("Realm.PriestLoss") == 1, views
+                    ue.log(f"GARDEN priest intercepted, only each carrier's own lamp remains {views} {losses}")
+                else:
+                    if any(losses):
+                        return False
+                    assert not any(counts + poses + lit + cooldowns + routes) and lamps == [2, 1], (views, poses)
+                    assert not guest.get_selection_count()
+                    ue.log("GARDEN PIE passed, priest pickup, private delivery, intercepted cargo and unseen flank loss")
                     return True
     elif nightmare_test:
         center = ue.Vector(-100, -11400, 0)

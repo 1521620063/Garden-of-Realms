@@ -13219,6 +13219,371 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNamePriestView, "GardenOfRealms.Art.NamePriestViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNamePriestRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	uint32 Guard = 0;
+	uint32 Lamp = 0;
+	double MinPage = 180.;
+	double MaxPage = -180.;
+	double FootLead = 0.;
+	double FootTrail = 0.;
+	double Reach = 0.;
+	double Closed = 0.;
+	double Recoil = 0.;
+	double Fallen = 0.;
+	bool bLit = false;
+	bool bInscribed = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNamePriest, FAutomationTestBase*, Test, TSharedPtr<FNamePriestRun>, Run);
+
+bool FObserveNamePriest::Update()
+{
+	using R = ERealmOrderResult;
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 90.)
+	{
+		Test->AddError(FString::Printf(TEXT("NamePriest timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100., -11400., 0.);
+	// ReturnToTower aims 450 cm west of the tower. Keep that lane clear along the bank.
+	const FVector TowerAt = Center + FVector(450., 2100., 0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto& Souls = Router->Civilization->Souls;
+	auto Spawn = [&](FName Type, FVector At)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(At, FRotator::ZeroRotator);
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		Unit->Initialize(0, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Unit->GetEntityId();
+	};
+	if (!Run->Id)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		auto* Tower = World->SpawnActor<ARealmBuilding>(TowerAt, FRotator::ZeroRotator);
+		Tower->Initialize(0, TEXT("NGT_B04"));
+		Tower->SetMaxHealth(Rules.GetData()->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B04")).Health);
+		Rules.OnBuilt.Broadcast(Tower);
+		const FVector Begin = Center - FVector(0., 1400., 0.);
+		Run->Id = Spawn(TEXT("NGT_U09"), Begin);
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNamePriestFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Begin);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NamePriest phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 4))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Found = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Found.Num() == 1 ? Cast<UStaticMeshComponent>(Found[0]) : nullptr;
+	};
+	auto* Priest = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (Run->Phase == 12)
+	{
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NamePriestRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			const auto* Staff = Part(*It, TEXT("NamePriestStaff"));
+			if (Staff && !It->GetActorEnableCollision() && !Staff->CanEverAffectNavigation()
+				&& Staff->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+			{
+				Run->Fallen = FMath::Min(Run->Fallen, Staff->GetRelativeRotation().Pitch);
+			}
+		}
+		Test->TestTrue(TEXT("At most one priest remnant"), Remnants <= 1);
+		if (Age >= 45)
+		{
+			int32 Lamps = 0;
+			for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+			{
+				Lamps += It->DeathId == Run->Id;
+			}
+			const auto Entries = Souls.Stored(0);
+			Test->AddInfo(FString::Printf(TEXT("NamePriest fallen staff %.1f remnants %d lamps %d stored %d"),
+				Run->Fallen, Remnants, Lamps, Entries.Num()));
+			Test->TestTrue(TEXT("Staff falls flat without collision or navigation"), Run->Fallen < -70.);
+			Test->TestEqual(TEXT("Priest remnant expires"), Remnants, 0);
+			Test->TestTrue(TEXT("Dead priest leaves selection and registry"), !Priest && !Player->GetSelectedIds().Contains(Run->Id));
+			Test->TestEqual(TEXT("One new lamp for the priest"), Lamps, 1);
+			Test->TestTrue(TEXT("Guard remains in the ledger"), Entries.Num() == 1 && Entries[0].DeathId == Run->Guard);
+			Run->Timing.Report(Test, TEXT("NGT_U09"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Living priest"), Priest))
+	{
+		return true;
+	}
+	const auto* Body = Part(Priest, TEXT("NamePriestBody"));
+	const auto* Left = Part(Priest, TEXT("NamePriestBootL"));
+	const auto* Right = Part(Priest, TEXT("NamePriestBootR"));
+	const auto* Staff = Part(Priest, TEXT("NamePriestStaff"));
+	const auto* Wick = Part(Priest, TEXT("NamePriestWick"));
+	const auto* Book = Part(Priest, TEXT("NamePriestBook"));
+	const auto* Cover = Part(Priest, TEXT("NamePriestCover"));
+	const auto* Page = Part(Priest, TEXT("NamePriestPage"));
+	const auto* Ink = Part(Priest, TEXT("NamePriestInk"));
+	if (!Test->TestTrue(TEXT("Articulated reader, lantern and ledger"), Body && Left && Right && Staff && Wick
+		&& Book && Cover && Page && Ink && Wick == Part(Priest, TEXT("NamePriestCargo"))))
+	{
+		return true;
+	}
+	const FVector Point = Priest->GetActorLocation();
+	const double Pitch = Staff->GetRelativeRotation().Pitch;
+	const double OpenAngle = FMath::RadiansToDegrees(Cover->GetComponentQuat().AngularDistance(Book->GetComponentQuat()));
+	const bool bLit = Wick->IsVisible();
+	const bool bCarrying = Souls.Carrying(Run->Id);
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Id);
+	};
+	Camera->FocusGround(Point);
+	if (Run->Phase <= 6 && !Test->TestTrue(TEXT("No light, inscription or reach before acceptance"),
+		!bLit && !bCarrying && !Ink->IsVisible() && Pitch > -24. && Souls.Stored(0).IsEmpty()))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		const double PageAngle = FMath::RadiansToDegrees(Page->GetComponentQuat().AngularDistance(Book->GetComponentQuat()));
+		Run->MinPage = FMath::Min(Run->MinPage, PageAngle);
+		Run->MaxPage = FMath::Max(Run->MaxPage, PageAngle);
+		if (Age >= 86)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NamePriest page %.1f to %.1f upright staff %.1f"), Run->MinPage, Run->MaxPage, Pitch));
+			Test->TestTrue(TEXT("Pages turn in the open book beside an upright staff"),
+				Run->MaxPage - Run->MinPage > 25. && OpenAngle < 30. && FMath::Abs(Pitch) < 15.);
+			Test->TestTrue(TEXT("Walk with the book"), Pick() && Player->Issue(ERealmOrderKind::Move, Center, 0, false) == R::Accepted);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		const double Lead = Left->GetComponentLocation().Y - Right->GetComponentLocation().Y;
+		Run->FootLead = FMath::Max(Run->FootLead, Lead);
+		Run->FootTrail = FMath::Min(Run->FootTrail, Lead);
+		if (Age >= 78)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NamePriest boot offsets %.1f to %.1f"), Run->FootTrail, Run->FootLead));
+			Test->TestTrue(TEXT("Alternate boots and arrive with book open"), Run->FootLead > 5. && Run->FootTrail < -5.
+				&& FVector::Dist2D(Point, Center) < 2. && OpenAngle < 30.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 24)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Pick the priest at each width"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			Run->Guard = Spawn(TEXT("NGT_U04"), Point + FVector(0., 601., 0.));
+			Fog->RefreshCurrent();
+			Test->TestTrue(TEXT("Guard struck down"), Combat->ScheduleImpact(1, Run->Guard, 114, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 39)
+	{
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			if (It->DeathId == Run->Guard)
+			{
+				Run->Lamp = It->GetEntityId();
+			}
+		}
+		const auto* Lamp = Registry->Find(Run->Lamp);
+		if (!Test->TestTrue(TEXT("Visible ground lamp beyond reach"), Lamp && !Lamp->IsHidden()
+			&& FMath::IsNearlyEqual(FVector::Dist2D(Point, Lamp->GetActorLocation()), 601., .01)))
+		{
+			return true;
+		}
+		Test->TestTrue(TEXT("Reject 601 cm without consuming lamp or cooldown"),
+			Player->UseAbility(TEXT("NGT_A09"), Run->Lamp) == R::InvalidTarget
+			&& Registry->Find(Run->Lamp) == Lamp && !Souls.Cooldown(Run->Id) && Router->GetQueue(Run->Id).IsEmpty());
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 16)
+	{
+		const auto* Lamp = Registry->Find(Run->Lamp);
+		if (!Test->TestNotNull(TEXT("Rejected lamp remains"), Lamp))
+		{
+			return true;
+		}
+		// Shift only the priest one centimetre to exercise the inclusive range boundary.
+		Priest->SetActorLocation(Lamp->GetActorLocation() - FVector(0., 600., 0.));
+		if (!Test->TestTrue(TEXT("Collect at exactly six metres"),
+			FVector::Dist2D(Priest->GetActorLocation(), Lamp->GetActorLocation()) == 600.
+			&& Player->UseAbility(TEXT("NGT_A09"), Run->Lamp) == R::Accepted))
+		{
+			return true;
+		}
+		const auto& Orders = Router->GetQueue(Run->Id);
+		Test->TestTrue(TEXT("One lamp transfers into custody for the automatic trip home"),
+			!Registry->Find(Run->Lamp) && Souls.Carrying(Run->Id) && Souls.Cooldown(Run->Id) == 40 && Souls.Stored(0).IsEmpty()
+			&& Orders.Num() == 1 && Orders[0].Kind == ERealmOrderKind::Move
+			&& Orders[0].Destination.Equals(TowerAt - FVector(450., 0., 0.), .1));
+		Test->AddInfo(FString::Printf(TEXT("NamePriest rejected 601 accepted 600 cooldown %d"), Souls.Cooldown(Run->Id)));
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		Run->Reach = FMath::Min(Run->Reach, Pitch);
+		Run->bLit |= bLit && bCarrying;
+		if (Age >= 19)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NamePriest reach %.1f lit %d"), Run->Reach, Run->bLit));
+			Test->TestTrue(TEXT("Reach out, light staff and keep original record in transit"),
+				Run->Reach < -24. && Run->bLit && bCarrying && !Ink->IsVisible() && Souls.Stored(0).IsEmpty());
+			Next();
+		}
+	}
+	else if (Run->Phase == 8)
+	{
+		const double Range = FVector::Dist2D(Point, TowerAt);
+		if (bCarrying)
+		{
+			Run->Closed = FMath::Max(Run->Closed, OpenAngle);
+			if (!Test->TestTrue(TEXT("Escort with the lamp lit and no early entry"),
+				bLit && !Ink->IsVisible() && Souls.Stored(0).IsEmpty() && !Registry->Find(Run->Lamp)))
+			{
+				return true;
+			}
+			if (Age > 120)
+			{
+				Test->AddError(FString::Printf(TEXT("Automatic return stalled %.1f cm from tower"), Range));
+				return true;
+			}
+		}
+		else
+		{
+			const auto Entries = Souls.Stored(0);
+			Test->AddInfo(FString::Printf(TEXT("NamePriest closed %.1f delivery %.1f stored %d"), Run->Closed, Range, Entries.Num()));
+			Test->TestTrue(TEXT("Book closes en route, guard enters ledger at tower"),
+				Run->Closed > 145. && Range <= 500. && Entries.Num() == 1 && Entries[0].DeathId == Run->Guard
+				&& Entries[0].Definition == TEXT("NGT_U04") && !Souls.Cooldown(Run->Id));
+			Next();
+		}
+	}
+	else if (Run->Phase == 9)
+	{
+		if (!Run->bInscribed && Ink->IsVisible() && !bLit && OpenAngle < 30.)
+		{
+			Run->bInscribed = true;
+			Test->AddInfo(FString::Printf(TEXT("NamePriest ink visible step %lld cover %.1f"), Step, OpenAngle));
+		}
+		if (Age >= 40)
+		{
+			Test->TestTrue(TEXT("Handoff extinguishes staff, opens book and adds a line"),
+				Run->bInscribed && !bLit && !bCarrying && OpenAngle < 30. && !Ink->IsVisible());
+			Test->TestTrue(TEXT("Consumed lamp cannot be recovered again"),
+				Player->UseAbility(TEXT("NGT_A09"), Run->Lamp) == R::InvalidTarget && !Souls.Cooldown(Run->Id));
+			// The tower sweeps its fifteen-metre radius every two seconds, including after a priest dies.
+			Test->TestTrue(TEXT("Leave tower collection radius"), Player->Issue(ERealmOrderKind::Move, Center, 0, false) == R::Accepted);
+			Next();
+		}
+	}
+	else if (Run->Phase == 10 && Age >= 105)
+	{
+		Test->TestTrue(TEXT("No phantom cargo after stale request"), !bLit && !bCarrying && !Ink->IsVisible()
+			&& FVector::Dist2D(Point, Center) < 2. && Pick());
+		Test->TestTrue(TEXT("Nonlethal strike"), Combat->ScheduleImpact(1, Run->Id, 80, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 11)
+	{
+		Run->Recoil = FMath::Max(Run->Recoil, Body->GetRelativeRotation().Pitch);
+		if (Age >= 25)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NamePriest recoil %.1f HP %d"), Run->Recoil, Priest->GetHealth()));
+			Test->TestTrue(TEXT("Priest recoils and remains selected"), Run->Recoil > 5.
+				&& Priest->GetHealth() == 152 && Player->GetSelectedIds().Contains(Run->Id));
+			Test->TestTrue(TEXT("Lethal strike"), Combat->ScheduleImpact(1, Run->Id, 152, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNamePriestView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNamePriest(this, MakeShared<FNamePriestRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightmareView, "GardenOfRealms.Art.NightmareViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

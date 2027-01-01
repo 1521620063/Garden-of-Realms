@@ -2059,6 +2059,139 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+const FVector NamePriestCenter(-100., -11400., 0.);
+TAutoConsoleVariable<int32> PriestCount(TEXT("Realm.PriestCount"), 0, TEXT("PIE visible priests"));
+TAutoConsoleVariable<int32> PriestLit(TEXT("Realm.PriestLit"), 0, TEXT("PIE visible soul carriers"));
+TAutoConsoleVariable<int32> PriestLamps(TEXT("Realm.PriestLamps"), 0, TEXT("PIE visible ground lamps"));
+TAutoConsoleVariable<int32> PriestCooldown(TEXT("Realm.PriestCooldown"), 0, TEXT("PIE observed collection cooldown"));
+TAutoConsoleVariable<int32> PriestRoutes(TEXT("Realm.PriestRoutes"), 0, TEXT("PIE observed priest routes"));
+TAutoConsoleVariable<int32> PriestStored(TEXT("Realm.PriestStored"), 0, TEXT("PIE observed stored infantry souls"));
+TAutoConsoleVariable<int32> PriestLoss(TEXT("Realm.PriestLoss"), 0, TEXT("PIE server verified two priest death IDs"));
+
+void ReadNamePriest(const FRealmSeatView& View)
+{
+	int32 Count = 0;
+	int32 Lit = 0;
+	int32 Lamps = 0;
+	int32 Cooldown = 0;
+	int32 Routes = 0;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bRemembered || Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("SoulLamp") && Row.LampSteps > 0 && Row.LampSteps <= 600)
+		{
+			++Lamps;
+		}
+		if (Row.Definition == TEXT("NGT_U09"))
+		{
+			++Count;
+			Lit += Row.bCarryingSoul;
+			Cooldown = FMath::Max(Cooldown, Row.AbilityCooldown);
+			Routes += !Row.Waypoints.IsEmpty();
+		}
+		if (Row.Definition == TEXT("NGT_B04") && View.Seat != 1)
+		{
+			Cooldown = FMath::Max(Cooldown, Row.AbilityCooldown);
+		}
+	}
+	const bool bExpected = View.Souls.Num() == 1 && View.Souls[0].Definition == TEXT("NGT_U03") && View.Souls[0].DeathId;
+	PriestCount.AsVariable()->Set(Count, ECVF_SetByCode);
+	PriestLit.AsVariable()->Set(Lit, ECVF_SetByCode);
+	PriestLamps.AsVariable()->Set(Lamps, ECVF_SetByCode);
+	PriestCooldown.AsVariable()->Set(Cooldown, ECVF_SetByCode);
+	PriestRoutes.AsVariable()->Set(Routes, ECVF_SetByCode);
+	PriestStored.AsVariable()->Set(View.Souls.IsEmpty() ? 0 : bExpected ? 1 : -1, ECVF_SetByCode);
+}
+
+void NamePriestProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNamePriestPIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			ReadNamePriest(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	if (!Combat || !Router->Civilization.IsValid())
+	{
+		return;
+	}
+	static TSet<uint32> Carriers;
+	const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+	if (Args[0] == TEXT("Stage"))
+	{
+		Carriers.Reset();
+		PriestLoss.AsVariable()->Set(0, ECVF_SetByCode);
+		auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+		const auto* Data = Rules.GetData();
+		const FVector TowerAt = NamePriestCenter + FVector(450., 2100., 0.);
+		auto* Tower = World->SpawnActor<ARealmBuilding>(TowerAt, FRotator::ZeroRotator);
+		Tower->Initialize(1, TEXT("NGT_B04"));
+		Tower->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B04")).Health);
+		Router->Civilization->Souls.RegisterSite(Tower, false);
+		FRealmBlockout::Dress(Tower, Data);
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Offset)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(NamePriestCenter + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit->GetEntityId();
+		};
+		// Noncombatants cover the return lane and tower, but not the western flank.
+		Spawn(0, TEXT("FED_U01"), {520., 0., 0.});
+		Spawn(0, TEXT("FED_U01"), {0., 1400., 0.});
+		Carriers.Add(Spawn(1, TEXT("NGT_U09"), FVector::ZeroVector));
+		Carriers.Add(Spawn(1, TEXT("NGT_U09"), {-3200., 0., 0.}));
+		// All lamps are outside the tower's 15 m automatic collection radius.
+		Combat->ScheduleImpact(0, Spawn(1, TEXT("NGT_U03"), {0., -450., 0.}), 1000, Due);
+		Combat->ScheduleImpact(0, Spawn(1, TEXT("NGT_U04"), {0., 450., 0.}), 1000, Due);
+		Combat->ScheduleImpact(0, Spawn(1, TEXT("NGT_U05"), {-3200., -450., 0.}), 1000, Due);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
+	else if (Args[0] == TEXT("Intercept"))
+	{
+		for (uint32 Id : Carriers)
+		{
+			if (Router->Civilization->Souls.Carrying(Id))
+			{
+				Combat->ScheduleImpact(0, Id, 1000, Due);
+			}
+		}
+	}
+	else if (Args[0] == TEXT("Verify"))
+	{
+		TSet<uint32> Remaining = Carriers;
+		bool bValid = Remaining.Num() == 2;
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && (Remaining.Remove(It->DeathId) != 1 || Router->Civilization->Souls.Carrying(It->DeathId)))
+			{
+				bValid = false;
+			}
+		}
+		PriestLoss.AsVariable()->Set(bValid && Remaining.IsEmpty() ? 1 : -1, ECVF_SetByCode);
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs NamePriestCommand(TEXT("Realm.NamePriestProbe"), TEXT("Check priest delivery and interception in two PIE views"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&NamePriestProbe));
+
 const FVector MareStart(-100., -11400., 0.);
 const FVector MareHidden = MareStart + FVector(-3200., 0., 0.);
 const FVector MareDash(0., 700., 0.);

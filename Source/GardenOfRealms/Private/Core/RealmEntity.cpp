@@ -69,6 +69,7 @@
 #include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmBlackKnightVisual.h"
 #include "Art/RealmNightmareVisual.h"
+#include "Art/RealmNamePriestVisual.h"
 #include "Art/RealmCorrosionCartVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -339,6 +340,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Nightmare = Actor->FindComponentByClass<URealmNightmareVisual>())
 					{
 						Nightmare->Wreck();
+					}
+					if (auto* NamePriest = Actor->FindComponentByClass<URealmNamePriestVisual>())
+					{
+						NamePriest->Wreck();
 					}
 					if (auto* BlackKnight = Actor->FindComponentByClass<URealmBlackKnightVisual>())
 					{

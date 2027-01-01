@@ -22,6 +22,7 @@
 #include "Art/RealmSwordmasterVisual.h"
 #include "Art/RealmBlackKnightVisual.h"
 #include "Art/RealmNightmareVisual.h"
+#include "Art/RealmNamePriestVisual.h"
 #include "Art/RealmCorrosionCartVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -511,6 +512,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("NGT_U07") && URealmNightmareVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if (Id == TEXT("NGT_U09") && URealmNamePriestVisual::Attach(Entity, Color))
 		{
 			return;
 		}
