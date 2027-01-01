@@ -1,4 +1,5 @@
 #include "UI/RealmAbilityBar.h"
+#include "UI/RealmCommandIcons.h"
 
 #include "Buildings/RealmProductionComponent.h"
 #include "Civilizations/RealmCivilizationComponent.h"
@@ -243,6 +244,7 @@ FRealmAbilityCard FRealmAbilityCard::Describe(const FRealmAbilityDefinition& Ski
 		return Card;
 	}
 
+	Card.Command = Id;
 	const int32 Cost = FRealmElementField::CostOf(Id);
 	FString Price = Cost ? FString::Printf(TEXT("%d 元素"), Cost) : TEXT("无消耗");
 	if (Id == TEXT("FED_A09"))
@@ -443,6 +445,8 @@ FString URealmAbilityBar::AbilitySummary() const
 TSharedRef<SWidget> URealmAbilityBar::RebuildWidget()
 {
 	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 15);
+	const auto* Icons = URealmCommandIcons::ForPanel(*this, Catalog);
+	const auto Command = TAttribute<FName>::CreateLambda([this]() { return SelectionCard().Command; });
 	return SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 116)
 		[
@@ -454,6 +458,10 @@ TSharedRef<SWidget> URealmAbilityBar::RebuildWidget()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					Icons ? Icons->Selected(Command) : SNullWidget::NullWidget
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10,0,0,0)
 				[
 					SNew(SVerticalBox).Visibility(EVisibility::HitTestInvisible)
 					+ SVerticalBox::Slot().AutoHeight()

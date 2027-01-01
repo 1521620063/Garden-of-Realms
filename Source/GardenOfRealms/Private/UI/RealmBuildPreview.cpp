@@ -1,4 +1,5 @@
 #include "UI/RealmBuildPreview.h"
+#include "UI/RealmCommandIcons.h"
 
 #include "Buildings/RealmPlacement.h"
 #include "Buildings/RealmProductionComponent.h"
@@ -225,6 +226,12 @@ FString URealmBuildPreview::Explanation(const FRealmSidebarItem& Item) const
 TSharedRef<SWidget> URealmBuildPreview::Choice(const FRealmSidebarItem& Item)
 {
 	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 15);
+	const auto* Icons = URealmCommandIcons::ForPanel(*this, Catalog);
+	const auto LabelColor = [this, Item]()
+	{
+		return FSlateColor(Sidebar.Requirement(*Catalog, Item).IsEmpty()
+			? FLinearColor(.98f,.91f,.76f) : FLinearColor(.54f,.62f,.65f));
+	};
 	return SNew(SOverlay)
 		.Visibility_Lambda([this, Tab = Item.Panel]() { return Current == Tab ? EVisibility::Visible : EVisibility::Collapsed; })
 		.ToolTipText(FText::FromString(Item.Detail))
@@ -238,25 +245,38 @@ TSharedRef<SWidget> URealmBuildPreview::Choice(const FRealmSidebarItem& Item)
 			})
 			.Padding(FMargin(10,6))
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Font(Font).Text(FText::FromString(Item.Label))
-					.ColorAndOpacity_Lambda([this, Item]()
-					{
-						return FSlateColor(Sidebar.Requirement(*Catalog, Item).IsEmpty()
-							? FLinearColor(.98f,.91f,.76f) : FLinearColor(.54f,.62f,.65f));
-					}).WrapTextAt(275.f)
+					Icons ? Icons->Fixed(Item.Id) : SNullWidget::NullWidget
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(9,0,0,0)
 				[
-					SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
-					.ColorAndOpacity_Lambda([this, Item]()
-					{
-						return FSlateColor(Sidebar.Requirement(*Catalog, Item).IsEmpty()
-							? FLinearColor(.42f,.88f,.76f) : FLinearColor(1.f,.69f,.42f));
-					})
-					.Text_Lambda([this, Item]() { return FText::FromString(Explanation(Item)); }).WrapTextAt(275.f)
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1)
+						[
+							SNew(STextBlock).Font(Font).Text(FText::FromString(Item.Label))
+							.ColorAndOpacity_Lambda(LabelColor).AutoWrapText(true)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4,0,0,0)
+						[
+							SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+							.Text(FText::FromString(Item.PriceAndTime)).ColorAndOpacity_Lambda(LabelColor)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0,2,0,0)
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
+						.ColorAndOpacity_Lambda([this, Item]()
+						{
+							return FSlateColor(Sidebar.Requirement(*Catalog, Item).IsEmpty()
+								? FLinearColor(.42f,.88f,.76f) : FLinearColor(1.f,.69f,.42f));
+						})
+						.Text_Lambda([this, Item]() { return FText::FromString(Explanation(Item)); }).WrapTextAt(239.f)
+					]
 				]
 			]
 		]

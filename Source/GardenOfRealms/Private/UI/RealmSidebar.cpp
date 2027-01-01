@@ -20,7 +20,8 @@ TArray<FRealmSidebarItem> FRealmSidebar::Items(const URealmCatalogAsset& Asset, 
 	};
 	auto Add = [&](P Panel, const FRealmPurchaseDefinition& Def, FName Source, const FString& Detail)
 	{
-		Result.Add({Panel, Def.Id, Source, FString::Printf(TEXT("%s　%d · %d 秒"), *Def.NameZh, Def.Cost, Def.Seconds), Detail});
+		Result.Add({Panel, Def.Id, Source, Def.NameZh, Detail,
+			FString::Printf(TEXT("%d · %d 秒"), Def.Cost, Def.Seconds)});
 	};
 	for (int32 I = 2; I <= 12; ++I)
 	{
@@ -40,8 +41,8 @@ TArray<FRealmSidebarItem> FRealmSidebar::Items(const URealmCatalogAsset& Asset, 
 	const auto Lab = Id(TEXT("B"), 6);
 	if (Data.FindBuilding(Lab))
 	{
-		Result.Add({P::Research, TEXT("Age2"), Lab, TEXT("第二时代　900 · 60 秒"), TEXT("解锁二阶单位与科技")});
-		Result.Add({P::Research, TEXT("Age3"), Lab, TEXT("第三时代　1800 · 90 秒"), TEXT("解锁三阶单位与科技")});
+		Result.Add({P::Research, TEXT("Age2"), Lab, TEXT("第二时代"), TEXT("解锁二阶单位与科技"), TEXT("900 · 60 秒")});
+		Result.Add({P::Research, TEXT("Age3"), Lab, TEXT("第三时代"), TEXT("解锁三阶单位与科技"), TEXT("1800 · 90 秒")});
 	}
 	for (int32 I = 1; I <= 12; ++I)
 	{
@@ -54,7 +55,7 @@ TArray<FRealmSidebarItem> FRealmSidebar::Items(const URealmCatalogAsset& Asset, 
 	{
 		if (const auto* Skill = Data.GetAbilities().Find(Id(TEXT("A"), I)))
 		{
-			Result.Add({P::Special, Skill->Id, Skill->OwnerId, Skill->NameZh, Skill->EffectZh});
+			Result.Add({P::Special, Skill->Id, Skill->OwnerId, Skill->NameZh, Skill->EffectZh, {}});
 		}
 	}
 	return Result;

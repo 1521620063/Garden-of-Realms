@@ -17,6 +17,7 @@ struct FRealmSidebarItem
 	FName Source;
 	FString Label;
 	FString Detail;
+	FString PriceAndTime;
 };
 
 struct FRealmSidebar

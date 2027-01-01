@@ -12,6 +12,7 @@ struct FRealmAbilityCard
 	FString Title;
 	FString Detail;
 	FString Action;
+	FName Command;
 	FName Direct;
 	bool bWaiting = false;
 

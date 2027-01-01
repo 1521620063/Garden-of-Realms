@@ -48,6 +48,7 @@ beast_test = "-RealmEmeraldMilitaryPIE" in ue.SystemLibrary.get_command_line()
 volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
 sidebar_test = "-RealmSidebarPIE" in ue.SystemLibrary.get_command_line()
+command_icons_test = "-RealmCommandIconsPIE" in ue.SystemLibrary.get_command_line()
 factory_art = "-RealmFactoryArtPIE" in ue.SystemLibrary.get_command_line()
 grid_test = sidebar_test or factory_art or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
@@ -220,6 +221,31 @@ def check():
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
     assert host.observed_elements() == 0
+    if command_icons_test:
+        # Give Slate the usual 20 frames between changing a selection and
+        # reading its geometry. Keep the other seat untouched during changes.
+        stages = (("Core", "Core"), ("Scout", "Core"), ("Scout", "Scout"),
+                  ("Worker", "Scout"), ("Worker", "Worker"), ("Scout", "Scout"),
+                  ("Empty", "Scout"), ("Empty", "Empty"))
+        index = phase - 5
+
+        def inspect(pc, action):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.TestCommandIcons " + action, pc)
+            result = ue.SystemLibrary.get_console_variable_int_value("Realm.CommandIconResult")
+            assert result == pc.battle_seat() + 1, (phase, action, pc.battle_seat(), result)
+
+        if index:
+            for pc, stage in zip((host, guest), stages[index-1]):
+                inspect(pc, "Check" + stage)
+        if index == len(stages):
+            ue.log("GARDEN PIE passed, FED and ARC command icons isolated across core, scout, worker and clear")
+            return True
+        for seat, pc in enumerate((host, guest)):
+            if not index or stages[index][seat] != stages[index-1][seat]:
+                inspect(pc, stages[index][seat])
+        phase += 1
+        last = frames
+        return False
     buildings = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmBuilding)
     units = ue.GameplayStatics.get_all_actors_of_class(guest.get_world(), ue.RealmUnit)
     # Allow Slate to repaint prerequisites after the client receives a completed site.

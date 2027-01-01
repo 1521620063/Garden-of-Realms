@@ -1,4 +1,5 @@
 #include "UI/RealmProductionBar.h"
+#include "UI/RealmCommandIcons.h"
 #include "UI/RealmAbilityBar.h"
 #include "UI/RealmHUDViewModel.h"
 #include "UI/RealmTideWarning.h"
@@ -221,10 +222,24 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 	const auto List = SNew(SVerticalBox);
 	const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", 16);
 	const FLinearColor Mint(.39f,1.f,.82f);
+	const auto* Icons = URealmCommandIcons::ForPanel(*this, Catalog);
+	const auto Facility = TAttribute<FName>::CreateLambda([this]()
+	{
+		const auto* Building = Selected();
+		return Building ? Building->GetDefinitionId() : NAME_None;
+	});
 	List->AddSlot().AutoHeight().Padding(8, 4, 8, 12)
 	[
-		SNew(STextBlock).Font(Font).ColorAndOpacity(Mint)
-		.Text_Lambda([this]() { return FText::FromString(Status()); })
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
+		[
+			Icons ? Icons->Selected(Facility) : SNullWidget::NullWidget
+		]
+		+ SHorizontalBox::Slot().FillWidth(1).Padding(10,0,0,0)
+		[
+			SNew(STextBlock).Font(Font).ColorAndOpacity(Mint).WrapTextAt(264.f)
+			.Text_Lambda([this]() { return FText::FromString(Status()); })
+		]
 	];
 	auto Add = [&](FName Source, FName Id, const FString& Label)
 	{
@@ -267,8 +282,16 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 				return FReply::Handled();
 			})
 			[
-				SNew(STextBlock).Font(Font).Text(FText::FromString(Label)).WrapTextAt(300.f)
-				.ColorAndOpacity(Id.IsNone() ? FLinearColor(.99f,.62f,.43f) : FLinearColor(.94f,.87f,.72f))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					Icons ? Icons->Fixed(Id) : SNullWidget::NullWidget
+				]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(10,0,0,0)
+				[
+					SNew(STextBlock).Font(Font).Text(FText::FromString(Label)).WrapTextAt(264.f)
+					.ColorAndOpacity(Id.IsNone() ? FLinearColor(.99f,.62f,.43f) : FLinearColor(.94f,.87f,.72f))
+				]
 			]
 		];
 	};
@@ -333,7 +356,7 @@ TSharedRef<SWidget> URealmProductionBar::RebuildWidget()
 			.BorderBackgroundColor(FLinearColor(.009f,.026f,.031f,.95f))
 			.Padding(FMargin(14, 16))
 			[
-				SNew(SBox).MaxDesiredWidth(338.f).MaxDesiredHeight(580.f)
+				SNew(SBox).WidthOverride(338.f).MaxDesiredHeight(580.f)
 				[SNew(SScrollBox) + SScrollBox::Slot()[List]]
 			]
 		];
