@@ -154,7 +154,7 @@ def audit(runs, plan):
     pairs = defaultdict(Counter)
     for key, (game, seats) in runs.items():
         outcomes[game['Result']] += 1
-        # The current AI does not consume the seed after controller assignment.
+        # Controller shuffles and seeded patrol decisions can produce different levels of diversity.
         case = key.split('.')[0]
         setups.add((case, tuple((s['Seat'], s['Spawn'], s['Faction']) for s in seats)))
         reported.add((case, tuple(game[f] for f in GAME[1:-1]), tuple(tuple(s[f] for f in SEAT[1:]) for s in seats)))

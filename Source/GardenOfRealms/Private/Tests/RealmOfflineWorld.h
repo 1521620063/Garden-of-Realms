@@ -69,7 +69,7 @@ struct FOfflineWorld
 			if (Seat.ControllerKind == ERealmControllerKind::AI)
 			{
 				auto* AI = NewObject<URealmAIStrategyComponent>(State);
-				AI->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], &Harvest, &Match.Production);
+				AI->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], &Harvest, &Match.Production, Config.Seed);
 				Match.Strategies.Add(AI);
 			}
 		}

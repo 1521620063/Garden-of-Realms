@@ -1,0 +1,21 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Escort-01,RealmEscortGreen1,Saved/Logs/RealmEscortGreen1.log,BAY_2_001,1,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.1,52,3,2,4,15913,Victory,0,1,4.571
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,10,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.10,52,3,2,20,72000,Timeout,-1,2,31.392
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,2,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.2,52,3,2,5,20379,Victory,0,1,5.923
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,3,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.3,52,3,2,6,24011,Victory,1,1,7.222
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,4,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.4,52,3,2,7,27289,Victory,1,1,7.850
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,5,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.5,52,3,2,5,18685,Victory,0,1,6.086
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,6,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.6,52,3,2,20,72000,Timeout,-1,2,34.077
+Q03-Escort-01,RealmEscortGreen1,Saved/Logs/RealmEscortGreen1.log,BAY_2_001,7,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.7,52,3,2,20,72000,Timeout,-1,2,26.130
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,8,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.8,52,3,2,5,18683,Victory,1,1,5.867
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_001,9,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.9,52,3,2,20,72000,Timeout,-1,2,20.007
+Q03-Escort-01,RealmEscortGreen1,Saved/Logs/RealmEscortGreen1.log,BAY_2_005,1,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.1,52,3,2,6,24401,Victory,1,1,6.107
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,10,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.10,52,3,2,7,26778,Victory,0,1,8.976
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,2,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.2,52,3,2,20,72000,Timeout,-1,2,20.611
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,3,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.3,52,3,2,7,27426,Victory,1,1,7.150
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,4,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.4,52,3,2,7,26277,Victory,1,1,6.929
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,5,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.5,52,3,2,20,72000,Timeout,-1,2,23.138
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,6,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.6,52,3,2,20,72000,Timeout,-1,2,28.032
+Q03-Escort-01,RealmEscortGreen1,Saved/Logs/RealmEscortGreen1.log,BAY_2_005,7,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.7,52,3,2,5,19557,Victory,0,1,5.258
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,8,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.8,52,3,2,12,46435,Victory,0,1,14.398
+Q03-Escort-01,RealmEscortMirrors1,Saved/Logs/RealmEscortMirrors1.log,BAY_2_005,9,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.9,52,3,2,11,42577,Victory,0,1,11.673

@@ -64,6 +64,13 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		}
 	}
 	const double Side = Home->Location.Y > 0. ? 1. : -1.;
+	// Search a new public site every six minutes. The simulation clock survives a save.
+	constexpr int64 SearchSteps = 6 * 60 * 20;
+	const FVector Site = Approaches.IsEmpty() ? FVector(0, -15800. * Side, 0)
+		: Approaches[(Step / SearchSteps) % Approaches.Num()];
+	const FVector Goal = Memory && !Core ? FVector(Memory->Location.X, Memory->Location.Y, 0.) : Site;
+	const bool bDuel = Approaches.Num() == 1 && Fronts >= 2;
+	const FVector Flank(Site.X < 0. ? -19500. : 12500., -8200. * Side, 0.);
 	TMap<uint32, FAdvance> Active;
 	int32 Column = 0;
 	for (const auto& Unit : View.Entities)
@@ -89,7 +96,9 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		{
 			Threat = AirThreat;
 		}
-		const bool bAdvance = bReady && bGround;
+		// Finish an existing assault after the guns withdraw. Keep the home reserve in place.
+		const bool bAcross = bDuel && Unit.Location.Y * Side <= -2800. && Goal.Y * Side < 0.;
+		const bool bAdvance = bGround && (bReady || bAcross);
 		if (bHurt && (bCanFight || Unit.Definition == Scout))
 		{
 			if (Distance(Unit) < FMath::Square(1250.))
@@ -108,26 +117,43 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			Order.Kind = K::Attack;
 			Order.TargetEntityId = Miner->Id;
 		}
-		else if (Threat || (bAdvance && Core))
+		else if (Threat)
 		{
 			Order.Kind = K::Attack;
-			Order.TargetEntityId = Threat ? Threat->Id : Core->Id;
+			Order.TargetEntityId = Threat->Id;
 		}
 		else if (bAdvance)
 		{
-			Order.Kind = K::AttackMove;
-			const int32 Front = Unit.Definition == Siege ? 0 : ++Column % Fronts;
-			// Search a new public site every six minutes. The simulation clock survives a save.
-			constexpr int64 SearchSteps = 6 * 60 * 20;
-			const FVector Site = Approaches.IsEmpty() ? FVector(0, -15800. * Side, 0)
-				: Approaches[(Step / SearchSteps) % Approaches.Num()];
-			const FVector Goal = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.) : Site;
+			const bool bSiege = Unit.Definition == Siege;
+			int32 Front = bSiege ? 0 : ++Column % Fronts;
 			const bool bCrossing = Unit.Location.Y * Side > -2800. && Goal.Y * Side < 0.;
-			Order.Destination = Front && bCrossing
-				? FVector(Front == 1 ? 12500. : -10500., -8200. * Side, 0.) : Goal;
-			if (Unit.bIdle && FVector::DistSquared2D(Order.Destination, Unit.Location) <= FMath::Square(100.))
+			// Retain each column's crossing as units withdraw or the spotter gains sight.
+			if (bDuel && bCrossing && !bSiege && !Unit.bIdle && Unit.OrderKind == K::AttackMove)
 			{
-				continue;
+				Front = Unit.Goal.Equals(Flank, 1.) ? 1 : Unit.Goal.X == -10500. && Fronts == 3 ? 2 : 0;
+			}
+			const bool bOnFlank = bDuel && bCrossing && (bSiege || Front == 1);
+			if (Core && !bOnFlank)
+			{
+				Order.Kind = K::Attack;
+				Order.TargetEntityId = Core->Id;
+			}
+			else
+			{
+				Order.Kind = K::AttackMove;
+				Order.Destination = Goal;
+				if (bOnFlank)
+				{
+					Order.Destination = Flank;
+				}
+				else if (Front && bCrossing)
+				{
+					Order.Destination = FVector(Front == 1 ? 12500. : -10500., -8200. * Side, 0.);
+				}
+				if (Unit.bIdle && FVector::DistSquared2D(Order.Destination, Unit.Location) <= FMath::Square(100.))
+				{
+					continue;
+				}
 			}
 		}
 		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
@@ -152,14 +178,17 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			}
 			if (Step - Advance.Since >= 100)
 			{
-				Advance.bViaSalt = !Advance.bViaSalt;
+				Advance.bDetour = !Advance.bDetour;
 				Advance.Since = Step;
 			}
-			if (Advance.bViaSalt)
+			if (Advance.bDetour)
 			{
+				// A different Y on the salt route still uses the same crossing.
+				const bool bDetouring = !Unit.bIdle && Unit.OrderKind == K::AttackMove && Unit.Goal.Y == -4200. * Side;
+				const bool bViaRidge = bDetouring ? Unit.Goal.X == -19500. : Order.Destination.X == 12500.;
 				Order.Kind = K::AttackMove;
 				Order.TargetEntityId = 0;
-				Order.Destination = FVector(12500., -4200. * Side, 0.);
+				Order.Destination = FVector(bViaRidge ? -19500. : 12500., -4200. * Side, 0.);
 			}
 		}
 		if (Fronts == 3 && View.bOldRoadOpen && RoadSteps > 0 && Order.Kind == K::AttackMove && Catalog

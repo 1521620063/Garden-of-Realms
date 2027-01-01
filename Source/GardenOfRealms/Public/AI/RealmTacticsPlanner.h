@@ -14,7 +14,7 @@ private:
 	{
 		int64 Since = 0;
 		FVector Position = FVector::ZeroVector;
-		bool bViaSalt = false;
+		bool bDetour = false;
 	};
 	mutable TMap<uint32, FAdvance> Marches;
 };

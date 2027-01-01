@@ -13,7 +13,8 @@ class GARDENOFREALMS_API URealmAIStrategyComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	void Configure(const FRealmSeat& Seat, FVector NearMine, URealmHarvestComponent* Harvest, URealmProductionComponent* Production);
+	void Configure(const FRealmSeat& Seat, FVector NearMine, URealmHarvestComponent* Harvest, URealmProductionComponent* Production,
+		int32 MatchSeed = 0);
 	void Think(const FRealmSeatView& View, int64 Step);
 	bool CaptureStrategy(TArray<uint8>& Out) const;
 	bool RestoreStrategy(const TArray<uint8>& Bytes);
@@ -28,6 +29,7 @@ private:
 	TWeakObjectPtr<URealmHarvestComponent> Economy;
 	TWeakObjectPtr<URealmProductionComponent> Lines;
 	uint8 SeatId = MAX_uint8;
+	bool bUseWestExit = false;
 	FVector LocalMine = FVector::ZeroVector;
 	uint32 Sequence = 0;
 	uint32 Rejected = 0;

@@ -299,7 +299,7 @@ bool FRealmMatchSnapshot::RestoreFresh(const FRealmOfflineSnapshot& Save)
 		const auto& Seat = Config.Seats[I];
 		auto* Strategy = NewObject<URealmAIStrategyComponent>(Harvest.GetOwner());
 		Strategy->RegisterComponent();
-		Strategy->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], &Harvest, &Production);
+		Strategy->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], &Harvest, &Production, Config.Seed);
 		if (!Strategy->RestoreStrategy(Parts[FirstStrategyPart + I - 1]))
 		{
 			return false;

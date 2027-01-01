@@ -1,0 +1,7 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Spot-01,RealmSpotPilot1,Saved/Logs/RealmSpotPilot1.log,BAY_2_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.1,52,3,2,20,72000,Timeout,-1,2,30.555
+Q03-Spot-01,RealmSpotPilot1,Saved/Logs/RealmSpotPilot1.log,BAY_2_001,7,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.7,52,3,2,20,72000,Timeout,-1,2,30.599
+Q03-Spot-01,RealmSpotPilot1,Saved/Logs/RealmSpotPilot1.log,BAY_2_005,1,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.1,52,3,2,4,14807,Victory,1,1,4.743
+Q03-Spot-01,RealmSpotPilot1,Saved/Logs/RealmSpotPilot1.log,BAY_3_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_3_001.1,52,3,3,20,72000,Timeout,-1,2,27.302
+Q03-Spot-01,RealmSpotPilot1,Saved/Logs/RealmSpotPilot1.log,BAY_4_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_4_001.1,52,3,4,20,72000,Timeout,-1,2,44.969
+Q03-Spot-01,RealmSpotPilot1,Saved/Logs/RealmSpotPilot1.log,BAY_5_001,1,0,Normal,Codex,Natural finish by step 72000,通过,BAY_5_001.1,52,3,5,11,40937,Victory,0,1,26.214

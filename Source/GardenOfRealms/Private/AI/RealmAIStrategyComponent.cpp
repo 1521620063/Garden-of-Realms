@@ -12,7 +12,7 @@
 #include "Navigation/RealmTideSubsystem.h"
 
 void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMine,
-	URealmHarvestComponent* Harvest, URealmProductionComponent* Production)
+	URealmHarvestComponent* Harvest, URealmProductionComponent* Production, int32 MatchSeed)
 {
 	if (SeatId != MAX_uint8 || Seat.ControllerKind != ERealmControllerKind::AI || Seat.SeatId >= MaxRealmSeats
 		|| !Harvest || !Production || !GetOwner() || !GetOwner()->HasAuthority())
@@ -20,6 +20,17 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 		return;
 	}
 	SeatId = Seat.SeatId;
+	// Derive opening choices once. The snapshot restores the patrol cursor and already stores the match seed.
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	if (Bay && Bay->PublicStarts().IsValidIndex(Seat.SpawnIndex))
+	{
+		FRandomStream Opening(MatchSeed);
+		for (int32 I = 0; I <= Seat.SpawnIndex; ++I)
+		{
+			Scouting.Waypoint = Opening.RandRange(0, FRealmScoutPlanner::WaypointCount - 1);
+			bUseWestExit = Opening.RandRange(0, 1) == 0;
+		}
+	}
 	const auto* Profiles = LoadObject<URealmDifficulties>(nullptr, TEXT("/Game/Data/AI/DA_RealmDifficulties.DA_RealmDifficulties"));
 	Profile = (Profiles ? Profiles : GetDefault<URealmDifficulties>())->Profile(Seat.Difficulty);
 	Profile.StrategySteps = FMath::Max(Profile.StrategySteps, 20);
@@ -106,8 +117,8 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			for (int32 I = 1; I < Starts.Num(); ++I)
 			{
 				const FVector Point = Starts[(Own + I) % Starts.Num()];
-				// Stop on the near protected exit, within spotting distance of the site.
-				Approaches.Add(Point + FVector(Point.X > Home->Location.X ? -1050. : 1050., 0., 0.));
+				// Both protected exits are within spotting distance of the public site.
+				Approaches.Add(Point + FVector(bUseWestExit ? -1050. : 1050., 0., 0.));
 			}
 		}
 	}

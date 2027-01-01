@@ -88,18 +88,18 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 	{
 		uint32 Id = Ar.IsSaving() ? Ids[I] : 0;
 		auto March = Army.Marches.FindRef(Id);
-		uint8 ViaSalt = March.bViaSalt;
-		Ar << Id << March.Since << ViaSalt;
+		uint8 Detour = March.bDetour;
+		Ar << Id << March.Since << Detour;
 		const auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
 		if (!TransferStrategyPoint(Ar, March.Position) || Id <= Previous || !Unit || Unit->GetOwnerSeat() != SeatId
-			|| Id == Scout.ScoutId || March.Since <= 0 || March.Since > Step || ViaSalt > 1)
+			|| Id == Scout.ScoutId || March.Since <= 0 || March.Since > Step || Detour > 1)
 		{
 			return false;
 		}
 		Previous = Id;
 		if (Ar.IsLoading())
 		{
-			March.bViaSalt = ViaSalt != 0;
+			March.bDetour = Detour != 0;
 			Army.Marches.Add(Id, March);
 		}
 	}

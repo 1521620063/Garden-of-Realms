@@ -607,7 +607,7 @@ void ARealmGameMode::StartStrategy(const FRealmSeat& Seat, const URealmLayout& L
 {
 	auto* Strategy = NewObject<URealmAIStrategyComponent>(this);
 	Strategy->RegisterComponent();
-	Strategy->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], Harvest, Production);
+	Strategy->Configure(Seat, Layout.NearMines[Seat.SpawnIndex], Harvest, Production, Match->Seed);
 }
 
 void ARealmGameMode::AbortBattle()
