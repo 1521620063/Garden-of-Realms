@@ -1,6 +1,9 @@
-"""Negative controls use in-memory result records. Run from the project root."""
+"""Check balance records and temporary UE reports. Run from the project root."""
 import csv
+import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -163,6 +166,93 @@ class BalanceEvidence(unittest.TestCase):
         for invalid in [[], records[:-1], records * 2, records[1:], records + [records[1]]]:
             with self.assertRaises(ValueError):
                 check.parse(invalid, self.plan)
+
+
+class ExtraSeeds(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = Path(root.name)
+
+    def report(self, name, seed, markers=('Balance extra runs=2',), *, timeout=False):
+        folder = self.root / name
+        folder.mkdir()
+        messages = ['Balance rows=75 runs=310 counts=200/60/40/10', *markers]
+        for case, factions in [('BAY_2_001', ('FED', 'ARC')), ('BAY_2_005', ('ARC', 'FED'))]:
+            game, seats = sample()
+            game['Run'] = f'{case}.{seed}'
+            if timeout and case == 'BAY_2_001':
+                game.update(Result='Timeout', Steps='72000', Winner='-1', Alive='2', Openings='20')
+                for seat in seats:
+                    seat.update(Status='Alive', TimePlayed='72000', CoreHP='500', BuildingsLost='0', BuildingsDestroyed='0')
+            for seat, faction in zip(seats, factions, strict=True):
+                seat.update(Run=game['Run'], Faction=faction, UnitCounts=f'{faction}_U03=2')
+                messages.append('Q03 seat,' + ','.join(seat.values()))
+            messages.append('Q03 game,' + ','.join(game.values()))
+        test = dict(fullTestPath='GardenOfRealms.RealmBalance.Schedule', state='Success', errors=0,
+                    entries=[{'event': {'message': m}} for m in messages])
+        (folder / 'index.json').write_text(json.dumps(dict(tests=[test], failed=0, notRun=0, inProcess=0)))
+        return folder
+
+    def test_baseline_rejects_extra_marker(self):
+        with self.assertRaises(ValueError):
+            check.read_report(self.report('mixed', 1), check.schedule())
+
+    def test_extra_seeds_expand_only_selected_rotations(self):
+        plan = check.schedule('BAY_2_005.2147483647+BAY_3_016.3+BAY_4_001.3+BAY_5_097.3')
+        self.assertEqual(set(plan), {
+            'BAY_2_001.2147483647', 'BAY_2_005.2147483647',
+            'BAY_3_001.3', 'BAY_3_016.3', 'BAY_3_025.3',
+            'BAY_4_001.3', 'BAY_4_033.3', 'BAY_4_061.3', 'BAY_4_073.3',
+            'BAY_5_001.3', 'BAY_5_034.3', 'BAY_5_065.3', 'BAY_5_091.3', 'BAY_5_097.3'
+        })
+        self.assertEqual(plan['BAY_3_025.3'], ('TAI', 'FED', 'ARC'))
+
+    def test_reject_bad_extra_requests(self):
+        for request in ('', 'all', 'BAY_2_001.11+', '+BAY_2_001.11', 'BAY_2_001.011', 'BAY_2_001.11 ',
+                        'BAY_2_001.0', 'BAY_2_001.-1', 'BAY_2_001.10', 'BAY_3_001.2', 'BAY_3_004.3',
+                        'BAY_2_001.2147483648', 'BAY_2_001.11+BAY_2_001.11', 'BAY_3_001.3+BAY_3_025.3'):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                check.schedule(request)
+
+    def test_extra_reports_require_exact_keys_and_one_matching_marker(self):
+        plan = check.schedule('BAY_2_001.11')
+        for i, markers in enumerate([(), ('Balance extra runs=1',), ('Balance extra runs=2',) * 2]):
+            with self.subTest(markers=markers), self.assertRaises(ValueError):
+                check.read_report(self.report(str(i), 11, markers), plan, extra=True)
+        valid = self.report('valid', 11)
+        for wrong in [self.report('base', 1, ()), self.report('other', 12), self.report('repeat', 11)]:
+            with self.subTest(other=wrong.name), self.assertRaises(ValueError):
+                check.collect([valid, wrong], plan, extra=True)
+
+    def test_repeated_extra_switch_cannot_discard_a_request(self):
+        out = self.root / 'overwritten'
+        run = subprocess.run([sys.executable, '-B', check.__file__, self.report('input', 11),
+                              '--build', 'Test', '--out', out, '--extra', 'BAY_2_001.12',
+                              '--extra', 'BAY_2_001.11'], capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertFalse(out.exists())
+
+    def test_extra_reports_have_their_own_completion_check(self):
+        first = self.report('first', 11)
+        second = self.report('second', 12)
+        late = self.report('late', 12, timeout=True)
+        for name, folders, rc, missing, timeouts in [
+            ('complete', [first, second], 0, 0, 0),
+            ('partial', [first], 1, 2, 0),
+            ('timeout', [first, late], 1, 0, 1)
+        ]:
+            with self.subTest(name=name):
+                out = self.root / name
+                run = subprocess.run([sys.executable, '-B', check.__file__, *folders, '--build', 'Test',
+                                      '--out', out, '--extra', 'BAY_2_005.11+BAY_2_001.12'], capture_output=True)
+                self.assertEqual(run.returncode, rc, run.stderr)
+                summary = json.loads((out / 'Summary.json').read_text(encoding='utf-8'))
+                self.assertEqual(summary['mode'], 'extra')
+                self.assertFalse(summary['releaseCheck'])
+                self.assertNotIn('reviewPairs', summary)
+                self.assertEqual((summary['missing'], summary['timeouts']), (missing, timeouts))
+                self.assertEqual(summary['observed'], 4 - missing)
 
 
 if __name__ == '__main__':

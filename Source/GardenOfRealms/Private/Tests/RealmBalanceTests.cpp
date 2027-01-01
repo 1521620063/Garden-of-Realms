@@ -20,6 +20,20 @@ namespace RealmBalance
 		FRealmMatchConfig Config;
 	};
 
+	static FRealmRunCase MakeRun(const FRealmMatrixCase& Row, int32 Seed)
+	{
+		// Match the game's seeded controller shuffle, then bind the matrix's civilization at each spawn.
+		auto Config = URealmMatchTravel::Skirmish(Row.Config.MapId, Row.Config.Seats.Num(), Row.Config.Seats[0].CivilizationId,
+			INDEX_NONE, Seed);
+		for (auto& Seat : Config.Seats)
+		{
+			Seat.ControllerKind = ERealmControllerKind::AI;
+			Seat.Difficulty = ERealmAIDifficulty::Normal;
+			Seat.CivilizationId = FName(*Row.Spawns[Seat.SpawnIndex]);
+		}
+		return {Row.Id, MoveTemp(Config)};
+	}
+
 	static TArray<FRealmRunCase> ExpandSeeds(const FRealmMatrixCase& Row)
 	{
 		TArray<FRealmRunCase> Result;
@@ -31,16 +45,7 @@ namespace RealmBalance
 		}
 		for (int32 Seed = 1; Seed <= Last; ++Seed)
 		{
-			// Match the game's seeded controller shuffle, then bind the matrix's civilization at each spawn.
-			auto Config = URealmMatchTravel::Skirmish(Row.Config.MapId, Row.Config.Seats.Num(), Row.Config.Seats[0].CivilizationId,
-				INDEX_NONE, Seed);
-			for (auto& Seat : Config.Seats)
-			{
-				Seat.ControllerKind = ERealmControllerKind::AI;
-				Seat.Difficulty = ERealmAIDifficulty::Normal;
-				Seat.CivilizationId = FName(*Row.Spawns[Seat.SpawnIndex]);
-			}
-			Result.Add({Row.Id, MoveTemp(Config)});
+			Result.Add(MakeRun(Row, Seed));
 		}
 		return Result;
 	}
@@ -154,6 +159,47 @@ namespace RealmBalance
 	static FString Key(const FRealmRunCase& Run)
 	{
 		return Run.CaseId + TEXT(".") + FString::FromInt(Run.Config.Seed);
+	}
+
+	// Only called after validating the baseline. Each new seed covers every planned rotation of the group.
+	static bool ExtraRuns(const TArray<FRealmMatrixCase>& Rows, const FString& Request, TArray<FRealmRunCase>& Out)
+	{
+		Out.Reset();
+		TArray<FString> Tokens;
+		Request.ParseIntoArray(Tokens, TEXT("+"), false);
+		TArray<FRealmRunCase> Batch;
+		TSet<FString> Groups;
+		for (const auto& Token : Tokens)
+		{
+			FString Id;
+			FString Number;
+			if (!Token.Split(TEXT("."), &Id, &Number) || Number.IsEmpty() || Number.Len() > 10)
+			{
+				return false;
+			}
+			const auto* Row = Rows.FindByPredicate([&](const auto& R) { return R.Id.Equals(Id, ESearchCase::CaseSensitive); });
+			const int64 Seed = FCString::Atoi64(*Number);
+			if (!Row || !IsRotation(*Row) || Seed <= (Row->Config.Seats.Num() == 2 ? 10 : 2)
+				|| Seed > MAX_int32 || Number != FString::FromInt(int32(Seed)))
+			{
+				return false;
+			}
+			const FString Group = Row->Combination + TEXT(".") + Number;
+			if (Groups.Contains(Group))
+			{
+				return false;
+			}
+			Groups.Add(Group);
+			for (const auto& Other : Rows)
+			{
+				if (Other.Combination == Row->Combination && IsRotation(Other))
+				{
+					Batch.Add(MakeRun(Other, int32(Seed)));
+				}
+			}
+		}
+		Out = MoveTemp(Batch);
+		return !Out.IsEmpty();
 	}
 
 	static void LogPosition(const FOfflineWorld& Game, const FRealmRunCase& Run)
@@ -287,6 +333,22 @@ namespace RealmBalance
 			++Stats[Unit->GetOwnerSeat()].Trained.FindOrAdd(Unit->GetDefinitionId());
 		});
 		ObserveHits(Game, Stats);
+		if (bTrace)
+		{
+			// Each faction occupies one spawn. Keep the first impact on each type separate from the attacker's hits.
+			Game.Match.Combat.OnTestHit.AddLambda([&Id, Seen = TSet<FName>()](int64 Step, uint8 Attacker,
+				const ARealmEntity& Target, int32) mutable
+			{
+				const FName Type = Target.GetDefinitionId();
+				if (!Seen.Contains(Type))
+				{
+					Seen.Add(Type);
+					const FVector P = Target.GetActorLocation();
+					UE_LOG(LogTemp, Display, TEXT("Q03 contact %s step=%lld from=%d to=%d type=%s id=%u x=%.0f y=%.0f"),
+						*Id, Step, Attacker, Target.GetOwnerSeat(), *Type.ToString(), Target.GetEntityId(), P.X, P.Y);
+				}
+			});
+		}
 		const auto* Registry = Game.World->GetSubsystem<URealmEntityRegistry>();
 		const auto* Tide = Game.World->GetSubsystem<URealmTideSubsystem>();
 		// Count distinct transitions onto the lower central segment, including units killed later in the step.
@@ -443,6 +505,33 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 			bNormalAI &= Seat.ControllerKind == ERealmControllerKind::AI && Seat.Difficulty == ERealmAIDifficulty::Normal;
 		}
 	}
+	TArray<FRealmRunCase> Extra;
+	TestTrue(TEXT("Extra seeds cover the whole rotation without changing the scheduled keys"),
+		ExtraRuns(Rows, TEXT("BAY_2_005.11+BAY_3_016.3+BAY_4_001.3+BAY_5_097.2147483647+BAY_2_001.12"), Extra)
+		&& Extra.Num() == 16 && Runs.Num() == 310);
+	TSet<FString> ExtraKeys;
+	for (const auto& Run : Extra)
+	{
+		ExtraKeys.Add(Key(Run));
+		const auto* Row = Rows.FindByPredicate([&](const auto& R) { return R.Id == Run.CaseId; });
+		TestTrue(TEXT("Valid additional match"), FRealmMatchRules::Validate(Run.Config) == ERealmConfigResult::Valid);
+		for (const auto& Seat : Run.Config.Seats)
+		{
+			TestTrue(TEXT("Extra match uses the same spawn rules and AI"), Row && Row->Spawns.IsValidIndex(Seat.SpawnIndex)
+				&& Seat.CivilizationId == FName(*Row->Spawns[Seat.SpawnIndex]) && Seat.ControllerKind == ERealmControllerKind::AI
+				&& Seat.Difficulty == ERealmAIDifficulty::Normal);
+		}
+	}
+	TestTrue(TEXT("Include both duel directions and multiplayer rotations"), ExtraKeys.Num() == 16
+		&& ExtraKeys.Contains(TEXT("BAY_2_001.11")) && ExtraKeys.Contains(TEXT("BAY_2_005.12"))
+		&& ExtraKeys.Contains(TEXT("BAY_3_025.3")) && ExtraKeys.Contains(TEXT("BAY_4_073.3"))
+		&& ExtraKeys.Contains(TEXT("BAY_5_001.2147483647")));
+	for (const TCHAR* Bad : {TEXT(""), TEXT("all"), TEXT("BAY_2_001.10"), TEXT("BAY_3_001.2"), TEXT("BAY_3_004.3"),
+		TEXT("BAY_2_001.011"), TEXT("BAY_2_001.2147483648"), TEXT("BAY_2_001.11+"), TEXT("BAY_2_001.11+BAY_2_005.11"),
+		TEXT("BAY_2_001.11+BAY_2_001.11"), TEXT("bay_2_001.11"), TEXT("BAY_2_001.11+BAY_2_999.14")})
+	{
+		TestTrue(FString(TEXT("Reject entire extra batch ")) + Bad, !ExtraRuns(Rows, Bad, Extra) && Extra.IsEmpty());
+	}
 	TestTrue(TEXT("Only normal AI"), bNormalAI);
 	TestTrue(TEXT("Seeds within the scheduled ranges"), bInRange);
 	TestEqual(TEXT("Selected configurations"), Selected.Num(), 75);
@@ -477,7 +566,31 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 		return false;
 	}
 	FString Requested;
-	if (FParse::Value(FCommandLine::Get(), TEXT("RealmBalanceRuns="), Requested))
+	FString Additional;
+	const TCHAR* Command = FCommandLine::Get();
+	const bool bBaseline = FParse::Value(Command, TEXT("RealmBalanceRuns="), Requested, false);
+	const TCHAR* Tail = nullptr;
+	const bool bExtra = FParse::Value(Command, TEXT("RealmBalanceExtra="), Additional, false, &Tail);
+	FString Duplicate;
+	if (!TestTrue(TEXT("Supply a single extra seed list with a value"), !FParse::Param(Command, TEXT("RealmBalanceExtra"))
+		&& !(bExtra && FParse::Value(Tail, TEXT("RealmBalanceExtra="), Duplicate, false))))
+	{
+		return false;
+	}
+	if (bExtra)
+	{
+		if (!TestTrue(TEXT("Additional seeds require a separate batch of unique, out-of-range rotations"),
+			!bBaseline && ExtraRuns(Rows, Additional, Extra)))
+		{
+			return false;
+		}
+		AddInfo(FString::Printf(TEXT("Balance extra runs=%d"), Extra.Num()));
+		for (const auto& Run : Extra)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FPlayBalanceRun(this, Run));
+		}
+	}
+	else if (bBaseline)
 	{
 		TArray<FString> Names;
 		Requested.ParseIntoArray(Names, TEXT("+"), false);

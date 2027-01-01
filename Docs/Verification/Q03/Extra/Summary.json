@@ -1,0 +1,17 @@
+{
+  "observed": 2,
+  "missing": 0,
+  "natural": 1,
+  "timeouts": 1,
+  "draws": 0,
+  "controllerSetups": 2,
+  "distinctReportsWithoutSeedOrDuration": 2,
+  "mode": "extra",
+  "releaseCheck": false,
+  "duels": {
+    "FED/ARC": {
+      "ARC": 1,
+      "Timeout": 1
+    }
+  }
+}

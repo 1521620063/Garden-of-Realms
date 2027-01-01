@@ -21,7 +21,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def schedule():
+def schedule(extra=None):
     """Rebuild the specified rotations using a separate permutation generator."""
     expected = {}
     for n in range(2, 6):
@@ -43,7 +43,23 @@ def schedule():
                 require(key not in actual, f'duplicate {key}')
                 actual[key] = tuple(row[f'Spawn{i}'] for i in range(n))
     require(actual == expected and len(expected) == 310, 'matrix rotations or seed ranges differ from plan')
-    return expected
+    if extra is None:
+        return expected
+
+    # Only scheduled rotations are eligible. A seed request covers the whole group.
+    rows = {key.split('.')[0]: order for key, order in expected.items()}
+    selected = {}
+    for token in extra.split('+'):
+        case, _, seed = token.partition('.')
+        require(case in rows and re.fullmatch(r'[1-9][0-9]{0,9}', seed)
+                and int(seed) <= 2147483647 and token not in expected, f'invalid extra run {token!r}')
+        group = set(rows[case])
+        for other, order in rows.items():
+            if set(order) == group:
+                key = f'{other}.{seed}'
+                require(key not in selected, f'overlapping extra rotations {token}')
+                selected[key] = order
+    return selected
 
 
 def validate(game, seats, plan):
@@ -134,17 +150,20 @@ def parse(messages, plan):
     return {k: (g, sorted(by_seat[k], key=lambda s: int(s['Seat']))) for k, g in games.items()}
 
 
-def read_report(folder, plan):
+def read_report(folder, plan, *, extra=False):
     report = json.loads((folder / 'index.json').read_text(encoding='utf-8-sig'))
     matches = [test for test in report['tests'] if test['fullTestPath'] == 'GardenOfRealms.RealmBalance.Schedule']
     require(len(matches) == 1 and matches[0]['state'] == 'Success' and not matches[0]['errors']
             and not any(report[k] for k in ('failed', 'notRun', 'inProcess')), f'incomplete report {folder}')
     messages = [x['event']['message'] for x in matches[0]['entries']]
     require(messages.count('Balance rows=75 runs=310 counts=200/60/40/10') == 1, f'schedule missing in {folder}')
-    return parse(messages, plan)
+    runs = parse(messages, plan)
+    markers = [m for m in messages if m.startswith('Balance extra')]
+    require(markers == ([f'Balance extra runs={len(runs)}'] if extra else []), f'wrong extra run marker in {folder}')
+    return runs
 
 
-def audit(runs, plan):
+def audit(runs, plan, *, extra=False):
     require(runs and runs.keys() <= plan.keys(), 'invalid or empty batch')
     revisions = {(g['RulesVersion'], g['ContentRevision']) for g, _ in runs.values()}
     require(len(revisions) == 1, 'mixed rules or content revisions')
@@ -164,24 +183,28 @@ def audit(runs, plan):
             if outcome == 'Victory':
                 outcome = next(s['Faction'] for s in seats if s['Status'] == 'Winner')
             pairs[pair][outcome] += 1
-    flagged = []
-    for pair, scores in sorted(pairs.items()):
-        total = sum(scores.values())
-        if total != 20 or scores['Timeout'] or any(not 8 <= scores[c] <= 12 for c in pair):
-            flagged.append('/'.join(pair))
+    if extra:
+        checks = {'mode': 'extra', 'releaseCheck': False}
+    else:
+        flagged = []
+        for pair, scores in sorted(pairs.items()):
+            total = sum(scores.values())
+            if total != 20 or scores['Timeout'] or any(not 8 <= scores[c] <= 12 for c in pair):
+                flagged.append('/'.join(pair))
+        checks = {'reviewPairs': flagged}
     return {
         'observed': len(runs), 'missing': len(plan) - len(runs), 'natural': outcomes['Victory'] + outcomes['Draw'],
         'timeouts': outcomes['Timeout'], 'draws': outcomes['Draw'], 'controllerSetups': len(setups),
-        'distinctReportsWithoutSeedOrDuration': len(reported), 'reviewPairs': flagged,
+        'distinctReportsWithoutSeedOrDuration': len(reported), **checks,
         'duels': {'/'.join(pair): dict(scores) for pair, scores in sorted(pairs.items())}
     }
 
 
-def collect(folders, plan):
+def collect(folders, plan, *, extra=False):
     runs = {}
     sources = {}
     for folder in folders:
-        batch = read_report(folder, plan)
+        batch = read_report(folder, plan, extra=extra)
         require(not runs.keys() & batch.keys(), f'repeated game in {folder}')
         runs.update(batch)
         sources.update({key: folder.name for key in batch})
@@ -226,14 +249,19 @@ def main():
     parser.add_argument('reports', nargs='+', type=Path, help='UE report directories, each containing index.json')
     parser.add_argument('--out', type=Path, required=True, help='new directory for the evidence')
     parser.add_argument('--build', required=True, help='one build ID for this batch')
+    parser.add_argument('--extra', action='append', default=[],
+                        help='independent diagnostics with all rotations, e.g. BAY_2_001.11+BAY_3_001.3')
     args = parser.parse_args()
-    plan = schedule()
-    runs, sources = collect(args.reports, plan)
-    summary = audit(runs, plan)
+    if len(args.extra) > 1:
+        parser.error('use --extra once and join requests with +')
+    extra = bool(args.extra)
+    plan = schedule(args.extra[0] if extra else None)
+    runs, sources = collect(args.reports, plan, extra=extra)
+    summary = audit(runs, plan, extra=extra)
     export(args.out, runs, sources, args.build, summary)
     print(json.dumps(summary, indent=2))
     # Preserve diagnostic reports, but never turn an incomplete balance pass into a green release check.
-    return 1 if summary['missing'] or summary['timeouts'] or summary['reviewPairs'] else 0
+    return 1 if summary['missing'] or summary['timeouts'] or summary.get('reviewPairs') else 0
 
 
 if __name__ == '__main__':

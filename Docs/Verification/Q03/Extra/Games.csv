@@ -1,0 +1,3 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Extra-01,RealmExtraTrial1,Saved/Logs/RealmExtraTrial1.log,BAY_2_001,11,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.11,52,3,2,4,15760,Victory,0,1,4.556
+Q03-Extra-01,RealmExtraTrial1,Saved/Logs/RealmExtraTrial1.log,BAY_2_005,11,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.11,52,3,2,20,72000,Timeout,-1,2,28.843
