@@ -1,0 +1,144 @@
+{
+  "MeshKey": "BAY_Station_Mesh",
+  "Source": "BAY_Station_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "centre of station tile at deck level",
+  "Socket": {
+    "Platform": [
+      0,
+      0,
+      0
+    ],
+    "Colonnade": [
+      0,
+      0,
+      0
+    ],
+    "NearRoof": [
+      -3,
+      0,
+      5.2
+    ],
+    "FarRoof": [
+      3,
+      0,
+      5.2
+    ],
+    "Benches": [
+      3,
+      0,
+      0
+    ],
+    "Case": [
+      3,
+      3,
+      0
+    ],
+    "Seedling1": [
+      2.79,
+      3.6,
+      0.8
+    ],
+    "Seedling2": [
+      3.21,
+      3.4,
+      0.8
+    ],
+    "Seedling3": [
+      2.79,
+      3.2,
+      0.8
+    ],
+    "Seedling4": [
+      3.21,
+      3.0,
+      0.8
+    ],
+    "Seedling5": [
+      2.79,
+      2.8,
+      0.8
+    ],
+    "Seedling6": [
+      3.21,
+      2.6,
+      0.8
+    ],
+    "Seedling7": [
+      2.79,
+      2.4,
+      0.8
+    ]
+  },
+  "Collision": [],
+  "Bones": [],
+  "SizeCm": [
+    982.09,
+    2105.2,
+    556.45
+  ],
+  "Triangles": 23204,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Platform": [
+      0,
+      0,
+      0
+    ],
+    "Colonnade": [
+      0,
+      0,
+      0
+    ],
+    "NearRoof": [
+      -3,
+      0,
+      5.2
+    ],
+    "FarRoof": [
+      3,
+      0,
+      5.2
+    ],
+    "Benches": [
+      3,
+      0,
+      0
+    ],
+    "Case": [
+      3,
+      3,
+      0
+    ]
+  },
+  "Palette": {
+    "bayBrick": "AC5340",
+    "bayBrickLight": "CE8058",
+    "bayTile": "BE896B",
+    "bayRoof": "297271",
+    "bayCopper": "57A296",
+    "bayIron": "344A53",
+    "bayCream": "F0D19B",
+    "bayBrass": "C69348",
+    "bayLeather": "9B442C",
+    "bayLining": "61352C",
+    "bayNewLeaf": "AED462",
+    "bayGreen": "479847"
+  },
+  "OriginUEcm": [
+    -10500,
+    0,
+    5
+  ],
+  "Surface": "existing BAY_Tile",
+  "SeedlingCount": 7,
+  "TagCount": 7
+}

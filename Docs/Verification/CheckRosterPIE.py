@@ -49,6 +49,7 @@ volley_test = "-RealmTargetedVolleysPIE" in ue.SystemLibrary.get_command_line()
 nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
 sidebar_test = "-RealmSidebarPIE" in ue.SystemLibrary.get_command_line()
 command_icons_test = "-RealmCommandIconsPIE" in ue.SystemLibrary.get_command_line()
+bay_station_test = "-RealmBayStationPIE" in ue.SystemLibrary.get_command_line()
 factory_art = "-RealmFactoryArtPIE" in ue.SystemLibrary.get_command_line()
 grid_test = sidebar_test or factory_art or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
@@ -221,6 +222,44 @@ def check():
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
     assert host.observed_elements() == 0
+    if bay_station_test:
+        # Scout sight is 24 m. Observers stay outside the 13 m cutaway and
+        # outside attack range. Each pair gives (visible scout mask, hidden mesh mask).
+        stages = (
+            ("empty", -5500, 5500, (1, 0), (2, 0)),
+            ("host enters unseen", -300, 5500, (1, 3), (2, 0)),
+            ("guest sees host", -300, 1700, (3, 3), (3, 3)),
+            ("guest loses host", -300, 5500, (1, 3), (2, 0)),
+            ("host exits", 1550, 5500, (1, 0), (2, 0)),
+            ("guest enters unseen", -5500, 300, (1, 0), (2, 3)),
+            ("host sees guest", -1700, 300, (3, 3), (3, 3)),
+            ("host loses guest", -5500, 300, (1, 0), (2, 3)),
+            ("guest exits", -5500, -1550, (1, 0), (2, 0)),
+        )
+        index, reading = divmod(phase - 5, 2)
+        label, host_y, guest_y, host_expected, guest_expected = stages[index]
+
+        def station(pc, action):
+            cmd = f"Realm.TestBayStation {action} {host_y} {guest_y}"
+            ue.SystemLibrary.execute_console_command(pc.get_world(), cmd, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.BayStationResult")
+
+        if not reading:
+            assert station(host, "Place") == 1, label
+        else:
+            values = (station(host, "Read"), station(guest, "Read"))
+            expected = tuple(1000 * seat + 100 * seen + cut
+                             for seat, (seen, cut) in enumerate((host_expected, guest_expected), 1))
+            if values != expected and min(values) >= 0 and frames - last < 120:
+                return False
+            assert values == expected, (label, values, expected)
+            ue.log(f"GARDEN station {label} host/guest {values}")
+            if index == len(stages) - 1:
+                ue.log("GARDEN PIE passed, BAY station follows local sight, both scouts enter, reveal, hide and exit")
+                return True
+        last = frames
+        phase += 1
+        return False
     if command_icons_test:
         # Give Slate the usual 20 frames between changing a selection and
         # reading its geometry. Keep the other seat untouched during changes.
