@@ -26,10 +26,19 @@ def swatch(name):
     if name in palette:
         return palette[name]
     translucent = name in ('veil', 'lab_glass')
-    master = 'M_RealmVeil' if translucent else 'M_RealmSample'
+    train = name.startswith('train')
+    master = 'M_RealmTrain' if train else 'M_RealmVeil' if translucent else 'M_RealmSample'
     if not assets.does_asset_exist(root+'/'+master):
         mat = tools.create_asset(master,root,ue.Material,ue.MaterialFactoryNew())
         put(mat,used_with_skeletal_mesh=True,used_with_instanced_static_meshes=not translucent)
+        if train:
+            # Custom primitive data defaults to zero, so the rails and the reference stay opaque.
+            put(mat, blend_mode=ue.BlendMode.BLEND_MASKED, dither_opacity_mask=True, opacity_mask_clip_value=.5)
+            fade = lib.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -660, 420)
+            put(fade, parameter_name='DepartureFade', use_custom_primitive_data=True, primitive_data_index=0)
+            inverse = lib.create_material_expression(mat, ue.MaterialExpressionOneMinus, -390, 420)
+            assert lib.connect_material_expressions(fade, '', inverse, '')
+            assert lib.connect_material_property(inverse, '', ue.MaterialProperty.MP_OPACITY_MASK)
         if translucent:
             put(mat, blend_mode=ue.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
             opacity = lib.create_material_expression(mat, ue.MaterialExpressionConstant, -420, 340)
@@ -135,7 +144,7 @@ assemblies += ('OrcRider', 'EagleKnight', 'ThunderEagle')
 assemblies += ('LeafHunter', 'ForestPriest', 'AncientMammoth', 'WorldTree')
 assemblies += ('CrystalShed', 'LifeSpring', 'VineTower', 'ElderCouncil', 'BeastPen', 'EagleNest', 'WindTree', 'MigrationCamp', 'AncientGrove', 'WorldBloom')
 assemblies += ('NightInfantry', 'Nightmare', 'NamePriest', 'NightWings', 'NightVeil', 'NightBone', 'NightFurnace', 'NightGraveyard', 'NameTower', 'BoneWatch', 'MemoryGallery', 'BlackIronFoundry', 'NightWingNest', 'SoulSpire', 'NetherStele', 'AncientTomb', 'SoulPalace')
-assemblies += ('BayStation', 'BayCauseway', 'BaySalt', 'BayRidge', 'BayPlaza', 'BayForest', 'BayShutter')
+assemblies += ('BayStation', 'BayCauseway', 'BaySalt', 'BayRidge', 'BayPlaza', 'BayForest', 'BayShutter', 'BayTrain')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)

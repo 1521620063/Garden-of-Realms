@@ -1,5 +1,6 @@
 #include "Art/RealmTrackedVisual.h"
 
+#include "Art/RealmBayTrainVisual.h"
 #include "Art/RealmBridgeVisual.h"
 #include "Art/RealmWheelContact.h"
 #include "Combat/RealmCombatComponent.h"
@@ -190,8 +191,25 @@ void URealmTrackedVisual::UpdateChassis(float Seconds, int32 Health, FVector Sho
 	const double BL = Height(-200., -143.), BR = Height(-200., 143.);
 	const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(FL + FR - BL - BR, 800.));
 	const double Roll = FMath::RadiansToDegrees(FMath::Atan2(FL + BL - FR - BR, 572.));
-	const double Lift = (FL + FR + BL + BR) * .25;
+	double Lift = (FL + FR + BL + BR) * .25;
 	const FRotator Tilt(Pitch, 0., Roll);
+	// A raised crossing can be entirely between the four suspension points.
+	// Keep the fitted pitch and roll, then clear the surface along both edges of each belt.
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	if (Nav && Nav->HasBayTrack() && ARealmBayTrainVisual::NearTrack(Point, 280.))
+	{
+		const FQuat Pose = GetComponentQuat() * Tilt.Quaternion();
+		const FVector Forward = Pose.GetAxisX();
+		const FVector Right = Pose.GetAxisY();
+		for (double Side : {-186., -100., 100., 186.})
+		{
+			for (int32 X = -200; X <= 200; X += 20)
+			{
+				const FVector Pad = Point + Forward * X + Right * Side;
+				Lift = FMath::Max(Lift, ARealmBayTrainVisual::TrackHeight(Pad) - Pad.Z);
+			}
+		}
+	}
 	Body->SetRelativeLocationAndRotation({0.,0.,Lift - Lower}, Tilt);
 	for (int32 I = 0; I < Tracks.Num(); ++I)
 	{

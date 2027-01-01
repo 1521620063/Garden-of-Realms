@@ -1,0 +1,135 @@
+{
+  "MeshKey": "BAY_Train_Mesh",
+  "Source": "BAY_Train_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "cars on rail heads, track at ground centre",
+  "Socket": {
+    "Cab": [
+      10,
+      0,
+      0.22
+    ],
+    "Coach": [
+      0,
+      0,
+      0.22
+    ],
+    "Tail": [
+      -10,
+      0,
+      0.22
+    ],
+    "Rails": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Pivots": {
+    "Cab": [
+      10,
+      0,
+      0.22
+    ],
+    "Coach": [
+      0,
+      0,
+      0.22
+    ],
+    "Tail": [
+      -10,
+      0,
+      0.22
+    ],
+    "Rails": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Palette": {
+    "trainIce": "E2EEF1",
+    "trainSteel": "486579",
+    "trainShadow": "1A3346",
+    "trainWindow": "28788D",
+    "trainSky": "86D9DC",
+    "trainOchre": "F48932",
+    "trainCream": "FFE7A4",
+    "trainSill": "858A87",
+    "trainHead": "BDCED5",
+    "trainTail": "E66045"
+  },
+  "SizeCm": [
+    3000.0,
+    327.6,
+    373.85
+  ],
+  "PartSizeCm": {
+    "Cab": [
+      1000.0,
+      327.6,
+      350.8
+    ],
+    "Coach": [
+      1000.0,
+      327.6,
+      351.85
+    ],
+    "Tail": [
+      1000.0,
+      327.6,
+      351.85
+    ],
+    "Rails": [
+      1000.0,
+      308.0,
+      22.0
+    ]
+  },
+  "PartMaterials": {
+    "Cab": 7,
+    "Coach": 7,
+    "Tail": 8,
+    "Rails": 4
+  },
+  "Triangles": 15944,
+  "PartTriangles": {
+    "Cab": 4928,
+    "Coach": 5484,
+    "Tail": 5232,
+    "Rails": 300
+  },
+  "Collision": [],
+  "Bones": [],
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "ReferenceOnly": true,
+  "TrackLengthCm": 1000,
+  "RailCenterSpacingCm": 236.0,
+  "RailTopCm": 22.0,
+  "CabSocketsCm": {
+    "Coach": [
+      -1000,
+      0,
+      0
+    ],
+    "Tail": [
+      -2000,
+      0,
+      0
+    ]
+  },
+  "StationCenterUEcm": [
+    -10500,
+    0,
+    0
+  ],
+  "StationYawDeg": 90,
+  "License": "Original Garden of Realms project geometry"
+}

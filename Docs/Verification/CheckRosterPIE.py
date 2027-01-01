@@ -51,6 +51,7 @@ sidebar_test = "-RealmSidebarPIE" in ue.SystemLibrary.get_command_line()
 command_icons_test = "-RealmCommandIconsPIE" in ue.SystemLibrary.get_command_line()
 bay_station_test = "-RealmBayStationPIE" in ue.SystemLibrary.get_command_line()
 bay_forest_test = "-RealmBayForestPIE" in ue.SystemLibrary.get_command_line()
+bay_train_test = "-RealmBayTrainPIE" in ue.SystemLibrary.get_command_line()
 factory_art = "-RealmFactoryArtPIE" in ue.SystemLibrary.get_command_line()
 grid_test = sidebar_test or factory_art or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
@@ -165,7 +166,7 @@ returning_to_base = False
 def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
-    fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
+    fast = ((bay_train_test and phase >= 5) or (factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
             or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or nether_stele_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or ancient_tomb_test or soul_palace_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
@@ -223,6 +224,47 @@ def check():
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
     assert host.observed_elements() == 0
+    if bay_train_test:
+        # Two stationary scouts 49 m apart. At 43.75 cm per step the whole train passes each
+        # scout in turn. Sample inside the overlap windows, then on the empty track between them.
+        def train(pc, action):
+            cmd = f"Realm.TestBayStation {action} 3100 8000"
+            ue.SystemLibrary.execute_console_command(pc.get_world(), cmd, pc)
+            return ue.SystemLibrary.get_console_variable_int_value("Realm.BayStationResult")
+
+        if phase == 5:
+            ue.GameplayStatics.set_global_time_dilation(host.get_world(), 0.5)
+            assert train(host, "Place") == 1
+        else:
+            stages = (
+                ("departure", 1, 25, (1100, 2200)),
+                ("host only", 45, 98, (1107, 2200)),
+                ("between scouts", 118, 135, (1100, 2200)),
+                ("guest only", 156, 208, (1100, 2207)),
+                ("past both", 226, 239, (1100, 2200)),
+                ("cleared", 240, 270, (1107, 2207)),
+            )
+            label, first, final, expected = stages[phase - 6]
+            readings = tuple(train(pc, "Read") for pc in (host, guest))
+            assert min(readings) >= 0, (label, readings)
+            if not min(readings):
+                if frames - last < 240:
+                    return False
+                raise AssertionError((label, "waiting for scout replication", readings))
+            steps = tuple(value // 10000 for value in readings)
+            values = tuple(value % 10000 for value in readings)
+            assert max(steps) <= final, (label, steps, values)
+            if min(steps) < first:
+                return False
+            assert values == expected, (label, steps, values, expected)
+            ue.log(f"GARDEN train {label} host/guest steps={steps} masks={values}")
+            if phase == 5 + len(stages):
+                ue.GameplayStatics.set_global_time_dilation(host.get_world(), 1.0)
+                ue.log("GARDEN PIE passed, BAY train follows both seat clocks and local sight through departure")
+                return True
+        last = frames
+        phase += 1
+        return False
     if bay_station_test or bay_forest_test:
         # Scout sight is 24 m. Observers stay outside the 13 m cutaway and
         # outside attack range. Each pair gives (visible scout mask, hidden mesh mask).

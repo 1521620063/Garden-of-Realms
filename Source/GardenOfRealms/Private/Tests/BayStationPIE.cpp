@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Network/RealmSeatView.h"
 
 namespace RealmBayStationPIE
@@ -87,6 +88,69 @@ int32 ReadForest(UWorld* World)
 	return Found == 3 && Trees == 186 + 5 * 18 && Paths == 10 ? Cut : -1;
 }
 
+int32 ReadTrain(ARealmPlayerController& Player)
+{
+	auto* World = Player.GetWorld();
+	const int64 Step = Player.HasAuthority()
+		? World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep() : Player.BattleView().Step;
+	if (Step < 1 || Step > 400)
+	{
+		return -1;
+	}
+	AActor* Train = nullptr;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("BayTrain")))
+		{
+			if (Train)
+			{
+				return -1;
+			}
+			Train = *It;
+		}
+	}
+	if (!Train || Train->IsHidden() || !Player.GetPawn())
+	{
+		return -1;
+	}
+	TSet<FPrimitiveComponentId> Hidden;
+	Player.UpdateHiddenComponents(Player.GetPawn()->GetActorLocation(), Hidden);
+	auto Shown = [&Hidden](const UStaticMeshComponent* Part)
+	{
+		return Part->IsVisible() && !Part->bHiddenInGame && !Hidden.Contains(Part->GetPrimitiveSceneId());
+	};
+	const auto Tracks = Train->GetComponentsByTag(UInstancedStaticMeshComponent::StaticClass(), TEXT("Rails"));
+	const auto* Track = Tracks.Num() == 1 ? Cast<UInstancedStaticMeshComponent>(Tracks[0]) : nullptr;
+	if (!Track || !Track->IsRegistered() || !Track->GetStaticMesh() || !Shown(Track) || Track->GetInstanceCount() != 14)
+	{
+		return -1;
+	}
+	const FName Cars[] = {TEXT("Cab"), TEXT("Coach"), TEXT("Tail")};
+	int32 Cut = 0;
+	for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(Cars)); ++Index)
+	{
+		const auto Parts = Train->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Cars[Index]);
+		const auto* Car = Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+		if (!Car || !Car->IsRegistered() || !Car->GetStaticMesh())
+		{
+			return -1;
+		}
+		if (!Shown(Car))
+		{
+			Cut |= 1 << Index;
+		}
+		// Only the live car transform from this world is observed. Never drive the visual from the test.
+		const FVector Expected(-10500., 1000. + Step * 43.75 - Index * 1000., 22.);
+		if (Step < 240 && (!Car->GetComponentLocation().Equals(Expected, .1) || Car->GetForwardVector().Y < .999))
+		{
+			UE_LOG(LogTemp, Error, TEXT("GARDEN train seat=%d step=%lld car=%s expected=%s observed=%s"),
+				Player.GetSeatId(), Step, *Cars[Index].ToString(), *Expected.ToString(), *Car->GetComponentLocation().ToString());
+			return -1;
+		}
+	}
+	return int32(Step) * 10000 + Cut;
+}
+
 int32 Read(ARealmPlayerController& Player, const FVector* Stops)
 {
 	auto* World = Player.GetWorld();
@@ -124,6 +188,12 @@ int32 Read(ARealmPlayerController& Player, const FVector* Stops)
 		{
 			Visible |= 1 << Seat;
 		}
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("RealmBayTrainPIE")))
+	{
+		const int32 Pose = ReadTrain(Player);
+		return Pose < 0 ? -1 : Pose + (Local + 1) * 1000 + Visible * 100;
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("RealmBayForestPIE")))
@@ -172,8 +242,9 @@ int32 Read(ARealmPlayerController& Player, const FVector* Stops)
 void Run(const TArray<FString>& Args, UWorld* World)
 {
 	const bool bForest = FParse::Param(FCommandLine::Get(), TEXT("RealmBayForestPIE"));
+	const bool bTrain = FParse::Param(FCommandLine::Get(), TEXT("RealmBayTrainPIE"));
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 3
-		|| (!bForest && !FParse::Param(FCommandLine::Get(), TEXT("RealmBayStationPIE"))))
+		|| (!bTrain && !bForest && !FParse::Param(FCommandLine::Get(), TEXT("RealmBayStationPIE"))))
 	{
 		return;
 	}

@@ -33,6 +33,6 @@ inline double RealmHubHeight(double Y, double Scale, double TyreRadius)
 inline double RealmHubHeight(UWorld* World, const FVector& Hub, double Scale, double Radius)
 {
 	const auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
-	const double Trail = Nav ? Nav->BayTrailHeight(Hub) : 0.;
-	return RealmHubHeight(Hub.Y, Scale, Radius) + FMath::Max(Trail, ARealmBayPlazaVisual::PavingHeight(World, Hub));
+	const double Ground = Nav ? Nav->BayGroundDetailHeight(Hub) : 0.;
+	return RealmHubHeight(Hub.Y, Scale, Radius) + FMath::Max(Ground, ARealmBayPlazaVisual::PavingHeight(World, Hub));
 }

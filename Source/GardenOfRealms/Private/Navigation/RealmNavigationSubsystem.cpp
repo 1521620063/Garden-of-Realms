@@ -5,6 +5,7 @@
 #include "Art/RealmBayRidgeVisual.h"
 #include "Art/RealmBaySaltVisual.h"
 #include "Art/RealmBayStationVisual.h"
+#include "Art/RealmBayTrainVisual.h"
 #include "Art/RealmBridgeVisual.h"
 
 #include "Buildings/RealmPlacement.h"
@@ -63,6 +64,7 @@ void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 	Graph.ConfigureLayout(SeatCount);
 	ARealmBridgeVisual::Install(GetWorld());
 	ARealmBayStationVisual::Install(GetWorld());
+	bBayTrack = ARealmBayTrainVisual::Install(GetWorld());
 	ARealmBayCausewayVisual::Install(GetWorld());
 	ARealmBaySaltVisual::Install(GetWorld());
 	BayForest = ARealmBayForestVisual::Install(GetWorld());
@@ -70,10 +72,11 @@ void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 	bBayPlazas = ARealmBayPlazaVisual::Install(GetWorld());
 }
 
-double URealmNavigationSubsystem::BayTrailHeight(const FVector& Point) const
+double URealmNavigationSubsystem::BayGroundDetailHeight(const FVector& Point) const
 {
 	const auto* Forest = bBay ? BayForest.Get() : nullptr;
-	return Forest ? Forest->SurfaceHeight(Point) : 0.;
+	const double Trail = Forest ? Forest->SurfaceHeight(Point) : 0.;
+	return HasBayTrack() ? FMath::Max(Trail, ARealmBayTrainVisual::TrackHeight(Point)) : Trail;
 }
 
 const FRealmUnitDefinition* URealmNavigationSubsystem::UnitSpec(uint32 Id) const

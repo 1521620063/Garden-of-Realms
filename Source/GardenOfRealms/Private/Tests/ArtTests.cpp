@@ -137,7 +137,11 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 		TEXT("/Game/Environment/Bay/BayShutter/BAY_Shutter_Frame"),
 		TEXT("/Game/Environment/Bay/BayShutter/BAY_Shutter_Stop"),
 		TEXT("/Game/Environment/Bay/BayShutter/BAY_Shutter_Warn"),
-		TEXT("/Game/Environment/Bay/BayShutter/BAY_Shutter_Go")})
+		TEXT("/Game/Environment/Bay/BayShutter/BAY_Shutter_Go"),
+		TEXT("/Game/Environment/Bay/BayTrain/BAY_Train_Cab"),
+		TEXT("/Game/Environment/Bay/BayTrain/BAY_Train_Coach"),
+		TEXT("/Game/Environment/Bay/BayTrain/BAY_Train_Tail"),
+		TEXT("/Game/Environment/Bay/BayTrain/BAY_Train_Rails")})
 	{
 		TestTrue(*Path, FPackageName::DoesPackageExist(Path));
 		CheckPackage(Path);
