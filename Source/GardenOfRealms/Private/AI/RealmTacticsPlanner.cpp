@@ -1,9 +1,10 @@
 #include "AI/RealmTacticsPlanner.h"
 
+#include "AI/RealmReadiness.h"
 #include "Core/RealmCatalog.h"
 
 TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step, int32 Fronts,
-	int32 RoadSteps, const FRealmCatalog* Catalog) const
+	int32 RoadSteps, const FRealmCatalog* Catalog, TConstArrayView<FVector> Approaches) const
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -15,7 +16,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	const auto Worker = View.Type(TEXT("_U01"));
 	const auto Scout = View.Type(TEXT("_U02"));
 	const auto Siege = View.Type(TEXT("_U08"));
-	const bool bReady = View.Own(Siege) != nullptr;
+	const bool bReady = RealmReadiness::First(View, Siege) != nullptr;
 	const FRealmObservedEntity* Core = nullptr;
 	const FRealmObservedEntity* GroundThreat = nullptr;
 	const FRealmObservedEntity* AirThreat = nullptr;
@@ -73,12 +74,18 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		}
 		FRealmOrder Order;
 		Order.UnitIds = {Unit.Id};
-		const bool bHurt = Unit.Health * 10 < Unit.MaxHealth * 3;
+		const bool bHurt = RealmReadiness::Withdrawing(Unit);
 		const bool bGround = Unit.Targets == TEXT("地") || Unit.Targets == TEXT("地空");
 		const bool bAir = Unit.Targets == TEXT("空") || Unit.Targets == TEXT("地空");
 		const bool bCanFight = (bGround || bAir) && Unit.Definition != Scout;
-		const auto* Threat = bGround ? GroundThreat : nullptr;
-		if (bAir && AirThreat && (!Threat || Distance(*AirThreat) < Distance(*Threat)))
+		// A raid on a distant worker calls nearby guards, not every column on the map.
+		auto CanRespond = [&](const FRealmObservedEntity* Enemy)
+		{
+			return Enemy && (Distance(*Enemy) < FMath::Square(4200.)
+				|| FVector::DistSquared2D(Unit.Location, Enemy->Location) < FMath::Square(4200.));
+		};
+		const auto* Threat = bGround && CanRespond(GroundThreat) ? GroundThreat : nullptr;
+		if (bAir && CanRespond(AirThreat) && (!Threat || Distance(*AirThreat) < Distance(*Threat)))
 		{
 			Threat = AirThreat;
 		}
@@ -110,14 +117,17 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		{
 			Order.Kind = K::AttackMove;
 			const int32 Front = Unit.Definition == Siege ? 0 : ++Column % Fronts;
-			if (Front)
+			// Search a new public site every six minutes. The simulation clock survives a save.
+			constexpr int64 SearchSteps = 6 * 60 * 20;
+			const FVector Site = Approaches.IsEmpty() ? FVector(0, -15800. * Side, 0)
+				: Approaches[(Step / SearchSteps) % Approaches.Num()];
+			const FVector Goal = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.) : Site;
+			const bool bCrossing = Unit.Location.Y * Side > -2800. && Goal.Y * Side < 0.;
+			Order.Destination = Front && bCrossing
+				? FVector(Front == 1 ? 12500. : -10500., -8200. * Side, 0.) : Goal;
+			if (Unit.bIdle && FVector::DistSquared2D(Order.Destination, Unit.Location) <= FMath::Square(100.))
 			{
-				Order.Destination = FVector(Front == 1 ? 12500. : -10500., -8200. * Side, 0.);
-			}
-			else
-			{
-				Order.Destination = Memory ? FVector(Memory->Location.X, Memory->Location.Y, 0.)
-					: FVector(0,-15800. * Side,0);
+				continue;
 			}
 		}
 		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
@@ -130,7 +140,8 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			continue;
 		}
 		// Only divert a column that has stopped on the home bank, never one firing in range.
-		if (!Threat && bAdvance && !bHurt && Unit.Location.Y * Side >= 2800.)
+		if (!Threat && bAdvance && !bHurt && Unit.Location.Y * Side >= 2800.
+			&& (Core ? Core->Location.Y : Order.Destination.Y) * Side < 0.)
 		{
 			auto& Advance = Active.Add(Unit.Id, Marches.FindRef(Unit.Id));
 			if (!Advance.Since || Unit.bIdle || Unit.bEngaged

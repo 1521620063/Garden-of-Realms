@@ -1,6 +1,7 @@
 #include "AI/RealmEconomyPlanner.h"
 
 #include "AI/RealmDifficulties.h"
+#include "AI/RealmReadiness.h"
 #include "Buildings/RealmPlacement.h"
 #include "Core/RealmCatalog.h"
 
@@ -143,13 +144,14 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		Available -= 900;
 	}
 	int32 Slots = View.FreePopulation;
-	auto Train = [&](const TCHAR* Type, int32 Limit)
+	auto Train = [&](const TCHAR* Type, int32 Limit, bool bSupportUnit = false)
 	{
 		const auto Unit = View.Type(Type);
 		const auto* Spec = Catalog.FindUnit(Unit);
 		const auto* Facility = Spec ? View.Own(Spec->ProducerId) : nullptr;
 		if (Facility && Spec->Tier <= View.Age && Slots >= Spec->Population && Facility->Producing.IsNone()
-			&& View.Count(Unit) < Limit && Available >= Spec->Cost && !(bMigrating && Facility->Definition == TEXT("EMR_B03")))
+			&& Available >= Spec->Cost && !(bMigrating && Facility->Definition == TEXT("EMR_B03"))
+			&& (bSupportUnit ? View.Count(Unit) : RealmReadiness::Count(View, Unit)) < Limit)
 		{
 			Request(K::Produce, Facility->Id, Unit);
 			Available -= Spec->Cost;
@@ -178,9 +180,9 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		}
 	}
 	const bool bSupport = View.Civilization == TEXT("EMR") || View.Civilization == TEXT("NGT");
-	if (!Train(TEXT("_U08"), 1) && View.Own(View.Type(TEXT("_U08"))))
+	if (!Train(TEXT("_U08"), 1) && RealmReadiness::First(View, View.Type(TEXT("_U08"))))
 	{
-		if (!(bSupport && Train(TEXT("_U09"), 1)) && !(bMine && Train(TEXT("_U07"), 1)) && !Train(TEXT("_U08"), 2))
+		if (!(bSupport && Train(TEXT("_U09"), 1, true)) && !(bMine && Train(TEXT("_U07"), 1)) && !Train(TEXT("_U08"), 2))
 		{
 			Train(TEXT("_U06"), 2);
 		}

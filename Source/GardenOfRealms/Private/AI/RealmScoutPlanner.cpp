@@ -1,10 +1,12 @@
 #include "AI/RealmScoutPlanner.h"
 
-TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, int64 Step)
+#include "AI/RealmReadiness.h"
+
+TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, int64 Step, TConstArrayView<FVector> Approaches)
 {
-	const auto* Scout = View.Own(View.Type(TEXT("_U02")));
+	const auto* Scout = RealmReadiness::First(View, View.Type(TEXT("_U02")));
 	const auto* Home = View.Own(View.Type(TEXT("_B01")));
-	if (!Scout || !Home || Scout->Health * 10 < Scout->MaxHealth * 3)
+	if (!Scout || !Home)
 	{
 		return {};
 	}
@@ -47,7 +49,7 @@ TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, in
 		return {};
 	}
 	Order.Kind = ERealmOrderKind::Move;
-	Order.Destination = Goals[Waypoint];
+	Order.Destination = Approaches.IsValidIndex(Waypoint - 2) ? Approaches[Waypoint - 2] : Goals[Waypoint];
 	Waypoint = (Waypoint + 1) % UE_ARRAY_COUNT(Goals);
 	LastAdvance = Step;
 	return Order;

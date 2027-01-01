@@ -1,5 +1,6 @@
 #include "AI/RealmFactionPlanner.h"
 
+#include "AI/RealmReadiness.h"
 #include "Civilizations/RealmCultivation.h"
 #include "Civilizations/RealmElementField.h"
 #include "Civilizations/RealmMobileWorkshop.h"
@@ -258,7 +259,7 @@ TOptional<FRealmOrder> MoveWorkshop(const FRealmSeatView& View)
 {
 	const auto* Beast = View.Own(TEXT("EMR_U09"));
 	const auto* Home = View.Own(TEXT("EMR_B01"));
-	const auto* Siege = View.Own(TEXT("EMR_U08"));
+	const auto* Siege = RealmReadiness::First(View, TEXT("EMR_U08"));
 	if (!Beast || !Home || Beast->Layer || Beast->StunSteps || Beast->CampSteps)
 	{
 		return {};

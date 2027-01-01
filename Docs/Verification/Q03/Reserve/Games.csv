@@ -1,0 +1,7 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Reserve-01,RealmReserveGreen1,Saved/Logs/RealmReserveGreen1.log,BAY_2_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.1,52,3,2,20,72000,Timeout,-1,2,23.810
+Q03-Reserve-01,RealmReserveGreen1,Saved/Logs/RealmReserveGreen1.log,BAY_2_001,7,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.7,52,3,2,20,72000,Timeout,-1,2,20.356
+Q03-Reserve-01,RealmReserveGreen1,Saved/Logs/RealmReserveGreen1.log,BAY_2_005,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.1,52,3,2,20,72000,Timeout,-1,2,24.705
+Q03-Reserve-01,RealmReserveGreen1,Saved/Logs/RealmReserveGreen1.log,BAY_3_001,1,0,Normal,Codex,Natural finish by step 72000,通过,BAY_3_001.1,52,3,3,3,13138,Victory,2,1,5.077
+Q03-Reserve-01,RealmReserveGreen1,Saved/Logs/RealmReserveGreen1.log,BAY_4_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_4_001.1,52,3,4,20,72000,Timeout,-1,2,42.978
+Q03-Reserve-01,RealmReserveGreen1,Saved/Logs/RealmReserveGreen1.log,BAY_5_001,1,0,Normal,Codex,Natural finish by step 72000,通过,BAY_5_001.1,52,3,5,8,31829,Victory,1,1,20.016

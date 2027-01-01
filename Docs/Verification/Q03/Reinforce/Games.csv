@@ -1,0 +1,4 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Reinforce-01,RealmReinforceGreen1,Saved/Logs/RealmReinforceGreen1.log,BAY_2_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.1,52,3,2,20,72000,Timeout,-1,2,22.694
+Q03-Reinforce-01,RealmReinforceGreen1,Saved/Logs/RealmReinforceGreen1.log,BAY_2_001,7,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.7,52,3,2,8,31339,Victory,1,1,8.451
+Q03-Reinforce-01,RealmReinforceGreen1,Saved/Logs/RealmReinforceGreen1.log,BAY_2_005,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.1,52,3,2,20,72000,Timeout,-1,2,27.346

@@ -90,13 +90,34 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			}
 		}
 	}
-	if (const auto Scout = Scouting.Choose(View, Step))
+	// The preview shows potential starts. Never consult opponent assignments or hidden actors.
+	TArray<FVector, TInlineAllocator<MaxRealmSeats>> Approaches;
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const auto* Home = View.Own(View.Type(TEXT("_B01")));
+	if (Bay && Home)
+	{
+		const auto Starts = Bay->PublicStarts();
+		const int32 Own = Starts.IndexOfByPredicate([Home](FVector Point)
+		{
+			return FVector::DistSquared2D(Point, Home->Location) < FMath::Square(100.);
+		});
+		if (Own != INDEX_NONE)
+		{
+			for (int32 I = 1; I < Starts.Num(); ++I)
+			{
+				const FVector Point = Starts[(Own + I) % Starts.Num()];
+				// Stop on the near protected exit, within spotting distance of the site.
+				Approaches.Add(Point + FVector(Point.X > Home->Location.X ? -1050. : 1050., 0., 0.));
+			}
+		}
+	}
+	if (const auto Scout = Scouting.Choose(View, Step, Approaches))
 	{
 		Submit(*Scout);
 	}
 	const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Step);
 	const auto* Catalog = Rules.GetData() ? &Rules.GetData()->GetCatalog() : nullptr;
-	for (const auto& Order : Tactics.Choose(View, Step, Profile.Fronts, Tide.bOpen ? Tide.StepsLeft : 0, Catalog))
+	for (const auto& Order : Tactics.Choose(View, Step, Profile.Fronts, Tide.bOpen ? Tide.StepsLeft : 0, Catalog, Approaches))
 	{
 		if (!Order.UnitIds.Contains(Busy))
 		{
