@@ -2059,6 +2059,262 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+namespace NightBonePIE
+{
+const FVector Center(-100., -11400., 0.);
+const FVector Base = Center + FVector(900., -400., 0.);
+TAutoConsoleVariable<int32> Seen(TEXT("Realm.BoneSeen"), 0, TEXT("PIE giant, dragon and distant giant"));
+TAutoConsoleVariable<int32> Shots(TEXT("Realm.BoneShots"), 0, TEXT("PIE ground and air attacks"));
+TAutoConsoleVariable<int32> Casts(TEXT("Realm.BoneCasts"), 0, TEXT("PIE witnessed slams and breath"));
+TAutoConsoleVariable<int32> SlamCD(TEXT("Realm.BoneSlamCD"), 0, TEXT("PIE slam cooldown"));
+TAutoConsoleVariable<int32> FireCD(TEXT("Realm.BoneFireCD"), 0, TEXT("PIE breath cooldown"));
+TAutoConsoleVariable<int32> Stun(TEXT("Realm.BoneStun"), 0, TEXT("PIE stun at 300 cm"));
+TAutoConsoleVariable<int32> Ground(TEXT("Realm.BoneGround"), 0, TEXT("PIE nearest truck health"));
+TAutoConsoleVariable<int32> Air(TEXT("Realm.BoneAir"), 0, TEXT("PIE drone in the cone"));
+TAutoConsoleVariable<int32> Tip(TEXT("Realm.BoneTip"), 0, TEXT("PIE truck at 1400 cm"));
+TAutoConsoleVariable<int32> Edge(TEXT("Realm.BoneEdge"), 0, TEXT("PIE truck on 45 degree boundary"));
+TAutoConsoleVariable<int32> Safe(TEXT("Realm.BoneSafe"), 0, TEXT("PIE undamaged controls"));
+TAutoConsoleVariable<int32> Pulses(TEXT("Realm.BonePulses"), 0, TEXT("PIE remaining ash impacts"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.BoneSteps"), 0, TEXT("PIE remaining ash steps"));
+TAutoConsoleVariable<int32> Lamps(TEXT("Realm.BoneLamps"), 0, TEXT("PIE giant soul lamps"));
+TAutoConsoleVariable<int32> Error(TEXT("Realm.BoneError"), 0, TEXT("PIE private or unexpected state"));
+TAutoConsoleVariable<int32> Check(TEXT("Realm.BoneCheck"), 0, TEXT("PIE authoritative checks"));
+
+void Read(const FRealmSeatView& View)
+{
+	int32 Mask = 0, Fire = 0, Witness = 0, Slam = 0, Breath = 0, Stop = 0, TruckHP = 0, DroneHP = 0;
+	int32 TipHP = 0, EdgeHP = 0, Controls = 0, Ash = 0, Remaining = 0, Fallen = 0, Invalid = 0;
+	for (const auto& Area : View.Areas)
+	{
+		if (Area.Ability == TEXT("NGT_A15"))
+		{
+			Invalid |= Ash || !Area.Center.Equals(Base, .1) || !Area.Forward.Equals(FVector::RightVector, .001)
+				|| Area.Radius != 1400 || Area.Steps < 1 || Area.Steps > 100 || Area.Pulses != (Area.Steps + 19) / 20 ? 1 : 0;
+			Ash = Area.Pulses;
+			Remaining = Area.Steps;
+		}
+	}
+	for (const auto& Row : View.Entities)
+	{
+		const FVector Offset = Row.Location - Center;
+		if (Row.bRemembered || FMath::Abs(Offset.X) > 4200. || FMath::Abs(Offset.Y) > 1500.)
+		{
+			continue;
+		}
+		if (Row.Owner != View.Seat && (Row.AbilityCooldown || Row.Target || !Row.Waypoints.IsEmpty()))
+		{
+			Invalid |= 2;
+		}
+		if (Row.Owner == 0 && (Row.Definition == TEXT("FED_U01") || Row.Definition == TEXT("FED_U09")))
+		{
+			Invalid |= Row.StunSteps && (Row.MaxHealth != 5001 || Row.StunSteps > 30) ? 4 : 0;
+			switch (Row.MaxHealth)
+			{
+			case 5001:
+				Stop = Row.StunSteps;
+				TruckHP = Row.Health;
+				break;
+			case 5002:
+				DroneHP = Row.Health;
+				break;
+			case 5003:
+				TipHP = Row.Health;
+				break;
+			case 5004:
+				EdgeHP = Row.Health;
+				break;
+			case 5005:
+			case 5006:
+			case 5007:
+			case 5008:
+				Invalid |= Row.Health != Row.MaxHealth ? 8 : 0;
+				Controls |= 1 << (Row.MaxHealth - 5005);
+				break;
+			}
+		}
+		if (Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("SoulLamp"))
+		{
+			++Fallen;
+			Invalid |= Row.LampSteps <= 0 || Row.LampSteps > 600 || Offset.X >= 0.
+				|| (View.Seat == 0 && Offset.X < -2400.) ? 16 : 0;
+		}
+		const bool bDragon = Row.Definition == TEXT("NGT_U15");
+		if (!bDragon && Row.Definition != TEXT("NGT_U14"))
+		{
+			continue;
+		}
+		const int32 Bit = bDragon ? 2 : Offset.X < -2400. ? 4 : 1;
+		// The AI's bAir flag is local to the server. Compare the published type and altitude in both worlds.
+		Invalid |= (Mask & Bit) || Row.Location.Z != (bDragon ? 1200. : 0.) ? 32 : 0;
+		Mask |= Bit;
+		if (Row.CastHeading)
+		{
+			Witness |= Bit;
+			Invalid |= Row.CastHeading != (bDragon ? 9001 : 1) ? 64 : 0;
+		}
+		if (Bit == 1)
+		{
+			Slam = Row.AbilityCooldown;
+		}
+		if (Bit == 2)
+		{
+			Breath = Row.AbilityCooldown;
+		}
+		for (uint32 Id : Row.ShotTargets)
+		{
+			const auto* Other = View.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+			Invalid |= Bit == 4 || !Other || Other->bRemembered || Other->Owner != 0
+				|| Other->Definition != (bDragon ? TEXT("FED_U09") : TEXT("FED_U01")) || Other->Location.Z != (bDragon ? 1200. : 0.)
+				|| Other->MaxHealth != (bDragon ? 5002 : 5001) ? 128 : 0;
+			Fire |= Bit;
+		}
+	}
+	Seen.AsVariable()->Set(Mask, ECVF_SetByCode);
+	Shots.AsVariable()->Set(Fire, ECVF_SetByCode);
+	Casts.AsVariable()->Set(Witness, ECVF_SetByCode);
+	SlamCD.AsVariable()->Set(Slam, ECVF_SetByCode);
+	FireCD.AsVariable()->Set(Breath, ECVF_SetByCode);
+	Stun.AsVariable()->Set(Stop, ECVF_SetByCode);
+	Ground.AsVariable()->Set(TruckHP, ECVF_SetByCode);
+	Air.AsVariable()->Set(DroneHP, ECVF_SetByCode);
+	Tip.AsVariable()->Set(TipHP, ECVF_SetByCode);
+	Edge.AsVariable()->Set(EdgeHP, ECVF_SetByCode);
+	Safe.AsVariable()->Set(Controls, ECVF_SetByCode);
+	Pulses.AsVariable()->Set(Ash, ECVF_SetByCode);
+	Steps.AsVariable()->Set(Remaining, ECVF_SetByCode);
+	Lamps.AsVariable()->Set(Fallen, ECVF_SetByCode);
+	Error.AsVariable()->Set(Invalid, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightBonePIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	Check.AsVariable()->Set(0, ECVF_SetByCode);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	static TArray<uint32> Casters;
+	static uint32 Victim = 0;
+	if (Args[0] == TEXT("Stage"))
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Point, int32 HP)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(HP ? HP : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit->GetEntityId();
+		};
+		const FVector Giant = Center - FVector(1050., 0., 0.);
+		Casters.Reset();
+		Casters.Add(Spawn(1, TEXT("NGT_U14"), Giant, 0));
+		Casters.Add(Spawn(1, TEXT("NGT_U15"), Base + FVector(0., 0., 1200.), 0));
+		Casters.Add(Spawn(1, TEXT("NGT_U14"), Center - FVector(3800., 0., 0.), 0));
+		// Ordinary fire lands on the closest legal ground and air targets only.
+		Victim = Spawn(0, TEXT("FED_U01"), Giant + FVector(0., 300., 0.), 5001);
+		Spawn(0, TEXT("FED_U09"), Base + FVector(0., 600., 1200.), 5002);
+		Spawn(0, TEXT("FED_U01"), Base + FVector(840., 1120., 0.), 5003);
+		Spawn(0, TEXT("FED_U01"), Base + FVector(-800., 800., 0.), 5004);
+		// Untouched controls: outside slam, air over slam, beyond breath and just outside the cone.
+		Spawn(0, TEXT("FED_U01"), Giant - FVector(0., 301., 0.), 5005);
+		Spawn(0, TEXT("FED_U09"), Giant + FVector(-150., 0., 1200.), 5006);
+		Spawn(0, TEXT("FED_U01"), Base + FVector(0., 1401., 0.), 5007);
+		Spawn(0, TEXT("FED_U01"), Base + FVector(801., 800., 0.), 5008);
+		Fog->RefreshCurrent();
+		Check.AsVariable()->Set(Fog->CanObserve(0, Casters[0]) && Fog->CanObserve(0, Casters[1])
+			&& !Fog->CanObserve(0, Casters[2]) ? 1 : -1, ECVF_SetByCode);
+		return;
+	}
+	if (!Combat || Casters.Num() != 3)
+	{
+		return;
+	}
+	bool bOK = true;
+	if (Args[0] == TEXT("Cast"))
+	{
+		auto Use = [&](int32 Index, FVector Aim)
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {Casters[Index]};
+			Order.DefinitionId = Index == 1 ? TEXT("NGT_A15") : TEXT("NGT_A14");
+			Order.Destination = Aim;
+			return Router->Submit(1, Order) == ERealmOrderResult::Accepted;
+		};
+		const auto* Truck = Cast<ARealmUnit>(Registry->Find(Victim));
+		const FVector Aim = Base + FVector(0., 400., 0.);
+		bOK = Truck && !Use(0, Aim) && !Use(1, Base) && !Combat->VisibleCastHeading(Casters[0], 1)
+			&& !Combat->VisibleCastHeading(Casters[1], 1) && Use(0, FVector::ZeroVector)
+			&& Use(1, Aim) && Use(2, FVector::ZeroVector) && Truck->StunSteps() == 30
+			&& !Use(0, FVector::ZeroVector) && !Use(1, Center) && !Combat->VisibleCastHeading(Casters[2], 0);
+		for (int32 I = 0; I < Casters.Num(); ++I)
+		{
+			const auto* Unit = Cast<ARealmUnit>(Registry->Find(Casters[I]));
+			bOK &= Unit && Unit->CombatSkillCooldown() == (I == 1 ? 900 : 640)
+				&& Combat->VisibleCastHeading(Casters[I], 1) == (I == 1 ? 9001 : 1);
+		}
+	}
+	else if (Args[0] == TEXT("Destroy"))
+	{
+		const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+		bOK = Fog->CanObserve(0, Casters[0]) && Fog->CanObserve(0, Casters[1]) && !Fog->CanObserve(0, Casters[2]);
+		for (uint32 Id : Casters)
+		{
+			bOK &= Combat->ScheduleImpact(0, Id, 5000, Due);
+		}
+	}
+	else if (Args[0] == TEXT("Verify"))
+	{
+		for (uint32 Id : Casters)
+		{
+			bOK &= !Registry->Find(Id);
+		}
+		TSet<uint32> Pending;
+		Pending.Add(Casters[0]);
+		Pending.Add(Casters[2]);
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1)
+			{
+				bOK &= Pending.Remove(It->DeathId) == 1;
+			}
+		}
+		bOK &= Pending.IsEmpty();
+	}
+	else
+	{
+		return;
+	}
+	Check.AsVariable()->Set(bOK ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightBoneProbe"), TEXT("Exercise giant and dragon in two PIE worlds"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NightVeilPIE
 {
 const FVector Center(-100., -11400., 0.);

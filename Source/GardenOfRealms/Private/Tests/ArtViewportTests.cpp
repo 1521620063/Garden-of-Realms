@@ -13219,6 +13219,529 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightBoneView, "GardenOfRealms.Art.NightBoneViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNightBoneRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int64 AttackAt = 0;
+	int64 SlamAt = 0;
+	int64 BreathAt = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	uint32 Targets[2] = {};
+	uint32 Edge = 0;
+	uint32 Outside = 0;
+	uint32 Tip = 0;
+	double RestZ[2] = {};
+	double Speed[2] = {};
+	double Reach[2] = {};
+	double Recoil[2] = {};
+	double Drop[2] = {};
+	double Fold[2] = {};
+	double GapMin = 180.;
+	double GapMax = -180.;
+	double WingMin = 180.;
+	double WingMax = -180.;
+	double RibsMin = 2.;
+	double RibsMax = 0.;
+	double TailWave = 0.;
+	double Lead = 0.;
+	double Trail = 0.;
+	double Throw = 0.;
+	double Snap = 0.;
+	double Raised = 0.;
+	double Ring = 0.;
+	double Left = 0.;
+	double Right = 0.;
+	double Gape = 0.;
+	int32 Pulses = 0;
+	bool bShot[2] = {};
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNightBone, FAutomationTestBase*, Test, TSharedPtr<FNightBoneRun>, Run);
+
+bool FObserveNightBone::Update()
+{
+	using R = ERealmOrderResult;
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 100.)
+	{
+		Test->AddError(FString::Printf(TEXT("NightBone timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto& Abilities = Router->Civilization->Abilities;
+	const FName Types[] = {TEXT("NGT_U14"), TEXT("NGT_U15")};
+	const FVector Center(-100., -11400., 0.);
+	// Offset the two lanes to account for the projection of the dragon's 12 metre altitude.
+	const FVector End[] = {Center + FVector(320., -760., 0.), Center + FVector(-320., 360., 0.)};
+	const FVector Height(0., 0., 1200.);
+	const FVector Approach(1120., 0., 0.);
+	const FVector Framing(250., 90., 0.);
+	const FVector Tip = End[1] + FVector(0., 1400., 0.);
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point, int32 HP = 0)
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(HP ? HP : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Unit;
+	};
+	if (!Run->Ids[0])
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->Ids[I] = Spawn(0, Types[I], End[I] - Approach + Height * I)->GetEntityId();
+		}
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNightBoneFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - Approach + Framing);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightBone phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 4))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Matches = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Matches.Num() == 1 ? Cast<UStaticMeshComponent>(Matches[0]) : nullptr;
+	};
+	if (Run->Phase == 10)
+	{
+		int32 Counts[2] = {};
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NightBoneRemnant")))
+			{
+				continue;
+			}
+			const int32 I = It->ActorHasTag(Types[0]) ? 0 : 1;
+			const auto* Body = Part(*It, TEXT("NightBoneBody"));
+			const auto* Bone = Part(*It, I ? TEXT("NightBoneWingL") : TEXT("NightBoneSpine"));
+			if (!Test->TestTrue(TEXT("Unique nonblocking remains"), ++Counts[I] == 1 && It->ActorHasTag(Types[I])
+				&& Body && Bone && !It->GetActorEnableCollision() && !Body->CanEverAffectNavigation()
+				&& Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+			{
+				return true;
+			}
+			if (I)
+			{
+				const auto* Back = Part(*It, TEXT("NightBoneFireBack"));
+				const auto* Front = Part(*It, TEXT("NightBoneFireFront"));
+				if (!Test->TestTrue(TEXT("Both chest lights extinguished"), Back && Front && !Back->IsVisible() && !Front->IsVisible()))
+				{
+					return true;
+				}
+			}
+			Run->Drop[I] = FMath::Max(Run->Drop[I], Run->RestZ[I] - Body->GetComponentLocation().Z);
+			const FRotator Rotation = Bone->GetRelativeRotation();
+			Run->Fold[I] = FMath::Max(Run->Fold[I], I ? FMath::Abs(Rotation.Yaw) : -Rotation.Pitch);
+		}
+		int32 Lamps[2] = {};
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				if (It->DeathId == Run->Ids[I])
+				{
+					if (!Test->TestTrue(TEXT("Only the giant leaves a grounded lamp"), I == 0 && ++Lamps[I] == 1
+						&& It->GetActorLocation().Equals(End[0], .5) && !It->IsHidden() && !Nav->GetLayer(It->GetEntityId())))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		if (Age >= 45)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->AddInfo(FString::Printf(TEXT("NightBone %s drop %.1f fold %.1f remnants %d lamps %d"),
+					*Types[I].ToString(), Run->Drop[I], Run->Fold[I], Counts[I], Lamps[I]));
+				Test->TestTrue(Types[I].ToString() + TEXT(" collapses and clears selection"),
+					Run->Drop[I] > (I ? 800. : 95.) && Run->Fold[I] > 35. && !Counts[I] && Lamps[I] == 1 - I
+					&& !Registry->Find(Run->Ids[I]) && !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test, TEXT("NGT_U14-U15"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto Find = [&](uint32 Id) { return Cast<ARealmUnit>(Registry->Find(Id)); };
+	ARealmUnit* Units[] = {Find(Run->Ids[0]), Find(Run->Ids[1])};
+	const UStaticMeshComponent* Bodies[2];
+	const UStaticMeshComponent* Shots[2];
+	for (int32 I = 0; I < 2; ++I)
+	{
+		if (!Test->TestTrue(TEXT("Ground and air keep their own altitude"), Units[I]
+			&& FMath::IsNearlyEqual(Units[I]->GetActorLocation().Z, Height.Z * I, .1)))
+		{
+			return true;
+		}
+		Bodies[I] = Part(Units[I], TEXT("NightBoneBody"));
+		Shots[I] = Part(Units[I], TEXT("NightBoneProjectile"));
+		if (!Test->TestTrue(TEXT("Rig and ordinary projectile"), Bodies[I] && Shots[I]))
+		{
+			return true;
+		}
+	}
+	const auto* Shoulder = Part(Units[0], TEXT("NightBoneShoulderL"));
+	const auto* BootL = Part(Units[0], TEXT("NightBoneBootL"));
+	const auto* BootR = Part(Units[0], TEXT("NightBoneBootR"));
+	const auto* ArmL = Part(Units[0], TEXT("NightBoneArmL"));
+	const auto* ArmR = Part(Units[0], TEXT("NightBoneArmR"));
+	const auto* Bracer = Part(Units[0], TEXT("NightBoneBracerR"));
+	const auto* Spine = Part(Units[0], TEXT("NightBoneSpine"));
+	const auto* Stake = Part(Units[0], TEXT("NightBoneStake"));
+	const auto* Wing = Part(Units[1], TEXT("NightBoneWingL"));
+	const auto* Rib = Part(Units[1], TEXT("NightBoneRibFront"));
+	const auto* Tail = Part(Units[1], TEXT("NightBoneTail"));
+	const auto* TailTip = Part(Units[1], TEXT("NightBoneTailTip"));
+	const auto* Head = Part(Units[1], TEXT("NightBoneHead"));
+	const auto* Jaw = Part(Units[1], TEXT("NightBoneJaw"));
+	if (!Test->TestTrue(TEXT("Shoulder, boots, arms, spike, spine, wing, ribs, tail, firing sockets"),
+		Shoulder && BootL && BootR && ArmL && ArmR && Bracer && Spine && Stake && Wing && Rib && Tail && TailTip
+		&& Head && Jaw && Bracer->DoesSocketExist(TEXT("Fist")) && Head->DoesSocketExist(TEXT("Mouth"))))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 I, bool bExtend = false)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Units[I]->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, bExtend, false);
+		return Player->GetSelectionCount() == (bExtend ? 2 : 1) && Player->GetSelectedIds().Contains(Units[I]->GetEntityId());
+	};
+	const FVector Mid = (Units[0]->GetActorLocation() + Units[1]->GetActorLocation()) * .5;
+	// Include both rims of the full 14 m cone and its air target in the 45 m view.
+	const double Pan = FMath::Clamp((Step - Run->SlamAt - 25.) / 18., 0., 1.);
+	Camera->FocusGround(Mid + Framing + FVector(Run->SlamAt ? -242. * Pan : 0., 200., 0.));
+	auto Bearing = [&](int32 I) { return Combat->VisibleCastHeading(Run->Ids[I], 0); };
+	auto Effects = [&](int32 I)
+	{
+		return Units[I]->GetComponentsByTag(UStaticMeshComponent::StaticClass(), I ? TEXT("NightBoneBreath") : TEXT("NightBoneSlam"));
+	};
+	if (Run->Phase == 0)
+	{
+		const double Gap = Shoulder->GetRelativeRotation().Roll;
+		const double Beat = Wing->GetRelativeRotation().Roll;
+		const double Rise = Rib->GetRelativeScale3D().Z;
+		Run->GapMin = FMath::Min(Run->GapMin, Gap);
+		Run->GapMax = FMath::Max(Run->GapMax, Gap);
+		Run->WingMin = FMath::Min(Run->WingMin, Beat);
+		Run->WingMax = FMath::Max(Run->WingMax, Beat);
+		Run->RibsMin = FMath::Min(Run->RibsMin, Rise);
+		Run->RibsMax = FMath::Max(Run->RibsMax, Rise);
+		if (Age >= 54)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightBone shoulder %.1f..%.1f wing %.1f..%.1f ribs %.3f..%.3f"),
+				Run->GapMin, Run->GapMax, Run->WingMin, Run->WingMax, Run->RibsMin, Run->RibsMax));
+			Test->TestTrue(TEXT("Shoulder plates open and close as wings beat and ribs expand"), Stake->IsVisible()
+				&& Run->GapMax - Run->GapMin > 10. && Run->WingMax - Run->WingMin > 30. && Run->RibsMax - Run->RibsMin > .06);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Run->RestZ[I] = Bodies[I]->GetComponentLocation().Z;
+				Test->TestTrue(Types[I].ToString() + TEXT(" approach"), Pick(I)
+					&& Player->Issue(ERealmOrderKind::Move, End[I], 0, false) == R::Accepted);
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		const double Lead = BootL->GetComponentLocation().X - BootR->GetComponentLocation().X;
+		Run->Lead = FMath::Max(Run->Lead, Lead);
+		Run->Trail = FMath::Min(Run->Trail, Lead);
+		Run->TailWave = FMath::Max(Run->TailWave, FMath::Abs(Tail->GetRelativeRotation().Yaw - TailTip->GetRelativeRotation().Yaw));
+		if (Age >= 6 && Age <= 30)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Run->Speed[I] = FVector::Dist2D(Units[I]->GetActorLocation(), End[I] - Approach) * 20. / Age;
+			}
+		}
+		if (Age >= 68)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightBone boots %.1f..%.1f tail %.1f speed %.1f/%.1f cm/s"),
+				Run->Trail, Run->Lead, Run->TailWave, Run->Speed[0], Run->Speed[1]));
+			Test->TestTrue(TEXT("Alternate strides and articulated tail on independent paths"),
+				Run->Trail < -20. && Run->Lead > 20. && Run->TailWave > 5.
+				&& FMath::IsNearlyEqual(Run->Speed[0], 357., .1) && FMath::IsNearlyEqual(Run->Speed[1], 536., .1)
+				&& Units[0]->GetActorLocation().Equals(End[0], .25) && Units[1]->GetActorLocation().Equals(End[1] + Height, .25));
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 20)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Individually selectable at all zooms"), Pick(0) && Pick(1)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			// Unarmed contacts with extra health hold the two explicit attacks throughout both casts.
+			Run->Targets[0] = Spawn(1, TEXT("FED_U01"), End[0] - FVector(0., 1000., 0.), 1200)->GetEntityId();
+			Run->Targets[1] = Spawn(1, TEXT("FED_U09"), End[1] + Height + FVector(490., 1030., 0.), 1200)->GetEntityId();
+			Fog->RefreshCurrent();
+			for (int32 I = 0; I < 2; ++I)
+			{
+				if (!Test->TestTrue(TEXT("Attack order"), Pick(I)
+					&& Player->Issue(ERealmOrderKind::Attack, FVector::ZeroVector, Run->Targets[I], false) == R::Accepted))
+				{
+					return true;
+				}
+			}
+			Run->AttackAt = Step;
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->bShot[I] |= Combat->RecentShots().ContainsByPredicate([&](const auto& Shot)
+			{
+				return Shot.Source == Run->Ids[I] && Shot.Target == Run->Targets[I];
+			});
+			if (Shots[I]->IsVisible())
+			{
+				const FVector Origin = I ? Head->GetSocketLocation(TEXT("Mouth")) : Bracer->GetSocketLocation(TEXT("Fist"));
+				Run->Reach[I] = FMath::Max(Run->Reach[I], FVector::Dist(Origin, Shots[I]->GetComponentLocation()));
+			}
+		}
+		Run->Throw = FMath::Max(Run->Throw, ArmR->GetRelativeRotation().Pitch);
+		Run->Snap = FMath::Max(Run->Snap, -Jaw->GetRelativeRotation().Pitch);
+		if (Age >= 24)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				const auto* Victim = Find(Run->Targets[I]);
+				Test->AddInfo(FString::Printf(TEXT("NightBone %s attack %.1f launch %.1f hp %d"), *Types[I].ToString(),
+					I ? Run->Snap : Run->Throw, Run->Reach[I], Victim ? Victim->GetHealth() : 0));
+				Test->TestTrue(TEXT("One confirmed ground stake or aerial fireball"), Victim && Run->bShot[I]
+					&& Run->Reach[I] > 180. && Run->Throw > 35. && Run->Snap > 12.
+					&& Victim->GetHealth() == (I ? 1021 : 1073));
+			}
+			auto* Edge = Spawn(1, TEXT("FED_U01"), End[0] - FVector(0., 300., 0.));
+			Run->Edge = Edge->GetEntityId();
+			Run->Outside = Spawn(1, TEXT("FED_U01"), End[0] + FVector(0., 301., 0.))->GetEntityId();
+			Fog->RefreshCurrent();
+			if (!Test->TestTrue(TEXT("Reject targeted slam, accept self cast, reject repeat"), Pick(0)
+				&& Player->UseAbility(TEXT("NGT_A14"), Run->Edge) != R::Accepted && !Bearing(0)
+				&& Player->UseAbility(TEXT("NGT_A14")) == R::Accepted && Bearing(0) == 1
+				&& Units[0]->CombatSkillCooldown() == 640 && Edge->StunSteps() == 30
+				&& Player->UseAbility(TEXT("NGT_A14")) != R::Accepted))
+			{
+				return true;
+			}
+			Run->SlamAt = Step;
+			Next();
+		}
+	}
+	else if (Run->Phase == 6)
+	{
+		const auto* Edge = Find(Run->Edge);
+		const auto* Outside = Find(Run->Outside);
+		if (!Test->TestTrue(TEXT("Only the truck at three metres takes 85 and misses 30 steps"),
+			Edge && Outside && Edge->GetHealth() == 255 && Edge->StunSteps() == FMath::Max<int64>(0, 30 - Age)
+			&& Outside->GetHealth() == 340 && !Outside->StunSteps() && Units[0]->CombatSkillCooldown() == 640 - Age))
+		{
+			return true;
+		}
+		const double Lift = FMath::Min(ArmL->GetRelativeRotation().Pitch, ArmR->GetRelativeRotation().Pitch);
+		if (!Stake->IsVisible())
+		{
+			Run->Raised = FMath::Max(Run->Raised, Lift);
+		}
+		for (auto* Component : Effects(0))
+		{
+			const auto* Spike = CastChecked<UStaticMeshComponent>(Component);
+			if (Spike->IsVisible())
+			{
+				Run->Ring = FMath::Max(Run->Ring, FVector::Dist2D(End[0], Spike->GetComponentLocation()));
+			}
+		}
+		if (Age >= 43)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightBone slam arms %.1f radius %.1f hp %d/%d stun %d"),
+				Run->Raised, Run->Ring, Edge->GetHealth(), Outside->GetHealth(), Edge->StunSteps()));
+			Test->TestTrue(TEXT("Raised fists, expanding ground spikes and stun expiry"),
+				Run->Raised > 45. && Run->Ring > 175. && Run->Ring <= 300. && !Bearing(0) && !Edge->StunSteps());
+			Run->Tip = Spawn(1, TEXT("FED_U01"), Tip)->GetEntityId();
+			Fog->RefreshCurrent();
+			const auto* Drone = Find(Run->Targets[1]);
+			if (!Test->TestTrue(TEXT("Reject zero bearing, cast toward positive Y, reject redirect"),
+				Drone && Drone->GetHealth() == 842 && Pick(1)
+				&& Player->UseAbility(TEXT("NGT_A15"), 0, false, End[1]) != R::Accepted && !Bearing(1)
+				&& Player->UseAbility(TEXT("NGT_A15"), 0, false, Tip) == R::Accepted && Bearing(1) == 9001
+				&& Units[1]->CombatSkillCooldown() == 900
+				&& Player->UseAbility(TEXT("NGT_A15"), 0, false, End[0]) != R::Accepted && Bearing(1) == 9001))
+			{
+				return true;
+			}
+			Run->BreathAt = Step;
+			Next();
+		}
+	}
+	else if (Run->Phase == 7 || Run->Phase == 8)
+	{
+		const int64 Elapsed = Step - Run->BreathAt;
+		const int32 Ticks = FMath::Min<int64>(5, Elapsed / 20);
+		const auto* Truck = Find(Run->Tip);
+		const auto* Drone = Find(Run->Targets[1]);
+		// Both attack orders stay locked. Only the drone takes ordinary fire in the cone.
+		const int32 ShotsFired = 1 + int32((Step - Run->AttackAt - 1) / 52);
+		TArray<FRealmAreaCue> Areas;
+		Abilities.AppendCues(0, Areas);
+		const auto* Ash = Areas.FindByPredicate([](const auto& Area) { return Area.Ability == TEXT("NGT_A15"); });
+		const bool bCue = Ticks == 5 ? !Ash : Ash && Ash->Steps == 100 - Elapsed && Ash->Pulses == 5 - Ticks
+			&& Ash->Radius == 1400 && Ash->Center.Equals(End[1], .1) && Ash->Forward.Equals(FVector::RightVector, .001)
+			&& Ash->Outline(12, 24).Equals(Tip, .1);
+		if (Ticks != Run->Pulses || !bCue || !Truck || Truck->GetHealth() != 155 - 20 * Ticks
+			|| !Drone || Drone->GetHealth() != 1015 - 179 * ShotsFired)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightBone ash age %lld pulse %d truck %d drone %d shots %d cue %d"),
+				Elapsed, Ticks, Truck ? Truck->GetHealth() : 0, Drone ? Drone->GetHealth() : 0, ShotsFired, bCue));
+		}
+		if (!Test->TestTrue(TEXT("Five ground-only pulses with a fixed tip, no extra air damage"),
+			bCue && Ticks - Run->Pulses <= 1 && Truck && Truck->GetHealth() == 155 - 20 * Ticks
+			&& Drone && Drone->GetHealth() == 1015 - 179 * ShotsFired
+			&& Units[0]->CombatSkillCooldown() == 640 - (Step - Run->SlamAt) && Units[1]->CombatSkillCooldown() == 900 - Elapsed))
+		{
+			return true;
+		}
+		Run->Pulses = Ticks;
+		bool bBurning = false;
+		const FVector Mouth = Head->GetSocketLocation(TEXT("Mouth"));
+		for (auto* Component : Effects(1))
+		{
+			const auto* Flame = CastChecked<UStaticMeshComponent>(Component);
+			if (!Flame->IsVisible())
+			{
+				continue;
+			}
+			bBurning = true;
+			const FVector Point = 2. * Flame->GetComponentLocation() - Mouth;
+			const FVector Delta = Point - End[1];
+			const double Angle = FMath::FindDeltaAngleDegrees(90., Delta.Rotation().Yaw);
+			if (!Test->TestTrue(TEXT("Jaw-to-ground flame stays in the original cone"),
+				FMath::Abs(Point.Z) < .5 && FMath::Abs(Angle) <= 45.1 && Delta.Size2D() <= 1400.1))
+			{
+				return true;
+			}
+			Run->Left = FMath::Min(Run->Left, Angle);
+			Run->Right = FMath::Max(Run->Right, Angle);
+			Run->Gape = FMath::Max(Run->Gape, -Jaw->GetRelativeRotation().Pitch);
+		}
+		if (Run->Phase == 7 && Elapsed >= 31)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightBone breath sweep %.1f..%.1f jaw %.1f truck %d drone %d"),
+				Run->Left, Run->Right, Run->Gape, Truck->GetHealth(), Drone->GetHealth()));
+			Test->TestTrue(TEXT("Mouth sweeps both sides and closes while ash remains"), Run->Left < -20.
+				&& Run->Right > 20. && Run->Gape > 20. && !bBurning && !Bearing(1) && Ash);
+			Next();
+		}
+		else if (Run->Phase == 8 && Elapsed >= 110)
+		{
+			Test->TestTrue(TEXT("Ash and breath cleared after five pulses"), Run->Pulses == 5 && !bBurning && !Ash);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->TestTrue(TEXT("Stop both attacks before removing contacts"), Pick(I)
+					&& Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false) == R::Accepted);
+				Test->TestTrue(TEXT("Nonlethal strike"), Combat->ScheduleImpact(1, Run->Ids[I], 40, Step + 1));
+			}
+			for (uint32 Id : {Run->Targets[0], Run->Targets[1], Run->Edge, Run->Outside, Run->Tip})
+			{
+				if (auto* Contact = Find(Id))
+				{
+					Contact->Destroy();
+				}
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 9)
+	{
+		Run->Recoil[0] = FMath::Max(Run->Recoil[0], Spine->GetRelativeRotation().Pitch);
+		Run->Recoil[1] = FMath::Max(Run->Recoil[1], Bodies[1]->GetRelativeRotation().Roll);
+		if (Age >= 25)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightBone recoil %.1f/%.1f HP %d/%d"), Run->Recoil[0], Run->Recoil[1],
+				Units[0]->GetHealth(), Units[1]->GetHealth()));
+			Test->TestTrue(TEXT("Both react to one impact"), Run->Recoil[0] > 4. && Run->Recoil[1] > 4.
+				&& Units[0]->GetHealth() == 1125 && Units[1]->GetHealth() == 2599);
+			Test->TestTrue(TEXT("Select both before death"), Pick(0) && Pick(1, true));
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->TestTrue(TEXT("Lethal strike"), Combat->ScheduleImpact(1, Run->Ids[I], Units[I]->GetHealth(), Step + 1));
+			}
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNightBoneView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightBone(this, MakeShared<FNightBoneRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightVeilView, "GardenOfRealms.Art.NightVeilViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

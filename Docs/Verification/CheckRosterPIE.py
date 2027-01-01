@@ -118,7 +118,8 @@ nightmare_test = "-RealmNightmarePIE" in ue.SystemLibrary.get_command_line()
 name_priest_test = "-RealmNamePriestPIE" in ue.SystemLibrary.get_command_line()
 night_wings_test = "-RealmNightWingsPIE" in ue.SystemLibrary.get_command_line()
 night_veil_test = "-RealmNightVeilPIE" in ue.SystemLibrary.get_command_line()
-if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test or night_wings_test or night_veil_test:
+night_bone_test = "-RealmNightBonePIE" in ue.SystemLibrary.get_command_line()
+if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test or night_wings_test or night_veil_test or night_bone_test:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
@@ -160,7 +161,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((night_veil_test or night_wings_test or name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
+            or ((night_bone_test or night_veil_test or night_wings_test or name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -2022,6 +2023,138 @@ def check():
                         return False
                     ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
                     return True
+    elif night_bone_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+
+        def bone_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightBoneProbe " + action, pc)
+            if action != "Read":
+                assert ue.SystemLibrary.get_console_variable_int_value("Realm.BoneCheck") == 1, (phase, action)
+
+        def bone_view(pc):
+            bone_command("Read", pc)
+            keys = ("Seen", "Shots", "Casts", "SlamCD", "FireCD", "Stun", "Ground", "Air",
+                    "Tip", "Edge", "Safe", "Pulses", "Steps", "Lamps", "Error")
+            return {key: ue.SystemLibrary.get_console_variable_int_value("Realm.Bone" + key) for key in keys}
+
+        def bone_pose(pc):
+            mask = objects = effects = 0
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden"):
+                    continue
+                dragon = unit.actor_has_tag("NGT_U15_Mesh")
+                if not dragon and not unit.actor_has_tag("NGT_U14_Mesh"):
+                    continue
+                at = unit.get_actor_location() - center
+                if abs(at.x) > 4200 or abs(at.y) > 1500:
+                    continue
+                bit = 2 if dragon else (4 if at.x < -2400 else 1)
+                assert not mask & bit and (pc == guest or bit != 4), (bit, mask, at)
+                mask |= bit
+                pieces = unit.get_components_by_class(ue.StaticMeshComponent)
+                names = (("Neck", "Jaw", "Tail", "TailMid", "TailTip", "RibFront", "RibBack", "FireFront", "FireBack",
+                          "WingL", "WingR", "FingerL", "FingerR", "TipL", "TipR") if dragon else
+                         ("Spine", "ShoulderL", "ShoulderR", "ArmL", "ArmR", "BracerL", "BracerR",
+                          "ThighL", "ThighR", "BootL", "BootR", "Stake"))
+                for name in ("Body", "Head") + names:
+                    matches = [m for m in pieces if m.component_has_tag("NightBone" + name)]
+                    assert len(matches) == 1, (bit, name, len(matches))
+                    if name in ("Body", "Head"):
+                        assert matches[0].is_visible(), (bit, name)
+                if any(m.component_has_tag("NightBoneProjectile") and m.is_visible() for m in pieces):
+                    objects |= bit
+                cue = "NightBoneBreath" if dragon else "NightBoneSlam"
+                if any(m.component_has_tag(cue) and m.is_visible() for m in pieces):
+                    effects |= bit
+            return mask, objects, effects
+
+        if phase == 5:
+            bone_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [dict(shots=0, objects=0, headings=0, effects=0, stun=False, pulses=[]) for pc in pcs]
+        else:
+            views = [bone_view(pc) for pc in pcs]
+            poses = [bone_pose(pc) for pc in pcs]
+            wrecks = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NightBoneRemnant") for pc in pcs]
+            counts = [len(group) for group in wrecks]
+
+            def values(key):
+                return [v[key] for v in views]
+
+            def ready():
+                return values("Seen") == [7, 3] and [p[0] for p in poses] == [7, 3] and values("Safe") == [15, 15]
+
+            assert time.monotonic() - start_age < 45, (phase, views, poses, counts, original)
+            assert not any(values("Error")), ("malformed bone data", views)
+            assert not (views[1]["SlamCD"] or views[1]["FireCD"] or views[1]["Seen"] & 4), views
+            assert all((a.get_actor_location() - center).x > -2400 for a in wrecks[1]), ("unseen loss", counts)
+            if phase <= 9:
+                assert counts == [0, 0] and not any(values("Lamps")), (views, counts)
+            for v, pose, log in zip(views, poses, original):
+                log["shots"] |= v["Shots"]
+                log["objects"] |= pose[1]
+                log["headings"] |= v["Casts"]
+                log["effects"] |= pose[2]
+                assert not (pose[1] & 4), ("hidden giant attacked", pose)
+                if not (v["Ground"] and v["Air"] and v["Tip"] and v["Edge"]):
+                    continue
+                # Allow new shots in any sample. The breath's first hit also strikes aircraft, ash never does.
+                hit = v["Tip"] < 5003
+                assert (5001 - v["Ground"] - (85 if hit else 0)) % 127 == 0, v
+                assert (5002 - v["Air"] - (185 if hit else 0)) % 179 == 0, v
+                if hit:
+                    assert 5003 - v["Tip"] == 5004 - v["Edge"] == 185 + 20 * (5 - v["Pulses"]), v
+                    assert v["Stun"] == max(0, v["Steps"] - 70), v
+                    log["stun"] |= v["Stun"] > 0
+                    if not log["pulses"] or log["pulses"][-1] != v["Pulses"]:
+                        log["pulses"].append(v["Pulses"])
+            if phase == 6:
+                if not ready() or not all(s["shots"] == s["objects"] == 3 for s in original):
+                    return False
+                if any(not (0 < v["Ground"] < 5001 and 0 < v["Air"] < 5002) for v in views):
+                    return False
+                assert values("Tip") == [5003, 5003] and values("Edge") == [5004, 5004], views
+                assert not any(v[k] for v in views for k in ("Casts", "Stun", "Steps", "SlamCD", "FireCD")), views
+                assert not any(s["effects"] for s in original), poses
+                ue.log(f"GARDEN night bone 14/17 parts, stake 127 and airborne fire 179 {views} {original}")
+                bone_command("Cast")
+            elif phase == 7:
+                if not ready() or not all(s["stun"] for s in original):
+                    return False
+                if [s["headings"] for s in original] != [7, 3] or [s["effects"] for s in original] != [7, 3]:
+                    return False
+                assert views[0]["FireCD"] == views[0]["SlamCD"] + 260 == views[0]["Steps"] + 800, views
+                ue.log(f"GARDEN night bone slam 300/301 cm, breath 1400/1401 cm and 45 degrees, private timers {views} {original}")
+            elif phase == 8:
+                if not ready() or any(values("Stun") + values("Casts")) or any(p[2] for p in poses):
+                    return False
+                assert all(0 < v["Steps"] <= 70 for v in views), views
+                ue.log(f"GARDEN night bone stun and headings ended, ash continues {views}")
+            elif phase == 9:
+                if not ready() or any(values("Steps")):
+                    return False
+                assert all(s["pulses"] == [5, 4, 3, 2, 1, 0] for s in original), original
+                assert values("Tip") == [4718, 4718] and values("Edge") == [4719, 4719], views
+                assert 0 < views[0]["SlamCD"] == views[0]["FireCD"] - 260 <= 540, views
+                ue.log(f"GARDEN night bone 185 then five ground-only 20 pulses, four controls safe {views} {original}")
+                bone_command("Destroy")
+            elif phase == 10:
+                assert counts[0] <= 3 and counts[1] <= 2 and views[1]["Lamps"] <= 1, (counts, views)
+                if counts != [3, 2] or values("Lamps") != [2, 1] or any(values("Seen")) or any(p[0] for p in poses):
+                    return False
+                for group, expected in zip(wrecks, ((2, 1), (1, 1))):
+                    assert tuple(sum(a.actor_has_tag(tag) for a in group) for tag in ("NGT_U14", "NGT_U15")) == expected, group
+                bone_command("Verify")
+                ue.log(f"GARDEN night bone witnessed wrecks, lamps only for giants {views} {counts}")
+            else:
+                if any(counts):
+                    return False
+                assert values("Lamps") == [2, 1] and not any(values("Seen")) and not any(p[0] for p in poses), views
+                ue.log("GARDEN PIE passed, night bone shots, slam, breath, five ash pulses, private cooldowns, giant lamps and cleanup")
+                return True
     elif night_veil_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = (guest, host)

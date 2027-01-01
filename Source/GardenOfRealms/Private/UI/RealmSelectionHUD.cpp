@@ -207,7 +207,11 @@ void ARealmSelectionHUD::DrawHUD()
 			const bool bStorm = Area.Ability == TEXT("TAI_A17");
 			const bool bStars = Area.Ability == TEXT("ARC_A17");
 			const bool bNightfall = Area.Ability == TEXT("NGT_A11");
+			const bool bAsh = Area.Ability == TEXT("NGT_A15");
+			// The published countdown stays at the cast site after the dragon turns or dies.
+			const float Pulse = bAsh ? 1.f - (Area.Steps % 20) / 20.f : 0.f;
 			const FLinearColor Tint = bAssist && Skill->TelegraphS > 0 ? Visuals.Side(false)
+				: bAsh ? FLinearColor(.35f + .55f * Pulse, .49f + .45f * Pulse, 1.f)
 				: bNightfall ? FLinearColor(.72f,.55f,1.f) : bHeal ? Mint : bStorm ? FLinearColor(.44f,.85f,1.f)
 				: bStars ? FLinearColor(1.f,.61f,.92f) : FLinearColor(1.f,.48f,.2f);
 			FVector2D Prior = Center;
@@ -221,7 +225,15 @@ void ARealmSelectionHUD::DrawHUD()
 						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, FLinearColor::Black, 5.f);
 						DrawLine(Prior.X, Prior.Y, Pixel.X, Pixel.Y, Tint, 2.f);
 					}
-					if (I < 64 && I % (Skill->TelegraphS > 0 ? 4 : 16) == 0)
+					if (bAsh && I > 1 && I < 63 && (I - 1) % 4 == 0)
+					{
+						const FVector2D Inward = (Center - Pixel).GetSafeNormal();
+						const FVector2D Along(-Inward.Y, Inward.X);
+						const FVector2D Tooth = Pixel + Inward * (5. + Pulse * 6.);
+						Stroke(Pixel - Along * 3., Tooth, Tint, 2.f);
+						Stroke(Pixel + Along * 3., Tooth, Tint, 2.f);
+					}
+					else if (!bAsh && I < 64 && I % (Skill->TelegraphS > 0 ? 4 : 16) == 0)
 					{
 						const FVector2D Inward = (Center - Pixel).GetSafeNormal();
 						const FVector2D Along(-Inward.Y, Inward.X);
@@ -684,7 +696,8 @@ void ARealmSelectionHUD::DrawHUD()
 			FVector2D P;
 			const auto* Mobile = MobileSteps ? FRealmAbilityResolver::MobileFor(Entity->GetDefinitionId()) : nullptr;
 			const bool bSwordFan = Unit && Unit->GetDefinitionId() == TEXT("TAI_U06");
-			const double BarHeight = Building ? 880. : (bSwordFan ? 550. : 270.);
+			const bool bBone = Unit && (Unit->GetDefinitionId() == TEXT("NGT_U14") || Unit->GetDefinitionId() == TEXT("NGT_U15"));
+			const double BarHeight = Building ? 880. : (bSwordFan || bBone ? 550. : 270.);
 			const bool bProtected = bRestoration || Rune || bShieldWall || (Mobile && Mobile->Reduction)
 				|| (bBulwark && Pair.Value.bOwned && Entity->GetDefinitionId() == TEXT("ARC_B04"));
 			if (!Spec || !HP || !MaxHP || (HP >= MaxHP && !ShieldCapacity && !Slow && !bProtected && !Root

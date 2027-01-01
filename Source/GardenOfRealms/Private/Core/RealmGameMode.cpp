@@ -237,7 +237,8 @@ FRealmSeatView ARealmGameMode::BuildSeatView(uint8 SeatId) const
 			|| Row.Definition == TEXT("TAI_U04") || Row.Definition == TEXT("TAI_U05") || Row.Definition == TEXT("TAI_U13")
 			|| Row.Definition == TEXT("TAI_U15") || Row.Definition == TEXT("EMR_U11") || Row.Definition == TEXT("EMR_U14")
 			|| Row.Definition == TEXT("NGT_U04") || Row.Definition == TEXT("NGT_U05") || Row.Definition == TEXT("NGT_U07")
-			|| Row.Definition == TEXT("NGT_U09") || Row.Definition == TEXT("NGT_U11")))
+			|| Row.Definition == TEXT("NGT_U09") || Row.Definition == TEXT("NGT_U11")
+			|| Row.Definition == TEXT("NGT_U14") || Row.Definition == TEXT("NGT_U15")))
 		{
 			Row.CastHeading = Combat->VisibleCastHeading(Row.Id, SeatId);
 		}

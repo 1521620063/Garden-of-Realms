@@ -134,7 +134,7 @@ assemblies += ('LongbowElf', 'VineGuard', 'HawkArcher')
 assemblies += ('OrcRider', 'EagleKnight', 'ThunderEagle')
 assemblies += ('LeafHunter', 'ForestPriest', 'AncientMammoth', 'WorldTree')
 assemblies += ('CrystalShed', 'LifeSpring', 'VineTower', 'ElderCouncil', 'BeastPen', 'EagleNest', 'WindTree', 'MigrationCamp', 'AncientGrove', 'WorldBloom')
-assemblies += ('NightInfantry', 'Nightmare', 'NamePriest', 'NightWings', 'NightVeil')
+assemblies += ('NightInfantry', 'Nightmare', 'NamePriest', 'NightWings', 'NightVeil', 'NightBone')
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
@@ -144,6 +144,7 @@ if assembly:
         'NightInfantry': ('NGT_U03', 'NGT_U04', 'NGT_U05'),
         'NightWings': ('NGT_U10', 'NGT_U11'),
         'NightVeil': ('NGT_U12', 'NGT_U13'),
+        'NightBone': ('NGT_U14', 'NGT_U15'),
     }.get(assembly, (assembly,))
     for manifest in manifests:
         entry = json.loads((base/(manifest+'.json')).read_text(encoding='utf-8'))

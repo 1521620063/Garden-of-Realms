@@ -33,6 +33,7 @@
 #include "Art/RealmNamePriestVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
+#include "Art/RealmNightBoneVisual.h"
 #include "Art/RealmCorrosionCartVisual.h"
 #include "Art/RealmSwordCannonVisual.h"
 #include "Art/RealmGolemVisual.h"
@@ -248,6 +249,8 @@ bool URealmCombatComponent::GroundBurst(const ARealmEntity& Source, const FRealm
 		|| (Burst.Skill == TEXT("TAI_A11") && Source.GetDefinitionId() == TEXT("TAI_U11"))
 		|| (Burst.Skill == TEXT("EMR_A11") && Source.GetDefinitionId() == TEXT("EMR_U11"))
 		|| (Burst.Skill == TEXT("EMR_A14") && Source.GetDefinitionId() == TEXT("EMR_U14"))
+		|| (Burst.Skill == TEXT("NGT_A14") && Source.GetDefinitionId() == TEXT("NGT_U14"))
+		|| (Burst.Skill == TEXT("NGT_A15") && Source.GetDefinitionId() == TEXT("NGT_U15"))
 		|| (Burst.Skill == TEXT("TAI_A15") && Source.GetDefinitionId() == TEXT("TAI_U15")))
 	{
 		RecordCastHeading(Source, Forward);
@@ -1046,7 +1049,7 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U03") || Definition == TEXT("NGT_U04")
 				|| Definition == TEXT("NGT_U05") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U07") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("NGT_U09") || Definition == TEXT("NGT_U10") || Definition == TEXT("NGT_U11")
-				|| Definition == TEXT("NGT_U12") || Definition == TEXT("NGT_U13")
+				|| Definition == TEXT("NGT_U12") || Definition == TEXT("NGT_U13") || Definition == TEXT("NGT_U14") || Definition == TEXT("NGT_U15")
 				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_B03") || Definition == TEXT("EMR_B04") || Definition == TEXT("EMR_B05") || Definition == TEXT("EMR_B06")
 				|| Definition == TEXT("EMR_B07") || Definition == TEXT("EMR_B08") || Definition == TEXT("EMR_B09") || Definition == TEXT("EMR_B10") || Definition == TEXT("EMR_B11") || Definition == TEXT("EMR_B12")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
@@ -1117,6 +1120,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* NightVeil = Entity->FindComponentByClass<URealmNightVeilVisual>())
 				{
 					NightVeil->Wreck();
+				}
+				if (auto* NightBone = Entity->FindComponentByClass<URealmNightBoneVisual>())
+				{
+					NightBone->Wreck();
 				}
 				if (auto* BlackKnight = Entity->FindComponentByClass<URealmBlackKnightVisual>())
 				{
