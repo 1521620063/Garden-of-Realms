@@ -376,6 +376,8 @@ ERealmOrderResult FRealmAbilityResolver::TryActivate(FName AbilityId, const FRea
 		}
 		else if (AbilityId == TEXT("NGT_A07"))
 		{
+			// Capture the witnesses before the landing refresh reveals the rider to new observers.
+			Civ->Combat->RecordCastHeading(*Unit, Goal - Start);
 			if (const uint32 First = FirstChargeContact(*Unit, Start, Path, *Civ))
 			{
 				Civ->Combat->ScheduleImpact(Seat, First, 45, Clock + 1);

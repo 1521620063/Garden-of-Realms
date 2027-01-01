@@ -13219,6 +13219,373 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightmareView, "GardenOfRealms.Art.NightmareViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNightmareRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Id = 0;
+	uint32 First = 0;
+	uint32 Later = 0;
+	FVector Goal = FVector::ZeroVector;
+	FVector Front[2] = {};
+	FQuat Mane[2] = {FQuat::Identity, FQuat::Identity};
+	double Paw = 0.;
+	double Gallop[2] = {};
+	double Raised[2] = {};
+	double Lean = 0.;
+	double Throw = 0.;
+	double Recoil = 0.;
+	bool bLeveled = false;
+	bool bFallen = false;
+	double MinMountZ = DBL_MAX;
+	double MinRiderZ = DBL_MAX;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNightmare, FAutomationTestBase*, Test, TSharedPtr<FNightmareRun>, Run);
+
+bool FObserveNightmare::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 80.)
+	{
+		Test->AddError(FString::Printf(TEXT("Nightmare timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const FVector Center(-100., -11400., 0.);
+	auto Spawn = [&](uint8 Seat, FName Type, FVector At)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Spawned = World->SpawnActor<ARealmUnit>(At, FRotator::ZeroRotator);
+		const uint32 Id = Spawned->Initialize(Seat, Type);
+		Spawned->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Spawned, Data);
+		return Id;
+	};
+	if (!Run->Id)
+	{
+		// The stationary harvesters must stay on their two contact points.
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		const FVector Begin = Center - FVector(0., 1920., 0.);
+		Run->Id = Spawn(0, TEXT("NGT_U07"), Begin);
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNightmareFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Begin);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("Nightmare phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 4))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Found = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Found.Num() == 1 ? Cast<UStaticMeshComponent>(Found[0]) : nullptr;
+	};
+	auto* Unit = Cast<ARealmUnit>(Registry->Find(Run->Id));
+	if (Run->Phase == 10)
+	{
+		int32 Remnants = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NightmareRemnant")))
+			{
+				continue;
+			}
+			++Remnants;
+			const auto* Mount = Part(*It, TEXT("NightmareBody"));
+			const auto* Fallen = Part(*It, TEXT("NightmareRider"));
+			if (Mount && Fallen)
+			{
+				Run->MinMountZ = FMath::Min(Run->MinMountZ, Mount->GetRelativeLocation().Z);
+				Run->MinRiderZ = FMath::Min(Run->MinRiderZ, Fallen->GetRelativeLocation().Z);
+			}
+			Run->bFallen |= Mount && Fallen && !It->GetActorEnableCollision()
+				&& Mount->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Mount->CanEverAffectNavigation()
+				&& Mount->GetRelativeLocation().Z < 120. && Fallen->GetRelativeLocation().Z < 160.
+				&& FMath::Abs(Mount->GetRelativeRotation().Roll) > 80.;
+		}
+		Test->TestTrue(TEXT("At most one fallen mount"), Remnants <= 1);
+		if (Age >= 45)
+		{
+			int32 Lamps = 0;
+			for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+			{
+				Lamps += It->DeathId == Run->Id;
+			}
+			const bool bSelected = Player->GetSelectedIds().Contains(Run->Id);
+			Test->AddInfo(FString::Printf(TEXT("Nightmare fall mount %.1f rider %.1f fallen %d remnants %d live %d lamps %d selected %d"),
+				Run->MinMountZ, Run->MinRiderZ, Run->bFallen, Remnants, Unit != nullptr, Lamps, bSelected));
+			Test->TestTrue(TEXT("Rider and mount fall together without collision or navigation"), Run->bFallen);
+			Test->TestEqual(TEXT("Remnant expires"), Remnants, 0);
+			Test->TestNull(TEXT("Dead rider leaves registry"), Unit);
+			Test->TestEqual(TEXT("Dead rider leaves one lamp"), Lamps, 1);
+			Test->TestFalse(TEXT("Dead rider leaves selection"), bSelected);
+			Run->Timing.Report(Test, TEXT("NGT_U07"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Live nightmare cavalry"), Unit))
+	{
+		return true;
+	}
+	const auto* Body = Part(Unit, TEXT("NightmareBody"));
+	const auto* Rider = Part(Unit, TEXT("NightmareRider"));
+	const auto* Arm = Part(Unit, TEXT("NightmareArm"));
+	const auto* Lance = Part(Unit, TEXT("NightmareLance"));
+	const auto* Javelin = Part(Unit, TEXT("NightmareJavelin"));
+	const UStaticMeshComponent* Hooves[] = {Part(Unit, TEXT("NightmareHoofFL")), Part(Unit, TEXT("NightmareHoofFR")),
+		Part(Unit, TEXT("NightmareHoofBL")), Part(Unit, TEXT("NightmareHoofBR"))};
+	const UStaticMeshComponent* Manes[] = {Part(Unit, TEXT("NightmareManeL")), Part(Unit, TEXT("NightmareManeR"))};
+	if (!Test->TestTrue(TEXT("Articulated nightmare and throwing hand"), Body && Rider && Arm && Lance && Javelin
+		&& Hooves[0] && Hooves[1] && Hooves[2] && Hooves[3] && Manes[0] && Manes[1] && Arm->DoesSocketExist(TEXT("Hand_R"))))
+	{
+		return true;
+	}
+	const FVector Point = Unit->GetActorLocation();
+	const double Pitch = Lance->GetRelativeRotation().Pitch;
+	const double SeatPitch = Rider->GetRelativeRotation().Pitch;
+	const FVector Hand = Arm->GetSocketLocation(TEXT("Hand_R"));
+	auto Pick = [&]()
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Point, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Num() == 1 && Player->GetSelectedIds().Contains(Run->Id);
+	};
+	auto Charge = [&](FVector End, uint8 Layer)
+	{
+		FRealmOrder Order;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.DefinitionId = TEXT("NGT_A07");
+		Order.UnitIds = {Run->Id};
+		Order.Destination = End;
+		Order.RoadLayer = Layer;
+		return Router->Submit(0, Order);
+	};
+	if (Run->Phase <= 4 || Run->Phase == 8)
+	{
+		Camera->FocusGround(Point);
+	}
+	if (Run->Phase == 0)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FVector Hoof = Hooves[I]->GetRelativeLocation();
+			if (Run->Front[I].IsZero())
+			{
+				Run->Front[I] = Hoof;
+				Run->Mane[I] = Manes[I]->GetRelativeRotation().Quaternion();
+			}
+			Run->Paw = FMath::Max(Run->Paw, FVector::Dist(Hoof, Run->Front[I]));
+		}
+		if (Age >= 76)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Nightmare idle paw %.1f lance %.1f"), Run->Paw, Pitch));
+			Test->TestTrue(TEXT("Paw the ground before the march"), Run->Paw > 4. && FMath::Abs(Pitch) < 8.);
+			Test->TestTrue(TEXT("Ride along the bank"), Pick()
+				&& Player->Issue(ERealmOrderKind::Move, Center, 0, false) == ERealmOrderResult::Accepted);
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const double Left = Hooves[2 * I]->GetComponentLocation().Z;
+			const double Right = Hooves[2 * I + 1]->GetComponentLocation().Z;
+			const double Height = Left - Right;
+			Test->TestTrue(TEXT("Supporting hoof stays on flat ground"), FMath::IsNearlyEqual(
+				FMath::Min(Left, Right) + Hooves[2 * I]->GetStaticMesh()->GetBoundingBox().Min.Z, Point.Z, .6));
+			Run->Gallop[I] = FMath::Max(Run->Gallop[I], FMath::Abs(Height));
+			const double Turn = Run->Mane[I].AngularDistance(Manes[I]->GetRelativeRotation().Quaternion());
+			Run->Raised[I] = FMath::Max(Run->Raised[I], FMath::RadiansToDegrees(Turn));
+		}
+		Run->Lean = FMath::Min(Run->Lean, SeatPitch);
+		if (Age >= 74)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Nightmare hoof deltas %.1f %.1f mane turns %.1f %.1f rider %.1f"),
+				Run->Gallop[0], Run->Gallop[1], Run->Raised[0], Run->Raised[1], Run->Lean));
+			Test->TestTrue(TEXT("Four-leg gait, both manes stream and rider leans low"), Run->Gallop[0] > 7.
+				&& Run->Gallop[1] > 7. && Run->Raised[0] > 6. && Run->Raised[1] > 6. && Run->Lean < -9.
+				&& FVector::Dist2D(Point, Center) < 110.);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 24)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Pick the rider at each width"), Pick()
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			Camera->FocusGround(Point + FVector(0., 445., 0.));
+			Run->First = Spawn(1, TEXT("FED_U01"), Point + FVector(0., 890., 0.));
+			Fog->RefreshCurrent();
+		}
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		if (Javelin->IsVisible())
+		{
+			Run->Throw = FMath::Max(Run->Throw, Javelin->GetComponentLocation().Y - Hand.Y);
+		}
+		if (Age >= 24)
+		{
+			auto* Cart = Cast<ARealmUnit>(Registry->Find(Run->First));
+			if (!Test->TestNotNull(TEXT("Target for two javelins"), Cart))
+			{
+				return true;
+			}
+			Test->AddInfo(FString::Printf(TEXT("Nightmare throw %.1f cart HP %d"), Run->Throw, Cart->GetHealth()));
+			Test->TestTrue(TEXT("Two light attacks without charge"), Run->Throw > 90. && Cart->GetHealth() == 292
+				&& !Unit->CombatSkillCooldown());
+			Cart->Destroy();
+			Next();
+		}
+	}
+	else if (Run->Phase == 6 && Age >= 26)
+	{
+		const FVector End = Point + FVector(0., 700., 0.);
+		Test->TestTrue(TEXT("Javelin returned, reject 701 cm and wrong level without animation"),
+			Javelin->IsVisible() && FVector::Dist(Javelin->GetComponentLocation(), Hand) < 65.
+			&& Charge(End + FVector(0., 1., 0.), 0) != ERealmOrderResult::Accepted
+			&& Charge(End, 1) != ERealmOrderResult::Accepted && !Unit->CombatSkillCooldown()
+			&& Unit->GetActorLocation().Equals(Point, .1) && !Combat->VisibleCastHeading(Run->Id, 0));
+		// Reverse spawn order. Only the first circle intersected along the path may take the fixed hit.
+		Run->Later = Spawn(1, TEXT("FED_U01"), Point + FVector(170., 412., 0.));
+		Run->First = Spawn(1, TEXT("FED_U01"), Point + FVector(-170., 226., 0.));
+		Fog->RefreshCurrent();
+		if (!Test->TestTrue(TEXT("Legal seven-metre charge"), Charge(End, 0) == ERealmOrderResult::Accepted))
+		{
+			return true;
+		}
+		Test->TestTrue(TEXT("Charge lands, publishes heading and starts nineteen seconds of cooldown"),
+			Unit->GetActorLocation().Equals(End, .1) && Unit->CombatSkillCooldown() == 380
+			&& Combat->VisibleCastHeading(Run->Id, 0) == 9001 && Charge(End + FVector(0., 350., 0.), 0) != ERealmOrderResult::Accepted);
+		// Continue through the line. A move order keeps automatic fire out of the damage sample.
+		Run->Goal = End + FVector(0., 1350., 0.);
+		FRealmOrder Ride;
+		Ride.Kind = ERealmOrderKind::Move;
+		Ride.UnitIds = {Run->Id};
+		Ride.Sequence = Router->LastConsumed(0) + 1;
+		Ride.Destination = Run->Goal;
+		Test->TestTrue(TEXT("Ride through without firing"), Router->Submit(0, Ride) == ERealmOrderResult::Accepted);
+		Next();
+	}
+	else if (Run->Phase == 7)
+	{
+		if (!Run->bLeveled && FMath::Abs(Pitch + 12.) < 2.5 && SeatPitch < -19.)
+		{
+			Run->bLeveled = true;
+			Test->AddInfo(FString::Printf(TEXT("Nightmare leveled lance %.1f rider %.1f step %lld"), Pitch, SeatPitch, Step));
+		}
+		auto* First = Cast<ARealmUnit>(Registry->Find(Run->First));
+		auto* Later = Cast<ARealmUnit>(Registry->Find(Run->Later));
+		if (!Test->TestTrue(TEXT("Both harvesters remain"), First && Later))
+		{
+			return true;
+		}
+		if (Age >= 2 && !Test->TestTrue(TEXT("Only one 45-point charge hit"), First->GetHealth() == 295 && Later->GetHealth() == 340))
+		{
+			return true;
+		}
+		if (Age >= 22)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Nightmare contacts HP %d and %d cooldown %d"),
+				First->GetHealth(), Later->GetHealth(), Unit->CombatSkillCooldown()));
+			Test->TestTrue(TEXT("Shoulder lance levels once, cue expires"), Run->bLeveled && !Combat->VisibleCastHeading(Run->Id, 0));
+			First->Destroy();
+			Later->Destroy();
+			Next();
+		}
+	}
+	else if (Run->Phase == 8 && Age >= 45)
+	{
+		Test->TestTrue(TEXT("Arrive and recover the lance"), FVector::Dist2D(Point, Run->Goal) < 110.
+			&& FMath::Abs(Pitch) < 8. && FMath::Abs(SeatPitch) < 10. && Pick());
+		Test->TestTrue(TEXT("Nonlethal strike"), Combat->ScheduleImpact(1, Run->Id, 80, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 9)
+	{
+		Run->Recoil = FMath::Max(Run->Recoil, Body->GetRelativeRotation().Pitch);
+		if (Age >= 26)
+		{
+			Test->AddInfo(FString::Printf(TEXT("Nightmare recoil %.1f HP %d"), Run->Recoil, Unit->GetHealth()));
+			Test->TestTrue(TEXT("Rider recoils and remains selected"), Run->Recoil > 3. && Unit->GetHealth() == 202
+				&& Player->GetSelectedIds().Contains(Run->Id));
+			Test->TestTrue(TEXT("Lethal strike"), Combat->ScheduleImpact(1, Run->Id, 202, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNightmareView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightmare(this, MakeShared<FNightmareRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightInfantryView, "GardenOfRealms.Art.NightInfantryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

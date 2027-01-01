@@ -2059,6 +2059,151 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+const FVector MareStart(-100., -11400., 0.);
+const FVector MareHidden = MareStart + FVector(-3200., 0., 0.);
+const FVector MareDash(0., 700., 0.);
+TAutoConsoleVariable<int32> MareFlags(TEXT("Realm.MareFlags"), 0, TEXT("PIE visible nightmare riders, landings, shots and headings"));
+TAutoConsoleVariable<int32> MareCooldown(TEXT("Realm.MareCooldown"), -1, TEXT("PIE visible rider cooldown"));
+TAutoConsoleVariable<int32> MareFirst(TEXT("Realm.MareFirst"), -1, TEXT("PIE first charge contact health"));
+TAutoConsoleVariable<int32> MareSecond(TEXT("Realm.MareSecond"), -1, TEXT("PIE second charge contact health"));
+TAutoConsoleVariable<int32> MareLamps(TEXT("Realm.MareLamps"), 0, TEXT("PIE visible nightmare soul lamps"));
+
+void ReadNightmare(const ARealmPlayerController& Player)
+{
+	int32 Flags = 0;
+	int32 Cooldown = -1;
+	int32 First = -1;
+	int32 Second = -1;
+	int32 Lamps = 0;
+	for (const auto& Row : Player.BattleView().Entities)
+	{
+		if (Row.bRemembered || FVector::Dist2D(Row.Location, MareStart) > 4000.)
+		{
+			continue;
+		}
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U01"))
+		{
+			if (Row.MaxHealth == 3000)
+			{
+				First = Row.Health;
+			}
+			else if (Row.MaxHealth == 3001)
+			{
+				Second = Row.Health;
+			}
+		}
+		if (Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("SoulLamp") && Row.LampSteps > 0 && Row.LampSteps <= 600)
+		{
+			++Lamps;
+		}
+		if (Row.Definition != TEXT("NGT_U07"))
+		{
+			continue;
+		}
+		const bool bFlank = Row.Location.X < MareStart.X - 1500.;
+		const FVector Start = bFlank ? MareHidden : MareStart;
+		// Each rider uses one nibble for presence, landing, ordinary fire and northward charge.
+		int32 Visible = 1;
+		if (Row.Location.Equals(Start + MareDash, .5))
+		{
+			Visible |= 2;
+		}
+		else if (!Row.Location.Equals(Start, .5))
+		{
+			Flags |= 256;
+		}
+		Visible |= !Row.ShotTargets.IsEmpty() ? 4 : 0;
+		Visible |= Row.CastHeading == 9001 ? 8 : 0;
+		Flags |= bFlank ? Visible << 4 : Visible;
+		if (!bFlank)
+		{
+			Cooldown = Row.AbilityCooldown;
+		}
+	}
+	MareFlags.AsVariable()->Set(Flags, ECVF_SetByCode);
+	MareCooldown.AsVariable()->Set(Cooldown, ECVF_SetByCode);
+	MareFirst.AsVariable()->Set(First, ECVF_SetByCode);
+	MareSecond.AsVariable()->Set(Second, ECVF_SetByCode);
+	MareLamps.AsVariable()->Set(Lamps, ECVF_SetByCode);
+}
+
+void NightmareProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightmarePIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			ReadNightmare(*Player);
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto Spawn = [&](uint8 Seat, FName Type, FVector At, int32 HP)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(At, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit;
+		};
+		Spawn(1, TEXT("NGT_U07"), MareStart, 282)->Tags.Add(TEXT("NightmareProbe"));
+		Spawn(1, TEXT("NGT_U07"), MareHidden, 282)->Tags.Add(TEXT("NightmareProbe"));
+		// The later contact receives the lower entity ID. Neither truck blocks the endpoint.
+		Spawn(0, TEXT("FED_U01"), MareStart + FVector(-110., 370., 0.), 3001);
+		Spawn(0, TEXT("FED_U01"), MareStart + FVector(110., 230., 0.), 3000);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("NightmareProbe")))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Cast"))
+		{
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {It->GetEntityId()};
+			Order.DefinitionId = TEXT("NGT_A07");
+			Order.Destination = It->GetActorLocation() + MareDash;
+			const auto Result = Router->Submit(1, Order);
+			UE_LOG(LogTemp, Display, TEXT("Nightmare rider %u charge %d"), It->GetEntityId(), int32(Result));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			Combat->ScheduleImpact(0, It->GetEntityId(), 1000, State->Step() + 1);
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs NightmareCommand(TEXT("Realm.NightmareProbe"), TEXT("Check nightmare riders in two PIE views"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&NightmareProbe));
+
 const FVector NightCenter(-100., -11400., 0.);
 const FVector NightLead = NightCenter + FVector(-740., 0., 0.);
 TAutoConsoleVariable<int32> NightFlags(TEXT("Realm.NightFlags"), 0, TEXT("PIE infantry, formation, cooldown, effect and shot flags"));

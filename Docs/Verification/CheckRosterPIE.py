@@ -114,7 +114,8 @@ disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
 night_infantry = "-RealmNightInfantryPIE" in ue.SystemLibrary.get_command_line()
-if wraith_test or court_test or night_infantry:
+nightmare_test = "-RealmNightmarePIE" in ue.SystemLibrary.get_command_line()
+if wraith_test or court_test or night_infantry or nightmare_test:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
@@ -156,7 +157,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
+            or ((nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -2017,6 +2018,111 @@ def check():
                     if any(counts) or any(f & 7 for f in flags):
                         return False
                     ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
+                    return True
+    elif nightmare_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+
+        def mare_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightmareProbe " + action, pc)
+
+        def mare_view(pc):
+            mare_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Mare" + name)
+                         for name in ("Flags", "Cooldown", "First", "Second", "Lamps"))
+
+        def mare_pose(pc):
+            poses = []
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden") or not unit.actor_has_tag("NGT_U07_Mesh"):
+                    continue
+                at = unit.get_actor_location() - center
+                if at.length() > 4000:
+                    continue
+                pieces = unit.get_components_by_class(ue.StaticMeshComponent)
+
+                def part(name):
+                    piece, = [m for m in pieces if m.component_has_tag("Nightmare" + name)]
+                    return piece
+
+                body, rider, lance, spear = [part(name) for name in ("Body", "Rider", "Lance", "Javelin")]
+                assert body.is_visible() and rider.is_visible() and lance.is_visible(), (pc, at)
+                assert pc == guest or at.x > -1500, ("hidden rider rendered by host", at)
+                if at.x > -1500:
+                    poses.append((lance.get_editor_property("relative_rotation").pitch,
+                                  rider.get_editor_property("relative_rotation").pitch,
+                                  (spear.get_world_location() - rider.get_world_location()).length()
+                                  if spear.is_visible() else None))
+            assert len(poses) <= 1, poses
+            return poses[0] if poses else None
+
+        if phase == 5:
+            mare_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center + ue.Vector(0, 350, 0))
+            start_age = time.monotonic()
+            original = [dict(shot=False, heading=False, low=False, near=10000., far=0.) for _ in pcs]
+        else:
+            views = [mare_view(pc) for pc in pcs]
+            poses = [mare_pose(pc) for pc in pcs]
+            flags = [v[0] for v in views]
+            assert time.monotonic() - start_age < 15, (phase, views, poses, original)
+            assert flags[0] < 256 and flags[1] < 16, ("unexpected position or hidden rider", views)
+            assert views[1][1] in (-1, 0), ("enemy cooldown leaked", views)
+            for i, (pose, sample) in enumerate(zip(poses, original)):
+                if pose is None:
+                    continue
+                lance, rider, gap = pose
+                sample["shot"] |= bool(flags[i] & 4)
+                if phase == 6 and gap is not None:
+                    sample["near"] = min(sample["near"], gap)
+                    sample["far"] = max(sample["far"], gap)
+                if phase == 7:
+                    sample["heading"] |= bool(flags[i] & 8) and (i == 1 or bool(flags[i] & 128))
+                    sample["low"] |= lance < -12 and rider < -8
+            if phase == 6:
+                if not all(poses) or [f & ~4 for f in flags] != [17, 1]:
+                    return False
+                if not all(s["shot"] and s["far"] - s["near"] > 100 for s in original):
+                    return False
+                if any(abs(p[0]) > 10 for p in poses) or views[0][2:] != views[1][2:]:
+                    return False
+                for _, cooldown, first, second, lamps in views:
+                    assert cooldown == 0 and lamps == 0, views
+                    assert (3000 - first) % 24 == 0 and (3001 - second) % 24 == 0, views
+                ue.log(f"GARDEN nightmare ordinary javelin, guest and host {views} {original}")
+                mare_command("Cast")
+            elif phase == 7:
+                if not all(s["heading"] and s["low"] for s in original):
+                    return False
+                assert [f & 51 for f in flags] == [51, 3] and 0 < views[0][1] <= 380, views
+                ue.log(f"GARDEN nightmare 700 cm landing and lowered lances, guest and host {views} {poses}")
+            elif phase == 8:
+                if not all(poses) or any(abs(p[0]) > 10 for p in poses) or views[0][1] > 355:
+                    return False
+                if views[0][2:] != views[1][2:]:
+                    return False
+                assert [f & ~4 for f in flags] == [51, 3] and 0 < views[0][1] <= 355, views
+                for _, _, first, second, lamps in views:
+                    # Only the earliest contact may lose 45 in addition to 24-point automatic shots.
+                    assert lamps == 0 and 0 < first <= 2955 and 0 < second <= 3001, views
+                    assert (2955 - first) % 24 == 0 and (3001 - second) % 24 == 0, views
+                ue.log(f"GARDEN nightmare 45 on first contact only, recovered lances {views} {poses}")
+                mare_command("Destroy")
+            else:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NightmareRemnant"))
+                          for pc in pcs]
+                assert counts[0] <= 2 and counts[1] <= 1, counts
+                if phase == 9:
+                    if counts != [2, 1] or [v[4] for v in views] != [2, 1]:
+                        return False
+                    ue.log(f"GARDEN nightmare visible remnants and lamps, guest and host {counts} {views}")
+                else:
+                    if any(counts) or any(poses):
+                        return False
+                    assert flags == [0, 0] and [v[1] for v in views] == [-1, -1], views
+                    assert [v[4] for v in views] == [2, 1], views
+                    ue.log("GARDEN PIE passed, nightmare javelin, first contact, private cooldown and hidden flank loss")
                     return True
     elif night_infantry:
         center = ue.Vector(-100, -11400, 0)
