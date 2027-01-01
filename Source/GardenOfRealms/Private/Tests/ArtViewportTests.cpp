@@ -47,6 +47,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmRoadGraph.h"
+#include "Network/RealmSeatView.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/HaulerContact.h"
 #include "Units/RealmUnit.h"
@@ -8528,6 +8529,495 @@ bool FRealmNightWingNestView::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightWingNest(this, MakeShared<FNightWingNestRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAncientTombView, "GardenOfRealms.Art.AncientTombViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FAncientTombRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Cart = 0;
+	uint32 Guard = 0;
+	uint32 Ground = 0;
+	uint32 Dragon = 0;
+	int32 Population = 0;
+	int32 PausedAt = 0;
+	TOptional<double> Held;
+	double IdleMin = 2.;
+	double IdleMax = 0.;
+	double Peak = 0.;
+	double Shake = 0.;
+	bool bRising[4] = {};
+	bool bResumed = false;
+	bool bOpened = false;
+	bool bSplit = false;
+	bool bSank = false;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("AncientTomb")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveAncientTomb, FAutomationTestBase*, Test, TSharedPtr<FAncientTombRun>, Run);
+
+bool FObserveAncientTomb::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 85.)
+	{
+		Test->AddError(FString::Printf(TEXT("AncientTomb timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Harvest->GetEconomy(0) || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Economy = Harvest->GetEconomy(0);
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const FVector Center(0., -11400., 0.);
+	const FVector Exit = Center + FVector(0., 750., 0.);
+	const FVector AirExit = Exit + FVector(0., 0., 1200.);
+	const FName Assassin(TEXT("NGT_U12"));
+	const FName Dragon(TEXT("NGT_U15"));
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto Build = [&](FName Type, FVector Point)
+		{
+			auto* Building = World->SpawnActor<ARealmBuilding>(Point, FRotator::ZeroRotator);
+			Building->Initialize(0, Type);
+			Building->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Type).Health);
+			return Building;
+		};
+		Economy->Refund(6000);
+		const uint32 Lab = Build(TEXT("NGT_B06"), Center + FVector(7300., 0., 0.))->GetEntityId();
+		Build(TEXT("NGT_B07"), Center + FVector(7300., -1600., 0.));
+		Fog->RefreshCurrent();
+		for (FName Age : {FName(TEXT("Age2")), FName(TEXT("Age3"))})
+		{
+			if (!Test->TestTrue(TEXT("Start tomb prerequisite research"), Lines->Queue(0, Lab, Age) != 0))
+			{
+				return true;
+			}
+			for (int32 I = 0; I < 1800 && !Lines->GetJobs(Lab).IsEmpty(); ++I)
+			{
+				Lines->AdvanceOneStep();
+			}
+		}
+		auto* Tomb = Build(TEXT("NGT_B11"), Center);
+		Run->Site = Tomb->GetEntityId();
+		if (!Test->TestTrue(TEXT("Third age still requires the soul hall for the dragon"),
+			Lines->Age(0) == 3 && Lines->Queue(0, Run->Site, Dragon) == 0))
+		{
+			return true;
+		}
+		Build(TEXT("NGT_B12"), Center + FVector(7300., 1600., 0.));
+		FRealmBlockout::Dress(Tomb, Data);
+		Fog->RefreshCurrent();
+		Run->Population = Lines->Population(0);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmAncientTombFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(210., 270., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("AncientTomb phase %d step %lld"), Run->Phase, Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	const bool bWreck = Run->Phase == 14;
+	AActor* Display = Site;
+	if (bWreck)
+	{
+		Display = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("AncientTombRemnant")))
+			{
+				if (!Test->TestTrue(TEXT("One nonblocking tomb remnant"), !Display && !It->GetActorEnableCollision()))
+				{
+					return true;
+				}
+				Display = *It;
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Roof splits, terraces sink, wreck and selection clear, both recruits survive"),
+				Run->bSplit && Run->bSank && !Display && !Site && !Player->GetSelectedIds().Contains(Run->Site)
+				&& Registry->Find(Run->Ground) && Registry->Find(Run->Dragon));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B11"));
+			Next();
+			return true;
+		}
+		if (!Display)
+		{
+			return false;
+		}
+	}
+	if (!Test->TestNotNull(TEXT("Ancient tomb"), Display))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Display, TEXT("Base"));
+	const auto* Lower = Run->Part(Display, TEXT("Lower"));
+	const auto* Middle = Run->Part(Display, TEXT("Middle"));
+	const auto* Upper = Run->Part(Display, TEXT("Upper"));
+	const auto* Rim = Run->Part(Display, TEXT("Rim"));
+	const auto* GateL = Run->Part(Display, TEXT("GateL"));
+	const auto* GateR = Run->Part(Display, TEXT("GateR"));
+	const auto* DomeL = Run->Part(Display, TEXT("DomeL"));
+	const auto* DomeR = Run->Part(Display, TEXT("DomeR"));
+	const auto* Light = Run->Part(Display, TEXT("Light"));
+	if (!Test->TestTrue(TEXT("Complete tomb, nonblocking plinth and both exits"), Base && Lower && Middle && Upper && Rim
+		&& GateL && GateR && DomeL && DomeR && Light && !Base->CanEverAffectNavigation()
+		&& Base->GetCollisionEnabled() == ECollisionEnabled::NoCollision && Base->DoesSocketExist(TEXT("Exit"))
+		&& Base->DoesSocketExist(TEXT("AirExit"))))
+	{
+		return true;
+	}
+	const double Gate = GateR->GetRelativeLocation().X;
+	const double Dome = DomeR->GetRelativeLocation().X;
+	const double Pulse = Light->GetRelativeScale3D().X;
+	if (bWreck)
+	{
+		Test->TestFalse(TEXT("Well extinguished on destruction"), Light->IsVisible());
+		const double L = DomeL->GetRelativeRotation().Pitch;
+		const double R = DomeR->GetRelativeRotation().Pitch;
+		if (!Run->bSplit && Dome > 230. && DomeL->GetRelativeLocation().X < -230.
+			&& L * R < 0. && FMath::Abs(L) > 35. && FMath::Abs(R) > 35.)
+		{
+			Run->bSplit = true;
+			Test->AddInfo(FString::Printf(TEXT("AncientTomb split step %lld dome %.1f pitch %.1f/%.1f"), Step, Dome, L, R));
+		}
+		Run->bSank |= Run->bSplit && Rim->GetRelativeScale3D().Z < .5 && Lower->GetRelativeScale3D().Z < .8;
+		return false;
+	}
+	const bool bGroundRelease = Run->Phase == 7;
+	const bool bAirRelease = Run->Phase == 10;
+	const bool bShut = FMath::Abs(Gate - 96.) < .1 && FMath::Abs(Dome - 104.) < .1;
+	const uint8 Remaining = Site->GetExitSteps(0);
+	if (!Test->TestTrue(TEXT("Only an actual release can move its own pair of doors"),
+		Base->GetSocketLocation(TEXT("Exit")).Equals(Exit, .1) && Base->GetSocketLocation(TEXT("AirExit")).Equals(AirExit, .1)
+		&& FMath::Abs(GateL->GetRelativeLocation().X + Gate) < .1 && FMath::Abs(DomeL->GetRelativeLocation().X + Dome) < .1
+		&& Gate >= 95.9 && Gate <= 292.1 && Dome >= 103.9 && Dome <= 329.1
+		&& (bGroundRelease || Gate < 96.1) && (bAirRelease || Dome < 104.1)
+		&& (bGroundRelease || bAirRelease || !Remaining) && !Site->GetExitSteps(1)))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Entity, int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Entity->GetEntityId())
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	// Advance the real paid queue, then leave the last 3.2 seconds and every release on the battle clock.
+	auto Train = [&](FName Type, int32 Tail)
+	{
+		if (!Player->OrderProduction(Type))
+		{
+			return false;
+		}
+		const auto& Queue = Lines->GetJobs(Run->Site);
+		if (Queue.Num() != 1 || Queue[0].Definition != Type || Queue[0].Duration <= Tail)
+		{
+			return false;
+		}
+		const int32 Skip = Queue[0].Duration - Tail;
+		for (int32 I = 0; I < Skip; ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		const auto& Advanced = Lines->GetJobs(Run->Site);
+		return Advanced.Num() == 1 && Advanced[0].Steps == Skip && !Advanced[0].bNeedsFunds;
+	};
+	const UStaticMeshComponent* Tiers[] = {Lower, Middle, Upper, Rim};
+	if (Run->Phase == 0)
+	{
+		for (int32 I = 0; I < 4; ++I)
+		{
+			Run->bRising[I] |= Tiers[I]->IsVisible() && Tiers[I]->GetRelativeScale3D().Z < .95
+				&& (I == 0 || Tiers[I - 1]->GetRelativeScale3D().Z > .99)
+				&& (I == 3 ? !DomeL->IsVisible() : !Tiers[I + 1]->IsVisible());
+		}
+		if (Age >= 50)
+		{
+			Run->IdleMin = FMath::Min(Run->IdleMin, Pulse);
+			Run->IdleMax = FMath::Max(Run->IdleMax, Pulse);
+		}
+		if (Age >= 86)
+		{
+			Test->AddInfo(FString::Printf(TEXT("AncientTomb idle well %.3f to %.3f"), Run->IdleMin, Run->IdleMax));
+			if (!Test->TestTrue(TEXT("Sequential terraces and idle well under a raised dome"), Run->bRising[0]
+				&& Run->bRising[1] && Run->bRising[2] && Run->bRising[3] && DomeL->IsVisible() && DomeR->IsVisible()
+				&& GateL->IsVisible() && GateR->IsVisible() && Light->IsVisible() && Rim->GetRelativeScale3D().Z > .99
+				&& Run->IdleMin >= .939 && Run->IdleMax <= 1.061 && Run->IdleMax - Run->IdleMin > .03
+				&& Pick(Site, 45) && Train(Assassin, 110)))
+			{
+				return true;
+			}
+			Next();
+		}
+		return false;
+	}
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	ARealmUnit* Foot = nullptr;
+	ARealmUnit* Air = nullptr;
+	for (uint32 Id : Registry->OwnedIds(0))
+	{
+		auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
+		if (Unit && (Unit->GetDefinitionId() == Assassin || Unit->GetDefinitionId() == Dragon))
+		{
+			auto*& Recruit = Unit->GetDefinitionId() == Assassin ? Foot : Air;
+			if (!Test->TestTrue(TEXT("At most one recruit per layer"), !Recruit))
+			{
+				return true;
+			}
+			Recruit = Unit;
+		}
+	}
+	if (!Test->TestTrue(TEXT("No early delivery or double population charge"),
+		(Foot != nullptr) == (Run->Phase >= 7) && (Air != nullptr) == (Run->Phase >= 10)
+		&& Lines->Population(0) == Run->Population + int32(Foot != nullptr) + int32(Air != nullptr)))
+	{
+		return true;
+	}
+	if (Run->Phase == 4)
+	{
+		Test->TestTrue(TEXT("Cancel restores idle well without opening either exit"), Jobs.IsEmpty()
+			&& (Age < 3 || (Pulse >= .939 && Pulse <= 1.061)) && bShut);
+		if (Age >= 24)
+		{
+			auto Block = [&](FName Type, FVector Point)
+			{
+				auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+				const uint32 Id = Unit->Initialize(0, Type);
+				Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+				FRealmBlockout::Dress(Unit, Data);
+				return Id;
+			};
+			Run->Cart = Block(TEXT("NGT_U01"), Exit);
+			Run->Guard = Block(TEXT("NGT_U10"), AirExit);
+			Fog->RefreshCurrent();
+			Run->Population = Lines->Population(0);
+			Test->TestTrue(TEXT("Restart with both exits blocked"), Train(Assassin, 64));
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase <= 6 || Run->Phase == 8 || Run->Phase == 9)
+	{
+		const bool bAir = Run->Phase >= 8;
+		if (!Test->TestTrue(TEXT("Only one funded job, charged by step"), Jobs.Num() == 1 && !Jobs[0].bNeedsFunds
+			&& Jobs[0].Definition == (bAir ? Dragon : Assassin) && Jobs[0].Duration == (bAir ? 1700 : 460)
+			&& Jobs[0].Cost == (bAir ? 2520 : 485) && Jobs[0].Paid == Jobs[0].Cost * Jobs[0].Steps / Jobs[0].Duration))
+		{
+			return true;
+		}
+		const auto& Job = Jobs[0];
+		if (Run->Phase == 1)
+		{
+			Run->Peak = FMath::Max(Run->Peak, Pulse);
+			if (Age >= 38)
+			{
+				Run->PausedAt = Job.Steps;
+				Test->TestTrue(TEXT("Charging well brightens before pausing"), Run->Peak > 1.10 && Run->Peak <= 1.401
+					&& Lines->SetPaused(0, Run->Site, true));
+				Next();
+			}
+		}
+		else if (Run->Phase == 2)
+		{
+			if (Age >= 3)
+			{
+				if (!Run->Held.IsSet())
+				{
+					Run->Held = Pulse;
+				}
+				Test->TestTrue(TEXT("Pause freezes light and payment"), Job.bPaused && Job.Steps == Run->PausedAt
+					&& FMath::Abs(Pulse - Run->Held.GetValue()) < .001);
+			}
+			if (Age >= 24)
+			{
+				Test->AddInfo(FString::Printf(TEXT("AncientTomb paused %d paid %d peak %.3f held %.3f"),
+					Job.Steps, Job.Paid, Run->Peak, Pulse));
+				Test->TestTrue(TEXT("Resume training"), Lines->SetPaused(0, Run->Site, false));
+				Next();
+			}
+		}
+		else if (Run->Phase == 3)
+		{
+			Run->bResumed |= Run->Held.IsSet() && FMath::Abs(Pulse - Run->Held.GetValue()) > .02;
+			if (Age >= 26)
+			{
+				const int64 Before = Economy->GetRefunded();
+				const int32 Paid = Job.Paid;
+				Test->TestTrue(TEXT("Resumed job cancels with exactly one refund"), Job.Steps > Run->PausedAt
+					&& Run->bResumed && Paid > 0 && Player->CancelProduction() && !Player->CancelProduction()
+					&& Economy->GetRefunded() - Before == Paid);
+				Test->AddInfo(FString::Printf(TEXT("AncientTomb cancel refund %d"), Paid));
+				Next();
+			}
+		}
+		else if (Run->Phase == 5 || Run->Phase == 8)
+		{
+			if (Job.Steps == Job.Duration)
+			{
+				Next();
+			}
+		}
+		else if (Age >= 24)
+		{
+			auto* Blocker = Registry->Find(bAir ? Run->Guard : Run->Cart);
+			auto* Other = bAir ? static_cast<ARealmEntity*>(Foot) : Registry->Find(Run->Guard);
+			const FVector Lane = bAir ? AirExit : Exit;
+			if (!Test->TestTrue(TEXT("Fully paid order waits behind its own blocker"), Job.Steps == Job.Duration
+				&& Job.Paid == Job.Cost && Blocker && Blocker->GetActorLocation().Equals(Lane, .5) && Other
+				&& Other->GetActorLocation().Equals(bAir ? Exit : AirExit, .5) && bShut))
+			{
+				return true;
+			}
+			Test->AddInfo(FString::Printf(TEXT("AncientTomb blocked %s paid %d gate %.1f dome %.1f"),
+				*Job.Definition.ToString(), Job.Paid, Gate, Dome));
+			Blocker->SetActorLocation(Lane + FVector(0., 2200., 0.));
+			Run->bOpened = false;
+			Next();
+		}
+		return false;
+	}
+	if (bGroundRelease || bAirRelease)
+	{
+		auto* Recruit = bAirRelease ? Air : Foot;
+		uint32& Id = bAirRelease ? Run->Dragon : Run->Ground;
+		auto* Other = bAirRelease ? static_cast<ARealmEntity*>(Foot) : Registry->Find(Run->Guard);
+		if (!Test->TestTrue(TEXT("Only cleared layer delivers, opposite layer stays occupied"), Jobs.IsEmpty() && Recruit
+			&& Recruit->GetActorLocation().Equals(bAirRelease ? AirExit : Exit, 1.) && Other
+			&& Other->GetActorLocation().Equals(bAirRelease ? Exit : AirExit, 1.)))
+		{
+			return true;
+		}
+		if (!Id)
+		{
+			Id = Recruit->GetEntityId();
+			Test->TestTrue(TEXT("Pick delivered recruit at its own height"), Pick(Recruit, 45));
+			Test->AddInfo(FString::Printf(TEXT("AncientTomb delivery step %lld offset %s"), Step,
+				*(Recruit->GetActorLocation() - Center).ToString()));
+		}
+		if (!Run->bOpened && (bAirRelease ? Dome > 328.9 : Gate > 291.9))
+		{
+			const auto View = FRealmSeatView::Build(0, *Harvest, *Lines);
+			const auto* Row = View.Own(TEXT("NGT_B11"));
+			Run->bOpened = Test->TestTrue(TEXT("Witnessed release names the correct layer"), Row && Row->Id == Run->Site
+				&& Row->ExitSteps == Remaining && Remaining > 0 && Row->bAirExit == bAirRelease);
+			Test->AddInfo(FString::Printf(TEXT("AncientTomb release step %lld remaining %d air %d gate %.1f dome %.1f"),
+				Step, Remaining, bAirRelease, Gate, Dome));
+		}
+		if (Age >= 32)
+		{
+			if (!Test->TestTrue(TEXT("Exit closes after delivery and tomb remains selectable"),
+				Run->bOpened && bShut && !Remaining && Pick(Site, 45)))
+			{
+				return true;
+			}
+			if (bGroundRelease)
+			{
+				Test->TestTrue(TEXT("Train bone dragon above the assassin"), Train(Dragon, 64));
+			}
+			else
+			{
+				Camera->SetViewWidth(100);
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 11 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Pick tomb at 100 m"), Pick(Site, 100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 12 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Pick tomb at 180 m"), Pick(Site, 180));
+		Camera->SetViewWidth(45);
+		Test->TestTrue(TEXT("Hit tomb"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 13)
+	{
+		const double Tilt = FMath::Abs(Lower->GetRelativeRotation().Roll);
+		Run->Shake = FMath::Max(Run->Shake, Tilt);
+		if (Age >= 30)
+		{
+			Test->AddInfo(FString::Printf(TEXT("AncientTomb damaged HP %d shake %.2f"), Site->GetHealth(), Run->Shake));
+			Test->TestTrue(TEXT("Base shakes and settles without opening doors"), Run->Shake > .1 && Tilt < .1
+				&& Site->GetHealth() == 1900 && bShut);
+			Test->TestTrue(TEXT("Destroy selected tomb"), Combat->ScheduleImpact(1, Run->Site, 3000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmAncientTombView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveAncientTomb(this, MakeShared<FAncientTombRun>()));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
 	FinishRealmArtSession(this);
 	return true;

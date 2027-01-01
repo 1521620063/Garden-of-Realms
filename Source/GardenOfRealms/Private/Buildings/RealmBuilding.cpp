@@ -36,9 +36,10 @@ void ARealmBuilding::ApplyDamagePoints(int32 Amount)
 	}
 }
 
-void ARealmBuilding::RecordExit()
+void ARealmBuilding::RecordExit(bool bAir)
 {
 	// Late scouts must not learn about a deployment that took place in fog.
+	bLastExitAir = bAir;
 	ExitWitnesses = 0;
 	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
 	{

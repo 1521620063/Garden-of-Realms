@@ -327,5 +327,5 @@ NGT_B07,NGT_B07_Mesh,/Game/Civilizations/EternalNight/NGT_B07_Mesh,Accepted,ArtS
 NGT_B08,NGT_B08_Mesh,/Game/Civilizations/EternalNight/NGT_B08_Mesh,Accepted,ArtSource/Samples/NightWingNest/NGT_B08_Mesh.blend,Original Garden of Realms project geometry,Remaining110,幽翼巢穴,倒挂石架
 NGT_B09,NGT_B09_Mesh,/Game/Civilizations/EternalNight/NGT_B09_Mesh,Accepted,ArtSource/Samples/SoulSpire/NGT_B09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,灵魂尖塔,细长竖棱
 NGT_B10,NGT_B10_Mesh,/Game/Civilizations/EternalNight/NGT_B10_Mesh,Accepted,ArtSource/Samples/NetherStele/NGT_B10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,冥界界碑,主碑和短翼碑
-NGT_B11,NGT_B11_Mesh,,Planned,,,Remaining110,远古陵墓,阶梯石墓与顶盖
+NGT_B11,NGT_B11_Mesh,/Game/Civilizations/EternalNight/NGT_B11_Mesh,Accepted,ArtSource/Samples/AncientTomb/NGT_B11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,远古陵墓,阶梯石墓与顶盖
 NGT_B12,NGT_B12_Mesh,,Planned,,,Remaining110,归魂大殿,长册与垂直花窗

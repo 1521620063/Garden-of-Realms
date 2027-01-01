@@ -117,8 +117,9 @@ nether_stele_test = "-RealmNetherStelePIE" in ue.SystemLibrary.get_command_line(
 memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_line()
 black_iron_foundry_test = "-RealmBlackIronFoundryPIE" in ue.SystemLibrary.get_command_line()
 night_wing_nest_test = "-RealmNightWingNestPIE" in ue.SystemLibrary.get_command_line()
+ancient_tomb_test = "-RealmAncientTombPIE" in ue.SystemLibrary.get_command_line()
 if (cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test
-        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test or nether_stele_test):
+        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test or nether_stele_test or ancient_tomb_test):
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -161,7 +162,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or nether_stele_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or nether_stele_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or ancient_tomb_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -3011,6 +3012,237 @@ def check():
                 assert values("Lamps") == [4, 3] and not any(values("Seen")) and not any(p[0] for p in poses), views
                 ue.log("GARDEN PIE passed, night wings fire, boost, nightfall visibility, private cooldowns, witnessed losses and cleanup")
                 return True
+    elif ancient_tomb_test:
+        center = ue.Vector(-100, -11400, 0)
+        ground = center + ue.Vector(0, 750, 0)
+        air_exit = ground + ue.Vector(0, 0, 1200)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(guest.get_world())
+
+        def tomb_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.AncientTombProbe " + action, pc)
+            result = ue.SystemLibrary.get_console_variable_int_value("Realm.AncientTombResult")
+            assert result == 1, (phase, action, pc, result)
+
+        def tomb_view(pc):
+            tomb_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.AncientTomb" + key)
+                         for key in ("HP", "Job", "Steps", "Paused", "Mage", "Dragon", "Release", "Air"))
+
+        def part(site, key):
+            mesh, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("AncientTomb" + key)]
+            return mesh
+
+        def location(site, key):
+            return part(site, key).get_editor_property("relative_location")
+
+        def scale(site, key):
+            return part(site, key).get_editor_property("relative_scale3d").z
+
+        def tomb(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B11_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(sites) <= 1
+            return sites[0] if sites else None
+
+        def visible_units(pc, key, point):
+            return sum(1 for u in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if u.actor_has_tag(key + "_Mesh") and not u.get_editor_property("hidden")
+                       and (u.get_actor_location() - point).length() < 1)
+
+        def lamp(site):
+            size = part(site, "Light").get_editor_property("relative_scale3d")
+            assert abs(size.x - size.y) < .01
+            return size.x
+
+        def opening(site, key, start, end):
+            left, right = [location(site, key + n).x for n in "LR"]
+            assert abs(left + right) < 1 and start - .1 <= right <= end + .1, (key, left, right)
+            return right - start
+
+        def lanes(pc, ground_done, air_done):
+            return (visible_units(pc, "NGT_U13" if ground_done else "NGT_U01", ground) == 1
+                    and visible_units(pc, "NGT_U15" if air_done else "NGT_U10", air_exit) == 1
+                    and visible_units(pc, "NGT_U01" if ground_done else "NGT_U13", ground) == 0
+                    and visible_units(pc, "NGT_U10" if air_done else "NGT_U15", air_exit) == 0)
+
+        if phase == 5:
+            tomb_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = {"tiers": set(), "hit": set(), "mage": 0, "dragon": 0, "jobs": set()}
+            start_age = now
+        else:
+            age = now - start_age
+            own, remote = [tomb_view(pc) for pc in pcs]
+            sites = [tomb(pc) for pc in pcs]
+            assert age < 10 and remote[1:4] == (0, -1, 0), (phase, own, remote, original)
+            if phase < 24:
+                if not all(sites) or not own[0] or not remote[0]:
+                    assert phase == 6, (phase, sites, own, remote)
+                    return False
+                if phase < 23:
+                    assert own[0] == remote[0] == 2300, (phase, own, remote)
+                work, public = [lamp(site) for site in sites]
+                if phase > 6:
+                    assert .93 < public < 1.07, ("enemy training light", phase, public)
+                    doors = [(opening(s, "Gate", 96, 292), opening(s, "Dome", 104, 329)) for s in sites]
+                    for state, (gate, dome) in zip((own, remote), doors):
+                        assert gate < .1 or (state[4] and not state[5]), ("wrong gate", phase, state, gate)
+                        assert dome < .1 or state[5], ("premature dome", phase, state, dome)
+                        if phase not in (15, 16, 21, 22):
+                            assert max(gate, dome) < .1 and state[4:] == (original["mage"], original["dragon"], 0, 0), (phase, state)
+            if phase == 6:
+                tiers = [scale(sites[0], n) for n in ("Lower", "Middle", "Upper", "Rim")]
+                for i, z in enumerate(tiers):
+                    if .10 < z < .90:
+                        assert all(h > .99 for h in tiers[:i]), tiers
+                        original["tiers"].add(i)
+                if age < 2.6:
+                    return False
+                assert len(original["tiers"]) == 4 and min(tiers) > .99, original
+                for site in sites:
+                    assert all(part(site, n).is_visible() for n in ("GateL", "GateR", "DomeL", "DomeR", "Light"))
+                    assert (part(site, "Base").get_socket_location("Exit") - ground).length() < 1
+                    assert (part(site, "Base").get_socket_location("AirExit") - air_exit).length() < 1
+                assert own == remote == (2300, 0, -1, 0, 0, 0, 0, 0) and all(lanes(pc, False, False) for pc in pcs)
+                select(center)
+                assert guest.order_production("NGT_U13")
+                start_age = now
+            elif phase == 12 and original.get("cancel"):
+                if own[1] or work > 1.07:
+                    assert age < 1.5, (own, work)
+                    return False
+                if age < 1:
+                    return False
+                assert own[1:4] == (0, -1, 0) and .93 < work < 1.07
+                ue.log("GARDEN tomb cancelled, idle light, neither exit opened")
+                assert guest.order_production("NGT_U13")
+                original["cancel"] = False
+                start_age = now
+                return False
+            elif phase in (7, 12, 18):
+                if not own[1]:
+                    return False
+                assert own[1] not in original["jobs"] and 0 <= own[2] < 60 and not own[3], own
+                original["jobs"].add(own[1])
+                original["job"] = own[1]
+                original["peak"] = 0
+                tomb_command("Advance")
+                start_age = now
+            elif phase == 8:
+                if own[2] < 585 or work < 1.1:
+                    return False
+                assert own[2] < 635 and own[1] == original["job"]
+                ue.log(f"GARDEN tomb training light owner {work:.3f}, host {public:.3f}, paid steps {own[2]}")
+                tomb_command("Pause")
+            elif phase == 9:
+                if not own[3]:
+                    return False
+                assert own[1] == original["job"]
+                if original.get("pause") != (own, work):
+                    original["pause"] = (own, work)
+                    return False
+                start_age = now
+            elif phase == 10:
+                assert original["pause"] == (own, work), ("unfrozen training", own, work)
+                if age < .7:
+                    return False
+                ue.log(f"GARDEN tomb paused {age:.2f}s at {own[2]} steps and light {work:.3f}")
+                tomb_command("Resume")
+                start_age = now
+            elif phase == 11:
+                if own[2] < original["pause"][0][2] + 3:
+                    return False
+                assert own[1] == original["job"] and not own[3] and own[2] < 640
+                assert guest.cancel_production()
+                start_age = now
+                original["cancel"] = True
+            elif phase in (13, 19):
+                limit = 640 if phase == 13 else 1700
+                assert own[1] == original["job"] and not own[3], own
+                original["peak"] = max(original["peak"], work)
+                if own[2] < limit:
+                    return False
+                assert 2.6 < age < 4.5 and original["peak"] > 1.1, (age, own, original)
+                ue.log(f"GARDEN tomb fully paid {limit} steps, live tail {age:.2f}s, private peak {original['peak']:.3f}")
+                start_age = now
+            elif phase in (14, 20):
+                flying = phase == 20
+                assert own[1:4] == (original["job"], 1700 if flying else 640, 0), own
+                if age < 1.3:
+                    return False
+                assert all(lanes(pc, flying, False) for pc in pcs)
+                ue.log(f"GARDEN tomb still blocked {age:.2f}s, mage/dragon/release/air {own[4:]}, doors {doors}")
+                tomb_command("Sky" if flying else "Ground")
+                start_age = now
+            elif phase in (15, 21):
+                flying = phase == 21
+                idx = int(flying)
+                assert age < 1.5, (phase, own, remote, doors)
+                if any(door[idx] < (224.9 if flying else 195.9) for door in doors):
+                    return False
+                assert own[1:4] == (0, -1, 0) and own[4:6] == remote[4:6] and own[4 + idx] > 0
+                assert all(state[6] > 0 and state[7] == idx for state in (own, remote)), (own, remote)
+                assert all(lanes(pc, True, flying) for pc in pcs)
+                if flying:
+                    assert own[4] == original["mage"] and own[4] != own[5]
+                original["mage"], original["dragon"] = own[4:6]
+                ue.log(f"GARDEN tomb witnessed release guest {own[4:]} host {remote[4:]} gate/dome travel {doors}")
+            elif phase in (16, 22):
+                assert age < 2.5 and own[4:6] == remote[4:6] == (original["mage"], original["dragon"])
+                if own[6] or remote[6] or any(max(door) > .1 for door in doors):
+                    return False
+                assert all(lanes(pc, True, phase == 22) for pc in pcs)
+                ue.log(f"GARDEN tomb both exits shut after {age:.2f}s")
+                if phase == 22:
+                    tomb_command("Hit")
+                    start_age = now
+            elif phase == 17:
+                assert guest.order_production("NGT_U15")
+                start_age = now
+            elif phase == 23:
+                for i, site in enumerate(sites):
+                    if abs(part(site, "Lower").get_editor_property("relative_rotation").roll) > .5:
+                        original["hit"].add(i)
+                if age < .95:
+                    return False
+                assert own[0] == remote[0] == 1900 and len(original["hit"]) == 2
+                assert all(abs(part(s, "Lower").get_editor_property("relative_rotation").roll) < .1 for s in sites)
+                ue.log("GARDEN tomb both bases shook and settled at 1900 HP")
+                tomb_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "AncientTombRemnant") for pc in pcs]
+                assert age < 4 and all(len(group) <= 1 for group in shells), (phase, shells)
+                if phase == 24:
+                    for i, group in enumerate(shells):
+                        if not group:
+                            continue
+                        wreck, = group
+                        assert (wreck.get_actor_location() - center).length() < 1 and not part(wreck, "Light").is_visible()
+                        left, right = [part(wreck, n).get_editor_property("relative_rotation").pitch for n in ("DomeL", "DomeR")]
+                        x_left, x_right = [location(wreck, n).x for n in ("DomeL", "DomeR")]
+                        assert abs(left + right) < .1 and abs(x_left + x_right) < .1, (i, left, right, x_left, x_right)
+                        # The pitch crosses 35 degrees before the panels reach 230 cm. Check both in one sample.
+                        if min(abs(left), abs(right)) > 35 and x_left < -230 and x_right > 230:
+                            assert left * right < 0
+                            if i not in original.setdefault("split", set()):
+                                ue.log(f"GARDEN tomb wreck seat {i} split {left:.1f}/{right:.1f} at {x_left:.1f}/{x_right:.1f} cm")
+                                original["split"].add(i)
+                    if not all(shells) or any(scale(g[0], "Lower") > .3 for g in shells):
+                        return False
+                    assert len(original["split"]) == 2
+                    ue.log("GARDEN tomb both lights off, domes split and tiers sank")
+                else:
+                    if any(sites) or any(shells):
+                        return False
+                    assert own == remote == (0, 0, -1, 0, original["mage"], original["dragon"], 0, 0)
+                    assert all(lanes(pc, True, True) for pc in pcs)
+                    ue.log("GARDEN PIE passed, ancient tomb private training, pause, cancellation, blocked ground and air, witnessed releases and cleanup")
+                    return True
     elif night_wing_nest_test:
         center = ue.Vector(-100, -11400, 0)
         ground = center + ue.Vector(0, 750, 0)

@@ -377,9 +377,9 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 		// A paid but blocked job, cancellation or loss of the facility never gets here.
 		Civilization->Souls.RecordRelease(Facility->GetEntityId(), bAir);
 	}
-	if (Building.Id == TEXT("NGT_B07") || Building.Id == TEXT("NGT_B08"))
+	if (Building.Id == TEXT("NGT_B07") || Building.Id == TEXT("NGT_B08") || Building.Id == TEXT("NGT_B11"))
 	{
-		Facility->RecordExit();
+		Facility->RecordExit(bAir);
 	}
 	Harvest->RegisterWorker(Recruit->GetEntityId());
 	GetWorld()->GetSubsystem<URealmOrderRouter>()->FollowRally(Facility->GetEntityId(), Recruit->GetEntityId());

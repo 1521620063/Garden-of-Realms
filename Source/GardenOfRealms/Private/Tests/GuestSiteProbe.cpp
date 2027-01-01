@@ -2684,6 +2684,233 @@ FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightWingNestProbe"), TE
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
 }
 
+namespace AncientTombPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.AncientTombHP"), 0, TEXT("PIE visible tomb health"));
+TAutoConsoleVariable<int32> Order(TEXT("Realm.AncientTombJob"), 0, TEXT("PIE visible training job"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.AncientTombSteps"), -1, TEXT("PIE paid training steps"));
+TAutoConsoleVariable<int32> Paused(TEXT("Realm.AncientTombPaused"), 0, TEXT("PIE training pause"));
+TAutoConsoleVariable<int32> Mage(TEXT("Realm.AncientTombMage"), 0, TEXT("PIE visible ground recruit"));
+TAutoConsoleVariable<int32> Dragon(TEXT("Realm.AncientTombDragon"), 0, TEXT("PIE visible air recruit"));
+TAutoConsoleVariable<int32> Release(TEXT("Realm.AncientTombRelease"), 0, TEXT("PIE deployment countdown"));
+TAutoConsoleVariable<int32> Air(TEXT("Realm.AncientTombAir"), 0, TEXT("PIE witnessed air release"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.AncientTombResult"), 0, TEXT("PIE tomb probe result"));
+const FVector Center(-100., -11400., 0.);
+const FVector Ground = Center + FVector(0., 750., 0.);
+const FVector Sky = Ground + FVector(0., 0., 1200.);
+
+bool Stage(UWorld* World)
+{
+	auto* Mode = World->GetAuthGameMode();
+	auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+	auto* Harvest = Mode->FindComponentByClass<URealmHarvestComponent>();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Spec = Data ? Data->GetCatalog().FindBuilding(TEXT("NGT_B11")) : nullptr;
+	if (!Spec || !Lines || !Harvest || !Harvest->GetEconomy(1)
+		|| !FRealmPlacement::ExitPoint(*Spec, Center).Equals(Ground, .1)
+		|| !FRealmPlacement::ExitPoint(*Spec, Center, true).Equals(Sky, .1))
+	{
+		return false;
+	}
+	auto Build = [&](FName Type, FVector Offset) -> ARealmBuilding*
+	{
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center + Offset, FRotator::ZeroRotator);
+		if (!Site || !Site->Initialize(1, Type))
+		{
+			return nullptr;
+		}
+		Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Site, Data);
+		return Site;
+	};
+	auto* Lab = Build(TEXT("NGT_B06"), {4400., 0., 0.});
+	if (!Lab || !Build(TEXT("NGT_B07"), {4400., -1500., 0.}))
+	{
+		return false;
+	}
+	Harvest->GetEconomy(1)->Refund(7000);
+	for (const auto* Key : {TEXT("Age2"), TEXT("Age3")})
+	{
+		if (!Lines->Queue(1, Lab->GetEntityId(), FName(Key)))
+		{
+			return false;
+		}
+		for (int32 I = 0; I < 1800 && !Lines->GetJobs(Lab->GetEntityId()).IsEmpty(); ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+	}
+	auto* Tomb = Build(TEXT("NGT_B11"), FVector::ZeroVector);
+	if (Lines->Age(1) != 3 || !Tomb || !Build(TEXT("NGT_B12"), {4400., 1500., 0.}))
+	{
+		return false;
+	}
+	auto* Cart = NightWingNestPIE::Place(World, 1, TEXT("NGT_U01"), Ground);
+	auto* Gargoyle = NightWingNestPIE::Place(World, 1, TEXT("NGT_U10"), Sky);
+	auto* Witness = NightWingNestPIE::Place(World, 0, TEXT("FED_U01"), Center + FVector(610., 375., 0.));
+	if (!Cart || !Gargoyle || !Witness)
+	{
+		return false;
+	}
+	Cart->Tags.Add(TEXT("TombGroundBlocker"));
+	Gargoyle->Tags.Add(TEXT("TombAirBlocker"));
+	// A concealed observer sees both exits without drawing fire from either recruit.
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->SetConcealed(Witness->GetEntityId(), true);
+	Fog->RefreshCurrent();
+	return Fog->CanObserve(0, Tomb->GetEntityId()) && Fog->CanObserve(0, Cart->GetEntityId())
+		&& Fog->CanObserve(0, Gargoyle->GetEntityId()) && !Fog->CanObserve(1, Witness->GetEntityId());
+}
+
+bool Act(UWorld* World, const FString& Action)
+{
+	if (Action == TEXT("Stage"))
+	{
+		return Stage(World);
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Mode = World->GetAuthGameMode();
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (!Entity)
+		{
+			continue;
+		}
+		if ((Action == TEXT("Ground") && Entity->ActorHasTag(TEXT("TombGroundBlocker")))
+			|| (Action == TEXT("Sky") && Entity->ActorHasTag(TEXT("TombAirBlocker"))))
+		{
+			const FVector Start = Action == TEXT("Ground") ? Ground : Sky;
+			if (!Entity->GetActorLocation().Equals(Start, 1.) || !Entity->SetActorLocation(Start + FVector(3500., 0., 0.)))
+			{
+				return false;
+			}
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			return true;
+		}
+		if (Entity->GetDefinitionId() != TEXT("NGT_B11") || !Entity->GetActorLocation().Equals(Center, 1.))
+		{
+			continue;
+		}
+		auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+		if (Action == TEXT("Pause") || Action == TEXT("Resume"))
+		{
+			return Lines && Lines->SetPaused(1, Id, Action == TEXT("Pause"));
+		}
+		if (Action == TEXT("Advance") && Lines)
+		{
+			// Skip only the middle of a real player order. Observe its last three seconds in live play.
+			const auto& Jobs = Lines->GetJobs(Id);
+			if (Jobs.Num() != 1 || Jobs[0].bPaused || Jobs[0].Steps >= 60)
+			{
+				return false;
+			}
+			const int32 Goal = Jobs[0].Duration - 60;
+			const int32 Count = Goal - Jobs[0].Steps;
+			for (int32 I = 0; I < Count; ++I)
+			{
+				Lines->AdvanceOneStep();
+			}
+			const auto& After = Lines->GetJobs(Id);
+			return After.Num() == 1 && After[0].Steps == Goal;
+		}
+		if (Action == TEXT("Hit") || Action == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+			return Combat && Combat->ScheduleImpact(0, Id, Action == TEXT("Hit") ? 400 : 1900, Due);
+		}
+	}
+	return false;
+}
+
+bool Read(const FRealmSeatView& View)
+{
+	int32 HP = 0, JobId = 0, Progress = -1, GroundId = 0, AirId = 0, Remaining = 0;
+	bool bPaused = false, bFlying = false, bValid = true, bDragonOrder = false;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bRemembered)
+		{
+			continue;
+		}
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U01") && FVector::Dist2D(Row.Location, Center) < 800.)
+		{
+			bValid &= View.Seat == 0 && Row.bConcealed && Row.Health == 340;
+		}
+		if (Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("NGT_U13"))
+		{
+			bValid &= !GroundId && Row.Id && Row.Location.Equals(Ground, 1.) && Row.Health == 332;
+			GroundId = int32(Row.Id);
+		}
+		if (Row.Definition == TEXT("NGT_U15"))
+		{
+			bValid &= !AirId && Row.Id && Row.Location.Equals(Sky, 1.) && Row.Health == 2639;
+			AirId = int32(Row.Id);
+		}
+		if (Row.Definition != TEXT("NGT_B11") || !Row.Location.Equals(Center, 1.))
+		{
+			continue;
+		}
+		bValid &= !HP && Row.MaxHealth == 2300 && (View.Seat == 0 || (View.Seat == 1 && View.Age == 3));
+		HP = Row.Health;
+		Remaining = Row.ExitSteps;
+		bFlying = Row.bAirExit;
+		if (Row.Jobs.IsEmpty())
+		{
+			bValid &= Row.Producing.IsNone() && !Row.Unpaid && !Row.bPaused;
+			continue;
+		}
+		const auto& Job = Row.Jobs[0];
+		bDragonOrder = Job.Definition == TEXT("NGT_U15");
+		bValid &= View.Seat == 1 && Row.Jobs.Num() == 1 && Job.Id && Job.Seat == 1
+			&& (bDragonOrder || Job.Definition == TEXT("NGT_U13")) && Job.Duration == (bDragonOrder ? 1700 : 640)
+			&& Job.Cost == (bDragonOrder ? 2520 : 665) && Job.Steps >= 0 && Job.Steps <= Job.Duration
+			&& Job.Paid == Job.Cost * Job.Steps / Job.Duration;
+		JobId = int32(Job.Id);
+		Progress = Job.Steps;
+		bPaused = Job.bPaused;
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Order.AsVariable()->Set(JobId, ECVF_SetByCode);
+	Steps.AsVariable()->Set(Progress, ECVF_SetByCode);
+	Paused.AsVariable()->Set(bPaused ? 1 : 0, ECVF_SetByCode);
+	Mage.AsVariable()->Set(GroundId, ECVF_SetByCode);
+	Dragon.AsVariable()->Set(AirId, ECVF_SetByCode);
+	Release.AsVariable()->Set(Remaining, ECVF_SetByCode);
+	Air.AsVariable()->Set(bFlying ? 1 : 0, ECVF_SetByCode);
+	return bValid && (!JobId || (!AirId && bDragonOrder == bool(GroundId)))
+		&& (Remaining ? Remaining <= 24 && GroundId && bFlying == bool(AirId) : !bFlying);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmAncientTombPIE")))
+	{
+		return;
+	}
+	bool bOk = false;
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>();
+		bOk = Player && Read(Player->BattleView());
+	}
+	else if (World->GetNetMode() == NM_ListenServer)
+	{
+		bOk = Act(World, Args[0]);
+	}
+	Result.AsVariable()->Set(bOk ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.AncientTombProbe"), TEXT("PIE tomb production and separate exits"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace BlackIronFoundryPIE
 {
 TAutoConsoleVariable<int32> Health(TEXT("Realm.BlackIronFoundryHP"), 0, TEXT("PIE observed foundry health"));

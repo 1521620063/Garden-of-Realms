@@ -44,6 +44,8 @@ struct FRealmObservedEntity
 	UPROPERTY()
 	uint8 ExitSteps = 0;
 	UPROPERTY()
+	bool bAirExit = false;
+	UPROPERTY()
 	uint8 LockSteps = 0;
 	UPROPERTY()
 	uint8 AirSlowPercent = 0;

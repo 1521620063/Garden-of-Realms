@@ -193,6 +193,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			Item.Health = Site->GetHealth();
 			// Public only to seats present at deployment. The order itself remains private.
 			Item.ExitSteps = Site->GetExitSteps(SeatId);
+			Item.bAirExit = Site->HasAirExit(SeatId);
 			Item.MaxHealth = Site->GetMaxHealth();
 			Item.CanopySteps = Item.Owner == SeatId ? Site->GetCanopySteps() : 0;
 			Item.CorrosionSteps = Civ ? Civ->Abilities.CorrosionSteps(Item.Id) : 0;

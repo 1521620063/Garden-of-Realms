@@ -270,6 +270,84 @@ bool FRealmNightWingNestWitness::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAncientTombWitness, "GardenOfRealms.Art.AncientTombWitness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAncientTombWitness::RunTest(const FString& Parameters)
+{
+	FNightBattle B;
+	const uint32 Lab = B.Building(TEXT("NGT_B06"), -3000.)->GetEntityId();
+	B.Building(TEXT("NGT_B07"), -5200.);
+	const uint32 Tomb = B.Building(TEXT("NGT_B11"), 0.)->GetEntityId();
+	auto* Scout = B.Unit(TEXT("FED_U09"), 14000., 9000., 1);
+	auto* Cart = B.Unit(TEXT("NGT_U01"), 0., 750.);
+	auto* Flyer = B.Unit(TEXT("NGT_U11"), 0., 750.);
+	Flyer->SetActorLocation(FVector(0., 750., 1200.));
+	if (!TestTrue(TEXT("A working tomb with both lanes blocked"), B.Start()))
+	{
+		return false;
+	}
+	B.Harvest->GetEconomy(0)->Refund(13000);
+	for (const auto* Age : {TEXT("Age2"), TEXT("Age3")})
+	{
+		if (!TestTrue(Age, B.Lines->Queue(0, Lab, FName(Age)) != 0))
+		{
+			return false;
+		}
+		for (int32 Step = 0; Step < 1800 && !B.Lines->GetJobs(Lab).IsEmpty(); ++Step)
+		{
+			B.Lines->AdvanceOneStep();
+		}
+	}
+	B.Tick();
+	TestEqual(TEXT("The dragon still needs a palace"), B.Lines->Queue(0, Tomb, TEXT("NGT_U15")), 0u);
+	B.Building(TEXT("NGT_B12"), -7100.);
+	B.Tick();
+	auto Exit = [this, &B, Tomb](uint8 Seat, bool bAir = false)
+	{
+		const auto View = B.View(Seat);
+		const auto* Row = View.Entities.FindByPredicate([Tomb](const auto& Item) { return Item.Id == Tomb; });
+		if (Row)
+		{
+			TestEqual(TEXT("Exit layer only accompanies a witnessed takeoff"), Row->bAirExit, bAir);
+		}
+		return Row && !Row->bRemembered ? int32(Row->ExitSteps) : -1;
+	};
+	for (FName Unit : {TEXT("NGT_U12"), TEXT("NGT_U13"), TEXT("NGT_U14"), TEXT("NGT_U15")})
+	{
+		const uint32 Job = B.Lines->Queue(0, Tomb, Unit);
+		B.Tick(2);
+		TestTrue(Unit.ToString() + TEXT(" cancellation leaves both exits shut"), Job && B.Lines->Cancel(Job) && Exit(0) == 0);
+	}
+	for (bool bAir : {false, true})
+	{
+		const FName Type(bAir ? TEXT("NGT_U15") : TEXT("NGT_U13"));
+		if (!TestTrue(Type.ToString(), B.Lines->Queue(0, Tomb, Type) != 0))
+		{
+			return false;
+		}
+		const auto& Jobs = B.Lines->GetJobs(Tomb);
+		const int32 Duration = Jobs[0].Duration;
+		for (int32 I = 0; I < Duration + 5; ++I)
+		{
+			B.Lines->AdvanceOneStep();
+		}
+		TestTrue(TEXT("Paid job waiting at the matching exit"), Jobs.Num() == 1 && Jobs[0].Steps == Duration
+			&& Jobs[0].Paid == (bAir ? 2520 : 665) && Exit(0) == 0);
+		auto* Blocker = bAir ? Flyer : Cart;
+		Blocker->SetActorLocation(FVector(-1700., 750., bAir ? 1200. : 0.));
+		B.Tick();
+		TestTrue(TEXT("Only the owner saw the release"), B.Lines->GetJobs(Tomb).IsEmpty() && Exit(0, bAir) > 0 && Exit(1) <= 0);
+		Scout->SetActorLocation(FVector(700., -600., 1200.));
+		B.Fog->RefreshCurrent();
+		TestTrue(TEXT("A late scout cannot recover the release"), Exit(0, bAir) > 0 && Exit(1) == 0);
+		Scout->SetActorLocation(FVector(14000., 9000., 1200.));
+		B.Tick(ARealmBuilding::ExitDuration);
+		TestEqual(TEXT("Exit signal expires"), Exit(0), 0);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightOnce, "GardenOfRealms.EternalNight.ConsumeOnce",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
