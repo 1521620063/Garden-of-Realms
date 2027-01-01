@@ -72,6 +72,7 @@
 #include "Art/RealmNamePriestVisual.h"
 #include "Art/RealmNameTowerVisual.h"
 #include "Art/RealmMemoryGalleryVisual.h"
+#include "Art/RealmBlackIronFoundryVisual.h"
 #include "Art/RealmBoneWatchVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
@@ -534,6 +535,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* MemoryGallery = Actor->FindComponentByClass<URealmMemoryGalleryVisual>())
 					{
 						MemoryGallery->Wreck();
+					}
+					if (auto* BlackIronFoundry = Actor->FindComponentByClass<URealmBlackIronFoundryVisual>())
+					{
+						BlackIronFoundry->Wreck();
 					}
 					if (auto* BoneWatch = Actor->FindComponentByClass<URealmBoneWatchVisual>())
 					{

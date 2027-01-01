@@ -113,7 +113,8 @@ graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line(
 name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
 bone_watch_test = "-RealmBoneWatchPIE" in ue.SystemLibrary.get_command_line()
 memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_line()
-if cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test:
+black_iron_foundry_test = "-RealmBlackIronFoundryPIE" in ue.SystemLibrary.get_command_line()
+if cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test or black_iron_foundry_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -156,7 +157,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or memory_gallery_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or memory_gallery_test or black_iron_foundry_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -2583,6 +2584,209 @@ def check():
                 assert values("Lamps") == [4, 3] and not any(values("Seen")) and not any(p[0] for p in poses), views
                 ue.log("GARDEN PIE passed, night wings fire, boost, nightfall visibility, private cooldowns, witnessed losses and cleanup")
                 return True
+    elif black_iron_foundry_test:
+        center = ue.Vector(-100, -11400, 0)
+        exit_point = center + ue.Vector(0, 650, 0)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(guest.get_world())
+
+        def foundry_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.BlackIronFoundryProbe " + action, pc)
+            result = ue.SystemLibrary.get_console_variable_int_value("Realm.BlackIronFoundryResult")
+            assert result == 1, (phase, action, pc, result)
+
+        def foundry_view(pc):
+            foundry_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.BlackIronFoundry" + key)
+                         for key in ("HP", "Job", "Steps", "Paused", "Rider"))
+
+        def part(site, key):
+            mesh, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("BlackIronFoundry" + key)]
+            return mesh
+
+        def location(site, key):
+            return part(site, key).get_editor_property("relative_location")
+
+        def scale(site, key):
+            return part(site, key).get_editor_property("relative_scale3d").z
+
+        def roll(site, key):
+            return part(site, key).get_editor_property("relative_rotation").roll
+
+        def foundry(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B07_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(sites) <= 1
+            return sites[0] if sites else None
+
+        def visible_units(pc, key):
+            return sum(1 for u in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if u.actor_has_tag(key + "_Mesh") and not u.get_editor_property("hidden")
+                       and (u.get_actor_location() - exit_point).length() < 1)
+
+        def casting(site):
+            mold = location(site, "Mold").z
+            chain = scale(site, "Chain")
+            stream, pool = [part(site, n).is_visible() for n in ("Stream", "Pool")]
+            assert abs(chain - (316 - mold) / 192) < .005, (mold, chain)
+            assert not pool or abs(location(site, "Pool").z - mold) < 1
+            assert not stream or abs(mold - 236) < 1
+            assert not any(part(site, key).is_visible() for key in ("SpillL", "SpillR"))
+            return mold, chain, stream, pool, scale(site, "Bellows"), roll(site, "Wheel")
+
+        def gate(site):
+            left, right = [location(site, n).x for n in ("GateL", "GateR")]
+            assert abs(left + right) < 1 and 111 < right < 344, (left, right)
+            return right
+
+        if phase == 5:
+            foundry_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = {"rise": False, "hit": set(), "pour": False, "lower": False}
+            start_age = now
+        else:
+            age = now - start_age
+            own, remote = [foundry_view(pc) for pc in pcs]
+            sites = [foundry(pc) for pc in pcs]
+            assert age < 23, (phase, own, remote, original)
+            assert remote[1:4] == (0, -1, 0), ("enemy queue", phase, remote)
+            if phase < 19:
+                if not all(sites) or not own[0] or not remote[0]:
+                    assert phase == 6, (phase, sites, own, remote)
+                    return False
+                work, public = [casting(site) for site in sites]
+                gates = [gate(site) for site in sites]
+                assert abs(public[0] - 124) < 1 and not any(public[2:4]), ("enemy casting", phase, public)
+                if phase < 18:
+                    assert own[0] == remote[0] == 2100, (own, remote)
+                if phase <= 15:
+                    assert not own[4] and not remote[4] and max(gates) < 113, ("premature release", phase, own, remote, gates)
+                for state, door in zip((own, remote), gates):
+                    assert door < 113 or state[4], ("opened without a rider", phase, state, door)
+            if phase == 6:
+                heights = [scale(sites[0], n) for n in ("StackL", "StackR")]
+                original["rise"] |= abs(heights[0] - heights[1]) > .04
+                if age < 2:
+                    return False
+                assert original["rise"] and min(heights) > .99 and own[1:4] == (0, -1, 0)
+                assert all((part(site, "Base").get_socket_location("Exit") - exit_point).length() < 1 for site in sites)
+                assert all(visible_units(pc, "NGT_U01") == 1 for pc in pcs)
+                select(center)
+                assert guest.order_production("NGT_U07")
+                start_age = now
+            elif phase == 7:
+                if own[2] < 126:
+                    return False
+                assert own[2] < 155 and all(work[2:4]) and not own[3], (own, work)
+                original["first"] = own[1]
+                ue.log(f"GARDEN foundry pour own {own} {work} host {remote} {public}")
+                foundry_command("Pause")
+            elif phase == 8:
+                if not own[3]:
+                    return False
+                assert own[1] == original["first"] and all(work[2:4])
+                original["pause"] = (own, work)
+                start_age = now
+            elif phase == 9:
+                assert original["pause"] == (own, work), ("paused movement", original["pause"], own, work)
+                if age < .75:
+                    return False
+                ue.log(f"GARDEN foundry frozen for {age:.2f}s {own} {work}")
+                foundry_command("Resume")
+            elif phase == 10:
+                if own[2] < original["pause"][0][2] + 16:
+                    return False
+                assert own[1] == original["first"] and not own[3] and work[3] and work[4:] != original["pause"][1][4:]
+                assert guest.cancel_production()
+                start_age = now
+            elif phase == 11:
+                assert age < 2, (own, work)
+                if own[1] or abs(work[0] - 124) > 1 or any(work[2:4]):
+                    return False
+                start_age = now
+            elif phase == 12:
+                assert own[1:4] == (0, -1, 0) and abs(work[0] - 124) < 1 and not any(work[2:4])
+                if age < 1.25:
+                    return False
+                ue.log("GARDEN foundry cancelled, mold down, neither peer saw a release")
+                assert guest.order_production("NGT_U07")
+                start_age = now
+            elif phase == 13:
+                if not own[1]:
+                    return False
+                assert own[1] != original["first"] and own[2] < 30 and not own[3], own
+                original["second"] = own[1]
+            elif phase == 14:
+                assert own[1] == original["second"] and not own[3], own
+                original["pour"] |= all(work[2:4])
+                original["lower"] |= own[2] > 200 and 130 < work[0] < 230 and not work[2]
+                if own[2] < 280:
+                    return False
+                assert original["pour"] and original["lower"] and 13 < age < 18, (age, original)
+                ue.log(f"GARDEN foundry fully paid after {age:.2f}s, blocked {own}")
+                start_age = now
+            elif phase == 15:
+                assert own[1:4] == (original["second"], 280, 0) and abs(work[0] - 124) < 1 and not any(work[2:4])
+                if age < 1.35:
+                    return False
+                assert all(visible_units(pc, "NGT_U01") == 1 and not visible_units(pc, "NGT_U07") for pc in pcs)
+                ue.log(f"GARDEN foundry still blocked after {age:.2f}s, closed gates {gates}")
+                foundry_command("Clear")
+                start_age = now
+            elif phase == 16:
+                assert age < 1.5, ("no joint release", own, remote, gates)
+                if min(gates) < 342:
+                    return False
+                assert own[1:4] == (0, -1, 0) and own[4] == remote[4] > 0
+                assert all(visible_units(pc, "NGT_U07") == 1 for pc in pcs)
+                original["rider"] = own[4]
+                ue.log(f"GARDEN foundry both saw rider {own[4]} at 650 cm, gates {gates}, {age:.2f}s after clear")
+            elif phase == 17:
+                assert own[4] == remote[4] == original["rider"] and age < 2.5
+                if max(gates) > 112.1:
+                    return False
+                assert all(visible_units(pc, "NGT_U07") == 1 for pc in pcs)
+                ue.log(f"GARDEN foundry doors closed {age:.2f}s after clear")
+                foundry_command("Hit")
+                start_age = now
+            elif phase == 18:
+                assert max(gates) < 113 and own[4] == remote[4] == original["rider"]
+                for i, site in enumerate(sites):
+                    angles = [roll(site, key) for key in ("StackL", "StackR")]
+                    if min(map(abs, angles)) > .5:
+                        original["hit"].add(i)
+                if age < 1 or len(original["hit"]) < 2:
+                    return False
+                assert own[0] == remote[0] == 1700
+                assert all(abs(roll(site, n)) < .1 for site in sites for n in ("StackL", "StackR"))
+                ue.log("GARDEN foundry stacks shook and settled at 1700 HP on both peers")
+                foundry_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "BlackIronFoundryRemnant") for pc in pcs]
+                assert age < 4 and all(len(group) <= 1 for group in shells), (phase, shells)
+                if phase == 19:
+                    if not all(shells):
+                        return False
+                    fallen = []
+                    for wreck, in shells:
+                        assert (wreck.get_actor_location() - center).length() < 1
+                        assert not any(part(wreck, n).is_visible() for n in ("Stream", "Pool"))
+                        left, right = [roll(wreck, n) for n in ("StackL", "StackR")]
+                        if left < 40 or right > -40:
+                            return False
+                        assert all(part(wreck, n).is_visible() for n in ("SpillL", "SpillR"))
+                        fallen.append((left, right))
+                    ue.log(f"GARDEN foundry both wrecks spilled and folded {fallen}")
+                else:
+                    if any(sites) or any(shells):
+                        return False
+                    assert not own[0] and not remote[0] and own[4] == remote[4] == original["rider"]
+                    ue.log("GARDEN PIE passed, black iron foundry private casting, pause, cancellation, blocked exit, witnessed release and cleanup")
+                    return True
     elif memory_gallery_test:
         center = ue.Vector(0, -11500, 0)
         pcs = (guest, host)

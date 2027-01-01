@@ -8032,6 +8032,417 @@ bool FRealmBeastPenView::RunTest(const FString& Parameters)
 }
 
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBlackIronFoundryView, "GardenOfRealms.Art.BlackIronFoundryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBlackIronFoundryRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Blocker = 0;
+	uint32 Cancelled = 0;
+	uint32 Rider = 0;
+	int32 Population = 0;
+	int32 PausedAt = 0;
+	double HeldBellows = 0.;
+	double HeldRoll = 0.;
+	double Minimum = 1.;
+	double Maximum = 0.;
+	double IdleRoll = 0.;
+	bool bRaised = false;
+	bool bTurning = false;
+	bool bResumed = false;
+	bool bHoisted = false;
+	bool bPoured = false;
+	bool bDrained = false;
+	bool bLowered = false;
+	bool bOpened = false;
+	bool bShook = false;
+	bool bCollapsed = false;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("BlackIronFoundry")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBlackIronFoundry, FAutomationTestBase*, Test, TSharedPtr<FBlackIronFoundryRun>, Run);
+
+bool FObserveBlackIronFoundry::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 75.)
+	{
+		Test->AddError(FString::Printf(TEXT("BlackIronFoundry timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Lines || !Lines->Civilization.IsValid() || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	const FVector Exit = Center + FVector(0., 650., 0.);
+	const FName Type(TEXT("NGT_U07"));
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		// Advance only the prerequisite. Both orders below run on the regular battle clock.
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Lab = World->SpawnActor<ARealmBuilding>(Center + FVector(7300., 0., 0.), FRotator::ZeroRotator);
+		const uint32 Id = Lab->Initialize(0, TEXT("NGT_B06"));
+		Lab->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B06")).Health);
+		if (!Test->TestTrue(TEXT("Start the second age"), Lines->Queue(0, Id, TEXT("Age2")) != 0))
+		{
+			return true;
+		}
+		for (int32 I = 0; I < 1200 && !Lines->GetJobs(Id).IsEmpty(); ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		if (!Test->TestTrue(TEXT("Second age reached"), Lines->Age(0) == 2 && Lines->GetJobs(Id).IsEmpty()))
+		{
+			return true;
+		}
+		auto* Foundry = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Site = Foundry->Initialize(0, TEXT("NGT_B07"));
+		Foundry->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B07")).Health);
+		FRealmBlockout::Dress(Foundry, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Run->Blocker = Harvest->GetWorkers(0)[0];
+		Run->Population = Lines->Population(0);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmBlackIronFoundryFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(125., 200., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry phase %d step %lld"), Run->Phase, Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	if (Run->Phase == 12)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("BlackIronFoundryRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto* Left = Run->Part(*It, TEXT("StackL"));
+			const auto* Right = Run->Part(*It, TEXT("StackR"));
+			const auto* Stream = Run->Part(*It, TEXT("Stream"));
+			const auto* Pool = Run->Part(*It, TEXT("Pool"));
+			const auto* A = Run->Part(*It, TEXT("SpillL"));
+			const auto* B = Run->Part(*It, TEXT("SpillR"));
+			if (!Test->TestTrue(TEXT("One nonblocking wreck, no active casting"), Count == 1 && Left && Right && A && B
+				&& Pool && Stream && !Stream->IsVisible() && !Pool->IsVisible() && !It->GetActorEnableCollision()
+				&& !Left->CanEverAffectNavigation() && Left->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+			{
+				return true;
+			}
+			if (!Run->bCollapsed && A->IsVisible() && B->IsVisible() && Left->GetRelativeRotation().Roll > 41.
+				&& Right->GetRelativeRotation().Roll < -41.)
+			{
+				Run->bCollapsed = true;
+				Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry overflow step %lld rolls %.1f/%.1f"), Step,
+					Left->GetRelativeRotation().Roll, Right->GetRelativeRotation().Roll));
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Inward flue collapse, both spills, cleanup and deselection"), Run->bCollapsed && !Count
+				&& !Site && !Player->GetSelectedIds().Contains(Run->Site) && Registry->Find(Run->Rider));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B07"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Blocker = Registry->Find(Run->Blocker);
+	if (!Test->TestTrue(TEXT("Live foundry and mine cart"), Site && Blocker))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Site, TEXT("Base"));
+	const auto* Left = Run->Part(Site, TEXT("StackL"));
+	const auto* Right = Run->Part(Site, TEXT("StackR"));
+	const auto* Bellows = Run->Part(Site, TEXT("Bellows"));
+	const auto* Wheel = Run->Part(Site, TEXT("Wheel"));
+	const auto* Chain = Run->Part(Site, TEXT("Chain"));
+	const auto* Mold = Run->Part(Site, TEXT("Mold"));
+	const auto* Stream = Run->Part(Site, TEXT("Stream"));
+	const auto* Pool = Run->Part(Site, TEXT("Pool"));
+	const auto* GateL = Run->Part(Site, TEXT("GateL"));
+	const auto* GateR = Run->Part(Site, TEXT("GateR"));
+	const auto* SpillL = Run->Part(Site, TEXT("SpillL"));
+	const auto* SpillR = Run->Part(Site, TEXT("SpillR"));
+	if (!Test->TestTrue(TEXT("Full foundry with unlit spillways and aligned exit"), Base && Left && Right && Bellows
+		&& Wheel && Chain && Mold && Stream && Pool && GateL && GateR && SpillL && SpillR && !SpillL->IsVisible()
+		&& !SpillR->IsVisible() && Base->GetSocketLocation(TEXT("Exit")).Equals(Exit, .1)))
+	{
+		return true;
+	}
+	auto Pick = [&](ARealmEntity* Entity, int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Entity->GetEntityId())
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	const double Roll = Wheel->GetRelativeRotation().Roll;
+	const double Pump = Bellows->GetRelativeScale3D().Z;
+	const double Height = Mold->GetRelativeLocation().Z;
+	const double Link = Chain->GetRelativeScale3D().Z;
+	const double L = GateL->GetRelativeLocation().X;
+	const double R = GateR->GetRelativeLocation().X;
+	const bool bClosed = FMath::Abs(L + 112.) < .5 && FMath::Abs(R - 112.) < .5;
+	const bool bRest = FMath::Abs(Height - 124.) < .5 && !Stream->IsVisible() && !Pool->IsVisible();
+	const bool bCasting = FMath::Abs(Height - 236.) < .5 && Stream->IsVisible() && Pool->IsVisible();
+	if (!Test->TestTrue(TEXT("Chain length, raised pour, pool height and mirrored doors"),
+		FMath::Abs(Height + Link * 192. - 316.) < .5 && Height >= 123.9 && Height <= 236.1
+		&& (!Stream->IsVisible() || Height > 235.5) && (!Pool->IsVisible() || FMath::Abs(Pool->GetRelativeLocation().Z - Height) < .5)
+		&& FMath::Abs(L + R) < .5 && (Run->Phase == 7 || bClosed)))
+	{
+		return true;
+	}
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	ARealmUnit* Rider = nullptr;
+	for (uint32 Id : Registry->OwnedIds(0))
+	{
+		auto* Candidate = Cast<ARealmUnit>(Registry->Find(Id));
+		if (Candidate && Candidate->GetDefinitionId() == Type)
+		{
+			if (!Test->TestTrue(TEXT("Only one trained rider, only after unblocking"), Run->Phase >= 7 && !Rider))
+			{
+				return true;
+			}
+			Rider = Candidate;
+		}
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= FMath::Abs(Left->GetRelativeScale3D().Z - Right->GetRelativeScale3D().Z) > .08;
+		if (Age >= 36)
+		{
+			if (Run->Minimum > Run->Maximum)
+			{
+				Run->IdleRoll = Roll;
+			}
+			Run->Minimum = FMath::Min(Run->Minimum, Pump);
+			Run->Maximum = FMath::Max(Run->Maximum, Pump);
+			Run->bTurning |= FMath::Abs(FMath::UnwindDegrees(Roll - Run->IdleRoll)) > 2.;
+		}
+		if (Age >= 86)
+		{
+			Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry idle bellows %.3f to %.3f"), Run->Minimum, Run->Maximum));
+			if (!Test->TestTrue(TEXT("Flues rise in sequence, idle wheel and bellows, select and order a rider"),
+				Run->bRaised && Run->bTurning && Run->Maximum - Run->Minimum > .15 && Left->GetRelativeScale3D().Z > .99
+				&& Right->GetRelativeScale3D().Z > .99 && bRest && Pick(Site, 45) && Player->OrderProduction(Type)))
+			{
+				return true;
+			}
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase == 4)
+	{
+		if (!Test->TestTrue(TEXT("Cancellation resets the mold and never opens the doors"),
+			Jobs.IsEmpty() && (Age < 3 || bRest) && Lines->Population(0) == Run->Population))
+		{
+			return true;
+		}
+		if (Age >= 28)
+		{
+			Blocker->SetActorLocation(Exit);
+			Test->TestTrue(TEXT("Restart with blocked exit"), Player->OrderProduction(Type));
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase <= 6)
+	{
+		if (!Test->TestTrue(TEXT("One real 260-crystal, 280-step nightmare order"),
+			Jobs.Num() == 1 && Jobs[0].Definition == Type && Jobs[0].Duration == 280 && Jobs[0].Cost == 260
+			&& Jobs[0].Paid == 260 * Jobs[0].Steps / 280 && Lines->Population(0) == Run->Population))
+		{
+			return true;
+		}
+		const auto& Job = Jobs[0];
+		if (Run->Phase == 1 && Job.Steps >= 126)
+		{
+			Run->PausedAt = Job.Steps;
+			Run->Cancelled = Job.Id;
+			Test->TestTrue(TEXT("Pause during the pour"), bCasting && Lines->SetPaused(0, Run->Site, true));
+			Next();
+		}
+		else if (Run->Phase == 2)
+		{
+			Test->TestTrue(TEXT("Paused work retains the raised, filled mold"), Job.bPaused && Job.Steps == Run->PausedAt && bCasting);
+			if (Age >= 3)
+			{
+				if (!Run->HeldBellows)
+				{
+					Run->HeldBellows = Pump;
+					Run->HeldRoll = Roll;
+				}
+				Test->TestTrue(TEXT("Wheel and bellows freeze on paid step"),
+					FMath::Abs(Run->HeldBellows - Pump) < .001 && FMath::Abs(FMath::UnwindDegrees(Run->HeldRoll - Roll)) < .1);
+			}
+			if (Age >= 24)
+			{
+				Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry paused %d mold %.1f chain %.3f wheel %.1f pump %.3f"),
+					Job.Steps, Height, Link, Roll, Pump));
+				Test->TestTrue(TEXT("Resume casting"), Lines->SetPaused(0, Run->Site, false));
+				Next();
+			}
+		}
+		else if (Run->Phase == 3)
+		{
+			Run->bResumed |= FMath::Abs(Run->HeldBellows - Pump) > .01 || FMath::Abs(FMath::UnwindDegrees(Run->HeldRoll - Roll)) > 1.;
+			if (Job.Steps >= Run->PausedAt + 16)
+			{
+				auto* Economy = Harvest->GetEconomy(0);
+				const int64 Before = Economy->GetRefunded();
+				const int32 Paid = Job.Paid;
+				Test->TestTrue(TEXT("Resumed work cancels and refunds once"), Run->bResumed && bCasting
+					&& Player->CancelProduction() && !Player->CancelProduction() && Economy->GetRefunded() - Before == Paid);
+				Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry cancelled during pour refund %d"), Paid));
+				Next();
+			}
+		}
+		else if (Run->Phase == 5)
+		{
+			Run->bHoisted |= Height > 140. && Height < 220. && Job.Steps < 90;
+			Run->bPoured |= Run->bHoisted && bCasting;
+			Run->bDrained |= Run->bPoured && !Stream->IsVisible() && Pool->IsVisible() && Height < 230.;
+			Run->bLowered |= Run->bDrained && bRest;
+			if (Job.Steps == Job.Duration)
+			{
+				Test->TestTrue(TEXT("Fresh cast lifts, pours, drains and lowers before release"),
+					Job.Id != Run->Cancelled && Run->bLowered && Job.Paid == 260 && bRest);
+				Next();
+			}
+		}
+		else if (Run->Phase == 6)
+		{
+			Test->TestTrue(TEXT("Paid job waits behind closed gates at the obstructed exit"),
+				Job.Steps == 280 && Job.Paid == 260 && bRest && Blocker->GetActorLocation().Equals(Exit, .5));
+			if (Age >= 24)
+			{
+				Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry blocked %lld steps paid %d gates %.1f/%.1f"), Age, Job.Paid, L, R));
+				Blocker->SetActorLocation(Center + FVector(0., 1600., 0.));
+				Next();
+			}
+		}
+		return false;
+	}
+	if (Run->Phase == 7 && Rider && !Run->Rider)
+	{
+		Run->Rider = Rider->GetEntityId();
+		Test->TestTrue(TEXT("Selectable rider arrives at the 650 cm exit"), Rider->GetActorLocation().Equals(Exit, 1.) && Pick(Rider, 45));
+		Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry delivery step %lld offset %s"), Step, *(Rider->GetActorLocation() - Center).ToString()));
+	}
+	if (!Test->TestTrue(TEXT("Only the delivered rider can trigger the doors"), Rider && Run->Rider == Rider->GetEntityId()
+		&& Lines->Population(0) == Run->Population + 1 && Jobs.IsEmpty() && bRest))
+	{
+		return true;
+	}
+	if (Run->Phase == 7)
+	{
+		if (!Run->bOpened && L < -342. && R > 342.)
+		{
+			Run->bOpened = true;
+			Test->AddInfo(FString::Printf(TEXT("BlackIronFoundry open step %lld gates %.1f/%.1f"), Step, L, R));
+		}
+		if (Age >= 32)
+		{
+			Test->TestTrue(TEXT("Heavy doors fully open then close once"), Run->bOpened && bClosed);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 8 && Run->Phase <= 10 && Age >= 22)
+	{
+		const int32 Widths[] = {45, 100, 180, 45};
+		Test->TestTrue(TEXT("Select only the foundry"), Pick(Site, Widths[Run->Phase - 8]));
+		Camera->SetViewWidth(Widths[Run->Phase - 7]);
+		if (Run->Phase == 10)
+		{
+			Test->TestTrue(TEXT("Hit foundry"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 11)
+	{
+		const double Shake = FMath::Max(FMath::Abs(Left->GetRelativeRotation().Roll), FMath::Abs(Right->GetRelativeRotation().Roll));
+		Run->bShook |= Shake > .5;
+		if (Age >= 30)
+		{
+			Test->TestTrue(TEXT("Stacks shake and settle"), Run->bShook && Shake < .1 && Site->GetHealth() == 1700);
+			Test->TestTrue(TEXT("Destroy foundry"), Combat->ScheduleImpact(1, Run->Site, 3000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmBlackIronFoundryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBlackIronFoundry(this, MakeShared<FBlackIronFoundryRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSpiritForgeView, "GardenOfRealms.Art.SpiritForgeViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

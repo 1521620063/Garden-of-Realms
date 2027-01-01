@@ -25,6 +25,7 @@
 #include "Art/RealmNamePriestVisual.h"
 #include "Art/RealmNameTowerVisual.h"
 #include "Art/RealmMemoryGalleryVisual.h"
+#include "Art/RealmBlackIronFoundryVisual.h"
 #include "Art/RealmBoneWatchVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
@@ -402,6 +403,10 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("NGT_B06") && URealmMemoryGalleryVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
+		{
+			return;
+		}
+		if (Id == TEXT("NGT_B07") && URealmBlackIronFoundryVisual::Attach(Cast<ARealmBuilding>(Entity), Color))
 		{
 			return;
 		}

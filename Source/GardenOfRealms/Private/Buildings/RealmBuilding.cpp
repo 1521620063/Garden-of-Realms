@@ -1,5 +1,8 @@
 #include "Buildings/RealmBuilding.h"
 
+#include "Core/RealmTypes.h"
+#include "Engine/World.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Technology/RealmResearch.h"
 
 ARealmBuilding::ARealmBuilding()
@@ -31,6 +34,30 @@ void ARealmBuilding::ApplyDamagePoints(int32 Amount)
 		Health = FMath::Max(0, Health - Amount);
 		LockSteps = 100;
 	}
+}
+
+void ARealmBuilding::RecordExit()
+{
+	// Late scouts must not learn about a deployment that took place in fog.
+	ExitWitnesses = 0;
+	for (uint8 Seat = 0; Seat < MaxRealmSeats; ++Seat)
+	{
+		if (IsVisibleTo(Seat))
+		{
+			ExitWitnesses |= 1u << Seat;
+		}
+	}
+	ExitUntil = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep() + ExitDuration;
+}
+
+uint8 ARealmBuilding::GetExitSteps(uint8 Seat) const
+{
+	if (Seat >= MaxRealmSeats || !(ExitWitnesses & (1u << Seat)) || !IsVisibleTo(Seat))
+	{
+		return 0;
+	}
+	const int64 Remaining = ExitUntil - GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
+	return Remaining > 0 && Remaining <= ExitDuration ? uint8(Remaining) : 0;
 }
 
 void ARealmBuilding::Repair(int32 Amount)

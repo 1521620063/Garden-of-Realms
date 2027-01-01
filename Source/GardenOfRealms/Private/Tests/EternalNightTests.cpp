@@ -160,6 +160,60 @@ bool FRealmNameTowerWitness::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBlackIronFoundryWitness, "GardenOfRealms.Art.BlackIronFoundryWitness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmBlackIronFoundryWitness::RunTest(const FString& Parameters)
+{
+	FNightBattle B;
+	const uint32 Lab = B.Building(TEXT("NGT_B06"), -3000.)->GetEntityId();
+	const uint32 Foundry = B.Building(TEXT("NGT_B07"), 0.)->GetEntityId();
+	auto* Scout = B.Unit(TEXT("FED_U09"), 14000., 9000., 1);
+	auto* Blocker = B.Unit(TEXT("NGT_U01"), 0., 650.);
+	if (!TestTrue(TEXT("Two seats and a working lab"), B.Start()))
+	{
+		return false;
+	}
+	B.Harvest->GetEconomy(0)->Refund(4000);
+	if (!TestTrue(TEXT("Research second age"), B.Lines->Queue(0, Lab, TEXT("Age2")) != 0))
+	{
+		return false;
+	}
+	for (int32 Step = 0; Step < 1200; ++Step)
+	{
+		B.Lines->AdvanceOneStep();
+	}
+	B.Tick();
+	auto Gate = [&B, Foundry](uint8 Seat)
+	{
+		const auto View = B.View(Seat);
+		const auto* Row = View.Entities.FindByPredicate([Foundry](const auto& Item) { return Item.Id == Foundry; });
+		return Row && !Row->bRemembered ? int32(Row->ExitSteps) : -1;
+	};
+	for (FName Unit : {TEXT("NGT_U06"), TEXT("NGT_U07"), TEXT("NGT_U08"), TEXT("NGT_U09")})
+	{
+		const uint32 Job = B.Lines->Queue(0, Foundry, Unit);
+		B.Tick(2);
+		TestTrue(Unit.ToString() + TEXT(" cancellation does not open the doors"), Job && B.Lines->Cancel(Job) && Gate(0) == 0);
+	}
+	if (!TestTrue(TEXT("Train a nightmare"), B.Lines->Queue(0, Foundry, TEXT("NGT_U07")) != 0))
+	{
+		return false;
+	}
+	B.Tick(290);
+	const auto& Jobs = B.Lines->GetJobs(Foundry);
+	TestTrue(TEXT("Paid but obstructed"), Jobs.Num() == 1 && Jobs[0].Steps == 280 && Jobs[0].Paid == 260 && Gate(0) == 0);
+	Blocker->SetActorLocation(FVector(-1700., 650., 0.));
+	B.Tick();
+	TestTrue(TEXT("Only the owner saw the release"), B.Lines->GetJobs(Foundry).IsEmpty() && Gate(0) > 0 && Gate(1) == -1);
+	Scout->SetActorLocation(FVector(700., -600., 1200.));
+	B.Fog->RefreshCurrent();
+	TestTrue(TEXT("A late scout cannot recover a hidden delivery"), Gate(0) > 0 && Gate(1) == 0);
+	B.Tick(24);
+	TestTrue(TEXT("Door signal expires"), Gate(0) == 0 && Gate(1) == 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightOnce, "GardenOfRealms.EternalNight.ConsumeOnce",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

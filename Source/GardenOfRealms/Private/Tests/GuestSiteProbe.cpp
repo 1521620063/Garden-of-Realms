@@ -2137,6 +2137,161 @@ bool ObserveNightSite(UWorld* World, ARealmBuilding* Site)
 	return Fog->CanObserve(0, Site->GetEntityId());
 }
 
+namespace BlackIronFoundryPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.BlackIronFoundryHP"), 0, TEXT("PIE observed foundry health"));
+TAutoConsoleVariable<int32> Order(TEXT("Realm.BlackIronFoundryJob"), 0, TEXT("PIE observed cavalry job"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.BlackIronFoundrySteps"), -1, TEXT("PIE observed casting steps"));
+TAutoConsoleVariable<int32> Paused(TEXT("Realm.BlackIronFoundryPaused"), 0, TEXT("PIE observed casting pause"));
+TAutoConsoleVariable<int32> Rider(TEXT("Realm.BlackIronFoundryRider"), 0, TEXT("PIE observed cavalry ID"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.BlackIronFoundryResult"), 0, TEXT("PIE foundry probe result"));
+const FVector Center(-100., -11400., 0.);
+const FVector Exit = Center + FVector(0., 650., 0.);
+
+bool Stage(UWorld* World)
+{
+	auto* Lines = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Spec = Data ? Data->GetCatalog().FindBuilding(TEXT("NGT_B07")) : nullptr;
+	if (!Lines || !Spec || !FRealmPlacement::ExitPoint(*Spec, Center).Equals(Exit, .1))
+	{
+		return false;
+	}
+
+	// Advance only the prerequisite age. Both orders below use live production and normal payment.
+	auto* Lab = World->SpawnActor<ARealmBuilding>(Center + FVector(4100., 0., 0.), FRotator::ZeroRotator);
+	if (!Lab || !Lab->Initialize(1, TEXT("NGT_B06")))
+	{
+		return false;
+	}
+	Lab->SetMaxHealth(1350);
+	if (!Lines->Queue(1, Lab->GetEntityId(), TEXT("Age2")))
+	{
+		return false;
+	}
+	for (int32 Step = 0; Step < 1200 && Lines->Age(1) == 1; ++Step)
+	{
+		Lines->AdvanceOneStep();
+	}
+	auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	auto* Cart = World->SpawnActor<ARealmUnit>(Exit, FRotator::ZeroRotator);
+	if (Lines->Age(1) != 2 || !Site || !Cart || !Site->Initialize(1, Spec->Id) || !Cart->Initialize(1, TEXT("NGT_U01")))
+	{
+		return false;
+	}
+	Site->SetMaxHealth(Spec->Health);
+	Cart->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("NGT_U01")).Health);
+	Cart->Tags.Add(TEXT("BlackIronCartProbe"));
+	FRealmBlockout::Dress(Site, Data);
+	FRealmBlockout::Dress(Cart, Data);
+	return ObserveNightSite(World, Site);
+}
+
+void Read(const FRealmSeatView& View)
+{
+	int32 HP = 0, JobId = 0, Progress = -1, Recruit = 0;
+	bool bPaused = false;
+	bool bValid = true;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.Owner != 1 || Row.bRemembered)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("NGT_U07"))
+		{
+			bValid &= !Recruit && Row.Id && Row.Location.Equals(Exit, 1.);
+			Recruit = int32(Row.Id);
+		}
+		if (Row.Definition != TEXT("NGT_B07") || !Row.Location.Equals(Center, 1.))
+		{
+			continue;
+		}
+		bValid &= !HP && Row.MaxHealth == 2100 && (View.Seat == 0 || (View.Seat == 1 && View.Age == 2));
+		HP = Row.Health;
+		if (Row.Jobs.IsEmpty())
+		{
+			bValid &= Row.Producing.IsNone() && !Row.Unpaid && !Row.bPaused;
+			continue;
+		}
+		const auto& Job = Row.Jobs[0];
+		bValid &= View.Seat == 1 && Row.Jobs.Num() == 1 && Job.Id && Job.Seat == 1
+			&& Job.Definition == TEXT("NGT_U07") && Job.Duration == 280 && Job.Cost == 260
+			&& Job.Steps >= 0 && Job.Steps <= 280 && Job.Paid == 260 * Job.Steps / 280;
+		JobId = int32(Job.Id);
+		Progress = Job.Steps;
+		bPaused = Job.bPaused;
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Order.AsVariable()->Set(JobId, ECVF_SetByCode);
+	Steps.AsVariable()->Set(Progress, ECVF_SetByCode);
+	Paused.AsVariable()->Set(bPaused ? 1 : 0, ECVF_SetByCode);
+	Rider.AsVariable()->Set(Recruit, ECVF_SetByCode);
+	Result.AsVariable()->Set(bValid && !(Recruit && JobId) ? 1 : -1, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmBlackIronFoundryPIE")))
+	{
+		return;
+	}
+	Result.AsVariable()->Set(0, ECVF_SetByCode);
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		Result.AsVariable()->Set(Stage(World) ? 1 : -1, ECVF_SetByCode);
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		auto* Entity = Registry->Find(Id);
+		if (Args[0] == TEXT("Clear") && Entity && Entity->ActorHasTag(TEXT("BlackIronCartProbe")))
+		{
+			const bool bMoved = Entity->GetActorLocation().Equals(Exit, 1.)
+				&& Entity->SetActorLocation(Center + FVector(0., 1600., 0.));
+			Result.AsVariable()->Set(bMoved ? 1 : -1, ECVF_SetByCode);
+			return;
+		}
+		if (!Entity || Entity->GetDefinitionId() != TEXT("NGT_B07") || !Entity->GetActorLocation().Equals(Center, 1.))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+			Result.AsVariable()->Set(Lines && Lines->SetPaused(1, Id, Args[0] == TEXT("Pause")) ? 1 : -1, ECVF_SetByCode);
+			return;
+		}
+		if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			const int32 Damage = Args[0] == TEXT("Hit") ? 400 : 1700;
+			const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+			Result.AsVariable()->Set(Combat && Combat->ScheduleImpact(0, Id, Damage, Due) ? 1 : -1, ECVF_SetByCode);
+			return;
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.BlackIronFoundryProbe"), TEXT("Verify casting privacy and witnessed cavalry release"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace MemoryGalleryPIE
 {
 TAutoConsoleVariable<int32> Health(TEXT("Realm.MemoryGalleryHP"), 0, TEXT("PIE visible gallery health"));
