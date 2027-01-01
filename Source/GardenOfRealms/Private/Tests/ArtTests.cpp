@@ -100,15 +100,13 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("Manifest includes the boot map"), Cooked.Contains(TEXT("/Game/Maps/L_Boot")));
 	}
-	TArray<FString> Omitted;
+	TSet<FString> Required;
 	auto CheckPackage = [&](const FString& Path)
 	{
-		if (bAuditPackage && !Cooked.Contains(Path))
-		{
-			Omitted.Add(Path);
-		}
+		Required.Add(Path);
 	};
-	for (const FString Path : {TEXT("/Game/Maps/L_BAY"), TEXT("/Game/Environment/Bay/Span/BAY_Span_Deck"),
+	for (const FString Path : {TEXT("/Game/Maps/L_Boot"), TEXT("/Game/Audio/S_BayStationBell"), TEXT("/Game/UI/WBP_TideWarning"),
+		TEXT("/Game/Maps/L_BAY"), TEXT("/Game/Environment/Bay/Span/BAY_Span_Deck"),
 		TEXT("/Game/Environment/Bay/Span/BAY_Span_Arch"), TEXT("/Game/Environment/Bay/Span/BAY_Span_Lower"),
 		TEXT("/Game/Environment/Bay/Span/BAY_Span_Signal"),
 		TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Platform"), TEXT("/Game/Environment/Bay/BayStation/BAY_Station_Colonnade"),
@@ -147,6 +145,48 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 		CheckPackage(Path);
 	}
 	TArray<FString> Missing, Temporary, Unlicensed, Unloadable;
+	// These are runtime assembly pieces, data assets and the shared paints. Keep
+	// the reference meshes directly under Environment/Bay out of the runtime set.
+	auto CheckDirectory = [&](const TCHAR* Folder, int32 Minimum)
+	{
+		TArray<FString> Files;
+		FPackageName::FindPackagesInDirectory(Files, FPaths::ProjectContentDir() / Folder);
+		AddInfo(FString::Printf(TEXT("Art %s %d"), Folder, Files.Num()));
+		TestTrue(FString::Printf(TEXT("Complete source directory %s"), Folder), Files.Num() >= Minimum);
+		for (const FString& File : Files)
+		{
+			FString Path;
+			if (!TestTrue(*File, FPackageName::TryConvertFilenameToLongPackageName(File, Path)))
+			{
+				continue;
+			}
+			CheckPackage(Path);
+			const FString Object = Path + TEXT(".") + FPaths::GetCleanFilename(Path);
+			const auto* Asset = LoadObject<UObject>(nullptr, *Object);
+			if (!Asset)
+			{
+				Unloadable.AddUnique(Path);
+				continue;
+			}
+			auto CheckMaterials = [&](const auto& Slots)
+			{
+				if (Slots.IsEmpty() || Slots.ContainsByPredicate([](const auto& Slot) { return !Slot.MaterialInterface; }))
+				{
+					Unloadable.AddUnique(Path + TEXT(" (material)"));
+				}
+			};
+			if (const auto* Mesh = Cast<UStaticMesh>(Asset))
+			{
+				CheckMaterials(Mesh->GetStaticMaterials());
+			}
+			else if (const auto* Rig = Cast<USkeletalMesh>(Asset))
+			{
+				CheckMaterials(Rig->GetMaterials());
+			}
+		}
+	};
+	CheckDirectory(TEXT("Civilizations"), 1428);
+	CheckDirectory(TEXT("Environment/RealmPalette"), 134);
 	int32 Models = 0;
 	int32 BaseIcons = 0;
 	int32 AbilityIcons = 0;
@@ -224,6 +264,12 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 			AddInfo(FString::Printf(TEXT("%s %s"), Label, *Item));
 		}
 	};
+	TArray<FString> Omitted;
+	if (bAuditPackage)
+	{
+		Omitted = Required.Difference(Cooked).Array();
+		AddInfo(FString::Printf(TEXT("Art required packages %d"), Required.Num()));
+	}
 	Report(TEXT("Missing"), Missing);
 	Report(TEXT("Temporary"), Temporary);
 	Report(TEXT("Unlicensed"), Unlicensed);
