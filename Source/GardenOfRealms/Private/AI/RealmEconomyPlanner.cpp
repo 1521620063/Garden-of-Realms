@@ -2,6 +2,7 @@
 
 #include "AI/RealmDifficulties.h"
 #include "AI/RealmReadiness.h"
+#include "AI/RealmRecovery.h"
 #include "Buildings/RealmPlacement.h"
 #include "Core/RealmCatalog.h"
 
@@ -224,10 +225,13 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 			}
 		}
 	}
-	const bool bSupport = View.Civilization == TEXT("EMR") || View.Civilization == TEXT("NGT");
-	if (!Train(TEXT("_U08"), 1) && RealmReadiness::First(View, View.Type(TEXT("_U08"))))
+	if (!Train(TEXT("_U08"), 1))
 	{
-		if (!(bSupport && Train(TEXT("_U09"), 1, true)) && !(bMine && Train(TEXT("_U07"), 1)) && !Train(TEXT("_U08"), 2))
+		const bool bHasSiege = RealmReadiness::First(View, View.Type(TEXT("_U08"))) != nullptr;
+		const bool bNeedsSupport = View.Civilization == TEXT("EMR") || View.Civilization == TEXT("NGT")
+			? bHasSiege : RealmRecovery::Patient(View, Catalog, *Home) != nullptr;
+		if (!(bNeedsSupport && Train(TEXT("_U09"), 1, true)) && bHasSiege
+			&& !(bMine && Train(TEXT("_U07"), 1)) && !Train(TEXT("_U08"), 2))
 		{
 			Train(TEXT("_U06"), 2);
 		}

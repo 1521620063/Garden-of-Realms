@@ -2,6 +2,7 @@
 
 #include "AI/RealmReadiness.h"
 #include "Core/RealmCatalog.h"
+#include "Core/RealmTypes.h"
 
 TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step, int32 Fronts,
 	int32 RoadSteps, const FRealmCatalog* Catalog, TConstArrayView<FVector> Approaches) const
@@ -63,6 +64,17 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			Threat = &Item;
 		}
 	}
+	const auto* Spring = View.Civilization == TEXT("EMR") ? View.Own(TEXT("EMR_B04")) : nullptr;
+	if (Spring && (Spring->Health <= 0 || Spring->bRemembered || Spring->Layer != Home->Layer
+		|| View.Entities.ContainsByPredicate([&](const auto& Enemy)
+		{
+			return Enemy.Owner < MaxRealmSeats && Enemy.Owner != View.Seat && !Enemy.bRemembered && Enemy.Health > 0
+				&& Enemy.Layer == Spring->Layer && FVector::DistSquared2D(Enemy.Location, Spring->Location) <= FMath::Square(2400.);
+		})))
+	{
+		Spring = nullptr;
+	}
+	const double SpringRange = View.Technologies.Contains(TEXT("EMR_T10")) ? 1200. : 1000.;
 	const double Side = Home->Location.Y > 0. ? 1. : -1.;
 	// Search a new public site every six minutes. The simulation clock survives a save.
 	constexpr int64 SearchSteps = 6 * 60 * 20;
@@ -101,12 +113,23 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		const bool bAdvance = bGround && (bReady || bAcross);
 		if (bHurt && (bCanFight || Unit.Definition == Scout))
 		{
-			if (Distance(Unit) < FMath::Square(1250.))
-			{
-				continue;
-			}
 			Order.Kind = K::Move;
-			Order.Destination = Home->Location + FVector(900, -600. * Side, 0);
+			if (Spring && Unit.Layer == Spring->Layer && Distance(Unit) <= FMath::Square(4200.))
+			{
+				if (FVector::DistSquared2D(Unit.Location, Spring->Location) <= FMath::Square(SpringRange))
+				{
+					continue;
+				}
+				Order.Destination = Spring->Location + (Home->Location - Spring->Location).GetSafeNormal2D() * 700.;
+			}
+			else
+			{
+				if (Distance(Unit) < FMath::Square(1250.))
+				{
+					continue;
+				}
+				Order.Destination = Home->Location + FVector(900, -600. * Side, 0);
+			}
 		}
 		else if (!bCanFight)
 		{

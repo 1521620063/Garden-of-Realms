@@ -1,6 +1,8 @@
 #include "AI/RealmFactionPlanner.h"
 
 #include "AI/RealmReadiness.h"
+#include "AI/RealmRecovery.h"
+#include "Civilizations/RealmFieldSupport.h"
 #include "Civilizations/RealmCultivation.h"
 #include "Civilizations/RealmElementField.h"
 #include "Civilizations/RealmMobileWorkshop.h"
@@ -243,6 +245,43 @@ bool Threatened(const FRealmSeatView& View, FVector Point)
 	});
 }
 
+TOptional<FRealmOrder> AidAtHome(const FRealmSeatView& View, const FRealmCatalog& Catalog)
+{
+	const auto* Medic = View.Own(View.Type(TEXT("_U09")));
+	const auto* Home = View.Own(View.Type(TEXT("_B01")));
+	// Reissuing the same channel every ten steps would reset its twenty-step progress.
+	if (!Medic || !Home || Medic->bRemembered || Medic->Health <= 0 || Medic->Layer != Home->Layer
+		|| Medic->StunSteps || Medic->AbilityCooldown || Medic->OrderKind == ERealmOrderKind::Ability)
+	{
+		return {};
+	}
+	const auto Skill = FRealmFieldSupport::AbilityFor(Medic->Definition);
+	if (Skill.IsNone())
+	{
+		return {};
+	}
+	if (const auto* Patient = RealmRecovery::Patient(View, Catalog, *Home))
+	{
+		const double Reach = Skill == TEXT("FED_A09") ? 600. : 900.;
+		const FVector Offset = Medic->Location - Patient->Location;
+		if (Offset.SizeSquared2D() <= FMath::Square(Reach))
+		{
+			auto Order = Action(Medic->Id, Skill, Patient->Id);
+			Order.RoadLayer = Medic->Layer;
+			return Order;
+		}
+		// The edge of the casting circle can lie inside the core. Route toward the
+		// stationary patient and replace the move as soon as the skill is in range.
+		return Approach(Medic->Id, Patient->Location);
+	}
+	if (Medic->bIdle && FVector::DistSquared2D(Medic->Location, Home->Location) >= FMath::Square(1250.))
+	{
+		// A patient may have left before the specialist cleared the factory exit.
+		return Approach(Medic->Id, Home->Location + FVector(900., Home->Location.Y > 0. ? -600. : 600., 0.));
+	}
+	return {};
+}
+
 TOptional<FRealmOrder> RotateDisciples(const FRealmSeatView& View)
 {
 	const auto* Anchor = View.Own(TEXT("TAI_B04"));
@@ -379,15 +418,27 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 {
 	if (View.Core && View.Civilization == TEXT("FED"))
 	{
-		return RoutePower(View);
+		if (auto Order = RoutePower(View))
+		{
+			return Order;
+		}
+		return AidAtHome(View, Catalog);
 	}
 	if (View.Core && View.Civilization == TEXT("ARC"))
 	{
-		return Weather(View, Catalog);
+		if (auto Order = Weather(View, Catalog))
+		{
+			return Order;
+		}
+		return AidAtHome(View, Catalog);
 	}
 	if (View.Core && View.Civilization == TEXT("TAI"))
 	{
-		return RotateDisciples(View);
+		if (auto Order = RotateDisciples(View))
+		{
+			return Order;
+		}
+		return AidAtHome(View, Catalog);
 	}
 	if (View.Core && View.Civilization == TEXT("EMR"))
 	{
