@@ -163,6 +163,12 @@ def read_report(folder, plan, *, extra=False):
     return runs
 
 
+def duel_outcome(game, seats):
+    if game['Result'] == 'Victory':
+        return next(s['Faction'] for s in seats if s['Status'] == 'Winner')
+    return game['Result']
+
+
 def audit(runs, plan, *, extra=False):
     require(runs and runs.keys() <= plan.keys(), 'invalid or empty batch')
     revisions = {(g['RulesVersion'], g['ContentRevision']) for g, _ in runs.values()}
@@ -179,10 +185,7 @@ def audit(runs, plan, *, extra=False):
         reported.add((case, tuple(game[f] for f in GAME[1:-1]), tuple(tuple(s[f] for f in SEAT[1:]) for s in seats)))
         if len(seats) == 2:
             pair = tuple(sorted(plan[key], key=CIVS.index))
-            outcome = game['Result']
-            if outcome == 'Victory':
-                outcome = next(s['Faction'] for s in seats if s['Status'] == 'Winner')
-            pairs[pair][outcome] += 1
+            pairs[pair][duel_outcome(game, seats)] += 1
     if extra:
         checks = {'mode': 'extra', 'releaseCheck': False}
     else:
@@ -209,6 +212,39 @@ def collect(folders, plan, *, extra=False):
         runs.update(batch)
         sources.update({key: folder.name for key in batch})
     return runs, sources
+
+
+def duel_mirrors(runs):
+    """Pair validated duels by factions and seed. A and B follow the matrix faction order."""
+    groups = defaultdict(dict)
+    for key, (game, seats) in runs.items():
+        if len(seats) != 2:
+            continue
+        lineup = tuple(s['Faction'] for s in sorted(seats, key=lambda s: int(s['Spawn'])))
+        pair = tuple(sorted(lineup, key=CIVS.index))
+        seed = int(key.split('.')[1])
+        direction = 'AB' if lineup == pair else 'BA'
+        members = groups[pair, seed]
+        require(direction not in members, f'duplicate rotation {key}')
+        members[direction] = key, duel_outcome(game, seats)
+
+    rows = []
+    for (pair, seed), members in sorted(groups.items()):
+        ab, first = members.get('AB', ('-', '-'))
+        ba, second = members.get('BA', ('-', '-'))
+        if len(members) < 2:
+            pattern = 'Incomplete'
+        elif 'Timeout' in (first, second):
+            pattern = 'Timeout'
+        elif 'Draw' in (first, second):
+            pattern = 'Draw'
+        elif first == second:
+            pattern = f'Faction:{first}'
+        else:
+            pattern = f'Spawn:{pair.index(first)}'
+        rows.append(dict(Pair='/'.join(pair), Seed=seed, RunAB=ab, WinnerAB=first, RunBA=ba,
+                         WinnerBA=second, Pattern=pattern))
+    return rows
 
 
 def production_share(seat):
@@ -241,6 +277,12 @@ def export(out, runs, sources, build, summary):
             for seat in roster:
                 wave = deaths.index(int(seat['TimePlayed'])) + 1 if seat['Status'] in ('Draw', 'Out') else '-'
                 sw.writerow([*[seat[k] for k in SEAT], wave, production_share(seat)])
+    with (out / 'DuelMirrors.csv').open('w', encoding='utf-8', newline='') as stream:
+        columns = 'BuildId Pair Seed RunAB WinnerAB RunBA WinnerBA Pattern'.split()
+        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator='\n')
+        writer.writeheader()
+        for row in duel_mirrors(runs):
+            writer.writerow({'BuildId': build, **row})
     (out / 'Summary.json').write_text(json.dumps(summary, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 

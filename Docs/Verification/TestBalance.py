@@ -100,6 +100,91 @@ class BalanceEvidence(unittest.TestCase):
         self.assertEqual(rows[0]['ProductionShare'], 'FED_U03=25.00%|FED_U04=75.00%')
         self.assertEqual(rows[3]['ProductionShare'], '-')
 
+    def test_pair_by_seed_and_spawn_even_when_controller_changes(self):
+        game, seats = sample()
+        first = game['Run']
+        reverse = 'BAY_2_005.1'
+        second = {**game, 'Run': reverse}
+        flipped = [{**s, 'Run': reverse, 'Spawn': str(1 - int(s['Spawn']))} for s in seats]
+        self.verify(second, flipped)
+        runs = {reverse: (second, flipped[::-1]), first: (game, seats)}
+        row, = check.duel_mirrors(runs)
+        self.assertEqual((row['Pair'], row['Seed']), ('FED/ARC', 1))
+        self.assertEqual((row['RunAB'], row['RunBA']), (first, reverse))
+        self.assertEqual((row['WinnerAB'], row['WinnerBA'], row['Pattern']), ('FED', 'FED', 'Faction:FED'))
+        # The winner now keeps spawn 0 while the factions switch.
+        for s in flipped:
+            s['Spawn'] = s['Seat']
+            s['Faction'] = self.plan[reverse][int(s['Spawn'])]
+            s['UnitCounts'] = s['Faction'] + '_U03=2'
+        self.verify(second, flipped)
+        row, = check.duel_mirrors(runs)
+        self.assertEqual((row['WinnerAB'], row['WinnerBA'], row['Pattern']), ('FED', 'ARC', 'Spawn:0'))
+
+    def test_spawn_one_wins_both_directions_only_for_the_same_seed(self):
+        runs = {}
+        for key in ('BAY_2_001.1', 'BAY_2_005.2', 'BAY_2_001.3', 'BAY_2_005.3'):
+            game, seats = sample()
+            game['Run'] = key
+            for s in seats:
+                spawn = 1 - int(s['Seat'])
+                faction = self.plan[key][spawn]
+                s.update(Run=key, Spawn=str(spawn), Faction=faction, UnitCounts=f'{faction}_U03=2')
+            self.verify(game, seats)
+            runs[key] = game, seats
+        rows = check.duel_mirrors(runs)
+        self.assertEqual([r['Pattern'] for r in rows], ['Incomplete', 'Incomplete', 'Spawn:1'])
+        self.assertEqual((rows[2]['WinnerAB'], rows[2]['WinnerBA']), ('ARC', 'FED'))
+
+    def test_pair_keeps_missing_draw_timeout_and_free_for_all_separate(self):
+        game, seats = sample()
+        draw, tied = sample()
+        draw.update(Run='BAY_2_005.1', Result='Draw', Winner='-1', Alive='0')
+        for s in tied:
+            s.update(Run=draw['Run'], Spawn=str(1 - int(s['Spawn'])), Status='Draw', CoreHP='0',
+                     BuildingsLost='1', BuildingsDestroyed='1', FirstCoreHit='2200', CoreHits='1')
+        self.verify(draw, tied)
+        timeout, survivors = sample()
+        timeout.update(Run='BAY_2_005.2', Result='Timeout', Steps='72000', Openings='20', Winner='-1', Alive='2')
+        for s in survivors:
+            s.update(Run=timeout['Run'], Spawn=str(1 - int(s['Spawn'])), Status='Alive', TimePlayed='72000',
+                     CoreHP='1', BuildingsLost='0', BuildingsDestroyed='0')
+        self.verify(timeout, survivors)
+        multi, roster = sample(3)
+        runs = {g['Run']: (g, ss) for g, ss in [(game, seats), (draw, tied), (timeout, survivors), (multi, roster)]}
+        one, two = check.duel_mirrors(runs)
+        self.assertEqual((one['WinnerBA'], one['Pattern']), ('Draw', 'Draw'))
+        self.assertEqual((two['RunAB'], two['WinnerAB'], two['WinnerBA'], two['Pattern']),
+                         ('-', '-', 'Timeout', 'Incomplete'))
+        game2 = {**game, 'Run': 'BAY_2_001.2'}
+        runs[game2['Run']] = (game2, [{**s, 'Run': game2['Run']} for s in seats])
+        self.assertEqual(check.duel_mirrors(runs)[1]['Pattern'], 'Timeout')
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / 'results'
+            check.export(out, runs, {k: 'Trial' for k in runs}, 'Test', check.audit(runs, self.plan))
+            with (out / 'DuelMirrors.csv').open(encoding='utf-8', newline='') as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([row['Pattern'] for row in rows], ['Draw', 'Timeout'])
+            self.assertEqual([row['BuildId'] for row in rows], ['Test', 'Test'])
+        tie2 = {**draw, 'Run': game2['Run']}
+        roster2 = [{**s, 'Run': tie2['Run'], 'Spawn': s['Seat']} for s in tied]
+        self.verify(tie2, roster2)
+        runs[tie2['Run']] = tie2, roster2
+        mixed = check.duel_mirrors(runs)[1]
+        self.assertEqual((mixed['WinnerAB'], mixed['WinnerBA'], mixed['Pattern']), ('Draw', 'Timeout', 'Timeout'))
+
+    def test_mirror_sorts_seeds_numerically_and_accepts_extra_rotations(self):
+        plan = check.schedule('BAY_2_001.100+BAY_2_001.11')
+        runs = {}
+        for key, order in plan.items():
+            game, seats = sample()
+            game.update(Run=key)
+            for s in seats:
+                s.update(Run=key, Spawn=str(order.index(s['Faction'])))
+            check.validate(game, seats, plan)
+            runs[key] = game, seats
+        self.assertEqual([row['Seed'] for row in check.duel_mirrors(runs)], [11, 100])
+
     def test_timeout_never_scores(self):
         game, seats = sample()
         game.update(Result='Timeout', Steps='72000', Winner='-1', Alive='2', Openings='20')
@@ -149,6 +234,7 @@ class BalanceEvidence(unittest.TestCase):
                 self.verify(game, seats)
                 games[key] = (game, seats)
         self.assertEqual(check.audit(games, self.plan)['reviewPairs'], [])
+        self.assertEqual([r['Pattern'] for r in check.duel_mirrors(games)], ['Spawn:0'] * 10)
         for seed in range(1, 4):
             game, seats = games[f'BAY_2_005.{seed}']
             game['Winner'] = '1'
