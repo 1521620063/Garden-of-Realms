@@ -1,0 +1,4 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Pilot-02,RealmBalancePilot2,Saved/Logs/RealmBalancePilot2.log,BAY_2_001,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.1,52,3,2,20,72000,Timeout,-1,2,20.119
+Q03-Pilot-02,RealmBalancePilot2,Saved/Logs/RealmBalancePilot2.log,BAY_2_001,7,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_001.7,52,3,2,20,72000,Timeout,-1,2,17.089
+Q03-Pilot-02,RealmBalancePilot2,Saved/Logs/RealmBalancePilot2.log,BAY_2_005,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_005.1,52,3,2,20,72000,Timeout,-1,2,20.285

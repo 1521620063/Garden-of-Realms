@@ -863,6 +863,12 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 			{
 				continue;
 			}
+#if WITH_DEV_AUTOMATION_TESTS
+			if (Target && Target->GetOwnerSeat() != Impact.Seat)
+			{
+				OnTestHit.Broadcast(Step, Impact.Seat, *Target, Applied);
+			}
+#endif
 			if (Impact.Source && Target && Target->IsA<ARealmBuilding>() && Production->Civilization.IsValid())
 			{
 				auto* Catapult = Cast<ARealmUnit>(Registry->Find(Impact.Source));

@@ -97,9 +97,9 @@
 
 **接口**　`TArray<FRealmRunCase> ExpandSeeds(const FRealmMatrixCase& Row)`，输出 CaseId 和每个独立 Seed。
 
-- [ ] 1. 设置测试场景。75 个有完整对局的有序配置，同档普通 AI，双人互换出生位和多人轮换。关键断言为 `TestTrue(TEXT("Schedule"), DuelRuns == 200 && FreeForAllRuns == 110)`。
-- [ ] 2. 运行 `Automation RunTests GardenOfRealms.RealmBalance.Schedule`，确认用例已注册，在实现前复现风险。只对一个出生方向取样，或者把卡死对局计成一方胜利。
-- [ ] 3. 开发测试驱动按表生成任务，全量记录阵容、胜者、淘汰顺序、经济、科技、交战、潮路和单位使用率。超过 60 分钟模拟时间标为超时复查，禁止超时判胜。
+- [x] 1. 设置测试场景。75 个有完整对局的有序配置，同档普通 AI，双人互换出生位和多人轮换。关键断言为 `TestTrue(TEXT("Schedule"), DuelRuns == 200 && FreeForAllRuns == 110)`。
+- [x] 2. 运行 `Automation RunTests GardenOfRealms.RealmBalance.Schedule`，确认用例已注册，在实现前复现风险。只对一个出生方向取样，或者把卡死对局计成一方胜利。
+- [x] 3. 开发测试驱动按表生成任务，全量记录阵容、胜者、淘汰顺序、经济、科技、交战、潮路和单位使用率。超过 60 分钟模拟时间标为超时复查，禁止超时判胜。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.RealmBalance.Schedule`，确认用例通过并核对以下结果。310 场有实际完整战报，每对文明双人胜率初筛 40%–60%，异常组合增加种子、调整并复测，真人试玩反馈单独记录。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Schedule mirrored AI balance matches`。
 

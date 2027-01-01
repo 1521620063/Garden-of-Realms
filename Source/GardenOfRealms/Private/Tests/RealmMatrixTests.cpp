@@ -7,19 +7,12 @@
 #include "Navigation/RealmTideSubsystem.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Tests/RealmBayRoutes.h"
+#include "Tests/RealmMatrix.h"
 #include "Tests/RealmOfflineWorld.h"
 
 namespace RealmMatrix
 {
-	struct FRealmMatrixCase
-	{
-		FString Id;
-		FString Combination;
-		TArray<FString> Spawns;
-		FRealmMatchConfig Config;
-	};
-
-	static bool Load(TArray<FRealmMatrixCase>& Cases)
+	bool Load(TArray<FRealmMatrixCase>& Cases)
 	{
 		FString Text;
 		if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("Docs/Data/TestMatrix.csv"))))
@@ -53,6 +46,8 @@ namespace RealmMatrix
 			FRealmMatrixCase& Case = Cases.AddDefaulted_GetRef();
 			Case.Id = Row[0];
 			Case.Combination = Row[4];
+			Case.PlannedMatches = Row[11];
+			Case.SeedRange = Row[12];
 			auto& Config = Case.Config;
 			Config.MapId = FName(Row[1]);
 			Config.LayoutId = FName(Row[2]);
@@ -117,7 +112,7 @@ namespace RealmMatrix
 		}
 	}
 
-	static bool ValidateMatrix(const TArray<FRealmMatrixCase>& Cases, FString& Invalid)
+	bool ValidateMatrix(const TArray<FRealmMatrixCase>& Cases, FString& Invalid)
 	{
 		TMap<FString, const FRealmMatrixCase*> Rows;
 		for (const auto& Case : Cases)

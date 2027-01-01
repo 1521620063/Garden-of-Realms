@@ -67,6 +67,12 @@ class GARDENOFREALMS_API URealmCombatComponent : public UActorComponent
 
 public:
 	const FRealmBattleReport* Report(uint8 Seat) const;
+#if WITH_DEV_AUTOMATION_TESTS
+	// Test worlds can inspect unfinished games without publishing preliminary results to players.
+	const FRealmBattleReport* TestCounters(uint8 Seat) const { return Reports.Find(Seat); }
+	DECLARE_MULTICAST_DELEGATE_FourParams(FTestHit, int64, uint8, const ARealmEntity&, int32);
+	FTestHit OnTestHit;
+#endif
 	void Configure(const URealmCatalogAsset* Data, URealmHarvestComponent* Seats, URealmProductionComponent* Lines, ARealmGameState* PublicState);
 	// Only already confirmed damage from the authoritative simulation can be scheduled.
 	bool ScheduleImpact(uint8 Seat, uint32 Target, int32 Damage, int64 Due);
