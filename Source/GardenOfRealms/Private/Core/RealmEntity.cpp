@@ -75,6 +75,7 @@
 #include "Art/RealmBlackIronFoundryVisual.h"
 #include "Art/RealmNightWingNestVisual.h"
 #include "Art/RealmSoulSpireVisual.h"
+#include "Art/RealmNetherSteleVisual.h"
 #include "Art/RealmBoneWatchVisual.h"
 #include "Art/RealmNightWingsVisual.h"
 #include "Art/RealmNightVeilVisual.h"
@@ -549,6 +550,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* SoulSpire = Actor->FindComponentByClass<URealmSoulSpireVisual>())
 					{
 						SoulSpire->Wreck();
+					}
+					if (auto* NetherStele = Actor->FindComponentByClass<URealmNetherSteleVisual>())
+					{
+						NetherStele->Wreck();
 					}
 					if (auto* BoneWatch = Actor->FindComponentByClass<URealmBoneWatchVisual>())
 					{

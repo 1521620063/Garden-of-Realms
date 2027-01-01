@@ -113,11 +113,12 @@ graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line(
 name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
 bone_watch_test = "-RealmBoneWatchPIE" in ue.SystemLibrary.get_command_line()
 soul_spire_test = "-RealmSoulSpirePIE" in ue.SystemLibrary.get_command_line()
+nether_stele_test = "-RealmNetherStelePIE" in ue.SystemLibrary.get_command_line()
 memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_line()
 black_iron_foundry_test = "-RealmBlackIronFoundryPIE" in ue.SystemLibrary.get_command_line()
 night_wing_nest_test = "-RealmNightWingNestPIE" in ue.SystemLibrary.get_command_line()
 if (cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test
-        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test):
+        or black_iron_foundry_test or night_wing_nest_test or soul_spire_test or nether_stele_test):
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -160,7 +161,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or soul_spire_test or nether_stele_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -1038,6 +1039,215 @@ def check():
                     return False
                 ue.log("GARDEN PIE passed, guest hall research private, both saw destruction")
                 return True
+    elif nether_stele_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(host.get_world())
+
+        def stele_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NetherSteleProbe " + action, pc)
+            assert ue.SystemLibrary.get_console_variable_int_value("Realm.NetherSteleResult") == 1, (phase, action, pc)
+
+        def stele_view(pc):
+            stele_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.NetherStele" + key)
+                         for key in ("HP", "Contact"))
+
+        def stele(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B10_Mesh") and (b.get_actor_location() - center).length() < 1]
+            assert len(sites) <= 1
+            return sites[0] if sites else None
+
+        def contacts(pc):
+            return [round((u.get_actor_location() - center).x) for u in
+                    ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                    if u.actor_has_tag("FED_U01_Mesh") and not u.get_editor_property("hidden")
+                    and (u.get_actor_location() - center - ue.Vector(1200, 0, 0)).length() < 2]
+
+        def part(site, name):
+            mesh, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("NetherStele" + name)]
+            return mesh
+
+        def height(site, name):
+            return part(site, name).get_editor_property("relative_scale3d").z
+
+        def roll(site, name):
+            return part(site, name).get_editor_property("relative_rotation").roll
+
+        def borders(site):
+            pair = [part(site, name) for name in ("BorderL", "BorderR")]
+            assert pair[0].is_visible() == pair[1].is_visible()
+            if not pair[0].is_visible():
+                return 0
+            a, b = [m.get_editor_property("relative_scale3d") for m in pair]
+            assert (a - b).length() < .01 and abs(a.x - a.y) < .01 and abs(a.z - 1) < .01
+            assert .149 <= a.x <= 1.001
+            return a.x
+
+        def yaw(site):
+            mirror, light = [part(site, name) for name in ("Mirror", "Light")]
+            sensor = part(site, "Base").get_socket_location("Sensor")
+            assert (sensor - center - ue.Vector(0, 0, 575)).length() < 1
+            assert all(m.is_visible() and (m.get_world_location() - sensor).length() < 1 for m in (mirror, light))
+            a, b = mirror.get_world_rotation().yaw, light.get_world_rotation().yaw
+            assert abs((a - b + 180) % 360 - 180) < .1, (a, b)
+            return a
+
+        def ribbons(site):
+            left, right = [roll(site, n) for n in ("RibbonL", "RibbonR")]
+            assert all(part(site, n).is_visible() for n in ("RibbonL", "RibbonR"))
+            assert abs(left + right) < .1, (left, right)
+            return abs(right)
+
+        if phase == 5:
+            stele_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = {"shaft": False, "wings": False, "peak": [0, 0], "spread": [], "hit": set(), "flick": set()}
+            start_age = now
+        else:
+            age = now - start_age
+            own, remote = [stele_view(pc) for pc in pcs]
+            sites = [stele(pc) for pc in pcs]
+            assert age < 6, (phase, own, remote, sites, original)
+            if sites[1]:
+                assert not borders(sites[1]), ("enemy boundary marks", phase, remote)
+            if phase < 15:
+                if not sites[0] or not sites[1] or not own[0] or not remote[0]:
+                    assert phase == 6, (phase, own, remote, sites)
+                    return False
+                assert not sites[0].get_editor_property("hidden")
+                spread = borders(sites[0])
+                if phase <= 7 or phase == 9:
+                    assert not spread, ("unselected boundary marks", phase, spread)
+                if phase < 13:
+                    assert own[0] == 1450 and remote[0] in (1450, -1), (own, remote)
+            if phase == 6:
+                site = sites[0]
+                stone, left, right = [height(site, n) for n in ("Stone", "WingL", "WingR")]
+                head = part(site, "Head").get_world_location().z
+                if .1 < stone < .9:
+                    original["shaft"] = True
+                    assert max(left, right) < .1 and 23 < head < 457
+                    assert not any(part(site, n).is_visible() for n in ("RibbonL", "RibbonR"))
+                if .12 < min(left, right) < .88:
+                    original["wings"] = True
+                    assert stone > .99 and abs(head - 457) < 1
+                if age < 2.15:
+                    return False
+                assert original["shaft"] and original["wings"] and min(stone, left, right) > .99
+                assert abs(head - 457) < 1 and abs(left - right) < .01
+                assert own == remote == (1450, 1200) and all(contacts(pc) == [1200] for pc in pcs), (own, remote)
+                assert guest.get_selection_count() == 0
+                original["yaw"] = [yaw(site) for site in sites]
+                start_age = now
+            elif phase == 7:
+                for i, site in enumerate(sites):
+                    original["peak"][i] = max(original["peak"][i], ribbons(site))
+                if age < 1.4:
+                    return False
+                rates = [((yaw(s) - before + 180) % 360 - 180) / age for s, before in zip(sites, original["yaw"])]
+                assert all(abs(rate - 57) < 2 for rate in rates), rates
+                assert all(5.5 < peak < 6.1 for peak in original["peak"]), original
+                ue.log(f"GARDEN stele sensor degrees/s {rates}, ribbon peaks {original['peak']}, contact at 1200 cm")
+                select(center)
+                start_age = now
+            elif phase == 8:
+                assert guest.get_selection_count() == 1
+                if not spread:
+                    assert age < .1
+                    return False
+                if original["spread"]:
+                    assert spread >= original["spread"][-1]
+                original["spread"].append(spread)
+                if spread < .999:
+                    return False
+                assert original["spread"][0] < .4 and .36 < age < .6 and len(original["spread"]) > 2, original
+                ue.log(f"GARDEN stele owner border {original['spread'][0]:.3f} to {spread:.3f} in {age:.3f}s, host hidden")
+                pixel = screen(center)
+                guest.select_screen(pixel, pixel, True, False)
+                assert guest.get_selection_count() == 0
+                stele_command("Withdraw")
+                start_age = now
+            elif phase == 9:
+                if age < .3:
+                    return False
+                assert own == (1450, 0) and remote == (1450, 1201), (own, remote)
+                assert not contacts(guest) and contacts(host) == [1201]
+                ue.log("GARDEN stele deselected, concealed truck lost at 1201 cm while host retained sight")
+                select(center)
+                stele_command("Blind")
+                start_age = now
+            elif phase == 10:
+                if age < .6:
+                    return False
+                assert spread > .99 and own == (1450, 0) and remote == (-1, 1201), (spread, own, remote)
+                assert sites[1].get_editor_property("hidden")
+                ue.log("GARDEN stele owner reselected, host remembered position only")
+                stele_command("Observe")
+                start_age = now
+            elif phase == 11:
+                if remote[0] == -1 or sites[1].get_editor_property("hidden"):
+                    return False
+                assert spread > .99 and not own[1] and remote[1] == 1201
+                stele_command("Return")
+                start_age = now
+            elif phase == 12:
+                if own[1] != 1200 or remote[1] != 1200:
+                    return False
+                assert spread > .99 and all(contacts(pc) == [1200] for pc in pcs)
+                ue.log("GARDEN stele host visibility restored, guest rediscovered concealed truck at 1200 cm")
+                stele_command("Hit")
+                start_age = now
+            elif phase == 13:
+                assert spread > .99
+                for i, site in enumerate(sites):
+                    if abs(roll(site, "Stone")) > .5:
+                        original["hit"].add(i)
+                    if ribbons(site) > 6.2:
+                        original["flick"].add(i)
+                if age < .9:
+                    return False
+                assert own == remote == (1050, 1200) and len(original["hit"]) == len(original["flick"]) == 2, original
+                assert all(abs(roll(site, "Stone")) < .1 and ribbons(site) < 6.1 for site in sites)
+                ue.log("GARDEN stele both shafts and ribbons reacted and settled at 1050 HP")
+            elif phase == 14:
+                assert guest.get_selection_count() == 1 and spread > .99
+                stele_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NetherSteleRemnant") for pc in pcs]
+                assert age < 4 and all(len(group) <= 1 for group in shells), (phase, shells)
+                if phase == 15:
+                    fallen = []
+                    for group in shells:
+                        if not group:
+                            continue
+                        wreck, = group
+                        assert (wreck.get_actor_location() - center).length() < 1
+                        assert not any(part(wreck, n).is_visible() for n in
+                                       ("Light", "RibbonL", "RibbonR", "BorderL", "BorderR"))
+                        head, mirror = [part(wreck, n) for n in ("Head", "Mirror")]
+                        if height(wreck, "Stone") > .35 or head.get_editor_property("relative_location").z > 240:
+                            continue
+                        # Mirror retains its own yaw, so compare its tilted axis with the crown's.
+                        offset = mirror.get_world_location() - head.get_world_location()
+                        assert abs(roll(wreck, "Head")) > 20 and abs(offset.length() - 118) < 1, offset
+                        assert (offset - head.get_up_vector() * 118.).length() < 1, offset
+                        assert (offset - mirror.get_up_vector() * 118.).length() < 1, offset
+                        fallen.append(roll(wreck, "Head"))
+                    if len(fallen) < 2:
+                        return False
+                    ue.log(f"GARDEN stele both remnants dark, crown and mirror fell {fallen}")
+                else:
+                    if any(sites) or any(shells):
+                        return False
+                    assert guest.get_selection_count() == 0 and own == (0, 0) and remote == (0, 1200)
+                    assert not contacts(guest) and contacts(host) == [1200]
+                    ue.log("GARDEN PIE passed, nether stele detection boundary, private selection, fog, impact and cleanup")
+                    return True
     elif migration_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = [guest, host]

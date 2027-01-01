@@ -4748,6 +4748,322 @@ bool FRealmMigrationCampView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNetherSteleView, "GardenOfRealms.Art.NetherSteleViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNetherSteleRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Probe = 0;
+	double InitialYaw = 0.;
+	double IdleRoll = 0.;
+	double HitRoll = 0.;
+	double Shake = 0.;
+	bool bRaising = false;
+	bool bWings = false;
+	bool bExpanding = false;
+	bool bDropped = false;
+	bool bSank = false;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("NetherStele")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNetherStele, FAutomationTestBase*, Test, TSharedPtr<FNetherSteleRun>, Run);
+
+bool FObserveNetherStele::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("NetherStele timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0., -11400., 0.);
+	const FVector DetectionEdge = Center + FVector(0., 1200., 0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto& Rules = World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	const auto* Data = Rules.GetData();
+	auto SpawnHauler = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(340);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto* Stele = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Site = Stele->Initialize(0, TEXT("NGT_B10"));
+		Stele->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B10")).Health);
+		FRealmBlockout::Dress(Stele, Data);
+		Run->Probe = SpawnHauler(1, TEXT("FED_U01"), DetectionEdge + FVector(0., 1., 0.));
+		Fog->SetConcealed(Run->Probe, true);
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNetherSteleFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(260., 600., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NetherStele phase %d step %lld"), Run->Phase, Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Probe = Cast<ARealmUnit>(Registry->Find(Run->Probe));
+	if (!Test->TestNotNull(TEXT("Unarmed visibility probe"), Probe))
+	{
+		return true;
+	}
+	// Both 4x4 sites have visible cell centres. Their far corners are (19,13) and (19,15) metres from the stele.
+	const FIntPoint Inside(8, -52);
+	const FIntPoint Outside(8, -51);
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	AActor* Display = Site;
+	if (Run->Phase == 6)
+	{
+		Display = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("NetherSteleRemnant")))
+			{
+				if (!Test->TestTrue(TEXT("One nonblocking stele wreck"), !Display && !It->GetActorEnableCollision()))
+				{
+					return true;
+				}
+				Display = *It;
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Tumbling head, sinking shaft, selection and wreck cleared"), Run->bDropped && Run->bSank
+				&& !Site && !Display && !Player->GetSelectedIds().Contains(Run->Site));
+			Test->TestTrue(TEXT("Stele sight and detection gone"), !Fog->Visible(0, DetectionEdge, 0)
+				&& !Fog->CanObserve(0, Run->Probe) && Probe->IsHidden());
+			Test->TestTrue(TEXT("Illuminated refinery site lost construction coverage"),
+				Rules.Check(0, TEXT("NGT_B02"), Inside) == ERealmPlacementResult::OutOfRange);
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B10"));
+			Next();
+			return true;
+		}
+		if (!Display)
+		{
+			return false;
+		}
+	}
+	if (!Test->TestNotNull(TEXT("Nether stele"), Display))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Display, TEXT("Base"));
+	const auto* Stone = Run->Part(Display, TEXT("Stone"));
+	const auto* WingL = Run->Part(Display, TEXT("WingL"));
+	const auto* WingR = Run->Part(Display, TEXT("WingR"));
+	const auto* Head = Run->Part(Display, TEXT("Head"));
+	const auto* Mirror = Run->Part(Display, TEXT("Mirror"));
+	const auto* Light = Run->Part(Display, TEXT("Light"));
+	const auto* RibbonL = Run->Part(Display, TEXT("RibbonL"));
+	const auto* RibbonR = Run->Part(Display, TEXT("RibbonR"));
+	const auto* BorderL = Run->Part(Display, TEXT("BorderL"));
+	const auto* BorderR = Run->Part(Display, TEXT("BorderR"));
+	if (!Test->TestTrue(TEXT("Eleven stele parts and sensor"), Base && Stone && WingL && WingR && Head && Mirror
+		&& Light && RibbonL && RibbonR && BorderL && BorderR && Base->DoesSocketExist(TEXT("Sensor"))
+		&& !Stone->CanEverAffectNavigation() && Stone->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+	{
+		return true;
+	}
+	const bool bBordersHidden = !BorderL->IsVisible() && !BorderR->IsVisible();
+	if (Run->Phase == 6)
+	{
+		Test->TestTrue(TEXT("Wreck loses light, inscriptions and ownership marks"), !Light->IsVisible()
+			&& !RibbonL->IsVisible() && !RibbonR->IsVisible() && bBordersHidden);
+		const FVector Mount = Head->GetRelativeTransform().TransformPosition(FVector(0., 0., 118.));
+		Run->bDropped |= Head->GetRelativeLocation().Z < 360. && Mirror->GetRelativeLocation().Z < 470.
+			&& Mount.Equals(Mirror->GetRelativeLocation(), .1) && FMath::Abs(Head->GetRelativeRotation().Roll) > 15.;
+		Run->bSank |= Stone->GetRelativeLocation().Z < -10. || Stone->GetRelativeScale3D().Z < .7;
+		return false;
+	}
+	auto Pick = [&](int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Site)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	auto MoveProbe = [&](double Distance, bool bConcealed)
+	{
+		Probe->SetActorLocation(Center + FVector(0., Distance, 0.));
+		Fog->SetConcealed(Run->Probe, bConcealed);
+		Fog->RefreshCurrent();
+		Test->AddInfo(FString::Printf(TEXT("NetherStele distance %.0f cm concealed %d sight %d observed %d"),
+			Distance, bConcealed, Fog->Visible(0, Probe->GetActorLocation(), 0), Fog->CanObserve(0, Run->Probe)));
+	};
+	const bool bInSight = Fog->Visible(0, Probe->GetActorLocation(), 0);
+	const bool bObserved = Fog->CanObserve(0, Run->Probe);
+	const bool bExpected = Run->Phase == 1 || Run->Phase == 3 || Run->Phase == 5;
+	if (!Test->TestTrue(TEXT("Only detect up to 12 m and see up to 24 m"), bInSight == (Run->Phase != 4)
+		&& bObserved == bExpected && Probe->IsHidden() != bExpected))
+	{
+		return true;
+	}
+	const double Yaw = Mirror->GetRelativeRotation().Yaw;
+	const double Roll = RibbonL->GetRelativeRotation().Roll;
+	const FVector BorderScale = BorderL->GetRelativeScale3D();
+	const bool bExtended = BorderL->IsVisible() && BorderR->IsVisible()
+		&& BorderScale.Equals(FVector::OneVector, .01) && BorderR->GetRelativeScale3D().Equals(FVector::OneVector, .01);
+	if (Run->Phase == 0)
+	{
+		Run->bRaising |= Stone->GetRelativeScale3D().Z < .7 && !RibbonL->IsVisible() && !RibbonR->IsVisible();
+		Run->bWings |= Stone->GetRelativeScale3D().Z > .99 && WingL->GetRelativeScale3D().Z < .9
+			&& WingR->GetRelativeScale3D().Z < .9;
+		if (Age >= 50)
+		{
+			Test->TestTrue(TEXT("Shaft before wings, raised sensor and unselected boundary"), Run->bRaising && Run->bWings
+				&& WingL->GetRelativeScale3D().Z > .99 && WingR->GetRelativeScale3D().Z > .99 && bBordersHidden
+				&& FMath::Abs(Head->GetRelativeLocation().Z - 457.) < .1 && Site->GetHealth() == 1450);
+			const auto Inner = Rules.Check(0, TEXT("NGT_B02"), Inside);
+			const auto Outer = Rules.Check(0, TEXT("NGT_B02"), Outside);
+			Test->AddInfo(FString::Printf(TEXT("NetherStele refinery corners 23.02 m %d, 24.21 m %d"),
+				int32(Inner), int32(Outer)));
+			Test->TestTrue(TEXT("Every corner must fit inside 24 m"), Inner == ERealmPlacementResult::Allowed
+				&& Outer == ERealmPlacementResult::OutOfRange);
+			Run->InitialYaw = Yaw;
+			Test->TestTrue(TEXT("Pick stele at 45 m"), Pick(45));
+			MoveProbe(1200., true);
+			Next();
+		}
+		return false;
+	}
+	const FVector Lens = Head->GetComponentTransform().TransformPosition(FVector(0., 0., 118.));
+	const bool bSteady = Run->Phase != 5 || Age >= 24;
+	Test->TestTrue(TEXT("Mirror and lens ride the crown, mirrored ribbons"), Mirror->IsVisible() && Light->IsVisible()
+		&& Lens.Equals(Mirror->GetComponentLocation(), .1) && Lens.Equals(Light->GetComponentLocation(), .1)
+		&& (!bSteady || Lens.Equals(Base->GetSocketLocation(TEXT("Sensor")), .1))
+		&& FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Light->GetRelativeRotation().Yaw)) < .1
+		&& RibbonL->IsVisible() && RibbonR->IsVisible() && FMath::Abs(Roll + RibbonR->GetRelativeRotation().Roll) < .1);
+	if (Run->Phase == 1)
+	{
+		Run->bExpanding |= BorderL->IsVisible() && BorderR->IsVisible() && BorderScale.X > .15 && BorderScale.X < .99
+			&& BorderScale.Equals(FVector(BorderScale.X, BorderScale.X, 1.), .01)
+			&& BorderScale.Equals(BorderR->GetRelativeScale3D(), .01);
+		Run->IdleRoll = FMath::Max(Run->IdleRoll, FMath::Abs(Roll));
+		if (Age >= 38)
+		{
+			const double Sweep = FMath::Abs(FMath::FindDeltaAngleDegrees(Run->InitialYaw, Yaw));
+			Test->AddInfo(FString::Printf(TEXT("NetherStele sweep %.2f idle ribbon %.2f border %.2f"),
+				Sweep, Run->IdleRoll, BorderScale.X));
+			Test->TestTrue(TEXT("Stele scans, ribbons swing and both borders spread"), Sweep > 75.
+				&& Run->IdleRoll > 4. && Run->IdleRoll < 6.1 && Run->bExpanding && bExtended);
+			MoveProbe(1201., true);
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 28)
+	{
+		Test->TestTrue(TEXT("Pick stele at 100 m after losing detection"), bExtended && Pick(100));
+		MoveProbe(2400., false);
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 28)
+	{
+		Test->TestTrue(TEXT("Pick stele at 180 m with visible hauler at 24 m"), bExtended && Pick(180));
+		Player->SelectScreen(FVector2D(50., 50.), FVector2D(50., 50.), false, false);
+		MoveProbe(2401., false);
+		Camera->SetViewWidth(45);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 22)
+	{
+		Test->TestTrue(TEXT("Deselect hides both borders"), bBordersHidden && !Player->GetSelectedIds().Contains(Run->Site));
+		Test->TestTrue(TEXT("Select again at 45 m"), Pick(45));
+		MoveProbe(1200., true);
+		Test->TestTrue(TEXT("Hit stele"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5)
+	{
+		Run->Shake = FMath::Max(Run->Shake, FMath::Abs(Stone->GetRelativeRotation().Roll));
+		Run->HitRoll = FMath::Max(Run->HitRoll, FMath::Abs(Roll));
+		if (Age >= 36)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NetherStele damaged HP %d shake %.2f hit ribbon %.2f"),
+				Site->GetHealth(), Run->Shake, Run->HitRoll));
+			Test->TestTrue(TEXT("Impact flicks ribbons, stone steadies and boundary holds"), Site->GetHealth() == 1050
+				&& Run->Shake > .1 && Run->HitRoll > 6.1 && FMath::Abs(Stone->GetRelativeRotation().Roll) < .1 && bExtended);
+			// Keep all 16 refinery cells lit after destruction without seeing the hidden probe.
+			SpawnHauler(0, TEXT("NGT_U01"), Center + FVector(1500., 300., 0.));
+			Fog->RefreshCurrent();
+			Test->TestTrue(TEXT("Destroy selected stele"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNetherSteleView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNetherStele(this, MakeShared<FNetherSteleRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWindTreeView, "GardenOfRealms.Art.WindTreeViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

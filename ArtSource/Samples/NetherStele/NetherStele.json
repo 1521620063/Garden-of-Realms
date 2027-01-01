@@ -1,0 +1,173 @@
+{
+  "MeshKey": "NGT_B10_Mesh",
+  "Source": "NGT_B10_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Stone": [
+      0,
+      0,
+      0.23
+    ],
+    "WingL": [
+      0,
+      1.97,
+      0.23
+    ],
+    "WingR": [
+      0,
+      -1.97,
+      0.23
+    ],
+    "Head": [
+      0,
+      0,
+      4.57
+    ],
+    "Mirror": [
+      0,
+      0,
+      5.75
+    ],
+    "Light": [
+      0,
+      0,
+      5.75
+    ],
+    "RibbonL": [
+      -0.76,
+      1.13,
+      3.94
+    ],
+    "RibbonR": [
+      -0.76,
+      -1.13,
+      3.94
+    ],
+    "BorderL": [
+      0,
+      0,
+      0.27
+    ],
+    "BorderR": [
+      0,
+      0,
+      0.27
+    ],
+    "Sensor": [
+      0,
+      0,
+      5.75
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.215
+      ],
+      [
+        5.73,
+        5.73,
+        0.43
+      ]
+    ],
+    [
+      [
+        0,
+        0,
+        2.505
+      ],
+      [
+        1.274,
+        1.663,
+        4.15
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    586.0,
+    586.0,
+    643.55
+  ],
+  "Triangles": 8664,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Stone": [
+      0,
+      0,
+      0.23
+    ],
+    "WingL": [
+      0,
+      1.97,
+      0.23
+    ],
+    "WingR": [
+      0,
+      -1.97,
+      0.23
+    ],
+    "Head": [
+      0,
+      0,
+      4.57
+    ],
+    "Mirror": [
+      0,
+      0,
+      5.75
+    ],
+    "Light": [
+      0,
+      0,
+      5.75
+    ],
+    "RibbonL": [
+      -0.76,
+      1.13,
+      3.94
+    ],
+    "RibbonR": [
+      -0.76,
+      -1.13,
+      3.94
+    ],
+    "BorderL": [
+      0,
+      0,
+      0.27
+    ],
+    "BorderR": [
+      0,
+      0,
+      0.27
+    ]
+  },
+  "Palette": {
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF"
+  }
+}

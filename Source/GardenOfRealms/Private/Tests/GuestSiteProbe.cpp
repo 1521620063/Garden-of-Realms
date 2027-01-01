@@ -1084,6 +1084,128 @@ void StageOutpostContact(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs OutpostContactProbe(TEXT("Realm.TestOutpostContact"), TEXT("Stage a concealed host worker near a guest outpost in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StageOutpostContact));
 
+namespace NetherStelePIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.NetherSteleHP"), 0, TEXT("PIE visible stele health, -1 for remembered"));
+TAutoConsoleVariable<int32> Contact(TEXT("Realm.NetherSteleContact"), 0, TEXT("PIE detected vehicle distance in cm"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.NetherSteleResult"), 0, TEXT("PIE stele probe result"));
+const FVector Center(-100., -11400., 0.);
+
+bool Stage(UWorld* World)
+{
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	auto* Truck = World->SpawnActor<ARealmUnit>(Center + FVector(1200., 0., 0.), FRotator::ZeroRotator);
+	auto* Witness = World->SpawnActor<ARealmUnit>(Center + FVector(0., -850., 0.), FRotator::ZeroRotator);
+	if (!Data || !Site || !Truck || !Witness || !Site->Initialize(1, TEXT("NGT_B10"))
+		|| !Truck->Initialize(0, TEXT("FED_U01")) || !Witness->Initialize(0, TEXT("FED_U01")))
+	{
+		return false;
+	}
+	Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B10")).Health);
+	FRealmBlockout::Dress(Site, Data);
+	for (auto* Unit : {Truck, Witness})
+	{
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("FED_U01")).Health);
+		FRealmBlockout::Dress(Unit, Data);
+	}
+	Truck->Tags.Add(TEXT("SteleContact"));
+	Witness->Tags.Add(TEXT("SteleObserver"));
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->SetConcealed(Truck->GetEntityId(), true);
+	return true;
+}
+
+bool Act(UWorld* World, const FString& Action)
+{
+	if (Action == TEXT("Stage"))
+	{
+		return Stage(World);
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	if (Action == TEXT("Hit") || Action == TEXT("Destroy"))
+	{
+		for (uint32 Id : Registry->OwnedIds(1))
+		{
+			const auto* Site = Registry->Find(Id);
+			if (Site && Site->GetDefinitionId() == TEXT("NGT_B10") && Site->GetActorLocation().Equals(Center, 1.))
+			{
+				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+				const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+				return Combat && Combat->ScheduleImpact(0, Id, Action == TEXT("Hit") ? 400 : 1050, Due);
+			}
+		}
+		return false;
+	}
+	for (uint32 Id : Registry->OwnedIds(0))
+	{
+		auto* Unit = Registry->Find(Id);
+		if (Unit && Unit->ActorHasTag(TEXT("SteleContact")) && (Action == TEXT("Withdraw") || Action == TEXT("Return")))
+		{
+			return Unit->SetActorLocation(Center + FVector(Action == TEXT("Withdraw") ? 1201. : 1200., 0., 0.));
+		}
+		if (Unit && Unit->ActorHasTag(TEXT("SteleObserver")) && (Action == TEXT("Blind") || Action == TEXT("Observe")))
+		{
+			return Unit->SetActorLocation(Center + FVector(0., Action == TEXT("Blind") ? -3400. : -850., 0.));
+		}
+	}
+	return false;
+}
+
+bool Read(const FRealmSeatView& View)
+{
+	int32 Tower = 0, Distance = 0;
+	bool bValid = true;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bBuilding && Row.Location.Equals(Center, 1.))
+		{
+			if (Row.bRemembered)
+			{
+				bValid &= View.Seat == 0 && !Row.Health && Row.Definition.IsNone() && Row.Owner == MAX_uint8;
+				Tower = -1;
+			}
+			else
+			{
+				bValid &= Row.Owner == 1 && Row.Definition == TEXT("NGT_B10") && Row.MaxHealth == 1450;
+				Tower = Row.Health;
+			}
+		}
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U01") && Row.Location.Equals(Center + FVector(1200., 0., 0.), 2.))
+		{
+			bValid &= !Distance && !Row.bRemembered && Row.bConcealed && Row.Health == 340;
+			Distance = FMath::RoundToInt(Row.Location.X - Center.X);
+		}
+	}
+	Health.AsVariable()->Set(Tower, ECVF_SetByCode);
+	Contact.AsVariable()->Set(Distance, ECVF_SetByCode);
+	return bValid;
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNetherStelePIE")))
+	{
+		return;
+	}
+	bool bOk = false;
+	if (Args[0] == TEXT("Read"))
+	{
+		const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>();
+		bOk = Player && Read(Player->BattleView());
+	}
+	else if (World->GetNetMode() == NM_ListenServer)
+	{
+		bOk = Act(World, Args[0]);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
+	Result.AsVariable()->Set(bOk ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NetherSteleProbe"), TEXT("PIE stele detection and selection privacy"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 void MigrationCampProbe(const TArray<FString>& Args, UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
