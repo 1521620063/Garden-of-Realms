@@ -105,6 +105,8 @@ def tide_check(host, guest):
 
     if phase == 5:
         mark = now
+        for player in (host, guest):
+            check_span(player, False)
         if audio:
             set_audio(host, "Mute")
             set_audio(guest, "Half")
@@ -129,6 +131,9 @@ def tide_check(host, guest):
         if late and phase == 8 and gates != (0, 0) and elapsed < due + 2:
             return False
         assert elapsed < due + 3 and gates == (expected, expected), (elapsed, gates)
+        warning = not convoy and stage == "Fog"
+        for player in (host, guest):
+            check_span(player, bool(expected), warning)
         if reopen and stage is None:
             counts = tuple(sample(p, "Waiting") for p in (host, guest))
             ue.log(f"GARDEN convoy waiting elapsed={elapsed:.2f} gates={gates} counts={counts}")
@@ -203,16 +208,29 @@ def tide_check(host, guest):
     return False
 
 
-def check_span(player, opened):
+def check_span(player, opened, warning=False):
     spans = ue.GameplayStatics.get_all_actors_with_tag(player.get_world(), 'BayBridgeSpan')
     assert len(spans) == 1, spans
     meshes = spans[0].get_components_by_class(ue.StaticMeshComponent)
     signals = [part for part in meshes if part.component_has_tag('BaySignal')]
-    assert len(meshes) == 5 and len(signals) == 2
+    assert len(signals) == 2
     expected = 'MI_Aqua' if opened else 'MI_Clay'
     for lamp in signals:
         material = lamp.get_material(lamp.get_material_index('amber'))
         assert material.get_name() == expected, material
+    face = "Go" if opened else "Warn" if warning else "Stop"
+    for name in ("Frame", "Stop", "Warn", "Go"):
+        parts = [part for part in meshes if part.component_has_tag("BayShutter" + name)]
+        assert len(parts) == 2, (name, parts)
+        banks = set()
+        for part in parts:
+            frame = part if name == "Frame" else part.get_attach_parent()
+            assert frame.component_has_tag("BayShutterFrame")
+            banks.add(round(frame.get_editor_property("relative_location").y))
+            assert part.is_visible() == (name in ("Frame", face)), (face, name, part)
+        assert banks == {-2925, 2925}, banks
+    peer = "host" if player.has_authority() else "guest"
+    ue.log(f"GARDEN shutters {peer} both banks={face} lamp={expected}")
 
 
 def underpass_check(host, guest):

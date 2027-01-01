@@ -23,6 +23,12 @@ public:
 
 private:
 	bool Build();
+	void RefreshShutters(int64 Step, bool bOpen);
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Blades;
+	FName ShownBlade;
+	int64 LastShutterStep = INDEX_NONE;
+	int64 FlipStart = INDEX_NONE;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Deck;
 	UPROPERTY()

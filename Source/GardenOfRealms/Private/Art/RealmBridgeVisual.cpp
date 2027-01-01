@@ -1,5 +1,6 @@
 #include "Art/RealmBridgeVisual.h"
 
+#include "Commands/RealmPlayerController.h"
 #include "Components/BoxComponent.h"
 #include "Core/RealmEntity.h"
 #include "Components/StaticMeshComponent.h"
@@ -9,10 +10,14 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInterface.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "Navigation/RealmTideSubsystem.h"
+#include "UI/RealmUserSettings.h"
 
 ARealmBridgeVisual::ARealmBridgeVisual()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// Read the road after the navigation subsystem advances this frame.
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Crossing")));
 	Tags.Add(TEXT("BayBridgeSpan"));
 }
@@ -53,13 +58,14 @@ bool ARealmBridgeVisual::Build()
 	{
 		return false;
 	}
-	auto Part = [this](UStaticMesh* Asset, FName Tag, FVector Position)
+	auto Part = [this](UStaticMesh* Asset, FName Tag, FVector Position, USceneComponent* Parent = nullptr)
 	{
 		auto* Mesh = NewObject<UStaticMeshComponent>(this);
-		Mesh->SetupAttachment(GetRootComponent());
+		Mesh->SetupAttachment(Parent ? Parent : GetRootComponent());
 		Mesh->SetStaticMesh(Asset);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCanEverAffectNavigation(false);
+		Mesh->SetGenerateOverlapEvents(false);
 		Mesh->ComponentTags.Add(Tag);
 		Mesh->SetRelativeLocation(Position);
 		Mesh->RegisterComponent();
@@ -73,6 +79,28 @@ bool ARealmBridgeVisual::Build()
 	for (double Side : {-1.,1.})
 	{
 		Signals.Add(Part(Lamp, TEXT("BaySignal"), {-1330.,Side * 2720.,0.}));
+	}
+	// The four optional parts form one kit. Never hide the original signals if it is incomplete.
+	auto Shutter = [](const TCHAR* Name)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Environment/Bay/BayShutter/BAY_Shutter_%s.BAY_Shutter_%s"), Name, Name);
+		return LoadObject<UStaticMesh>(nullptr, *Path);
+	};
+	auto* Frame = Shutter(TEXT("Frame"));
+	auto* Stop = Shutter(TEXT("Stop"));
+	auto* Warn = Shutter(TEXT("Warn"));
+	auto* Go = Shutter(TEXT("Go"));
+	if (Frame && Stop && Warn && Go)
+	{
+		for (double Side : {-1., 1.})
+		{
+			auto* Base = Part(Frame, TEXT("BayShutterFrame"), {-1630., Side * 2925., 0.});
+			Base->SetRelativeRotation(FRotator(0., -Side * 90., 0.));
+			const FVector Axle(0., 0., 120.);
+			Blades.Add(Part(Stop, TEXT("BayShutterStop"), Axle, Base));
+			Blades.Add(Part(Warn, TEXT("BayShutterWarn"), Axle, Base));
+			Blades.Add(Part(Go, TEXT("BayShutterGo"), Axle, Base));
+		}
 	}
 	// Independent query shapes. The road graph owns movement and the angled approaches.
 	auto Slab = [this](FName Tag, FVector Center, FVector Extent)
@@ -152,8 +180,14 @@ bool ARealmBridgeVisual::OnOtherLevel(const ARealmEntity& Entity, bool bLower)
 
 void ARealmBridgeVisual::Refresh(bool bRequestLower)
 {
-	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
+	const auto* Bay = Nav->Bay();
 	const bool bOpen = Bay && Bay->IsOldRoadOpen();
+	if (Bay && !Blades.IsEmpty())
+	{
+		const auto* Player = GetWorld()->GetFirstPlayerController<ARealmPlayerController>();
+		RefreshShutters(Player && !Player->HasAuthority() ? Player->BattleView().Step : Nav->SimulationStep(), bOpen);
+	}
 	const bool bShowDeck = !(bRequestLower && bOpen);
 	if (Deck->IsVisible() != bShowDeck)
 	{
@@ -168,6 +202,49 @@ void ARealmBridgeVisual::Refresh(bool bRequestLower)
 		}
 		bInitialized = true;
 		bLastOpen = bOpen;
+	}
+}
+
+void ARealmBridgeVisual::RefreshShutters(int64 Step, bool bOpen)
+{
+	static const FName Go(TEXT("BayShutterGo"));
+	static const FName Warn(TEXT("BayShutterWarn"));
+	static const FName Stop(TEXT("BayShutterStop"));
+	constexpr int64 FlipSteps = 5;
+	const bool bWarning = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Step).bWarning;
+	const FName Next = bOpen ? Go : bWarning ? Warn : Stop;
+	const bool bChanged = Next != ShownBlade;
+	if (!bChanged && FlipStart == INDEX_NONE)
+	{
+		LastShutterStep = Step;
+		return;
+	}
+
+	// Switch symbols immediately. Initial state, seeks and manual toggles settle without replaying a flip.
+	if (bChanged)
+	{
+		const bool bContinuous = LastShutterStep != INDEX_NONE && Step > LastShutterStep && Step - LastShutterStep < FlipSteps;
+		FlipStart = bContinuous ? Step : INDEX_NONE;
+		ShownBlade = Next;
+	}
+	LastShutterStep = Step;
+	if (Step < FlipStart || Step - FlipStart >= FlipSteps || URealmUserSettings::For(GetWorld()).bReduceMotion)
+	{
+		FlipStart = INDEX_NONE;
+	}
+	const double Progress = FlipStart == INDEX_NONE ? 1. : double(Step - FlipStart) / FlipSteps;
+	const double Pitch = 90. * (1. - FMath::SmoothStep(0., 1., Progress));
+	for (UStaticMeshComponent* Blade : Blades)
+	{
+		const bool bShow = Blade->ComponentHasTag(ShownBlade);
+		if (bChanged)
+		{
+			Blade->SetVisibility(bShow);
+		}
+		if (bShow)
+		{
+			Blade->SetRelativeRotation(FRotator(Pitch, 0., 0.));
+		}
 	}
 }
 
