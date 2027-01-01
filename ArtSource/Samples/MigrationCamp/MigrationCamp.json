@@ -1,0 +1,120 @@
+{
+  "MeshKey": "EMR_B10_Mesh",
+  "Source": "EMR_B10_Mesh.blend",
+  "Folder": "Civilizations/Emerald",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Sensor": [
+      0,
+      0,
+      4.1
+    ],
+    "Roof": [
+      0,
+      0,
+      0.91
+    ],
+    "Mast": [
+      0,
+      0,
+      0.26
+    ],
+    "Flag": [
+      0,
+      0,
+      5.96
+    ],
+    "RibbonL": [
+      -1.5,
+      -1.88,
+      2.35
+    ],
+    "RibbonR": [
+      1.5,
+      -1.88,
+      2.35
+    ],
+    "Fire": [
+      0,
+      -1.46,
+      0.48
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        1.14
+      ],
+      [
+        4.06,
+        3.88,
+        2.28
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    587.2,
+    587.2,
+    695.7
+  ],
+  "Triangles": 7552,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "Tent": [
+      0,
+      0,
+      0
+    ],
+    "Watch": [
+      0,
+      0,
+      4.1
+    ],
+    "Roof": [
+      0,
+      0,
+      0.91
+    ],
+    "Mast": [
+      0,
+      0,
+      0.26
+    ],
+    "Flag": [
+      0,
+      0,
+      5.96
+    ],
+    "RibbonL": [
+      -1.5,
+      -1.88,
+      2.35
+    ],
+    "RibbonR": [
+      1.5,
+      -1.88,
+      2.35
+    ],
+    "Fire": [
+      0,
+      -1.46,
+      0.48
+    ]
+  }
+}

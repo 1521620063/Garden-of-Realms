@@ -69,6 +69,7 @@ vine_test = "-RealmVineTowerPIE" in ue.SystemLibrary.get_command_line()
 ward_test = "-RealmSwordWardPIE" in ue.SystemLibrary.get_command_line()
 thunder_test = "-RealmThunderArrayPIE" in ue.SystemLibrary.get_command_line()
 wind_test = "-RealmWindTreePIE" in ue.SystemLibrary.get_command_line()
+migration_test = "-RealmMigrationCampPIE" in ue.SystemLibrary.get_command_line()
 nest_test = "-RealmEagleNestPIE" in ue.SystemLibrary.get_command_line()
 pen_test = "-RealmBeastPenPIE" in ue.SystemLibrary.get_command_line()
 elder_test = "-RealmElderCouncilPIE" in ue.SystemLibrary.get_command_line()
@@ -128,7 +129,7 @@ if station_test or refinery_test or barracks_test or fusion_test or sentry_test 
 emerald_infantry = "-RealmEmeraldInfantryPIE" in ue.SystemLibrary.get_command_line()
 emerald_mounts = "-RealmEmeraldMountPIE" in ue.SystemLibrary.get_command_line()
 emerald_elites = "-RealmEmeraldElitePIE" in ue.SystemLibrary.get_command_line()
-if wind_test or nest_test or pen_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
+if migration_test or wind_test or nest_test or pen_test or elder_test or vine_test or shed_test or restoration_test or pack_test or elf_test or emerald_infantry or emerald_mounts or emerald_elites:
     guest_civ = "EMR"
 phase = 0
 last = 0
@@ -142,7 +143,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((wind_test or nest_test or pen_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or elder_test or vine_test or shed_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or (sentry_test and phase >= 8)
             or (lab_test and phase >= 10)
@@ -866,6 +867,102 @@ def check():
                 if any(remains) or any(poses):
                     return False
                 ue.log("GARDEN PIE passed, guest hall research private, both saw destruction")
+                return True
+    elif migration_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = [guest, host]
+
+        def camp_command(action):
+            ue.SystemLibrary.execute_console_command(host.get_world(), "Realm.MigrationCampProbe " + action, host)
+
+        def camp_pose(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("EMR_B10_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            if not sites:
+                return None
+            site, = sites
+            meshes = site.get_components_by_class(ue.StaticMeshComponent)
+
+            def part(name):
+                mesh, = [m for m in meshes if m.component_has_tag("MigrationCamp" + name)]
+                return mesh
+
+            watch = part("Watch")
+            sensor = part("Base").get_socket_location("Sensor")
+            ribbons = [part("RibbonL"), part("RibbonR")]
+            return dict(yaw=watch.get_world_rotation().yaw, gap=(watch.get_world_location() - sensor).length(),
+                        ready=watch.is_visible() and all(r.is_visible() for r in ribbons),
+                        spread=[r.get_editor_property("relative_scale3d").x for r in ribbons],
+                        heights=[r.get_world_location().z for r in ribbons])
+
+        def contact_distances(pc):
+            workers = ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+            return [(u.get_actor_location() - center).length() for u in workers if u.actor_has_tag("FED_U01_Mesh")
+                    and (u.get_actor_location() - center - ue.Vector(1200, 0, 0)).length() < 10]
+
+        if phase == 5:
+            camp_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+        else:
+            poses = [camp_pose(pc) for pc in pcs]
+            remains = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "MigrationCampRemnant"))
+                       for pc in pcs]
+            age = time.monotonic() - start_age
+            assert age < 24, (phase, poses, remains, [contact_distances(pc) for pc in pcs])
+            if phase <= 10 and not all(poses):
+                return False
+            if 6 < phase <= 9:
+                assert all(abs(x - .28) < .01 for x in poses[1]["spread"]), poses
+            if phase == 6:
+                if age < 2.5 or not all(p["ready"] and p["gap"] < 1 for p in poses):
+                    return False
+                assert all(abs(x - .28) < .01 for p in poses for x in p["spread"]), poses
+                assert guest.get_selection_count() == 0
+                original = poses
+            elif phase == 7:
+                turns = [abs((p["yaw"] - before["yaw"] + 180) % 360 - 180) for p, before in zip(poses, original)]
+                if min(turns) < 12:
+                    return False
+                distances = contact_distances(guest)
+                assert len(distances) == 1 and abs(distances[0] - 1200) < .5, distances
+                ue.log(f"GARDEN migration camp turns {turns}, guest detected worker at {distances} cm")
+                select(center)
+            elif phase == 8:
+                if min(poses[0]["spread"]) < .99:
+                    return False
+                ue.log(f"GARDEN migration camp guest selection and host {poses}")
+                pixel = screen(center)
+                guest.select_screen(pixel, pixel, True, False)
+                assert guest.get_selection_count() == 0
+                camp_command("Withdraw")
+            elif phase == 9:
+                if contact_distances(guest) or max(poses[0]["spread"]) > .29:
+                    return False
+                distances = contact_distances(host)
+                assert len(distances) == 1 and abs(distances[0] - 1201) < .5, distances
+                assert all(abs(x - .28) < .01 for x in poses[0]["spread"]), poses
+                ue.log(f"GARDEN migration camp resealed flags and guest lost worker at {distances} cm")
+                original = poses
+                camp_command("Hit")
+            elif phase == 10:
+                if not all(z < z0 - 10 for p, before in zip(poses, original)
+                           for z, z0 in zip(p["heights"], before["heights"])):
+                    return False
+                ue.log(f"GARDEN migration camp damaged ribbons {poses}")
+                select(center)
+                camp_command("Destroy")
+            elif phase == 11:
+                if remains != [1, 1]:
+                    return False
+                ue.log(f"GARDEN migration camp remains {remains}")
+            elif phase == 12:
+                if any(remains) or any(poses):
+                    return False
+                assert guest.get_selection_count() == 0
+                ue.log("GARDEN PIE passed, guest camp selection private, both saw damage and destruction")
                 return True
     elif wind_test:
         center = ue.Vector(0, -11500, 0)

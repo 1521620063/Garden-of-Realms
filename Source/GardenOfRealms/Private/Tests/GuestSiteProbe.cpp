@@ -755,6 +755,73 @@ void StageOutpostContact(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs OutpostContactProbe(TEXT("Realm.TestOutpostContact"), TEXT("Stage a concealed host worker near a guest outpost in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StageOutpostContact));
 
+void MigrationCampProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
+		|| Args.Num() != 1 || !FParse::Param(FCommandLine::Get(), TEXT("RealmMigrationCampPIE")))
+	{
+		return;
+	}
+	const FVector Center(-100., -11400., 0.);
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Site->Initialize(1, TEXT("EMR_B10"));
+		Site->SetMaxHealth(1450);
+		FRealmBlockout::Dress(Site, Data);
+		// Keep host vision independent of the concealed worker crossing the detection boundary.
+		auto SpawnWorker = [&](FVector Offset)
+		{
+			auto* Worker = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+			Worker->Initialize(0, TEXT("FED_U01"));
+			Worker->SetMaxHealth(5000);
+			FRealmBlockout::Dress(Worker, Data);
+			return Worker;
+		};
+		SpawnWorker({0., -850., 0.});
+		auto* Contact = SpawnWorker({1200., 0., 0.});
+		Contact->Tags.Add(TEXT("MigrationCampContact"));
+		Fog->SetConcealed(Contact->GetEntityId(), true);
+		Fog->RefreshCurrent();
+		return;
+	}
+	if (Args[0] == TEXT("Withdraw"))
+	{
+		for (TActorIterator<ARealmUnit> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("MigrationCampContact")))
+			{
+				It->SetActorLocation(Center + FVector(1201., 0., 0.));
+				Fog->RefreshCurrent();
+				return;
+			}
+		}
+	}
+	if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+	{
+		for (TActorIterator<ARealmBuilding> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1 && It->GetDefinitionId() == TEXT("EMR_B10") && It->GetActorLocation().Equals(Center, 1.))
+			{
+				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+				Combat->ScheduleImpact(0, It->GetEntityId(), Args[0] == TEXT("Hit") ? 800 : 1800,
+					World->GetGameState<ARealmGameState>()->Step() + 1);
+				return;
+			}
+		}
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs MigrationCampCommand(TEXT("Realm.MigrationCampProbe"), TEXT("PIE test of camp detection and selection privacy"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&MigrationCampProbe));
+
 void StageQuantumWorks(UWorld* World)
 {
 	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer)

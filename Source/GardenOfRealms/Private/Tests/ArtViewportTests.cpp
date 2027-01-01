@@ -3868,6 +3868,235 @@ bool FRealmArcTowersView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMigrationCampView, "GardenOfRealms.Art.MigrationCampViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FMigrationCampRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	double InitialYaw = 0.;
+	double FlameMin = 10.;
+	double FlameMax = 0.;
+	double FlagMin = 180.;
+	double FlagMax = -180.;
+	double RibbonHeight = 0.;
+	FString Prefix;
+	bool bFolding = false;
+	bool bTentBeforeFlag = false;
+	bool bSank = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveMigrationCamp, FAutomationTestBase*, Test, TSharedPtr<FMigrationCampRun>, Run);
+
+bool FObserveMigrationCamp::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 65.)
+	{
+		Test->AddError(FString::Printf(TEXT("MigrationCamp timeout phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Lines || !Lines->Civilization.IsValid() || !Combat)
+	{
+		return false;
+	}
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const int64 Step = World->GetGameState<ARealmGameState>()->Step();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(-100.,-11400.,0.);
+	if (!Run->Station)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Test->TestNotNull(TEXT("Camp catalog"), Data))
+		{
+			return true;
+		}
+		auto* Camp = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Station = Camp->Initialize(0, TEXT("EMR_B10"));
+		Camp->SetMaxHealth(1450);
+		FRealmBlockout::Dress(Camp, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmMigrationCampFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("MigrationCamp phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	Camera->FocusGround(Center + FVector(260.,200.,0.));
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	auto* Station = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 6)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("MigrationCampRemnant")))
+			{
+				++Count;
+				const auto* Roof = Part(*It, TEXT("MigrationCampRoof"));
+				const auto* Flame = Part(*It, TEXT("MigrationCampFire"));
+				Run->bSank |= Roof && Flame && !Flame->IsVisible() && Roof->GetRelativeScale3D().Z < .24
+					&& Roof->GetRelativeLocation().Z < 45. && !It->GetActorEnableCollision();
+			}
+		}
+		Test->TestTrue(TEXT("At most one camp remnant"), Count <= 1);
+		if (Age >= 44)
+		{
+			Test->TestTrue(TEXT("Roof crumpled and campfire went out"), Run->bSank);
+			Test->TestEqual(TEXT("Remnants cleared"), Count, 0);
+			Test->TestTrue(TEXT("Camp removed and deselected"), !Station && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("EMR_B10"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	if (!Test->TestNotNull(TEXT("Camp"), Station))
+	{
+		return true;
+	}
+	const auto* Base = Part(Station, TEXT("MigrationCampBase"));
+	const auto* Tent = Part(Station, TEXT("MigrationCampTent"));
+	const auto* Roof = Part(Station, TEXT("MigrationCampRoof"));
+	const auto* Watch = Part(Station, TEXT("MigrationCampWatch"));
+	const auto* Flag = Part(Station, TEXT("MigrationCampFlag"));
+	const auto* Fire = Part(Station, TEXT("MigrationCampFire"));
+	const auto* Left = Part(Station, TEXT("MigrationCampRibbonL"));
+	const auto* Right = Part(Station, TEXT("MigrationCampRibbonR"));
+	if (!Test->TestTrue(TEXT("Complete camp assembly"), Base && Tent && Roof && Watch && Flag && Fire && Left && Right))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectedIds().Contains(Run->Station) && FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	auto SpreadIs = [&](double Expected)
+	{
+		return FMath::IsNearlyEqual(Left->GetRelativeScale3D().X, Expected, .01)
+			&& FMath::IsNearlyEqual(Right->GetRelativeScale3D().X, Expected, .01);
+	};
+	if (Run->Phase == 0)
+	{
+		Run->bFolding |= Tent->GetRelativeScale3D().Z < .65 && !Flag->IsVisible();
+		Run->bTentBeforeFlag |= Roof->GetRelativeScale3D().Z > .93 && !Flag->IsVisible();
+		if (Age >= 55)
+		{
+			Test->TestTrue(TEXT("Tent opens before the high pennant"), Run->bFolding && Run->bTentBeforeFlag
+				&& Flag->IsVisible() && Watch->IsVisible() && Fire->IsVisible() && SpreadIs(.28)
+				&& Watch->GetComponentLocation().Equals(Base->GetSocketLocation(TEXT("Sensor")), .1));
+			Run->InitialYaw = Watch->GetRelativeRotation().Yaw;
+			Run->RibbonHeight = Left->GetRelativeLocation().Z;
+			Test->TestTrue(TEXT("Pick at 45 m"), Pick(45));
+			Next();
+		}
+	}
+	else if (Run->Phase == 1)
+	{
+		Run->FlameMin = FMath::Min(Run->FlameMin, Fire->GetRelativeScale3D().Z);
+		Run->FlameMax = FMath::Max(Run->FlameMax, Fire->GetRelativeScale3D().Z);
+		Run->FlagMin = FMath::Min(Run->FlagMin, Flag->GetRelativeRotation().Yaw);
+		Run->FlagMax = FMath::Max(Run->FlagMax, Flag->GetRelativeRotation().Yaw);
+		if (Age >= 38)
+		{
+			const double Sweep = FMath::Abs(FMath::FindDeltaAngleDegrees(Run->InitialYaw, Watch->GetRelativeRotation().Yaw));
+			Test->AddInfo(FString::Printf(TEXT("Camp sweep %.2f flag %.2f fire %.2f to %.2f ribbon %.2f"),
+				Sweep, Run->FlagMax - Run->FlagMin, Run->FlameMin, Run->FlameMax, Left->GetRelativeScale3D().X));
+			Test->TestTrue(TEXT("Stationary pivot, rotating watch, wind, flame and selected streamers"), Sweep > 75.
+				&& Watch->GetComponentLocation().Equals(Base->GetSocketLocation(TEXT("Sensor")), .1)
+				&& Run->FlameMax - Run->FlameMin > .1 && Run->FlagMax - Run->FlagMin > 4. && SpreadIs(1.));
+			Camera->SetViewWidth(100);
+			Next();
+		}
+	}
+	else if (Run->Phase == 2 && Age >= 32)
+	{
+		Test->TestTrue(TEXT("Pick at 100 m"), Pick(100));
+		Camera->SetViewWidth(180);
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 32)
+	{
+		Test->TestTrue(TEXT("Pick at 180 m"), Pick(180));
+		Player->SelectScreen(FVector2D(50.,50.),FVector2D(50.,50.),false,false);
+		Camera->SetViewWidth(45);
+		Next();
+	}
+	else if (Run->Phase == 4 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Deselect retracts both boundary streamers"), SpreadIs(.28));
+		Test->TestTrue(TEXT("Return to camp"), Pick(45));
+		Test->TestTrue(TEXT("Hit camp"), Combat->ScheduleImpact(1, Run->Station, 800, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 40)
+	{
+		Test->AddInfo(FString::Printf(TEXT("Camp damaged HP %d ribbons %.2f -> %.2f %.2f"),
+			Station->GetHealth(), Run->RibbonHeight, Left->GetRelativeLocation().Z, Right->GetRelativeLocation().Z));
+		Test->TestTrue(TEXT("Both cords fall without moving the watch"), Station->GetHealth() == 650
+			&& Left->GetRelativeLocation().Z < Run->RibbonHeight - 35.
+			&& Right->GetRelativeLocation().Z < Run->RibbonHeight - 35.
+			&& Watch->GetComponentLocation().Equals(Base->GetSocketLocation(TEXT("Sensor")), .1));
+		Test->TestTrue(TEXT("Destroy camp"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+		Next();
+	}
+	return false;
+}
+
+bool FRealmMigrationCampView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("EMR")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveMigrationCamp(this, MakeShared<FMigrationCampRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmWindTreeView, "GardenOfRealms.Art.WindTreeViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
