@@ -214,6 +214,62 @@ bool FRealmBlackIronFoundryWitness::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightWingNestWitness, "GardenOfRealms.Art.NightWingNestWitness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmNightWingNestWitness::RunTest(const FString& Parameters)
+{
+	FNightBattle B;
+	const uint32 Lab = B.Building(TEXT("NGT_B06"), -3000.)->GetEntityId();
+	const uint32 Nest = B.Building(TEXT("NGT_B08"), 0.)->GetEntityId();
+	auto* Scout = B.Unit(TEXT("FED_U09"), 14000., 9000., 1);
+	B.Unit(TEXT("NGT_U01"), 0., 750.);
+	auto* Blocker = B.Unit(TEXT("NGT_U11"), 0., 750.);
+	Blocker->SetActorLocation(FVector(0., 750., 1200.));
+	if (!TestTrue(TEXT("Two seats and a working lab"), B.Start()))
+	{
+		return false;
+	}
+	B.Harvest->GetEconomy(0)->Refund(4000);
+	if (!TestTrue(TEXT("Research second age"), B.Lines->Queue(0, Lab, TEXT("Age2")) != 0))
+	{
+		return false;
+	}
+	for (int32 Step = 0; Step < 1200; ++Step)
+	{
+		B.Lines->AdvanceOneStep();
+	}
+	B.Tick();
+	auto Gate = [&B, Nest](uint8 Seat)
+	{
+		const auto View = B.View(Seat);
+		const auto* Row = View.Entities.FindByPredicate([Nest](const auto& Item) { return Item.Id == Nest; });
+		return Row && !Row->bRemembered ? int32(Row->ExitSteps) : -1;
+	};
+	for (FName Unit : {TEXT("NGT_U10"), TEXT("NGT_U11")})
+	{
+		const uint32 Job = B.Lines->Queue(0, Nest, Unit);
+		B.Tick(2);
+		TestTrue(Unit.ToString() + TEXT(" cancellation does not open the roof"), Job && B.Lines->Cancel(Job) && Gate(0) == 0);
+	}
+	if (!TestTrue(TEXT("Train a gargoyle"), B.Lines->Queue(0, Nest, TEXT("NGT_U10")) != 0))
+	{
+		return false;
+	}
+	B.Tick(490);
+	const auto& Jobs = B.Lines->GetJobs(Nest);
+	TestTrue(TEXT("The air lane is blocked even after payment"), Jobs.Num() == 1 && Jobs[0].Steps == 480 && Jobs[0].Paid == 520 && Gate(0) == 0);
+	Blocker->SetActorLocation(FVector(-1700., 750., 1200.));
+	B.Tick();
+	TestTrue(TEXT("A ground cart does not obstruct takeoff and only the owner saw it"), B.Lines->GetJobs(Nest).IsEmpty() && Gate(0) > 0 && Gate(1) == -1);
+	Scout->SetActorLocation(FVector(700., -600., 1200.));
+	B.Fog->RefreshCurrent();
+	TestTrue(TEXT("A late scout cannot recover a hidden delivery"), Gate(0) > 0 && Gate(1) == 0);
+	B.Tick(24);
+	TestTrue(TEXT("Takeoff signal expires"), Gate(0) == 0 && Gate(1) == 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightOnce, "GardenOfRealms.EternalNight.ConsumeOnce",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 

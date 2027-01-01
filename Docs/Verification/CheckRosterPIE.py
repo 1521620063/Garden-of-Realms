@@ -114,7 +114,9 @@ name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
 bone_watch_test = "-RealmBoneWatchPIE" in ue.SystemLibrary.get_command_line()
 memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_line()
 black_iron_foundry_test = "-RealmBlackIronFoundryPIE" in ue.SystemLibrary.get_command_line()
-if cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test or black_iron_foundry_test:
+night_wing_nest_test = "-RealmNightWingNestPIE" in ue.SystemLibrary.get_command_line()
+if (cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test
+        or black_iron_foundry_test or night_wing_nest_test):
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -157,7 +159,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or memory_gallery_test or black_iron_foundry_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or memory_gallery_test or black_iron_foundry_test or night_wing_nest_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -2584,6 +2586,227 @@ def check():
                 assert values("Lamps") == [4, 3] and not any(values("Seen")) and not any(p[0] for p in poses), views
                 ue.log("GARDEN PIE passed, night wings fire, boost, nightfall visibility, private cooldowns, witnessed losses and cleanup")
                 return True
+    elif night_wing_nest_test:
+        center = ue.Vector(-100, -11400, 0)
+        ground = center + ue.Vector(0, 750, 0)
+        air_exit = ground + ue.Vector(0, 0, 1200)
+        observer = center + ue.Vector(610, 375, 0)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(guest.get_world())
+
+        def wing_nest_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightWingNestProbe " + action, pc)
+            result = ue.SystemLibrary.get_console_variable_int_value("Realm.NightWingNestResult")
+            assert result == 1, (phase, action, pc, result)
+
+        def wing_nest_view(pc):
+            wing_nest_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.NightWingNest" + key)
+                         for key in ("HP", "Job", "Steps", "Paused", "Gargoyle", "Release"))
+
+        def part(site, key):
+            mesh, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("NightWingNest" + key)]
+            return mesh
+
+        def location(site, key):
+            return part(site, key).get_editor_property("relative_location")
+
+        def scale(site, key):
+            return part(site, key).get_editor_property("relative_scale3d").z
+
+        def roll(site, key):
+            return part(site, key).get_editor_property("relative_rotation").roll
+
+        def wing_nest(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B08_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(sites) <= 1
+            return sites[0] if sites else None
+
+        def visible_units(pc, key, point):
+            return sum(1 for u in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit)
+                       if u.actor_has_tag(key + "_Mesh") and not u.get_editor_property("hidden")
+                       and (u.get_actor_location() - point).length() < 1)
+
+        def mirror(site, key):
+            left, right = [roll(site, key + side) for side in "LR"]
+            assert abs(left + right) < .1, (phase, key, left, right)
+            return right
+
+        def opening(site):
+            roof, claws = mirror(site, "Roof"), -mirror(site, "Claw")
+            assert -.1 <= roof <= 78.1 and -.1 <= claws <= 52.1, (roof, claws)
+            assert claws < .1 or roof > 77.9, ("claws before roof", phase, roof, claws)
+            return roof, claws
+
+        def blocked(pc):
+            return (visible_units(pc, "NGT_U01", ground) == visible_units(pc, "NGT_U11", air_exit) == 1
+                    and visible_units(pc, "FED_U09", observer + ue.Vector(0, 0, 1200)) == 1
+                    and not visible_units(pc, "NGT_U10", air_exit))
+
+        if phase == 5:
+            wing_nest_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = {"rise": False, "hit": set(), "peak": 0, "opening": set(), "closing": set()}
+            start_age = now
+        else:
+            age = now - start_age
+            own, remote = [wing_nest_view(pc) for pc in pcs]
+            sites = [wing_nest(pc) for pc in pcs]
+            assert age < 33, (phase, own, remote, original)
+            assert remote[1:4] == (0, -1, 0), ("enemy queue", phase, remote)
+            if phase < 19:
+                if not all(sites) or not own[0] or not remote[0]:
+                    assert phase == 6, (phase, sites, own, remote)
+                    return False
+                work, public = [mirror(site, "Eave") for site in sites]
+                assert abs(public) < 7.1 and abs(work) < 17.1, ("wing amplitude", phase, work, public)
+                doors = [opening(site) for site in sites]
+                if phase < 18:
+                    assert own[0] == remote[0] == 1700, (own, remote)
+                for state, door in zip((own, remote), doors):
+                    assert state[4] or max(door) < .1, ("opened without gargoyle", phase, state, door)
+                    if phase <= 15:
+                        assert state[4:] == (0, 0), ("premature release", phase, state)
+            if phase == 6:
+                left, right = [scale(sites[0], "Frame" + side) for side in "LR"]
+                original["rise"] |= left > right + .04
+                if age < 2:
+                    return False
+                assert original["rise"] and min(left, right) > .99 and own[1:4] == (0, -1, 0)
+                for site in sites:
+                    assert (part(site, "Base").get_socket_location("AirExit") - air_exit).length() < 1
+                    for side in "LR":
+                        assert all(part(site, n + side).is_visible() for n in ("Eave", "Roof", "Claw"))
+                        assert abs(abs(location(site, "Slab" + side).y) - 270) < 1
+                assert all(blocked(pc) for pc in pcs)
+                select(center)
+                assert guest.order_production("NGT_U10")
+                start_age = now
+            elif phase == 7:
+                if own[2] < 130 or abs(work) < 8:
+                    return False
+                assert own[2] < 175 and not own[3], (own, work)
+                original["first"] = own[1]
+                ue.log(f"GARDEN nest private eaves own {own} {work:.2f} host {remote} {public:.2f}")
+                wing_nest_command("Pause")
+            elif phase == 8:
+                if not own[3]:
+                    return False
+                assert own[1] == original["first"]
+                if original.get("pause") != (own, work):
+                    original["pause"] = (own, work)
+                    return False
+                start_age = now
+            elif phase == 9:
+                assert original["pause"] == (own, work), ("paused movement", original["pause"], own, work)
+                if age < .75:
+                    return False
+                ue.log(f"GARDEN nest frozen for {age:.2f}s {own} {work:.2f}")
+                wing_nest_command("Resume")
+            elif phase == 10:
+                if own[2] < original["pause"][0][2] + 16:
+                    return False
+                assert own[1] == original["first"] and not own[3] and work != original["pause"][1]
+                assert guest.cancel_production()
+                start_age = now
+            elif phase == 11:
+                assert age < 2, (own, work)
+                if own[1] or abs(work) > 7.1:
+                    return False
+                start_age = now
+            elif phase == 12:
+                assert own[1:4] == (0, -1, 0) and abs(work) < 7.1
+                if age < 1.25:
+                    return False
+                ue.log("GARDEN nest cancelled, idle eaves, neither peer saw a release")
+                assert guest.order_production("NGT_U10")
+                start_age = now
+            elif phase == 13:
+                if not own[1]:
+                    return False
+                assert own[1] != original["first"] and own[2] < 30 and not own[3], own
+                original["second"] = own[1]
+            elif phase == 14:
+                assert own[1] == original["second"] and not own[3], own
+                original["peak"] = max(original["peak"], abs(work))
+                if own[2] < 480:
+                    return False
+                assert original["peak"] > 15 and 23 < age < 31, (age, original)
+                ue.log(f"GARDEN nest fully paid after {age:.2f}s, peak roll {original['peak']:.2f}, blocked {own}")
+                start_age = now
+            elif phase == 15:
+                assert own[1:4] == (original["second"], 480, 0), own
+                if age < 1.35:
+                    return False
+                assert all(blocked(pc) for pc in pcs)
+                ue.log(f"GARDEN nest still blocked after {age:.2f}s, closed roofs and claws {doors}")
+                wing_nest_command("Clear")
+                start_age = now
+            elif phase == 16:
+                assert age < 1.5, ("no joint release", own, remote, doors)
+                for i, (roof, claws) in enumerate(doors):
+                    if roof > .1 and claws < .1:
+                        original["opening"].add(i)
+                if any(claws < 51.9 for roof, claws in doors):
+                    return False
+                assert len(original["opening"]) == 2
+                assert own[1:4] == (0, -1, 0) and own[4] == remote[4] > 0 and min(own[5], remote[5]) > 0
+                for pc in pcs:
+                    assert visible_units(pc, "NGT_U10", air_exit) == visible_units(pc, "NGT_U01", ground) == 1
+                    assert visible_units(pc, "FED_U01", observer) == 1 and not visible_units(pc, "NGT_U11", air_exit)
+                original["gargoyle"] = own[4]
+                ue.log(f"GARDEN nest both saw gargoyle {own[4]} over ground worker at (0,750,1200), open {doors}")
+            elif phase == 17:
+                assert own[4] == remote[4] == original["gargoyle"] and age < 2.5
+                for i, (roof, claws) in enumerate(doors):
+                    if roof > .1 and claws < .1:
+                        original["closing"].add(i)
+                if own[5] or remote[5] or any(roof > .1 for roof, claws in doors):
+                    return False
+                assert len(original["closing"]) == 2
+                ue.log(f"GARDEN nest both closed claws before roofs, settled {age:.2f}s after clear")
+                wing_nest_command("Hit")
+                start_age = now
+            elif phase == 18:
+                assert own[4] == remote[4] == original["gargoyle"] and all(max(d) < .1 for d in doors)
+                for i, site in enumerate(sites):
+                    if abs(mirror(site, "Frame")) > 2:
+                        original["hit"].add(i)
+                if age < 1:
+                    return False
+                assert len(original["hit"]) == 2 and own[0] == remote[0] == 1300
+                assert all(abs(mirror(site, "Frame")) < .1 for site in sites)
+                ue.log("GARDEN nest frames shook and settled at 1300 HP on both peers")
+                wing_nest_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NightWingNestRemnant") for pc in pcs]
+                assert age < 4 and all(len(group) <= 1 for group in shells), (phase, shells)
+                if phase == 19:
+                    if not all(shells):
+                        return False
+                    for wreck, in shells:
+                        assert (wreck.get_actor_location() - center).length() < 1 and max(opening(wreck)) < .1
+                        if scale(wreck, "FrameL") > .231:
+                            return False
+                        assert abs(mirror(wreck, "Eave") - 96) < .1
+                        for side, sign in zip("LR", (-1, 1)):
+                            assert abs(scale(wreck, "Frame" + side) - .23) < .002
+                            assert abs(location(wreck, "Slab" + side).y - sign * 90) < 1
+                            eave = location(wreck, "Eave" + side)
+                            assert abs(eave.y - sign * 503) < 1 and abs(eave.z - 56) < 1
+                    ue.log("GARDEN nest both wrecks sealed the pit and dropped the wings")
+                else:
+                    if any(sites) or any(shells):
+                        return False
+                    assert not own[0] and not remote[0] and own[4] == remote[4] == original["gargoyle"]
+                    assert all(visible_units(pc, "NGT_U10", air_exit) == 1 for pc in pcs)
+                    ue.log("GARDEN PIE passed, night wing nest private progress, pause, cancellation, blocked air exit, witnessed release and cleanup")
+                    return True
     elif black_iron_foundry_test:
         center = ue.Vector(-100, -11400, 0)
         exit_point = center + ue.Vector(0, 650, 0)

@@ -2137,27 +2137,13 @@ bool ObserveNightSite(UWorld* World, ARealmBuilding* Site)
 	return Fog->CanObserve(0, Site->GetEntityId());
 }
 
-namespace BlackIronFoundryPIE
-{
-TAutoConsoleVariable<int32> Health(TEXT("Realm.BlackIronFoundryHP"), 0, TEXT("PIE observed foundry health"));
-TAutoConsoleVariable<int32> Order(TEXT("Realm.BlackIronFoundryJob"), 0, TEXT("PIE observed cavalry job"));
-TAutoConsoleVariable<int32> Steps(TEXT("Realm.BlackIronFoundrySteps"), -1, TEXT("PIE observed casting steps"));
-TAutoConsoleVariable<int32> Paused(TEXT("Realm.BlackIronFoundryPaused"), 0, TEXT("PIE observed casting pause"));
-TAutoConsoleVariable<int32> Rider(TEXT("Realm.BlackIronFoundryRider"), 0, TEXT("PIE observed cavalry ID"));
-TAutoConsoleVariable<int32> Result(TEXT("Realm.BlackIronFoundryResult"), 0, TEXT("PIE foundry probe result"));
-const FVector Center(-100., -11400., 0.);
-const FVector Exit = Center + FVector(0., 650., 0.);
-
-bool Stage(UWorld* World)
+bool PrepareNightAgeTwo(UWorld* World, const FVector& Center)
 {
 	auto* Lines = World->GetAuthGameMode()->FindComponentByClass<URealmProductionComponent>();
-	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
-	const auto* Spec = Data ? Data->GetCatalog().FindBuilding(TEXT("NGT_B07")) : nullptr;
-	if (!Lines || !Spec || !FRealmPlacement::ExitPoint(*Spec, Center).Equals(Exit, .1))
+	if (!Lines)
 	{
 		return false;
 	}
-
 	// Advance only the prerequisite age. Both orders below use live production and normal payment.
 	auto* Lab = World->SpawnActor<ARealmBuilding>(Center + FVector(4100., 0., 0.), FRotator::ZeroRotator);
 	if (!Lab || !Lab->Initialize(1, TEXT("NGT_B06")))
@@ -2173,9 +2159,224 @@ bool Stage(UWorld* World)
 	{
 		Lines->AdvanceOneStep();
 	}
+	return Lines->Age(1) == 2;
+}
+
+namespace NightWingNestPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.NightWingNestHP"), 0, TEXT("PIE observed nest health"));
+TAutoConsoleVariable<int32> Order(TEXT("Realm.NightWingNestJob"), 0, TEXT("PIE observed gargoyle job"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.NightWingNestSteps"), -1, TEXT("PIE observed paid steps"));
+TAutoConsoleVariable<int32> Paused(TEXT("Realm.NightWingNestPaused"), 0, TEXT("PIE observed nest pause"));
+TAutoConsoleVariable<int32> Gargoyle(TEXT("Realm.NightWingNestGargoyle"), 0, TEXT("PIE observed gargoyle ID"));
+TAutoConsoleVariable<int32> Release(TEXT("Realm.NightWingNestRelease"), 0, TEXT("PIE observed release steps"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.NightWingNestResult"), 0, TEXT("PIE nest probe result"));
+const FVector Center(-100., -11400., 0.);
+const FVector Ground = Center + FVector(0., 750., 0.);
+const FVector AirExit = Ground + FVector(0., 0., 1200.);
+
+ARealmUnit* Place(UWorld* World, uint8 Seat, FName Type, FVector Point)
+{
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+	if (!Unit || !Unit->Initialize(Seat, Type))
+	{
+		return nullptr;
+	}
+	Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+	FRealmBlockout::Dress(Unit, Data);
+	return Unit;
+}
+
+bool Stage(UWorld* World)
+{
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Spec = Data ? Data->GetCatalog().FindBuilding(TEXT("NGT_B08")) : nullptr;
+	if (!Spec || !FRealmPlacement::ExitPoint(*Spec, Center, true).Equals(AirExit, .1) || !PrepareNightAgeTwo(World, Center))
+	{
+		return false;
+	}
+	auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+	if (!Site || !Site->Initialize(1, Spec->Id))
+	{
+		return false;
+	}
+	Site->SetMaxHealth(Spec->Health);
+	FRealmBlockout::Dress(Site, Data);
+	auto* Flyer = Place(World, 1, TEXT("NGT_U11"), AirExit);
+	auto* Drone = Place(World, 0, TEXT("FED_U09"), Center + FVector(610., 375., 1200.));
+	if (!Flyer || !Drone || !Place(World, 1, TEXT("NGT_U01"), Ground))
+	{
+		return false;
+	}
+	Flyer->Tags.Add(TEXT("NestAirBlocker"));
+	Drone->Tags.Add(TEXT("NestAirObserver"));
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	Fog->RefreshCurrent();
+	return Fog->CanObserve(0, Site->GetEntityId()) && Fog->CanObserve(0, Flyer->GetEntityId());
+}
+
+bool Clear(UWorld* World)
+{
+	// Switch observers in one step. The blocker can hit only ground, its replacement only air.
+	ARealmUnit* Flyer = nullptr;
+	ARealmUnit* Drone = nullptr;
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("NestAirBlocker")))
+		{
+			Flyer = *It;
+		}
+		if (It->ActorHasTag(TEXT("NestAirObserver")))
+		{
+			Drone = *It;
+		}
+	}
+	if (!Flyer || !Drone || !Flyer->GetActorLocation().Equals(AirExit, 1.)
+		|| !Flyer->SetActorLocation(Center + FVector(0., -4800., 1200.))
+		|| !Drone->SetActorLocation(Center + FVector(0., 4800., 1200.))
+		|| !Place(World, 0, TEXT("FED_U01"), Center + FVector(610., 375., 0.)))
+	{
+		return false;
+	}
+	World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	return true;
+}
+
+void Read(const FRealmSeatView& View)
+{
+	int32 HP = 0, JobId = 0, Progress = -1, Recruit = 0, Remaining = 0;
+	bool bPaused = false;
+	bool bValid = true;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bRemembered)
+		{
+			continue;
+		}
+		if (Row.Owner == 0 && FVector::Dist2D(Row.Location, Center) < 800.)
+		{
+			if (Row.Definition == TEXT("FED_U09") || Row.Definition == TEXT("FED_U01"))
+			{
+				bValid &= Row.Health == Row.MaxHealth;
+			}
+		}
+		if (Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("NGT_U10"))
+		{
+			bValid &= !Recruit && Row.Id && Row.Location.Equals(AirExit, 1.) && Row.Health == 287;
+			Recruit = int32(Row.Id);
+		}
+		if (Row.Definition != TEXT("NGT_B08") || !Row.Location.Equals(Center, 1.))
+		{
+			continue;
+		}
+		bValid &= !HP && Row.MaxHealth == 1700 && (View.Seat == 0 || (View.Seat == 1 && View.Age == 2));
+		HP = Row.Health;
+		Remaining = Row.ExitSteps;
+		if (Row.Jobs.IsEmpty())
+		{
+			bValid &= Row.Producing.IsNone() && !Row.Unpaid && !Row.bPaused;
+			continue;
+		}
+		const auto& Job = Row.Jobs[0];
+		bValid &= View.Seat == 1 && Row.Jobs.Num() == 1 && Job.Id && Job.Seat == 1
+			&& Job.Definition == TEXT("NGT_U10") && Job.Duration == 480 && Job.Cost == 520
+			&& Job.Steps >= 0 && Job.Steps <= 480 && Job.Paid == 520 * Job.Steps / 480;
+		JobId = int32(Job.Id);
+		Progress = Job.Steps;
+		bPaused = Job.bPaused;
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	Order.AsVariable()->Set(JobId, ECVF_SetByCode);
+	Steps.AsVariable()->Set(Progress, ECVF_SetByCode);
+	Paused.AsVariable()->Set(bPaused ? 1 : 0, ECVF_SetByCode);
+	Gargoyle.AsVariable()->Set(Recruit, ECVF_SetByCode);
+	Release.AsVariable()->Set(Remaining, ECVF_SetByCode);
+	Result.AsVariable()->Set(bValid && !(Recruit && JobId) && (!Remaining || Recruit) ? 1 : -1, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightWingNestPIE")))
+	{
+		return;
+	}
+	Result.AsVariable()->Set(0, ECVF_SetByCode);
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage") || Args[0] == TEXT("Clear"))
+	{
+		const bool bOk = Args[0] == TEXT("Stage") ? Stage(World) : Clear(World);
+		Result.AsVariable()->Set(bOk ? 1 : -1, ECVF_SetByCode);
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		const auto* Entity = Registry->Find(Id);
+		if (!Entity || Entity->GetDefinitionId() != TEXT("NGT_B08") || !Entity->GetActorLocation().Equals(Center, 1.))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+			Result.AsVariable()->Set(Lines && Lines->SetPaused(1, Id, Args[0] == TEXT("Pause")) ? 1 : -1, ECVF_SetByCode);
+		}
+		else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			const int32 Damage = Args[0] == TEXT("Hit") ? 400 : 1300;
+			const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+			Result.AsVariable()->Set(Combat && Combat->ScheduleImpact(0, Id, Damage, Due) ? 1 : -1, ECVF_SetByCode);
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightWingNestProbe"), TEXT("Verify private nest production and air lane release"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
+namespace BlackIronFoundryPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.BlackIronFoundryHP"), 0, TEXT("PIE observed foundry health"));
+TAutoConsoleVariable<int32> Order(TEXT("Realm.BlackIronFoundryJob"), 0, TEXT("PIE observed cavalry job"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.BlackIronFoundrySteps"), -1, TEXT("PIE observed casting steps"));
+TAutoConsoleVariable<int32> Paused(TEXT("Realm.BlackIronFoundryPaused"), 0, TEXT("PIE observed casting pause"));
+TAutoConsoleVariable<int32> Rider(TEXT("Realm.BlackIronFoundryRider"), 0, TEXT("PIE observed cavalry ID"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.BlackIronFoundryResult"), 0, TEXT("PIE foundry probe result"));
+const FVector Center(-100., -11400., 0.);
+const FVector Exit = Center + FVector(0., 650., 0.);
+
+bool Stage(UWorld* World)
+{
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	const auto* Spec = Data ? Data->GetCatalog().FindBuilding(TEXT("NGT_B07")) : nullptr;
+	if (!Spec || !FRealmPlacement::ExitPoint(*Spec, Center).Equals(Exit, .1) || !PrepareNightAgeTwo(World, Center))
+	{
+		return false;
+	}
+
 	auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
 	auto* Cart = World->SpawnActor<ARealmUnit>(Exit, FRotator::ZeroRotator);
-	if (Lines->Age(1) != 2 || !Site || !Cart || !Site->Initialize(1, Spec->Id) || !Cart->Initialize(1, TEXT("NGT_U01")))
+	if (!Site || !Cart || !Site->Initialize(1, Spec->Id) || !Cart->Initialize(1, TEXT("NGT_U01")))
 	{
 		return false;
 	}

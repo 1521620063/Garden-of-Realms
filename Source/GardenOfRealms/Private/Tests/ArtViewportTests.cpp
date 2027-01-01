@@ -7426,6 +7426,431 @@ bool FRealmEagleNestView::RunTest(const FString& Parameters)
 }
 
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightWingNestView, "GardenOfRealms.Art.NightWingNestViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNightWingNestRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 Cart = 0;
+	uint32 Blocker = 0;
+	uint32 Cancelled = 0;
+	uint32 Flyer = 0;
+	int32 Population = 0;
+	int32 PausedAt = 0;
+	double Minimum = 7.;
+	double Maximum = -7.;
+	double WorkingPeak = 0.;
+	TOptional<double> Held;
+	bool bRaised = false;
+	bool bResumed = false;
+	bool bReleased = false;
+	bool bShook = false;
+	bool bCollapsed = false;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("NightWingNest")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNightWingNest, FAutomationTestBase*, Test, TSharedPtr<FNightWingNestRun>, Run);
+
+bool FObserveNightWingNest::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 95.)
+	{
+		Test->AddError(FString::Printf(TEXT("NightWingNest timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Harvest || !Lines || !Lines->Civilization.IsValid() || Harvest->GetWorkers(0).IsEmpty())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	const FVector Center(-100., -11400., 0.);
+	const FVector Ground = Center + FVector(0., 750., 0.);
+	const FVector Exit = Ground + FVector(0., 0., 1200.);
+	const FName Type(TEXT("NGT_U10"));
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		// Advance only the prerequisite. Both orders below run on the regular battle clock.
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Lab = World->SpawnActor<ARealmBuilding>(Center + FVector(7300., 0., 0.), FRotator::ZeroRotator);
+		const uint32 Id = Lab->Initialize(0, TEXT("NGT_B06"));
+		Lab->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B06")).Health);
+		if (!Test->TestTrue(TEXT("Start the second age"), Lines->Queue(0, Id, TEXT("Age2")) != 0))
+		{
+			return true;
+		}
+		for (int32 I = 0; I < 1200 && !Lines->GetJobs(Id).IsEmpty(); ++I)
+		{
+			Lines->AdvanceOneStep();
+		}
+		if (!Test->TestTrue(TEXT("Second age reached"), Lines->Age(0) == 2 && Lines->GetJobs(Id).IsEmpty()))
+		{
+			return true;
+		}
+		auto* Nest = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Site = Nest->Initialize(0, TEXT("NGT_B08"));
+		Nest->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B08")).Health);
+		FRealmBlockout::Dress(Nest, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		Run->Cart = Harvest->GetWorkers(0)[0];
+		Run->Population = Lines->Population(0);
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNightWingNestFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(210., 200., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightWingNest phase %d step %lld"), Run->Phase, Step));
+		Run->Since = Step;
+		++Run->Phase;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Site));
+	const bool bWreck = Run->Phase == 12;
+	AActor* Display = Site;
+	if (bWreck)
+	{
+		Display = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("NightWingNestRemnant")))
+			{
+				if (!Test->TestTrue(TEXT("One nonblocking nest wreck"), !Display && !It->GetActorEnableCollision()))
+				{
+					return true;
+				}
+				Display = *It;
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Cave sealed, eaves down, wreck and selection cleared"), Run->bCollapsed && !Display
+				&& !Site && !Player->GetSelectedIds().Contains(Run->Site) && Registry->Find(Run->Flyer));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B08"));
+			Next();
+			return true;
+		}
+		if (!Display)
+		{
+			return false;
+		}
+	}
+	if (!Test->TestNotNull(TEXT("Night wing nest"), Display))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Display, TEXT("Base"));
+	const auto* FrameL = Run->Part(Display, TEXT("FrameL"));
+	const auto* FrameR = Run->Part(Display, TEXT("FrameR"));
+	const auto* EaveL = Run->Part(Display, TEXT("EaveL"));
+	const auto* EaveR = Run->Part(Display, TEXT("EaveR"));
+	const auto* RoofL = Run->Part(Display, TEXT("RoofL"));
+	const auto* RoofR = Run->Part(Display, TEXT("RoofR"));
+	const auto* ClawL = Run->Part(Display, TEXT("ClawL"));
+	const auto* ClawR = Run->Part(Display, TEXT("ClawR"));
+	const auto* SlabL = Run->Part(Display, TEXT("SlabL"));
+	const auto* SlabR = Run->Part(Display, TEXT("SlabR"));
+	if (!Test->TestTrue(TEXT("Two hanging racks, paired claws and a nonblocking foundation"), Base && FrameL && FrameR
+		&& EaveL && EaveR && RoofL && RoofR && ClawL && ClawR && SlabL && SlabR
+		&& Base->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Base->CanEverAffectNavigation()))
+	{
+		return true;
+	}
+	const double RiseL = FrameL->GetRelativeScale3D().Z;
+	const double RiseR = FrameR->GetRelativeScale3D().Z;
+	const double Wing = EaveL->GetRelativeRotation().Roll;
+	const double Other = EaveR->GetRelativeRotation().Roll;
+	const double Roof = RoofR->GetRelativeRotation().Roll;
+	const double Claw = ClawL->GetRelativeRotation().Roll;
+	const double L = SlabL->GetRelativeLocation().Y;
+	const double R = SlabR->GetRelativeLocation().Y;
+	const bool bClosed = FMath::Abs(Roof) < .1 && FMath::Abs(Claw) < .1
+		&& FMath::Abs(RoofL->GetRelativeRotation().Roll) < .1 && FMath::Abs(ClawR->GetRelativeRotation().Roll) < .1;
+	if (bWreck)
+	{
+		if (!Run->bCollapsed && bClosed && RiseL < .7 && RiseR < .7 && FMath::Abs(L + 90.) < 1. && FMath::Abs(R - 90.) < 1.
+			&& EaveL->GetRelativeLocation().Z < 65. && EaveR->GetRelativeLocation().Z < 65. && Wing * Other < 0.)
+		{
+			Run->bCollapsed = true;
+			Test->AddInfo(FString::Printf(TEXT("NightWingNest collapse step %lld slabs %.1f/%.1f eaves Z %.1f/%.1f"), Step,
+				L, R, EaveL->GetRelativeLocation().Z, EaveR->GetRelativeLocation().Z));
+		}
+		return false;
+	}
+	// Require the same ordering in both directions without depending on sampling every simulation step.
+	if (!Test->TestTrue(TEXT("Only witnessed departure opens the racks and the roof clears before the claws"),
+		Base->GetSocketLocation(TEXT("AirExit")).Equals(Exit, .1) && FMath::Abs(L + 270.) < .1 && FMath::Abs(R - 270.) < .1
+		&& (Run->Phase == 7 || bClosed) && FMath::Abs(Roof + RoofL->GetRelativeRotation().Roll) < .1
+		&& FMath::Abs(Claw + ClawR->GetRelativeRotation().Roll) < .1 && Roof >= -.1 && Roof <= 78.1
+		&& Claw >= -.1 && Claw <= 52.1 && (Claw < .1 || Roof > 77.9)))
+	{
+		return true;
+	}
+	if (Run->Phase || Age >= 40)
+	{
+		if (!Test->TestTrue(TEXT("Open eaves flank a fully built hanging rack"), RiseL > .99 && RiseR > .99
+			&& EaveL->IsVisible() && EaveR->IsVisible() && ClawL->IsVisible() && ClawR->IsVisible()
+			&& RoofL->IsVisible() && RoofR->IsVisible() && FMath::Abs(Wing + Other) < .1))
+		{
+			return true;
+		}
+	}
+	auto Pick = [&](ARealmEntity* Entity, int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Entity->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Entity->GetEntityId())
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	ARealmUnit* Flyer = nullptr;
+	for (uint32 Id : Registry->OwnedIds(0))
+	{
+		auto* Candidate = Cast<ARealmUnit>(Registry->Find(Id));
+		if (Candidate && Candidate->GetDefinitionId() == Type)
+		{
+			if (!Test->TestTrue(TEXT("One gargoyle, only after the air lane clears"), Run->Phase >= 7 && !Flyer))
+			{
+				return true;
+			}
+			Flyer = Candidate;
+		}
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRaised |= RiseL > RiseR + .08;
+		if (Age >= 40)
+		{
+			Run->Minimum = FMath::Min(Run->Minimum, Wing);
+			Run->Maximum = FMath::Max(Run->Maximum, Wing);
+		}
+		if (Age >= 102)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightWingNest idle eave %.2f to %.2f"), Run->Minimum, Run->Maximum));
+			if (!Test->TestTrue(TEXT("Left rack rises first, idle eaves swing and a player orders training"), Run->bRaised
+				&& Run->Minimum >= -7.1 && Run->Maximum <= 7.1 && Run->Maximum - Run->Minimum > 6.
+				&& Pick(Site, 45) && Player->OrderProduction(Type)))
+			{
+				return true;
+			}
+			Next();
+		}
+		return false;
+	}
+	auto* Cart = Registry->Find(Run->Cart);
+	if (!Test->TestNotNull(TEXT("Ground worker"), Cart))
+	{
+		return true;
+	}
+	if (Run->Phase == 4)
+	{
+		if (!Test->TestTrue(TEXT("Cancellation stows the nest without flight"), Jobs.IsEmpty()
+			&& (Age < 3 || FMath::Abs(Wing) <= 7.1) && Lines->Population(0) == Run->Population))
+		{
+			return true;
+		}
+		if (Age >= 28)
+		{
+			// Both layers occupy the same XY. Clear only the aircraft after the paid job stalls.
+			Cart->SetActorLocation(Ground);
+			auto* Guard = World->SpawnActor<ARealmUnit>(Exit, FRotator::ZeroRotator);
+			const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+			Run->Blocker = Guard->Initialize(0, TEXT("NGT_U11"));
+			Guard->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(TEXT("NGT_U11")).Health);
+			FRealmBlockout::Dress(Guard, Data);
+			World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+			Run->Population = Lines->Population(0);
+			Test->TestTrue(TEXT("Restart with air and ground occupied"), Player->OrderProduction(Type));
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase <= 6)
+	{
+		if (!Test->TestTrue(TEXT("One paid gargoyle order and no premature delivery"), Jobs.Num() == 1
+			&& Jobs[0].Definition == Type && Jobs[0].Duration == 480 && Jobs[0].Cost == 520
+			&& Jobs[0].Paid == 520 * Jobs[0].Steps / 480 && Lines->Population(0) == Run->Population))
+		{
+			return true;
+		}
+		const auto& Job = Jobs[0];
+		if (Run->Phase == 1 && Job.Steps >= 110)
+		{
+			Run->Cancelled = Job.Id;
+			Run->PausedAt = Job.Steps;
+			Test->TestTrue(TEXT("Pause gargoyle training"), Lines->SetPaused(0, Run->Site, true));
+			Next();
+		}
+		else if (Run->Phase == 2)
+		{
+			Test->TestTrue(TEXT("Pause holds the paid step"), Job.bPaused && Job.Steps == Run->PausedAt);
+			if (Age >= 3)
+			{
+				if (!Run->Held.IsSet())
+				{
+					Run->Held = Wing;
+				}
+				Test->TestTrue(TEXT("Pause freezes both eaves"), FMath::Abs(Wing - Run->Held.GetValue()) < .01);
+			}
+			if (Age >= 26)
+			{
+				Test->AddInfo(FString::Printf(TEXT("NightWingNest paused %d paid %d eaves %.2f/%.2f"), Job.Steps, Job.Paid, Wing, Other));
+				Test->TestTrue(TEXT("Resume training"), Lines->SetPaused(0, Run->Site, false));
+				Next();
+			}
+		}
+		else if (Run->Phase == 3)
+		{
+			Run->bResumed |= FMath::Abs(Wing - Run->Held.GetValue()) > 1.;
+			if (Job.Steps >= Run->PausedAt + 24)
+			{
+				auto* Economy = Harvest->GetEconomy(0);
+				const int64 Before = Economy->GetRefunded();
+				const int32 Paid = Job.Paid;
+				Test->TestTrue(TEXT("Resume then cancel with one refund"), Run->bResumed && Paid > 0
+					&& Player->CancelProduction() && !Player->CancelProduction() && Economy->GetRefunded() - Before == Paid);
+				Test->AddInfo(FString::Printf(TEXT("NightWingNest cancel refund %d"), Paid));
+				Next();
+			}
+		}
+		else if (Run->Phase == 5)
+		{
+			Run->WorkingPeak = FMath::Max(Run->WorkingPeak, FMath::Abs(Wing));
+			if (Job.Steps == Job.Duration)
+			{
+				Test->TestTrue(TEXT("Fresh training order increases the eave swing"), Job.Id != Run->Cancelled
+					&& Run->WorkingPeak > 14. && Run->WorkingPeak <= 17.1);
+				Next();
+			}
+		}
+		else if (Run->Phase == 6)
+		{
+			auto* Guard = Registry->Find(Run->Blocker);
+			if (!Test->TestTrue(TEXT("Air blocker holds a fully paid job above the ground cart"), Job.Steps == 480
+				&& Job.Paid == 520 && Guard && Guard->GetActorLocation().Equals(Exit, .5) && Cart->GetActorLocation().Equals(Ground, .5)))
+			{
+				return true;
+			}
+			if (Age >= 26)
+			{
+				Test->AddInfo(FString::Printf(TEXT("NightWingNest blocked %lld steps paid %d peak %.2f roof %.1f claw %.1f"),
+					Age, Job.Paid, Run->WorkingPeak, Roof, Claw));
+				Guard->SetActorLocation(Exit + FVector(0., 940., 0.));
+				Next();
+			}
+		}
+		return false;
+	}
+	if (Run->Phase == 7 && Flyer && !Run->Flyer)
+	{
+		Run->Flyer = Flyer->GetEntityId();
+		Test->TestTrue(TEXT("Selectable gargoyle arrives above the unmoved worker"),
+			Flyer->GetActorLocation().Equals(Exit, 1.) && Cart->GetActorLocation().Equals(Ground, .5) && Pick(Flyer, 45));
+		Test->AddInfo(FString::Printf(TEXT("NightWingNest delivery step %lld offset %s"), Step, *(Flyer->GetActorLocation() - Center).ToString()));
+	}
+	if (!Test->TestTrue(TEXT("One delivery adds one population"), Flyer && Run->Flyer == Flyer->GetEntityId()
+		&& Lines->Population(0) == Run->Population + 1 && Jobs.IsEmpty()))
+	{
+		return true;
+	}
+	if (Run->Phase == 7)
+	{
+		if (!Run->bReleased && Roof > 77.9 && Claw > 51.9)
+		{
+			Run->bReleased = true;
+			Test->AddInfo(FString::Printf(TEXT("NightWingNest release step %lld roofs %.1f/%.1f claws %.1f/%.1f"), Step,
+				RoofL->GetRelativeRotation().Roll, Roof, Claw, ClawR->GetRelativeRotation().Roll));
+		}
+		if (Age >= 32)
+		{
+			Test->TestTrue(TEXT("Released talons and roof return to rest"), Run->bReleased && bClosed);
+			Next();
+		}
+	}
+	else if (Run->Phase >= 8 && Run->Phase <= 10 && Age >= 22)
+	{
+		const int32 Widths[] = {45, 100, 180, 45};
+		Test->TestTrue(TEXT("Select only the nest"), Pick(Site, Widths[Run->Phase - 8]));
+		Camera->SetViewWidth(Widths[Run->Phase - 7]);
+		if (Run->Phase == 10)
+		{
+			Test->TestTrue(TEXT("Hit nest"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 11)
+	{
+		const double Shake = FMath::Max(FMath::Abs(FrameL->GetRelativeRotation().Roll), FMath::Abs(FrameR->GetRelativeRotation().Roll));
+		Run->bShook |= Shake > 2.;
+		if (Age >= 30)
+		{
+			Test->TestTrue(TEXT("Hanging frames shake and settle"), Run->bShook && Shake < .1 && Site->GetHealth() == 1300);
+			Test->TestTrue(TEXT("Destroy nest"), Combat->ScheduleImpact(1, Run->Site, 3000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNightWingNestView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightWingNest(this, MakeShared<FNightWingNestRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSwordPeakView, "GardenOfRealms.Art.SwordPeakViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

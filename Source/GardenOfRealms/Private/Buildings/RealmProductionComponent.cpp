@@ -377,7 +377,7 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 		// A paid but blocked job, cancellation or loss of the facility never gets here.
 		Civilization->Souls.RecordRelease(Facility->GetEntityId(), bAir);
 	}
-	if (Building.Id == TEXT("NGT_B07"))
+	if (Building.Id == TEXT("NGT_B07") || Building.Id == TEXT("NGT_B08"))
 	{
 		Facility->RecordExit();
 	}
