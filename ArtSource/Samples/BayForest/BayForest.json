@@ -1,0 +1,150 @@
+{
+  "MeshKey": "BAY_Forest_Mesh",
+  "Source": "BAY_Forest_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "individual ground centre",
+  "Socket": {
+    "Fir": [
+      -3.48,
+      6,
+      0
+    ],
+    "Pine": [
+      3.48,
+      6,
+      0
+    ],
+    "Trail": [
+      0,
+      0,
+      0
+    ],
+    "Glade": [
+      0,
+      -12.5,
+      0
+    ],
+    "Sign": [
+      0,
+      6,
+      0
+    ]
+  },
+  "Pivots": {
+    "Fir": [
+      -3.48,
+      6,
+      0
+    ],
+    "Pine": [
+      3.48,
+      6,
+      0
+    ],
+    "Trail": [
+      0,
+      0,
+      0
+    ],
+    "Glade": [
+      0,
+      -12.5,
+      0
+    ],
+    "Sign": [
+      0,
+      6,
+      0
+    ]
+  },
+  "Palette": {
+    "groveBark": "805033",
+    "groveWood": "C58B52",
+    "groveOchre": "EBB65A",
+    "groveFir": "224B40",
+    "groveNeedle": "42725A",
+    "groveTip": "67955E",
+    "grovePine": "285957",
+    "groveBough": "43867B",
+    "groveShoot": "77A989",
+    "groveGrass": "899C4D",
+    "groveLime": "B3BE63",
+    "groveFlint": "DBD2B4",
+    "groveSoil": "A28760",
+    "groveVerge": "988C51",
+    "groveDust": "BFA575",
+    "groveTrack": "AB8F63",
+    "groveEnamel": "193F40",
+    "groveChalk": "FFF2C9"
+  },
+  "SizeCm": [
+    4000.0,
+    2781.3,
+    600.0
+  ],
+  "PartSizeCm": {
+    "Fir": [
+      356.0,
+      356.0,
+      600.0
+    ],
+    "Pine": [
+      362.6,
+      362.6,
+      600.0
+    ],
+    "Trail": [
+      4000.0,
+      800.0,
+      2.86
+    ],
+    "Glade": [
+      1500.0,
+      1500.0,
+      2.7
+    ],
+    "Sign": [
+      273.8,
+      177.483,
+      286.481
+    ]
+  },
+  "PartMaterials": {
+    "Fir": 7,
+    "Pine": 7,
+    "Trail": 7,
+    "Glade": 3,
+    "Sign": 6
+  },
+  "Triangles": 13822,
+  "PartTriangles": {
+    "Fir": 1132,
+    "Pine": 1172,
+    "Trail": 6042,
+    "Glade": 3528,
+    "Sign": 1948
+  },
+  "Collision": [],
+  "Bones": [],
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "ReferenceOnly": true,
+  "TrailSizeCm": [
+    4000.0,
+    800.0
+  ],
+  "WoodlandRadiusCm": 750.0,
+  "WoodlandLayer": 0,
+  "GroundDeltaExclusiveCm": 1,
+  "WoodlandCenterFromStartCm": 6600,
+  "TrailDirection": "local +X from start to expansion mine",
+  "SignArrow": "+X",
+  "BlankTags": 7,
+  "License": "Original Garden of Realms project geometry"
+}

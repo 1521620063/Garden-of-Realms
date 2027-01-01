@@ -5,6 +5,7 @@
 #include "RealmNavigationSubsystem.generated.h"
 
 class URealmCatalogAsset;
+class ARealmBayForestVisual;
 
 struct FRealmPathPoint
 {
@@ -42,6 +43,7 @@ public:
 	int64 SimulationStep() const { return CurrentStep; }
 	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
 	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
+	double BayTrailHeight(const FVector& Point) const;
 	bool HasBayPlazas() const { return bBay && bBayPlazas; }
 	bool IsAir(uint32 Id) const;
 	bool Blink(uint32 Id, FVector Goal, uint8 Layer, double DashRange = 0., FRealmPath* OutPath = nullptr);
@@ -78,6 +80,7 @@ private:
 	bool bBridge = false;
 	bool bBay = false;
 	bool bBayPlazas = false;
+	TWeakObjectPtr<ARealmBayForestVisual> BayForest;
 	FRealmRoadGraph Graph;
 	TMap<uint32, uint8> Corridors;
 	TMap<uint32, int8> OldRoadDirections;

@@ -1,7 +1,8 @@
 #pragma once
 
 #include "Art/RealmBayPlazaVisual.h"
-#include "Navigation/RealmRoadGraph.h"
+#include "Engine/World.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 
 // Highest supporting point on the bank, slope or crown. At a sharp crest
 // the tyre follows a circular arc around the edge until it reaches the deck.
@@ -31,5 +32,7 @@ inline double RealmHubHeight(double Y, double Scale, double TyreRadius)
 
 inline double RealmHubHeight(UWorld* World, const FVector& Hub, double Scale, double Radius)
 {
-	return RealmHubHeight(Hub.Y, Scale, Radius) + ARealmBayPlazaVisual::PavingHeight(World, Hub);
+	const auto* Nav = World ? World->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	const double Trail = Nav ? Nav->BayTrailHeight(Hub) : 0.;
+	return RealmHubHeight(Hub.Y, Scale, Radius) + FMath::Max(Trail, ARealmBayPlazaVisual::PavingHeight(World, Hub));
 }

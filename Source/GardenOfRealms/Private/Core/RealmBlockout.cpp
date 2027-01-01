@@ -1,4 +1,5 @@
 #include "Core/RealmBlockout.h"
+#include "Art/RealmBayForestVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmPuppetVisual.h"
@@ -180,6 +181,10 @@ void FRealmBlockout::ShortRing(UWorld* World)
 
 void FRealmBlockout::Woodland(UWorld* World, FVector Center, FVector Direction)
 {
+	if (ARealmBayForestVisual::AddWoodland(World, Center, Direction))
+	{
+		return;
+	}
 	auto* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
 	auto* Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));

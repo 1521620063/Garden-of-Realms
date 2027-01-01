@@ -50,6 +50,7 @@ nightfall_test = "-RealmNightfallPIE" in ue.SystemLibrary.get_command_line()
 sidebar_test = "-RealmSidebarPIE" in ue.SystemLibrary.get_command_line()
 command_icons_test = "-RealmCommandIconsPIE" in ue.SystemLibrary.get_command_line()
 bay_station_test = "-RealmBayStationPIE" in ue.SystemLibrary.get_command_line()
+bay_forest_test = "-RealmBayForestPIE" in ue.SystemLibrary.get_command_line()
 factory_art = "-RealmFactoryArtPIE" in ue.SystemLibrary.get_command_line()
 grid_test = sidebar_test or factory_art or "-RealmGridResearchPIE" in ue.SystemLibrary.get_command_line()
 facility_test = grid_test or "-RealmFacilityOrdersPIE" in ue.SystemLibrary.get_command_line()
@@ -222,7 +223,7 @@ def check():
     if guest.battle_seat() != 1 or guest.countdown() or guest.observed_balance() <= 0:
         return False
     assert host.observed_elements() == 0
-    if bay_station_test:
+    if bay_station_test or bay_forest_test:
         # Scout sight is 24 m. Observers stay outside the 13 m cutaway and
         # outside attack range. Each pair gives (visible scout mask, hidden mesh mask).
         stages = (
@@ -236,6 +237,19 @@ def check():
             ("host loses guest", -5500, 300, (1, 0), (2, 3)),
             ("guest exits", -5500, -1550, (1, 0), (2, 0)),
         )
+        if bay_forest_test:
+            # Bit 0 is the west tree, bit 1 its opposite. Each has a 720 cm crown.
+            stages = (
+                ("empty", -6700, 6700, (1, 0), (2, 0)),
+                ("host enters unseen", -4700, 6700, (1, 1), (2, 0)),
+                ("guest sees host", -4700, -6700, (3, 1), (3, 1)),
+                ("guest loses host", -4700, 6700, (1, 1), (2, 0)),
+                ("both enter unseen", -4700, 4700, (1, 1), (2, 2)),
+                ("guest enters unseen", -6700, 4700, (1, 0), (2, 2)),
+                ("host sees guest", 6700, 4700, (3, 2), (3, 2)),
+                ("host loses guest", -6700, 4700, (1, 0), (2, 2)),
+                ("guest exits", -6700, 6700, (1, 0), (2, 0)),
+            )
         index, reading = divmod(phase - 5, 2)
         label, host_y, guest_y, host_expected, guest_expected = stages[index]
 
@@ -253,9 +267,10 @@ def check():
             if values != expected and min(values) >= 0 and frames - last < 120:
                 return False
             assert values == expected, (label, values, expected)
-            ue.log(f"GARDEN station {label} host/guest {values}")
+            scene = "forest" if bay_forest_test else "station"
+            ue.log(f"GARDEN {scene} {label} host/guest {values}")
             if index == len(stages) - 1:
-                ue.log("GARDEN PIE passed, BAY station follows local sight, both scouts enter, reveal, hide and exit")
+                ue.log(f"GARDEN PIE passed, BAY {scene} follows local sight, both scouts enter, reveal, hide and exit")
                 return True
         last = frames
         phase += 1

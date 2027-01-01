@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Commands/RealmPlayerController.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Core/RealmEntity.h"
 #include "EngineUtils.h"
 #include "FogOfWar/RealmFogOfWarSubsystem.h"
@@ -30,6 +30,61 @@ ARealmEntity* Scout(UWorld& World, int32 Seat)
 		}
 	}
 	return nullptr;
+}
+
+int32 ReadForest(UWorld* World)
+{
+	int32 Found = 0;
+	int32 Cut = 0;
+	int32 Paths = 0;
+	int32 Trees = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("BayForest")))
+		{
+			continue;
+		}
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(*It);
+		for (const auto* Part : Parts)
+		{
+			if (!Part->IsRegistered() || !Part->IsVisible() || It->IsHidden())
+			{
+				return -1;
+			}
+			if (Part->ComponentHasTag(TEXT("Trail")) || Part->ComponentHasTag(TEXT("Glade")))
+			{
+				Paths += Part->GetInstanceCount();
+			}
+			if (!Part->ComponentHasTag(TEXT("Fir")) && !Part->ComponentHasTag(TEXT("Pine")))
+			{
+				continue;
+			}
+			Trees += Part->GetInstanceCount();
+			for (int32 Index = 0; Index < Part->GetInstanceCount(); ++Index)
+			{
+				FTransform Pose;
+				if (!Part->GetInstanceTransform(Index, Pose, true))
+				{
+					return -1;
+				}
+				const FVector Point = Pose.GetLocation();
+				if (FMath::Abs(Point.X + 9700.) < .1 && FMath::Abs(FMath::Abs(Point.Y) - 4700.) < .1)
+				{
+					const int32 Bit = Point.Y < 0. ? 1 : 2;
+					Found |= Bit;
+					if (Pose.GetScale3D().IsNearlyZero())
+					{
+						Cut |= Bit;
+					}
+					else if (!Pose.GetScale3D().Equals(FVector(1.2), .01))
+					{
+						return -1;
+					}
+				}
+			}
+		}
+	}
+	return Found == 3 && Trees == 186 + 5 * 18 && Paths == 10 ? Cut : -1;
 }
 
 int32 Read(ARealmPlayerController& Player, const FVector* Stops)
@@ -71,6 +126,12 @@ int32 Read(ARealmPlayerController& Player, const FVector* Stops)
 		}
 	}
 
+	if (FParse::Param(FCommandLine::Get(), TEXT("RealmBayForestPIE")))
+	{
+		const int32 ForestCut = ReadForest(World);
+		return ForestCut < 0 ? -1 : (Local + 1) * 1000 + Visible * 100 + ForestCut;
+	}
+
 	AActor* Station = nullptr;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -110,8 +171,9 @@ int32 Read(ARealmPlayerController& Player, const FVector* Stops)
 
 void Run(const TArray<FString>& Args, UWorld* World)
 {
+	const bool bForest = FParse::Param(FCommandLine::Get(), TEXT("RealmBayForestPIE"));
 	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 3
-		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmBayStationPIE")))
+		|| (!bForest && !FParse::Param(FCommandLine::Get(), TEXT("RealmBayStationPIE"))))
 	{
 		return;
 	}
@@ -123,7 +185,8 @@ void Run(const TArray<FString>& Args, UWorld* World)
 	{
 		return;
 	}
-	const FVector Stops[] = {{-10500., FCString::Atod(*Args[1]), 0.}, {-10500., FCString::Atod(*Args[2]), 0.}};
+	const double X = bForest ? -9700. : -10500.;
+	const FVector Stops[] = {{X, FCString::Atod(*Args[1]), 0.}, {X, FCString::Atod(*Args[2]), 0.}};
 	if (bHost && Args[0] == TEXT("Place"))
 	{
 		auto* Host = Scout(*World, 0);

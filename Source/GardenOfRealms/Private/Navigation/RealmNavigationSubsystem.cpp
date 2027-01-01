@@ -1,5 +1,6 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Art/RealmBayCausewayVisual.h"
+#include "Art/RealmBayForestVisual.h"
 #include "Art/RealmBayPlazaVisual.h"
 #include "Art/RealmBayRidgeVisual.h"
 #include "Art/RealmBaySaltVisual.h"
@@ -64,8 +65,15 @@ void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 	ARealmBayStationVisual::Install(GetWorld());
 	ARealmBayCausewayVisual::Install(GetWorld());
 	ARealmBaySaltVisual::Install(GetWorld());
+	BayForest = ARealmBayForestVisual::Install(GetWorld());
 	ARealmBayRidgeVisual::Install(GetWorld());
 	bBayPlazas = ARealmBayPlazaVisual::Install(GetWorld());
+}
+
+double URealmNavigationSubsystem::BayTrailHeight(const FVector& Point) const
+{
+	const auto* Forest = bBay ? BayForest.Get() : nullptr;
+	return Forest ? Forest->SurfaceHeight(Point) : 0.;
 }
 
 const FRealmUnitDefinition* URealmNavigationSubsystem::UnitSpec(uint32 Id) const
