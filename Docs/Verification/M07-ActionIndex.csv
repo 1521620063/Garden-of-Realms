@@ -1,0 +1,136 @@
+ObjectId,NameZh,Runtime,Test,Evidence
+FED_U01,采晶车,Source/GardenOfRealms/Private/Art/RealmHaulerVisual.cpp,Source/GardenOfRealms/Private/Tests/ArtTests.cpp,M06 联邦采晶车装卸
+FED_U02,侦察车,Source/GardenOfRealms/Private/Art/RealmScoutVisual.cpp,Source/GardenOfRealms/Private/Tests/ArtTests.cpp,FED_U02 联邦侦察车
+FED_U03,联邦步枪兵,Source/GardenOfRealms/Private/Art/RealmRiflemanVisual.cpp,Source/GardenOfRealms/Private/Tests/RiflemanArtTests.cpp,FED_U03 动作和联机退场
+FED_U04,反重装步兵,Source/GardenOfRealms/Private/Art/RealmRiflemanVisual.cpp,Source/GardenOfRealms/Private/Tests/RiflemanArtTests.cpp,FED_U04 反重装步兵与 FED_U05 防空导弹兵
+FED_U05,防空导弹兵,Source/GardenOfRealms/Private/Art/RealmRiflemanVisual.cpp,Source/GardenOfRealms/Private/Tests/RiflemanArtTests.cpp,FED_U04 反重装步兵与 FED_U05 防空导弹兵
+FED_U06,磁轨战车,Source/GardenOfRealms/Private/Art/RealmRailTankVisual.cpp,Source/GardenOfRealms/Private/Tests/ArtTests.cpp,FED_U06 联邦磁轨战车
+FED_U07,轮式护卫车,Source/GardenOfRealms/Private/Art/RealmScoutVisual.cpp,Source/GardenOfRealms/Private/Tests/ArtTests.cpp,FED_U07 联邦轮式护卫车
+FED_U08,攻城炮车,Source/GardenOfRealms/Private/Art/RealmSiegeGunVisual.cpp,Source/GardenOfRealms/Private/Tests/ArtTests.cpp,FED_U08 联邦攻城炮车
+FED_U09,工程无人机,Source/GardenOfRealms/Private/Art/RealmDroneHull.cpp,Source/GardenOfRealms/Private/Tests/FactoryArtTests.cpp,FED_U09 联邦工程无人机
+FED_U10,星隼战机,Source/GardenOfRealms/Private/Art/RealmFixedWingVisual.cpp,Source/GardenOfRealms/Private/Tests/FixedWingArtTests.cpp,FED_U10 和 FED_U11 飞行动作
+FED_U11,重型轰炸机,Source/GardenOfRealms/Private/Art/RealmFixedWingVisual.cpp,Source/GardenOfRealms/Private/Tests/FixedWingArtTests.cpp,FED_U10 和 FED_U11 飞行动作
+FED_U12,光学隐形机甲,Source/GardenOfRealms/Private/Art/RealmOpticalMech.cpp,Source/GardenOfRealms/Private/Tests/OpticalMechTests.cpp,FED_U12 光学隐形机甲
+FED_U13,电磁干扰车,Source/GardenOfRealms/Private/Art/RealmJammer.cpp,Source/GardenOfRealms/Private/Tests/JammerTests.cpp,FED_U13 电磁干扰车
+FED_U14,泰岳重型机甲,Source/GardenOfRealms/Private/Art/RealmTaiyue.cpp,Source/GardenOfRealms/Private/Tests/TaiyueTests.cpp,FED_U14 泰岳重型机甲
+FED_U15,天穹级空天母舰,Source/GardenOfRealms/Private/Art/RealmSkyCarrier.cpp,Source/GardenOfRealms/Private/Tests/SkyCarrierTests.cpp,FED_U15 天穹级空天母舰
+FED_B01,联邦指挥站,Source/GardenOfRealms/Private/Art/RealmStationVisual.cpp,Source/GardenOfRealms/Private/Tests/StationArtTests.cpp,FED_B01 联邦指挥站
+FED_B02,庭晶精炼站,Source/GardenOfRealms/Private/Art/RealmRefineryVisual.cpp,Source/GardenOfRealms/Private/Tests/RefineryArtTests.cpp,FED_B02 庭晶精炼站
+FED_B03,联邦兵营,Source/GardenOfRealms/Private/Art/RealmBarracksVisual.cpp,Source/GardenOfRealms/Private/Tests/BarracksArtTests.cpp,FED_B03 联邦兵营
+FED_B04,聚变供能站,Source/GardenOfRealms/Private/Art/RealmFusionVisual.cpp,Source/GardenOfRealms/Private/Tests/FusionArtTests.cpp,FED_B04 聚变供能站
+FED_B05,哨戒炮台,Source/GardenOfRealms/Private/Art/RealmSentryVisual.cpp,Source/GardenOfRealms/Private/Tests/SentryArtTests.cpp,FED_B05 哨戒炮台
+FED_B06,科技中心,Source/GardenOfRealms/Private/Art/RealmResearchLabVisual.cpp,Source/GardenOfRealms/Private/Tests/ResearchLabArtTests.cpp,FED_B06 科技中心
+FED_B07,模块工厂,Source/GardenOfRealms/Private/Art/RealmFactoryVisual.cpp,Source/GardenOfRealms/Private/Tests/FactoryArtTests.cpp,M06 联邦模块工厂换线与无人机
+FED_B08,空天基地,Source/GardenOfRealms/Private/Art/RealmAirbaseVisual.cpp,Source/GardenOfRealms/Private/Tests/AirbaseArtTests.cpp,FED_B08 空天基地
+FED_B09,天盾系统,Source/GardenOfRealms/Private/Art/RealmSkyShieldVisual.cpp,Source/GardenOfRealms/Private/Tests/SkyShieldArtTests.cpp,FED_B09 天盾系统
+FED_B10,前进基地,Source/GardenOfRealms/Private/Art/RealmOutpostVisual.cpp,Source/GardenOfRealms/Private/Tests/OutpostArtTests.cpp,FED_B10 前进基地
+FED_B11,量子工程厂,Source/GardenOfRealms/Private/Art/RealmQuantumVisual.cpp,Source/GardenOfRealms/Private/Tests/QuantumArtTests.cpp,FED_B11 量子工程厂
+FED_B12,轨道中继器,Source/GardenOfRealms/Private/Art/RealmRelayVisual.cpp,Source/GardenOfRealms/Private/Tests/RelayArtTests.cpp,FED_B12 轨道中继器
+ARC_U01,浮游采晶仪,Source/GardenOfRealms/Private/Art/RealmCollectorVisual.cpp,Source/GardenOfRealms/Private/Tests/CollectorArtTests.cpp,ARC_U01 浮游采晶仪
+ARC_U02,星辉使魔,Source/GardenOfRealms/Private/Art/RealmFamiliarVisual.cpp,Source/GardenOfRealms/Private/Tests/FamiliarArtTests.cpp,ARC_U02 星辉使魔
+ARC_U03,元素学徒,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/ScholarArtTests.cpp,ARC_U03 元素学徒、ARC_U04 破甲术士与 ARC_U05 追星法师
+ARC_U04,破甲术士,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/ScholarArtTests.cpp,ARC_U03 元素学徒、ARC_U04 破甲术士与 ARC_U05 追星法师
+ARC_U05,追星法师,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/ScholarArtTests.cpp,ARC_U03 元素学徒、ARC_U04 破甲术士与 ARC_U05 追星法师
+ARC_U06,符文魔像,Source/GardenOfRealms/Private/Art/RealmGolemVisual.cpp,Source/GardenOfRealms/Private/Tests/GolemArtTests.cpp,ARC_U06 符文魔像
+ARC_U07,闪电行者,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/SpecialistArtTests.cpp,ARC_U07 闪电行者与 ARC_U09 治愈术士
+ARC_U08,陨火法师,Source/GardenOfRealms/Private/Art/RealmPyromancerVisual.cpp,Source/GardenOfRealms/Private/Tests/PyromancerArtTests.cpp,ARC_U08 陨火法师
+ARC_U09,治愈术士,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/SpecialistArtTests.cpp,ARC_U07 闪电行者与 ARC_U09 治愈术士
+ARC_U10,风暴狮鹫,Source/GardenOfRealms/Private/Art/RealmAerieVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneFlightRigTests.cpp,ARC_U10 风暴狮鹫与 ARC_U11 炽焰飞龙
+ARC_U11,炽焰飞龙,Source/GardenOfRealms/Private/Art/RealmAerieVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneFlightRigTests.cpp,ARC_U10 风暴狮鹫与 ARC_U11 炽焰飞龙
+ARC_U12,空间法师,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/ArchmageRigTests.cpp,ARC_U12 空间法师与 ARC_U13 大元素使
+ARC_U13,大元素使,Source/GardenOfRealms/Private/Art/RealmScholarVisual.cpp,Source/GardenOfRealms/Private/Tests/ArchmageRigTests.cpp,ARC_U12 空间法师与 ARC_U13 大元素使
+ARC_U14,守律巨像,Source/GardenOfRealms/Private/Art/RealmColossusVisual.cpp,Source/GardenOfRealms/Private/Tests/ColossusRigTests.cpp,ARC_U14 守律巨像与 ARC_U15 奥术泰坦
+ARC_U15,奥术泰坦,Source/GardenOfRealms/Private/Art/RealmColossusVisual.cpp,Source/GardenOfRealms/Private/Tests/ColossusRigTests.cpp,ARC_U14 守律巨像与 ARC_U15 奥术泰坦
+ARC_B01,律典圣殿,Source/GardenOfRealms/Private/Art/RealmSanctumVisual.cpp,Source/GardenOfRealms/Private/Tests/SanctumArtTests.cpp,ARC_B01 律典圣殿
+ARC_B02,水晶净化塔,Source/GardenOfRealms/Private/Art/RealmCampusVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneCampusRigTests.cpp,ARC_B02 水晶净化塔与 ARC_B03 奥术学院
+ARC_B03,奥术学院,Source/GardenOfRealms/Private/Art/RealmCampusVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneCampusRigTests.cpp,ARC_B02 水晶净化塔与 ARC_B03 奥术学院
+ARC_B04,元素高塔,Source/GardenOfRealms/Private/Art/RealmArcaneTowerVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneTowerRigTests.cpp,ARC_B04 元素高塔与 ARC_B05 魔法棱塔
+ARC_B05,魔法棱塔,Source/GardenOfRealms/Private/Art/RealmArcaneTowerVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneTowerRigTests.cpp,ARC_B04 元素高塔与 ARC_B05 魔法棱塔
+ARC_B06,律典图书馆,Source/GardenOfRealms/Private/Art/RealmArcaneIndustryVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneIndustryRigTests.cpp,ARC_B06 律典图书馆与 ARC_B07 魔像工坊
+ARC_B07,魔像工坊,Source/GardenOfRealms/Private/Art/RealmArcaneIndustryVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneIndustryRigTests.cpp,ARC_B06 律典图书馆与 ARC_B07 魔像工坊
+ARC_B08,浮空圣坛,Source/GardenOfRealms/Private/Art/RealmArcaneSkyVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneSkyRigTests.cpp,ARC_B08 浮空圣坛与 ARC_B09 雷暴尖塔
+ARC_B09,雷暴尖塔,Source/GardenOfRealms/Private/Art/RealmArcaneSkyVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneSkyRigTests.cpp,ARC_B08 浮空圣坛与 ARC_B09 雷暴尖塔
+ARC_B10,空间信标,Source/GardenOfRealms/Private/Art/RealmArcaneGateVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneGateRigTests.cpp,ARC_B10 空间信标与 ARC_B11 高等奥术院
+ARC_B11,高等奥术院,Source/GardenOfRealms/Private/Art/RealmArcaneGateVisual.cpp,Source/GardenOfRealms/Private/Tests/ArcaneGateRigTests.cpp,ARC_B10 空间信标与 ARC_B11 高等奥术院
+ARC_B12,群星观测台,Source/GardenOfRealms/Private/Art/RealmObservatoryVisual.cpp,Source/GardenOfRealms/Private/Tests/ObservatoryRigTests.cpp,ARC_B12 群星观测台
+TAI_U01,采灵傀儡,Source/GardenOfRealms/Private/Art/RealmPuppetVisual.cpp,Source/GardenOfRealms/Private/Tests/PuppetArtTests.cpp,TAI_U01 采灵傀儡
+TAI_U02,御风弟子,Source/GardenOfRealms/Private/Art/RealmDiscipleVisual.cpp,Source/GardenOfRealms/Private/Tests/DiscipleArtTests.cpp,TAI_U02 御风弟子
+TAI_U03,外门剑修,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/TaixuInfantryRigTests.cpp,太虚三种步兵实战动作
+TAI_U04,破罡剑修,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/TaixuInfantryRigTests.cpp,太虚三种步兵实战动作
+TAI_U05,御雷弟子,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/TaixuInfantryRigTests.cpp,太虚三种步兵实战动作
+TAI_U06,金丹剑修,Source/GardenOfRealms/Private/Art/RealmSwordmasterVisual.cpp,Source/GardenOfRealms/Private/Tests/SwordmasterArtTests.cpp,TAI_U06 金丹剑修
+TAI_U07,御剑修士,Source/GardenOfRealms/Private/Art/RealmSwordRiderVisual.cpp,Source/GardenOfRealms/Private/Tests/TaixuRiderRigTests.cpp,御剑修士与青云剑卫实战动作
+TAI_U08,玄天剑炮,Source/GardenOfRealms/Private/Art/RealmSwordCannonVisual.cpp,Source/GardenOfRealms/Private/Tests/SwordCannonArtTests.cpp,TAI_U08 玄天剑炮
+TAI_U09,灵药修士,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/TaixuHerbalistTests.cpp,灵药修士实战动作
+TAI_U10,青云剑卫,Source/GardenOfRealms/Private/Art/RealmSwordRiderVisual.cpp,Source/GardenOfRealms/Private/Tests/TaixuRiderRigTests.cpp,御剑修士与青云剑卫实战动作
+TAI_U11,天舟战舰,Source/GardenOfRealms/Private/Art/RealmSkyJunkVisual.cpp,Source/GardenOfRealms/Private/Tests/SkyJunkRigTests.cpp,天舟战舰实战动作
+TAI_U12,遁影剑修,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/ShadeRigTests.cpp,遁影剑修实战动作
+TAI_U13,阵法宗师,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/FormationMasterRigTests.cpp,阵法宗师实战动作
+TAI_U14,化神剑尊,Source/GardenOfRealms/Private/Art/RealmTaixuInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/SwordLordRigTests.cpp,化神剑尊实战动作
+TAI_U15,太古真龙,Source/GardenOfRealms/Private/Art/RealmSkyDragonVisual.cpp,Source/GardenOfRealms/Private/Tests/SkyDragonRigTests.cpp,太古真龙实战动作
+TAI_B01,太虚山门,Source/GardenOfRealms/Private/Art/RealmSanctumVisual.cpp,Source/GardenOfRealms/Private/Tests/MountainGateArtTests.cpp,TAI_B01 太虚山门
+TAI_B02,炼晶阁,Source/GardenOfRealms/Private/Art/RealmRefineryVisual.cpp,Source/GardenOfRealms/Private/Tests/CrystalKilnTests.cpp,炼晶阁实战动作
+TAI_B03,弟子院,Source/GardenOfRealms/Private/Art/RealmBarracksVisual.cpp,Source/GardenOfRealms/Private/Tests/DiscipleYardTests.cpp,弟子院实战动作
+TAI_B04,聚灵阵,Source/GardenOfRealms/Private/Art/RealmSpiritCircleVisual.cpp,Source/GardenOfRealms/Private/Tests/SpiritCircleTests.cpp,聚灵阵实战动作
+TAI_B05,守山剑阵,Source/GardenOfRealms/Private/Art/RealmSwordWardVisual.cpp,Source/GardenOfRealms/Private/Tests/SwordWardTests.cpp,守山剑阵实战动作
+TAI_B06,藏经阁,Source/GardenOfRealms/Private/Art/RealmScriptureHallVisual.cpp,Source/GardenOfRealms/Private/Tests/ScriptureHallTests.cpp,藏经阁实战动作
+TAI_B07,炼器殿,Source/GardenOfRealms/Private/Art/RealmSpiritForgeVisual.cpp,Source/GardenOfRealms/Private/Tests/SpiritForgeTests.cpp,炼器殿实战动作
+TAI_B08,御剑峰,Source/GardenOfRealms/Private/Art/RealmSwordPeakVisual.cpp,Source/GardenOfRealms/Private/Tests/SwordPeakTests.cpp,御剑峰实战动作
+TAI_B09,九霄雷阵,Source/GardenOfRealms/Private/Art/RealmThunderArrayVisual.cpp,Source/GardenOfRealms/Private/Tests/ThunderArrayTests.cpp,九霄雷阵实战动作
+TAI_B10,分宗阵眼,Source/GardenOfRealms/Private/Art/RealmBranchSanctumVisual.cpp,Source/GardenOfRealms/Private/Tests/BranchSanctumTests.cpp,分宗阵眼实战动作
+TAI_B11,渡劫台,Source/GardenOfRealms/Private/Art/RealmTribulationAltarVisual.cpp,Source/GardenOfRealms/Private/Tests/TribulationAltarTests.cpp,渡劫台实战动作
+TAI_B12,天道祭坛,Source/GardenOfRealms/Private/Art/RealmHeavenShrineVisual.cpp,Source/GardenOfRealms/Private/Tests/HeavenShrineTests.cpp,天道祭坛实战动作
+EMR_U01,运晶驮队,Source/GardenOfRealms/Private/Art/RealmPackTrainVisual.cpp,Source/GardenOfRealms/Private/Tests/PackTrainArtTests.cpp,EMR_U01 运晶驮队
+EMR_U02,精灵斥候,Source/GardenOfRealms/Private/Art/RealmElfScoutVisual.cpp,Source/GardenOfRealms/Private/Tests/ElfScoutArtTests.cpp,EMR_U02 精灵斥候
+EMR_U03,长弓精灵,Source/GardenOfRealms/Private/Art/RealmEmeraldInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldInfantryTests.cpp,王庭三种步兵实战动作
+EMR_U04,藤桥卫士,Source/GardenOfRealms/Private/Art/RealmEmeraldInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldInfantryTests.cpp,王庭三种步兵实战动作
+EMR_U05,猎鹰射手,Source/GardenOfRealms/Private/Art/RealmEmeraldInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldInfantryTests.cpp,王庭三种步兵实战动作
+EMR_U06,铁甲巨熊,Source/GardenOfRealms/Private/Art/RealmArmoredBearVisual.cpp,Source/GardenOfRealms/Private/Tests/ArmoredBearArtTests.cpp,EMR_U06 铁甲巨熊
+EMR_U07,兽人骑兵,Source/GardenOfRealms/Private/Art/RealmEmeraldMountVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldMountTests.cpp,王庭骑兵与双鹰实战动作
+EMR_U08,巨木投石兽,Source/GardenOfRealms/Private/Art/RealmTimberBeastVisual.cpp,Source/GardenOfRealms/Private/Tests/TimberBeastArtTests.cpp,EMR_U08 巨木投石兽
+EMR_U09,驮城巨兽,Source/GardenOfRealms/Private/Art/RealmWorkshopVisual.cpp,Source/GardenOfRealms/Private/Tests/CarrierArtTests.cpp,M06 王庭驮城巨兽迁营
+EMR_U10,鹰骑士,Source/GardenOfRealms/Private/Art/RealmEmeraldMountVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldMountTests.cpp,王庭骑兵与双鹰实战动作
+EMR_U11,雷翼巨鹰,Source/GardenOfRealms/Private/Art/RealmEmeraldMountVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldMountTests.cpp,王庭骑兵与双鹰实战动作
+EMR_U12,林影猎手,Source/GardenOfRealms/Private/Art/RealmEmeraldEliteVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldEliteTests.cpp,王庭后期四兵种实战动作
+EMR_U13,森林祭司,Source/GardenOfRealms/Private/Art/RealmEmeraldEliteVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldEliteTests.cpp,王庭后期四兵种实战动作
+EMR_U14,远古猛犸,Source/GardenOfRealms/Private/Art/RealmEmeraldEliteVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldEliteTests.cpp,王庭后期四兵种实战动作
+EMR_U15,世界树化身,Source/GardenOfRealms/Private/Art/RealmEmeraldEliteVisual.cpp,Source/GardenOfRealms/Private/Tests/EmeraldEliteTests.cpp,王庭后期四兵种实战动作
+EMR_B01,古树议厅,Source/GardenOfRealms/Private/Art/RealmCouncilVisual.cpp,Source/GardenOfRealms/Private/Tests/CouncilArtTests.cpp,M06 王庭古树议厅
+EMR_B02,集晶棚,Source/GardenOfRealms/Private/Art/RealmRefineryVisual.cpp,Source/GardenOfRealms/Private/Tests/CrystalShedTests.cpp,集晶棚实战动作
+EMR_B03,兽背工坊,Source/GardenOfRealms/Private/Art/RealmWorkshopVisual.cpp,Source/GardenOfRealms/Private/Tests/CarrierArtTests.cpp,兽背工坊实战动作
+EMR_B04,生命之泉,Source/GardenOfRealms/Private/Art/RealmLifeSpringVisual.cpp,Source/GardenOfRealms/Private/Tests/LifeSpringArtTests.cpp,生命之泉实战动作
+EMR_B05,藤木哨塔,Source/GardenOfRealms/Private/Art/RealmVineTowerVisual.cpp,Source/GardenOfRealms/Private/Tests/VineTowerArtTests.cpp,藤木哨塔实战动作
+EMR_B06,长者议会,Source/GardenOfRealms/Private/Art/RealmElderCouncilVisual.cpp,Source/GardenOfRealms/Private/Tests/ElderCouncilArtTests.cpp,长者议会实战动作
+EMR_B07,巨兽兽栏,Source/GardenOfRealms/Private/Art/RealmBeastPenVisual.cpp,Source/GardenOfRealms/Private/Tests/BeastPenTests.cpp,巨兽兽栏实战动作
+EMR_B08,鹰巢,Source/GardenOfRealms/Private/Art/RealmEagleNestVisual.cpp,Source/GardenOfRealms/Private/Tests/EagleNestTests.cpp,鹰巢实战动作
+EMR_B09,风语巨树,Source/GardenOfRealms/Private/Art/RealmWindTreeVisual.cpp,Source/GardenOfRealms/Private/Tests/WindTreeTests.cpp,风语巨树实战动作
+EMR_B10,迁徙营地,Source/GardenOfRealms/Private/Art/RealmMigrationCampVisual.cpp,Source/GardenOfRealms/Private/Tests/MigrationCampTests.cpp,迁徙营地实战动作
+EMR_B11,远古圣林,Source/GardenOfRealms/Private/Art/RealmAncientGroveVisual.cpp,Source/GardenOfRealms/Private/Tests/AncientGroveTests.cpp,远古圣林实战动作
+EMR_B12,世界树圣坛,Source/GardenOfRealms/Private/Art/RealmWorldBloomVisual.cpp,Source/GardenOfRealms/Private/Tests/WorldBloomTests.cpp,世界树圣坛实战动作
+NGT_U01,引魂矿车,Source/GardenOfRealms/Private/Art/RealmSoulCartVisual.cpp,Source/GardenOfRealms/Private/Tests/SoulCartArtTests.cpp,NGT_U01 引魂矿车
+NGT_U02,幽魂斥候,Source/GardenOfRealms/Private/Art/RealmWraithScoutVisual.cpp,Source/GardenOfRealms/Private/Tests/WraithScoutArtTests.cpp,NGT_U02 幽魂斥候
+NGT_U03,骸骨步兵,Source/GardenOfRealms/Private/Art/RealmNightInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/NightInfantryTests.cpp,永夜三种步兵实战动作
+NGT_U04,碎甲卫士,Source/GardenOfRealms/Private/Art/RealmNightInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/NightInfantryTests.cpp,永夜三种步兵实战动作
+NGT_U05,骨弩猎手,Source/GardenOfRealms/Private/Art/RealmNightInfantryVisual.cpp,Source/GardenOfRealms/Private/Tests/NightInfantryTests.cpp,永夜三种步兵实战动作
+NGT_U06,黑甲骑士,Source/GardenOfRealms/Private/Art/RealmBlackKnightVisual.cpp,Source/GardenOfRealms/Private/Tests/BlackKnightArtTests.cpp,NGT_U06 黑甲骑士
+NGT_U07,梦魇骑兵,Source/GardenOfRealms/Private/Art/RealmNightmareVisual.cpp,Source/GardenOfRealms/Private/Tests/NightmareTests.cpp,梦魇骑兵实战动作
+NGT_U08,腐蚀投石车,Source/GardenOfRealms/Private/Art/RealmCorrosionCartVisual.cpp,Source/GardenOfRealms/Private/Tests/CorrosionCartArtTests.cpp,NGT_U08 腐蚀投石车
+NGT_U09,守名祭司,Source/GardenOfRealms/Private/Art/RealmNamePriestVisual.cpp,Source/GardenOfRealms/Private/Tests/NamePriestTests.cpp,守名祭司实战动作
+NGT_U10,幽翼石像鬼,Source/GardenOfRealms/Private/Art/RealmNightWingsVisual.cpp,Source/GardenOfRealms/Private/Tests/NightWingsTests.cpp,永夜空军实战动作
+NGT_U11,夜幕飞兽,Source/GardenOfRealms/Private/Art/RealmNightWingsVisual.cpp,Source/GardenOfRealms/Private/Tests/NightWingsTests.cpp,永夜空军实战动作
+NGT_U12,无声刺客,Source/GardenOfRealms/Private/Art/RealmNightVeilVisual.cpp,Source/GardenOfRealms/Private/Tests/NightVeilTests.cpp,无声刺客与亡灵法师实战动作
+NGT_U13,亡灵法师,Source/GardenOfRealms/Private/Art/RealmNightVeilVisual.cpp,Source/GardenOfRealms/Private/Tests/NightVeilTests.cpp,无声刺客与亡灵法师实战动作
+NGT_U14,深渊骨巨人,Source/GardenOfRealms/Private/Art/RealmNightBoneVisual.cpp,Source/GardenOfRealms/Private/Tests/NightBoneTests.cpp,深渊骨巨人与远古骸骨巨龙实战动作
+NGT_U15,远古骸骨巨龙,Source/GardenOfRealms/Private/Art/RealmNightBoneVisual.cpp,Source/GardenOfRealms/Private/Tests/NightBoneTests.cpp,深渊骨巨人与远古骸骨巨龙实战动作
+NGT_B01,永夜皇庭,Source/GardenOfRealms/Private/Art/RealmSanctumVisual.cpp,Source/GardenOfRealms/Private/Tests/NightCourtArtTests.cpp,NGT_B01 永夜皇庭
+NGT_B02,冥晶熔炉,Source/GardenOfRealms/Private/Art/RealmRefineryVisual.cpp,Source/GardenOfRealms/Private/Tests/NightFurnaceTests.cpp,冥晶熔炉实战动作
+NGT_B03,招魂墓园,Source/GardenOfRealms/Private/Art/RealmBarracksVisual.cpp,Source/GardenOfRealms/Private/Tests/NightGraveyardTests.cpp,招魂墓园实战动作
+NGT_B04,守名塔,Source/GardenOfRealms/Private/Art/RealmNameTowerVisual.cpp,Source/GardenOfRealms/Private/Tests/NameTowerTests.cpp,守名塔实战动作
+NGT_B05,白骨哨塔,Source/GardenOfRealms/Private/Art/RealmBoneWatchVisual.cpp,Source/GardenOfRealms/Private/Tests/BoneWatchTests.cpp,白骨哨塔实战动作
+NGT_B06,记忆长廊,Source/GardenOfRealms/Private/Art/RealmMemoryGalleryVisual.cpp,Source/GardenOfRealms/Private/Tests/MemoryGalleryTests.cpp,记忆长廊实战动作
+NGT_B07,黑铁铸造场,Source/GardenOfRealms/Private/Art/RealmBlackIronFoundryVisual.cpp,Source/GardenOfRealms/Private/Tests/BlackIronFoundryTests.cpp,黑铁铸造场实战动作
+NGT_B08,幽翼巢穴,Source/GardenOfRealms/Private/Art/RealmNightWingNestVisual.cpp,Source/GardenOfRealms/Private/Tests/NightWingNestTests.cpp,幽翼巢穴实战动作
+NGT_B09,灵魂尖塔,Source/GardenOfRealms/Private/Art/RealmSoulSpireVisual.cpp,Source/GardenOfRealms/Private/Tests/SoulSpireTests.cpp,灵魂尖塔实战动作
+NGT_B10,冥界界碑,Source/GardenOfRealms/Private/Art/RealmNetherSteleVisual.cpp,Source/GardenOfRealms/Private/Tests/NetherSteleTests.cpp,冥界界碑实战动作
+NGT_B11,远古陵墓,Source/GardenOfRealms/Private/Art/RealmAncientTombVisual.cpp,Source/GardenOfRealms/Private/Tests/AncientTombTests.cpp,远古陵墓实战动作
+NGT_B12,归魂大殿,Source/GardenOfRealms/Private/Art/RealmSoulPalaceVisual.cpp,Source/GardenOfRealms/Private/Tests/SoulPalaceTests.cpp,归魂大殿实战动作

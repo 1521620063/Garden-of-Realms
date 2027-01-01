@@ -15,6 +15,7 @@
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "StaticMeshResources.h"
 #include "Tests/RealmOfflineWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBayTrainAssets, "GardenOfRealms.Art.BayTrainAssets",
@@ -61,6 +62,27 @@ bool FRealmBayTrainAssets::RunTest(const FString& Parameters)
 		else if (Name == TEXT("Rails"))
 		{
 			TestTrue(TEXT("Seamless ten metre rails"), Bounds.GetSize().Equals({1000.,308.,22.}, .1));
+			// Check the crossing itself. Rail heads alone give the same bounding box.
+			if (TestTrue(TEXT("Track render data"), Mesh->GetRenderData() && Mesh->GetNumLODs() > 0))
+			{
+				const auto& LOD = Mesh->GetRenderData()->LODResources[0];
+				const auto& Positions = LOD.VertexBuffers.PositionVertexBuffer;
+				const auto Indices = LOD.IndexBuffer.GetArrayView();
+				double Area = 0.;
+				for (int32 I = 0; I + 2 < Indices.Num(); I += 3)
+				{
+					const FVector A(Positions.VertexPosition(Indices[I]));
+					const FVector B(Positions.VertexPosition(Indices[I + 1]));
+					const FVector C(Positions.VertexPosition(Indices[I + 2]));
+					if (FMath::IsNearlyEqual(A.Z, 21.8, .01) && FMath::IsNearlyEqual(B.Z, 21.8, .01)
+						&& FMath::IsNearlyEqual(C.Z, 21.8, .01))
+					{
+						Area += .5 * FMath::Abs(FVector::CrossProduct(B - A, C - A).Z);
+					}
+				}
+				// One 217 cm centre lane and two 26.8 cm shoulders, 2 mm below the rail heads.
+				TestEqual(TEXT("Paved crossing and shoulders (cm2)"), Area, 270600., 1.);
+			}
 		}
 		else
 		{

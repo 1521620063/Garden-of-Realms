@@ -22,7 +22,7 @@ Original production concept sheet for the tactical game Garden of Realms. One co
 
 ## 王庭迁营实战分件
 
-后台 Blender 运行 `ArtSource/Tools/export_workshop.py`，在 Workshop 下导出滑橇平台、棚架、篷布、折梯、卷篷和绞索六个原创 FBX。下方 UE 导入命令追加 `-RealmWorkshopParts`，写入 `/Game/Civilizations/Emerald/Workshop`。平台以 8×6 米占地的地面中心为原点，梯以铰链为原点，绳沿 +Z 延伸 1 米。分件沿用本项目色板、三级 LOD 和许可。战场用 EMR_U09_Mesh 的 Workshop、Winch_L 和 Winch_R 驱动载荷和双索，吊耳位于平台局部坐标 (0, ±272, 136) 厘米。
+后台 Blender 运行 `ArtSource/Tools/export_workshop.py`，在 Workshop 下导出滑橇平台、棚架、篷布、折梯、生产卷帘、帘底横杆、系绳、卷篷和绞索九个原创 FBX。下方 UE 导入命令追加 `-RealmWorkshopParts`，写入 `/Game/Civilizations/Emerald/Workshop`。平台以 8×6 米占地的地面中心为原点，梯以铰链为原点，绳沿 +Z 延伸 1 米。分件沿用本项目色板、三级 LOD 和许可。战场用 EMR_U09_Mesh 的 Workshop、Winch_L 和 Winch_R 驱动载荷和双索，吊耳位于平台局部坐标 (0, ±272, 136) 厘米。
 
 ## 王庭古树议厅实战分件
 
@@ -48,3 +48,16 @@ $out = (New-Item -ItemType Directory -Force Saved/ArtSamples).FullName
 python ArtSource/Tools/studio_grayscale.py $out
 python ArtSource/Tools/encode_motion.py $out
 ```
+
+## 动作、分件和图标追溯
+
+从[动作索引](../../Docs/Verification/M07-ActionIndex.csv)按 ObjectId 找到[动作说明](../../Docs/Data/AnimationBriefs.csv)的机构、动作、伤损、退场和挂点。Runtime 和 Test 是仓库相对路径，Evidence 为 [M06](../../Docs/Verification/M06.md) 或 [M07](../../Docs/Verification/M07.md) 中的验收小节。共用机构可以对应同一份代码或同一组实测。
+
+| 对象 | 来源与配置 |
+|---|---|
+| 135 个主体 | [登记表](../AssetRegister.csv)的 Key 对应动作表的 MeshKey。Source 指向工程原创 blend。用同目录 JSON 中的 MeshKey 匹配配置，早期五件查 [Samples.json](Samples.json) 的 Meshes。Socket 为挂点，Pivots 或 MovingParts 指定分件，Bones 记录驮城巨兽骨架。Samples.json 中的采晶车、模块工厂、古树议厅及桥跨另查本页的分件说明。整模与分件采用所属 JSON 的许可、单位、坐标和 LOD 比例，导入用 [import_realm.py](../Tools/import_realm.py)。 |
+| 九组白鹭湾地标 | 桥跨查 Samples.json 的 BAY_BridgeSpan 和 Span 分件。其余八组按 BayStation、BayCauseway、BaySalt、BayRidge、BayPlaza、BayForest、BayShutter、BayTrain 查同名目录与 JSON，Source、License 和 Folder 记录源文件、许可和目标目录。整模用于审图，实战使用分件。 |
+| 地表与队色 | [绘制工具](../Tools/export_bay_surface.py)输出 BaySurface 下 Meadow、Paving、Ripple、Shingle 四张 1024² RGB 原创遮罩。[导入配置](../Tools/build_bay_surface.py)按 T_Bay_ 名称关联纹理，使用线性遮罩。finishes 和 markers 按 MI_ 后缀分别登记 13 种地表、6 种信号色。 |
+| 266 张指令图标 | 按登记表的 OwnerId 和 Key 查原创 PNG 与许可。[主体](../Tools/render_roster_icons.py)、[研究](../Tools/draw_research_icons.py)、[主动能力](../Tools/draw_ability_icons.py)分别生成 135、60、71 张。[导入配置](../Tools/import_command_icons.py)使用 64² RGBA、sRGB、UI 组、双线性过滤，禁用流送和 mip。 |
+
+在工程根目录用装有 Pillow 的 Python 运行 `python ArtSource/Tools/test_art_register.py`。只读检查业务表、登记表、导出描述、分件、图标和验收索引。编辑器另跑 `Automation RunTests GardenOfRealms.Art.SourceFiles`，核对实际导入文件路径与 UE 记录的内容校验值。验证副本需要包含完整的 FBX、图标和地表遮罩。重导后检查整模与分件挂点，尤其是棱塔的 Muzzle 和列车的 Coach、Tail。
