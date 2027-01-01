@@ -80,7 +80,7 @@
     2105.2,
     556.45
   ],
-  "Triangles": 23204,
+  "Triangles": 25964,
   "LOD": [
     1.0,
     0.52,
@@ -140,5 +140,14 @@
   ],
   "Surface": "existing BAY_Tile",
   "SeedlingCount": 7,
-  "TagCount": 7
+  "TagCount": 7,
+  "VillageNames": [
+    "鹿眠",
+    "苇湾",
+    "长夏",
+    "橡实坡",
+    "白穗",
+    "听泉",
+    "小满"
+  ]
 }

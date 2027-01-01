@@ -13,6 +13,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import export_realm
 from export_parts import export_piece
+from bay_village_letters import NAMES
+from bay_village_tags import lettering
 from mathutils import Euler, Vector
 from realm_geometry import Model, PALETTE, prism
 
@@ -310,6 +312,7 @@ def sign(m):
         m.rod(top, bolt, .034, 'groveEnamel', n=6)
         m.box(center, (.273, .562, .084), 'groveWood' if i % 2 else 'groveOchre', .023, tags)
         m.rod(bolt, bolt+tags @ Vector((0, 0, .057)), .037, 'groveEnamel', n=8)
+        lettering(m, NAMES[i], center, tags, 'groveEnamel', vertical=True)
     vs = m.parts[m.part][0]
     offset = .5*(max(v.y for v in vs)+min(v.y for v in vs))
     for v in vs:
@@ -370,6 +373,6 @@ if __name__ == '__main__':
                  WoodlandRadiusCm=100*WOODLAND_RADIUS, WoodlandLayer=0,
                  GroundDeltaExclusiveCm=1, WoodlandCenterFromStartCm=6600,
                  TrailDirection='local +X from start to expansion mine',
-                 SignArrow='+X', BlankTags=7,
+                 SignArrow='+X', VillageNames=NAMES,
                  License='Original Garden of Realms project geometry')
-    (out/'BayForest.json').write_text(json.dumps(entry, indent=2)+'\n', encoding='utf-8')
+    (out/'BayForest.json').write_text(json.dumps(entry, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')

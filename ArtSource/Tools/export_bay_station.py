@@ -9,12 +9,14 @@ from math import atan2, cos, pi, sin, tau
 from pathlib import Path
 import sys
 
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import export_realm
 from export_parts import export_piece
+from bay_village_letters import NAMES
+from bay_village_tags import lettering
 from realm_geometry import Model, PALETTE, prism
 
 FOLDER = 'BayStation'
@@ -207,15 +209,23 @@ def seedling(m, i, position):
     rod(knee, head, .015, 'leaf', .011, 6)
     for j in range(4):
         p = Vector(knee).lerp(Vector(head), j/3)
-        leaf(m, p, a+j*2.403, .168-.012*j, .064+.016*j, .074-.006*j,
+        # Keep the near row's leaves clear of the three tags behind it.
+        angle = a+j*2.403
+        if i % 2 == 0 and sin(angle) > .25:
+            angle = -.12 if cos(angle) >= 0 else pi+.12
+        leaf(m, p, angle, .168-.012*j, .064+.016*j, .074-.006*j,
              ('leaf', 'bayGreen', 'bud', 'bayNewLeaf')[j])
     leaf(m, head, a-.179, .069, .114, .04, 'bayNewLeaf')
-    # One blank wooden tag for each sapling. No unverified place names are painted.
+    # Follow the order engraved on the signal lamp in the original story.
     m.part = f'Tag{i+1}'
     u, v = x-.102, y-.061
-    rod((u, v, z+.006), (u-.019, v, z+.207), .013, 'bark', n=5)
-    m.box((u-.021, v, z+.183), (.026, .166, .093), 'bayCream', .006, (0, -.116, .092))
-    rod((u-.041, v+.049, z+.184), (u-.028, v+.049, z+.184), .012, 'bayBrass', n=6)
+    center = Vector((u-.021, v, z+.183))
+    tilt = Euler((0, .44, .092)).to_matrix()
+    rod((u, v, z+.006), center+tilt @ Vector((.014, 0, .011)), .011, 'bark', n=5)
+    m.box(center, (.026, .166, .093), 'bayCream', .006, tilt)
+    rod(center+tilt @ Vector((-.021, .053, 0)), center+tilt @ Vector((-.011, .053, 0)),
+        .01, 'bayBrass', n=6)
+    lettering(m, NAMES[i], center, tilt, 'bayIron')
 
 
 def luggage(m):
@@ -271,5 +281,5 @@ if __name__ == '__main__':
                      model.sockets if name == 'Platform' else None)
     entry.update(Pivots=PIVOTS, Palette=PAINT, OriginUEcm=(-10500, 0, 5),
                  Pivot='centre of station tile at deck level', Surface='existing BAY_Tile',
-                 Collision=[], SeedlingCount=7, TagCount=7)
-    (export_realm.OUT/'BayStation.json').write_text(json.dumps(entry, indent=2)+'\n', encoding='utf-8')
+                 Collision=[], SeedlingCount=7, TagCount=7, VillageNames=NAMES)
+    (export_realm.OUT/'BayStation.json').write_text(json.dumps(entry, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')

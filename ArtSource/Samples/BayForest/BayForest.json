@@ -119,13 +119,13 @@
     "Glade": 3,
     "Sign": 6
   },
-  "Triangles": 13822,
+  "Triangles": 16582,
   "PartTriangles": {
     "Fir": 1132,
     "Pine": 1172,
     "Trail": 6042,
     "Glade": 3528,
-    "Sign": 1948
+    "Sign": 4708
   },
   "Collision": [],
   "Bones": [],
@@ -145,6 +145,14 @@
   "WoodlandCenterFromStartCm": 6600,
   "TrailDirection": "local +X from start to expansion mine",
   "SignArrow": "+X",
-  "BlankTags": 7,
+  "VillageNames": [
+    "鹿眠",
+    "苇湾",
+    "长夏",
+    "橡实坡",
+    "白穗",
+    "听泉",
+    "小满"
+  ],
   "License": "Original Garden of Realms project geometry"
 }
