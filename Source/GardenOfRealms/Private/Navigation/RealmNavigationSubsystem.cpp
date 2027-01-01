@@ -1,5 +1,6 @@
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Art/RealmBayCausewayVisual.h"
+#include "Art/RealmBaySaltVisual.h"
 #include "Art/RealmBayStationVisual.h"
 #include "Art/RealmBridgeVisual.h"
 
@@ -60,6 +61,7 @@ void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
 	ARealmBridgeVisual::Install(GetWorld());
 	ARealmBayStationVisual::Install(GetWorld());
 	ARealmBayCausewayVisual::Install(GetWorld());
+	ARealmBaySaltVisual::Install(GetWorld());
 }
 
 const FRealmUnitDefinition* URealmNavigationSubsystem::UnitSpec(uint32 Id) const

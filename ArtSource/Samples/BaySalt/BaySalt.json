@@ -1,0 +1,119 @@
+{
+  "MeshKey": "BAY_Salt_Mesh",
+  "Source": "BAY_Salt_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "individual pan centre at plinth top",
+  "Socket": {
+    "NearPond": [
+      -6.5,
+      -16,
+      0
+    ],
+    "NearAqua": [
+      -6.5,
+      0,
+      0
+    ],
+    "NearRoad": [
+      -6.5,
+      16,
+      0
+    ],
+    "OuterPond": [
+      10.5,
+      -16,
+      0
+    ],
+    "OuterAqua": [
+      10.5,
+      0,
+      0
+    ],
+    "OuterRoad": [
+      10.5,
+      16,
+      0
+    ]
+  },
+  "Pivots": {
+    "NearPond": [
+      -6.5,
+      -16,
+      0
+    ],
+    "NearAqua": [
+      -6.5,
+      0,
+      0
+    ],
+    "NearRoad": [
+      -6.5,
+      16,
+      0
+    ],
+    "OuterPond": [
+      10.5,
+      -16,
+      0
+    ],
+    "OuterAqua": [
+      10.5,
+      0,
+      0
+    ],
+    "OuterRoad": [
+      10.5,
+      16,
+      0
+    ]
+  },
+  "Palette": {
+    "panPond": "839DA2",
+    "panAqua": "87AEAD",
+    "panRoad": "A6AFAE",
+    "panPearl": "C2C8C1",
+    "panAsh": "A0B0AC",
+    "panGate": "507F7C",
+    "panWave": "9FBAB8"
+  },
+  "SizeCm": [
+    3300.0,
+    4700.0,
+    14.6
+  ],
+  "Triangles": 5528,
+  "PartTriangles": {
+    "NearPond": 928,
+    "NearAqua": 1008,
+    "NearRoad": 1128,
+    "OuterPond": 728,
+    "OuterAqua": 808,
+    "OuterRoad": 928
+  },
+  "Collision": [],
+  "Bones": [],
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "PanSizeM": {
+    "Near": [
+      20,
+      15
+    ],
+    "Outer": [
+      12,
+      11
+    ]
+  },
+  "PlacementUEcm": {
+    "Near": 8,
+    "Outer": 13
+  },
+  "ReferenceOnly": true,
+  "License": "Original Garden of Realms project geometry"
+}
