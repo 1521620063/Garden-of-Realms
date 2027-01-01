@@ -2137,6 +2137,111 @@ bool ObserveNightSite(UWorld* World, ARealmBuilding* Site)
 	return Fog->CanObserve(0, Site->GetEntityId());
 }
 
+namespace MemoryGalleryPIE
+{
+TAutoConsoleVariable<int32> Health(TEXT("Realm.MemoryGalleryHP"), 0, TEXT("PIE visible gallery health"));
+TAutoConsoleVariable<int32> JobId(TEXT("Realm.MemoryGalleryJob"), 0, TEXT("PIE visible research order"));
+TAutoConsoleVariable<int32> Steps(TEXT("Realm.MemoryGallerySteps"), -1, TEXT("PIE visible research progress"));
+TAutoConsoleVariable<int32> Paused(TEXT("Realm.MemoryGalleryPaused"), 0, TEXT("PIE visible research pause"));
+TAutoConsoleVariable<int32> Result(TEXT("Realm.MemoryGalleryResult"), 0, TEXT("PIE gallery probe result"));
+const FVector Center(0., -11500., 0.);
+
+void Read(const FRealmSeatView& View)
+{
+	const bool bOwner = View.Seat == 1;
+	bool bValid = View.Technologies.IsEmpty() || (bOwner && View.Technologies.Num() == 1
+		&& View.Technologies[0] == TEXT("NGT_T01"));
+	int32 HP = 0, Id = 0, Progress = -1;
+	bool bPaused = false;
+	for (const auto& Row : View.Entities)
+	{
+		if (Row.bRemembered || Row.Definition != TEXT("NGT_B06") || !Row.Location.Equals(Center, 1.))
+		{
+			continue;
+		}
+		bValid &= !HP && Row.Owner == 1 && Row.MaxHealth == 1350;
+		HP = Row.Health;
+		if (Row.Jobs.IsEmpty())
+		{
+			bValid &= !Row.Unpaid && !Row.bPaused && Row.Producing.IsNone();
+			continue;
+		}
+		const auto& Job = Row.Jobs[0];
+		bValid &= bOwner && View.Technologies.IsEmpty() && Row.Jobs.Num() == 1 && Job.Id && Job.Seat == 1
+			&& Job.Definition == TEXT("NGT_T01") && Job.Duration == 400 && Job.Cost == 250
+			&& Job.Steps >= 0 && Job.Steps < 400 && Job.Paid == 250 * Job.Steps / 400;
+		Id = int32(Job.Id);
+		Progress = Job.Steps;
+		bPaused = Job.bPaused;
+	}
+	Health.AsVariable()->Set(HP, ECVF_SetByCode);
+	JobId.AsVariable()->Set(Id, ECVF_SetByCode);
+	Steps.AsVariable()->Set(Progress, ECVF_SetByCode);
+	Paused.AsVariable()->Set(bPaused ? 1 : 0, ECVF_SetByCode);
+	Result.AsVariable()->Set(bValid ? 1 : -1, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmMemoryGalleryPIE")))
+	{
+		return;
+	}
+	Result.AsVariable()->Set(0, ECVF_SetByCode);
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		if (Data && Site && Site->Initialize(1, TEXT("NGT_B06")))
+		{
+			Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B06")).Health);
+			FRealmBlockout::Dress(Site, Data);
+			Result.AsVariable()->Set(ObserveNightSite(World, Site) ? 1 : -1, ECVF_SetByCode);
+		}
+		return;
+	}
+	auto* Mode = World->GetAuthGameMode();
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	for (uint32 Id : Registry->OwnedIds(1))
+	{
+		const auto* Site = Registry->Find(Id);
+		if (!Site || Site->GetDefinitionId() != TEXT("NGT_B06") || !Site->GetActorLocation().Equals(Center, 1.))
+		{
+			continue;
+		}
+		if (Args[0] == TEXT("Pause") || Args[0] == TEXT("Resume"))
+		{
+			auto* Lines = Mode->FindComponentByClass<URealmProductionComponent>();
+			Result.AsVariable()->Set(Lines && Lines->SetPaused(1, Id, Args[0] == TEXT("Pause")) ? 1 : -1, ECVF_SetByCode);
+		}
+		else if (Args[0] == TEXT("Hit") || Args[0] == TEXT("Destroy"))
+		{
+			auto* Combat = Mode->FindComponentByClass<URealmCombatComponent>();
+			const int32 Damage = Args[0] == TEXT("Hit") ? 400 : 950;
+			const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+			Result.AsVariable()->Set(Combat && Combat->ScheduleImpact(0, Id, Damage, Due) ? 1 : -1, ECVF_SetByCode);
+		}
+		return;
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.MemoryGalleryProbe"), TEXT("Check private gallery research in PIE"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NameTowerPIE
 {
 TAutoConsoleVariable<int32> Health(TEXT("Realm.NameTowerHP"), 0, TEXT("PIE observed tower health"));

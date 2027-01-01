@@ -8845,6 +8845,406 @@ bool FRealmElderCouncilView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmMemoryGalleryView, "GardenOfRealms.Art.MemoryGalleryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FMemoryGalleryRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Site = 0;
+	uint32 FirstJob = 0;
+	int32 PausedAt = 0;
+	int32 LastPaidStep = 0;
+	double PausedWidth = 0.;
+	int64 OpeningFunds = 0;
+	int32 Brightest = -1;
+	int32 Transitions = 0;
+	uint8 Lit = 0;
+	uint8 Staggered = 0;
+	bool bStamped = false;
+	bool bRetracting = false;
+	bool bShook = false;
+	bool bSplit = false;
+	bool bPartial = false;
+	int32 Dark = 0;
+	FString Prefix;
+
+	static const UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name, int32 Index = -1)
+	{
+		FString Tag = FString(TEXT("MemoryGallery")) + Name;
+		if (Index >= 0)
+		{
+			Tag += FString::FromInt(Index + 1);
+		}
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), FName(*Tag));
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveMemoryGallery, FAutomationTestBase*, Test, TSharedPtr<FMemoryGalleryRun>, Run);
+
+bool FObserveMemoryGallery::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Harvest = Mode ? Mode->FindComponentByClass<URealmHarvestComponent>() : nullptr;
+	auto* Economy = Harvest ? Harvest->GetEconomy(0) : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 85.)
+	{
+		Test->AddError(FString::Printf(TEXT("MemoryGallery timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Economy || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0., -11500., 0.);
+	if (!Run->Site)
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Site = Site->Initialize(0, TEXT("NGT_B06"));
+		Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B06")).Health);
+		FRealmBlockout::Dress(Site, Data);
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmMemoryGalleryFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(135., 0., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("MemoryGallery phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(World->GetSubsystem<URealmEntityRegistry>()->Find(Run->Site));
+	AActor* Display = Site;
+	const bool bWreck = Run->Phase == 11;
+	if (bWreck)
+	{
+		Display = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->ActorHasTag(TEXT("MemoryGalleryRemnant")))
+			{
+				if (!Test->TestTrue(TEXT("One gallery wreck"), !Display && !It->GetActorEnableCollision()))
+				{
+					return true;
+				}
+				Display = *It;
+			}
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Lights extinguish in sequence, vaults split, selection and wreck clear"),
+				Run->bPartial && Run->Dark == 5 && Run->bSplit && !Display && !Site && !Player->GetSelectedIds().Contains(Run->Site));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B06"));
+			Next();
+			return true;
+		}
+		if (!Display)
+		{
+			return false;
+		}
+	}
+	if (!Test->TestNotNull(TEXT("Gallery"), Display))
+	{
+		return true;
+	}
+	const auto* Base = Run->Part(Display, TEXT("Base"));
+	const auto* Scroll = Run->Part(Display, TEXT("Scroll"));
+	const auto* Roller = Run->Part(Display, TEXT("Roller"));
+	const auto* Seal = Run->Part(Display, TEXT("Seal"));
+	if (!Test->TestTrue(TEXT("Lab and manuscript parts"), Base && Scroll && Roller && Seal && Base->DoesSocketExist(TEXT("Lab"))))
+	{
+		return true;
+	}
+	const bool bStowed = !Scroll->IsVisible() && !Roller->IsVisible() && !Seal->IsVisible();
+	const double Width = Scroll->GetRelativeScale3D().Y;
+	const double Edge = Roller->GetRelativeLocation().Y;
+	int32 Dark = 0;
+	int32 Peak = -1;
+	double Bright = 0.;
+	double LastHeight = 1.;
+	double LastRoll = 0.;
+	double Shake = 0.;
+	bool bSplit = true;
+	for (int32 I = 0; I < 5; ++I)
+	{
+		const auto* Arch = Run->Part(Display, TEXT("Arch"), I);
+		const auto* Light = Run->Part(Display, TEXT("Light"), I);
+		if (!Test->TestTrue(TEXT("Five nonblocking bays and lamps"), Arch && Light && !Arch->CanEverAffectNavigation()
+			&& Arch->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+		{
+			return true;
+		}
+		const double Roll = Arch->GetRelativeRotation().Roll;
+		if (bWreck)
+		{
+			// Only a prefix may be dark. A slow capture can skip several transitions.
+			if (!Light->IsVisible())
+			{
+				Test->TestEqual(TEXT("Lights go out from the first bay"), Dark, I);
+				++Dark;
+			}
+			const double Y = Arch->GetRelativeLocation().Y;
+			bSplit &= FMath::Abs(Roll) > 30. && (!I || Roll * LastRoll < 0.) && (I != 0 || Y < -285.) && (I != 4 || Y > 285.);
+			LastRoll = Roll;
+			continue;
+		}
+		const double Height = Arch->GetRelativeScale3D().Z;
+		if (I && LastHeight - Height > .08)
+		{
+			Run->Staggered |= 1u << (I - 1);
+		}
+		if (!Test->TestTrue(TEXT("Vaults rise in order"), Height <= LastHeight + .01))
+		{
+			return true;
+		}
+		LastHeight = Height;
+		Shake = FMath::Max(Shake, FMath::Abs(Roll));
+		if (Run->Phase || Age >= 38)
+		{
+			const FVector Scale = Light->GetRelativeScale3D();
+			if (!Test->TestTrue(TEXT("Standing arches and independently lit reading lamps"), Height > .99 && Light->IsVisible()
+				&& Scale.Equals(FVector(Scale.X), .01) && Scale.X >= .34 && Scale.X <= 1.21))
+			{
+				return true;
+			}
+			if (Scale.X > 1.)
+			{
+				Run->Lit |= 1u << I;
+			}
+			if (Scale.X > Bright)
+			{
+				Bright = Scale.X;
+				Peak = I;
+			}
+		}
+	}
+	if (bWreck)
+	{
+		Test->TestTrue(TEXT("Wreck hides private research and no lamp rekindles"), bStowed && Dark >= Run->Dark);
+		Run->bSplit |= bSplit;
+		Run->bPartial |= Dark > 0 && Dark < 5;
+		if (Dark != Run->Dark)
+		{
+			Test->AddInfo(FString::Printf(TEXT("MemoryGallery dark %d step %lld"), Dark, Step));
+			Run->Dark = Dark;
+		}
+		return false;
+	}
+	if (Bright > 1. && Peak != Run->Brightest)
+	{
+		if (Run->Brightest >= 0 && Peak == (Run->Brightest + 1) % 5)
+		{
+			++Run->Transitions;
+		}
+		Run->Brightest = Peak;
+	}
+	auto Pick = [&](int32 Meters)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Site)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Meters * 50., .1);
+	};
+	const FName Tech(TEXT("NGT_T01"));
+	const auto& Jobs = Lines->GetJobs(Run->Site);
+	const bool bLearned = Lines->HasTechnology(0, Tech);
+	if (!Test->TestTrue(TEXT("The leading rod stays on the scroll edge and only a completed study may be sealed"),
+		Scroll->IsVisible() == Roller->IsVisible() && (!Scroll->IsVisible() || FMath::Abs(Edge + 308. - 616. * Width) < .25)
+		&& (bLearned || !Seal->IsVisible())))
+	{
+		return true;
+	}
+	if (Run->Phase == 0)
+	{
+		if (Age >= 105)
+		{
+			Test->TestTrue(TEXT("Five staggered arches and idle reading lights without research"),
+				Run->Staggered == 15 && Run->Transitions > 0 && bStowed && Jobs.IsEmpty() && !bLearned);
+			Test->TestTrue(TEXT("Pick and start research"), Pick(45) && Player->OrderProduction(Tech));
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase == 4)
+	{
+		if (!Test->TestTrue(TEXT("Cancellation has no completion animation"), Jobs.IsEmpty() && !bLearned && (Age < 3 || bStowed)))
+		{
+			return true;
+		}
+		if (Age >= 28)
+		{
+			Run->OpeningFunds = Economy->GetBalance() - Economy->GetIncome();
+			Run->LastPaidStep = 0;
+			Test->TestTrue(TEXT("Start a fresh study"), Player->OrderProduction(Tech));
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase <= 5 && !bLearned)
+	{
+		if (!Test->TestTrue(TEXT("One authentic NGT_T01 order"), Jobs.Num() == 1 && Jobs[0].Definition == Tech
+			&& Jobs[0].Cost == 250 && Jobs[0].Duration == 400 && Jobs[0].Paid == 250 * Jobs[0].Steps / 400))
+		{
+			return true;
+		}
+		const auto& Job = Jobs[0];
+		// The pose may still reflect the preceding rendered frame. Bound it by the observed paid steps.
+		if (Run->LastPaidStep > 0 && !Test->TestTrue(TEXT("Unrolling follows actual paid progress"),
+			Scroll->IsVisible() && Width >= FMath::Max(.01, Run->LastPaidStep / 400.) - .001
+			&& Width <= FMath::Max(.01, Job.Steps / 400.) + .001))
+		{
+			return true;
+		}
+		Run->LastPaidStep = Job.Steps;
+		if (Run->Phase == 1 && Job.Steps >= 90)
+		{
+			Run->FirstJob = Job.Id;
+			Run->PausedAt = Job.Steps;
+			Test->TestTrue(TEXT("Pause partial study"), Lines->SetPaused(0, Run->Site, true));
+			Next();
+		}
+		else if (Run->Phase == 2)
+		{
+			Test->TestTrue(TEXT("Paused paid progress"), Job.bPaused && Job.Steps == Run->PausedAt);
+			if (Age >= 3)
+			{
+				Run->PausedWidth = Width;
+				Test->TestTrue(TEXT("Paused manuscript stays on the paid step"), FMath::Abs(Width - Run->PausedAt / 400.) < .0001);
+			}
+			if (Age >= 26)
+			{
+				Test->AddInfo(FString::Printf(TEXT("MemoryGallery paused at %d width %.4f roller %.2f"), Job.Steps, Width, Edge));
+				Test->TestTrue(TEXT("Resume study"), Lines->SetPaused(0, Run->Site, false));
+				Next();
+			}
+		}
+		else if (Run->Phase == 3 && Job.Steps >= Run->PausedAt + 42)
+		{
+			const int32 Paid = Job.Paid;
+			const int64 Before = Economy->GetRefunded();
+			Test->TestTrue(TEXT("Resume, cancel and refund exactly once"), Width > Run->PausedWidth && Paid > 0
+				&& Player->CancelProduction() && !Player->CancelProduction() && Economy->GetRefunded() - Before == Paid);
+			Test->AddInfo(FString::Printf(TEXT("MemoryGallery cancel refund %d width %.4f"), Paid, Width));
+			Next();
+		}
+		else if (Run->Phase == 5)
+		{
+			Test->TestTrue(TEXT("Restart has a new job and no seal"), Job.Id != Run->FirstJob && !Job.bPaused && !Seal->IsVisible());
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("Research completed once for 250 crystals"), Run->Phase >= 5 && Jobs.IsEmpty() && bLearned
+		&& Run->OpeningFunds - (Economy->GetBalance() - Economy->GetIncome()) == 250))
+	{
+		return true;
+	}
+	if (Run->Phase == 5)
+	{
+		Test->AddInfo(FString::Printf(TEXT("MemoryGallery lamp mask %u transitions %d"), uint32(Run->Lit), Run->Transitions));
+		Test->TestTrue(TEXT("Every lamp pulses in the circulating sequence"), Run->Lit == 31 && Run->Transitions >= 5);
+		Next();
+	}
+	if (Run->Phase == 6)
+	{
+		if (Seal->IsVisible())
+		{
+			const double Z = Seal->GetRelativeLocation().Z;
+			Test->TestTrue(TEXT("Seal drops onto a fully extended page"), Scroll->IsVisible() && Width > .999 && Z >= 148.9 && Z <= 225.1);
+			if (!Run->bStamped && Seal->GetComponentLocation().Equals(Base->GetSocketLocation(TEXT("Lab")), 1.))
+			{
+				Test->AddInfo(FString::Printf(TEXT("MemoryGallery sealed at step %lld height %.1f"), Step, Z));
+				Run->bStamped = true;
+			}
+		}
+		Run->bRetracting |= Run->bStamped && Scroll->IsVisible() && !Seal->IsVisible() && Width < .99 && Width > .01;
+		if (Step - Run->Since >= 32)
+		{
+			Test->TestTrue(TEXT("Archive after stamping and retract"), Run->bStamped && Run->bRetracting && bStowed);
+			Next();
+		}
+		return false;
+	}
+	if (!Test->TestTrue(TEXT("No repeated archive animation"), bStowed))
+	{
+		return true;
+	}
+	if (Run->Phase >= 7 && Run->Phase <= 9 && Age >= 22)
+	{
+		const int32 Widths[] = {45, 100, 180, 45};
+		Test->TestTrue(TEXT("Select the gallery alone"), Pick(Widths[Run->Phase - 7]));
+		Camera->SetViewWidth(Widths[Run->Phase - 6]);
+		if (Run->Phase == 9)
+		{
+			Test->TestTrue(TEXT("Damage gallery"), Combat->ScheduleImpact(1, Run->Site, 400, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 10)
+	{
+		Run->bShook |= Shake > .5;
+		if (Age >= 30)
+		{
+			Test->TestTrue(TEXT("Arches tremble then settle"), Site->GetHealth() == 950 && Run->bShook && Shake < .1);
+			Test->TestTrue(TEXT("Destroy gallery"), Combat->ScheduleImpact(1, Run->Site, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmMemoryGalleryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveMemoryGallery(this, MakeShared<FMemoryGalleryRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmResearchLabView, "GardenOfRealms.Art.ResearchLabViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

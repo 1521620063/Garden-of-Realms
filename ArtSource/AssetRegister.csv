@@ -322,7 +322,7 @@ NGT_B02,NGT_B02_Mesh,/Game/Civilizations/EternalNight/NGT_B02_Mesh,Accepted,ArtS
 NGT_B03,NGT_B03_Mesh,/Game/Civilizations/EternalNight/NGT_B03_Mesh,Accepted,ArtSource/Samples/NightGraveyard/NGT_B03_Mesh.blend,Original Garden of Realms project geometry,Remaining110,招魂墓园,成排矮碑
 NGT_B04,NGT_B04_Mesh,/Game/Civilizations/EternalNight/NGT_B04_Mesh,Accepted,ArtSource/Samples/NameTower/NGT_B04_Mesh.blend,Original Garden of Realms project geometry,Remaining110,守名塔,高悬灯与书台
 NGT_B05,NGT_B05_Mesh,/Game/Civilizations/EternalNight/NGT_B05_Mesh,Accepted,ArtSource/Samples/BoneWatch/NGT_B05_Mesh.blend,Original Garden of Realms project geometry,Remaining110,白骨哨塔,矮位肋架
-NGT_B06,NGT_B06_Mesh,,Planned,,,Remaining110,记忆长廊,横列长拱
+NGT_B06,NGT_B06_Mesh,/Game/Civilizations/EternalNight/NGT_B06_Mesh,Accepted,ArtSource/Samples/MemoryGallery/NGT_B06_Mesh.blend,Original Garden of Realms project geometry,Remaining110,记忆长廊,横列长拱
 NGT_B07,NGT_B07_Mesh,,Planned,,,Remaining110,黑铁铸造场,双烟道与方铸台
 NGT_B08,NGT_B08_Mesh,,Planned,,,Remaining110,幽翼巢穴,倒挂石架
 NGT_B09,NGT_B09_Mesh,,Planned,,,Remaining110,灵魂尖塔,细长竖棱

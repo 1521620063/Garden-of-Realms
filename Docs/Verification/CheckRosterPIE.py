@@ -112,7 +112,8 @@ furnace_test = "-RealmNightFurnacePIE" in ue.SystemLibrary.get_command_line()
 graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line()
 name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
 bone_watch_test = "-RealmBoneWatchPIE" in ue.SystemLibrary.get_command_line()
-if cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test:
+memory_gallery_test = "-RealmMemoryGalleryPIE" in ue.SystemLibrary.get_command_line()
+if cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test or memory_gallery_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -155,7 +156,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or memory_gallery_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -2582,6 +2583,202 @@ def check():
                 assert values("Lamps") == [4, 3] and not any(values("Seen")) and not any(p[0] for p in poses), views
                 ue.log("GARDEN PIE passed, night wings fire, boost, nightfall visibility, private cooldowns, witnessed losses and cleanup")
                 return True
+    elif memory_gallery_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(guest.get_world())
+
+        def gallery_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.MemoryGalleryProbe " + action, pc)
+            result = ue.SystemLibrary.get_console_variable_int_value("Realm.MemoryGalleryResult")
+            assert result == 1, (phase, action, pc, result)
+
+        def gallery_view(pc):
+            gallery_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.MemoryGallery" + key)
+                         for key in ("HP", "Job", "Steps", "Paused"))
+
+        def gallery(pc):
+            sites = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B06_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(sites) <= 1
+            return sites[0] if sites else None
+
+        def gallery_part(site, name):
+            part, = [m for m in site.get_components_by_class(ue.StaticMeshComponent)
+                     if m.component_has_tag("MemoryGallery" + name)]
+            return part
+
+        def manuscript(site):
+            scroll, roller, seal = [gallery_part(site, n) for n in ("Scroll", "Roller", "Seal")]
+            width = scroll.get_editor_property("relative_scale3d").y
+            edge = roller.get_editor_property("relative_location").y
+            assert scroll.is_visible() == roller.is_visible(), (phase, width, edge)
+            if scroll.is_visible():
+                assert 0 < width < 1.001 and abs(edge - (616 * width - 308)) < .5, (phase, width, edge)
+            return scroll.is_visible(), seal.is_visible(), width, seal.get_editor_property("relative_location").z
+
+        def arch_angles(site):
+            return [gallery_part(site, f"Arch{i}").get_editor_property("relative_rotation").roll for i in range(1, 6)]
+
+        if phase == 5:
+            gallery_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = now
+            original = {"lamps": [set(), set()], "rising": False, "hit": set(), "out": [set(), set()]}
+        else:
+            sites = [gallery(pc) for pc in pcs]
+            own, remote = [gallery_view(pc) for pc in pcs]
+            age = now - start_age
+            studies = guest.observed_studies()
+            assert age < 32, (phase, own, remote, original)
+            assert host.observed_studies() == 0 and remote[1:] == (0, -1, 0), (phase, remote)
+            if sites[1]:
+                assert manuscript(sites[1])[:2] == (False, False), ("enemy saw research", phase, remote)
+            if phase < 18:
+                if not all(sites) or not own[0] or not remote[0]:
+                    assert phase == 6, (phase, sites, own, remote)
+                    return False
+                shown, sealed, width, height = manuscript(sites[0])
+                if phase < 14:
+                    assert studies == 0 and not sealed, (phase, own, studies, height)
+                if phase < 17:
+                    assert own[0] == remote[0] == 1350, (phase, own, remote)
+                if own[1] and shown:
+                    assert abs(width - max(.01, own[2] / 400)) <= .016, (phase, width, own)
+            if phase == 6:
+                assert not shown and own[1:] == (0, -1, 0)
+                for i, site in enumerate(sites):
+                    arches = [gallery_part(site, f"Arch{k}").get_editor_property("relative_scale3d").z for k in range(1, 6)]
+                    assert all(a + .01 >= b for a, b in zip(arches, arches[1:])), arches
+                    original["rising"] |= not i and arches[0] > arches[-1] + .15
+                    lamps = [gallery_part(site, f"Light{k}") for k in range(1, 6)]
+                    if arches[-1] > .99 and all(lamp.is_visible() for lamp in lamps):
+                        values = [lamp.get_editor_property("relative_scale3d").z for lamp in lamps]
+                        assert min(values) >= .34 and max(values) <= 1.21, values
+                        original["lamps"][i].add(values.index(max(values)))
+                if not all(len(indices) == 5 for indices in original["lamps"]):
+                    return False
+                assert original["rising"], original
+                ue.log("GARDEN gallery five arches raised and five lamps cycled on both peers")
+                select(center)
+                assert guest.order_production("NGT_T01")
+                start_age = now
+            elif phase == 7:
+                if own[2] < 60 or not shown:
+                    return False
+                assert own[2] < 120 and not own[3]
+                original["first"] = own[1]
+                gallery_command("Pause")
+            elif phase == 8:
+                if not own[3] or abs(width - own[2] / 400) > .001:
+                    return False
+                assert shown and own[1] == original["first"]
+                original["pause"] = (own, width)
+                start_age = now
+            elif phase == 9:
+                assert shown and (own, width) == original["pause"], (own, width, original)
+                if age < .75:
+                    return False
+                ue.log(f"GARDEN gallery frozen guest {own} at {width:.3f}, host {remote}")
+                gallery_command("Resume")
+            elif phase == 10:
+                if own[2] < original["pause"][0][2] + 20:
+                    return False
+                assert shown and not own[3] and own[1] == original["first"]
+                assert guest.cancel_production()
+                start_age = now
+            elif phase == 11:
+                assert age < 2, ("late cancellation", own, shown)
+                if own[1] or shown:
+                    return False
+                start_age = now
+            elif phase == 12:
+                assert not shown and own[1:] == (0, -1, 0)
+                if age < 1.3:
+                    return False
+                ue.log("GARDEN gallery cancelled without seal or study")
+                assert guest.order_production("NGT_T01")
+                start_age = now
+            elif phase == 13:
+                if not own[1] or not shown:
+                    return False
+                assert own[1] != original["first"] and own[2] < 30 and not own[3], own
+                original["second"] = own[1]
+                original["progress"] = 0
+                original["high"] = False
+                ue.log(f"GARDEN gallery restarted {own}")
+            elif phase == 14:
+                if not studies:
+                    assert not sealed and shown and own[1] == original["second"] and not own[3], own
+                    assert own[2] >= original["progress"]
+                    original["progress"] = own[2]
+                    return False
+                assert studies == 1 and own[1:] == (0, -1, 0) and original["progress"] >= 380
+                if not sealed:
+                    return False
+                assert shown and width > .99
+                original["high"] |= height > 185
+                if height > 151:
+                    return False
+                assert original["high"] and abs(height - 149) < 2 and 19 < age < 24, (height, age)
+                ue.log(f"GARDEN gallery study complete after {age:.2f}s, owner seal Z {height:.1f}, host {remote}")
+                start_age = now
+                original["shrinking"] = False
+            elif phase == 15:
+                assert studies == 1 and age < 1.6
+                if shown:
+                    original["shrinking"] |= not sealed and .05 < width < .95
+                    return False
+                assert not sealed and original["shrinking"]
+                ue.log(f"GARDEN gallery scroll retracted {age:.2f}s after stamping")
+            elif phase == 16:
+                assert not shown and not sealed and studies == 1
+                gallery_command("Hit")
+                start_age = now
+            elif phase == 17:
+                assert not shown and not sealed and studies == 1
+                for i, site in enumerate(sites):
+                    angles = arch_angles(site)
+                    if max(map(abs, angles)) > .5:
+                        original["hit"].add(i)
+                if age < 1 or len(original["hit"]) < 2:
+                    return False
+                assert own[0] == remote[0] == 950 and all(max(map(abs, arch_angles(site))) < .1 for site in sites)
+                ue.log("GARDEN gallery both peers saw arches shake and settle at 950 HP")
+                gallery_command("Destroy")
+                start_age = now
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "MemoryGalleryRemnant") for pc in pcs]
+                assert all(len(group) <= 1 for group in shells) and age < 4, (phase, shells)
+                if phase == 18:
+                    fallen = []
+                    for i, group in enumerate(shells):
+                        if not group:
+                            continue
+                        wreck, = group
+                        assert (wreck.get_actor_location() - center).length() < 1
+                        assert manuscript(wreck)[:2] == (False, False)
+                        lit = [gallery_part(wreck, f"Light{k}").is_visible() for k in range(1, 6)]
+                        assert lit == sorted(lit), lit
+                        original["out"][i].add(sum(lit))
+                        angles = arch_angles(wreck)
+                        if not any(lit) and min(map(abs, angles)) > 30 and all(a * b < 0 for a, b in zip(angles, angles[1:])):
+                            bays = [gallery_part(wreck, f"Arch{k}").get_editor_property("relative_location").y for k in range(1, 6)]
+                            assert all(b - a > 150 for a, b in zip(bays, bays[1:])), bays
+                            fallen.append(angles)
+                    if len(fallen) < 2:
+                        return False
+                    assert all({0, 1, 2, 3, 4} <= counts for counts in original["out"]), original
+                    ue.log(f"GARDEN gallery both lamp rows extinguished in sequence, arch rolls {fallen}")
+                else:
+                    if any(shells) or any(sites):
+                        return False
+                    assert own[0] == remote[0] == 0 and studies == 1
+                    ue.log("GARDEN PIE passed, memory gallery private pause, cancel, restart, seal, hit and cleanup on both peers")
+                    return True
     elif name_tower_test:
         pcs = (guest, host)
         now = ue.GameplayStatics.get_time_seconds(guest.get_world())
