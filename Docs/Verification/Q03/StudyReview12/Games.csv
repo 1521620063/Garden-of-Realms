@@ -1,0 +1,17 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_002,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_002.12,52,3,2,3,11948,Victory,0,1,2.889
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_004,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_004.12,52,3,2,8,31156,Victory,0,1,10.224
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_006,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_006.12,52,3,2,2,9126,Victory,0,1,2.170
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_007,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_007.12,52,3,2,4,16506,Victory,0,1,4.033
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_008,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_008.12,52,3,2,5,21247,Victory,0,1,6.324
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_009,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_009.12,52,3,2,3,13139,Victory,1,1,3.476
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_010,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_010.12,52,3,2,9,34955,Victory,0,1,8.090
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_011,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_011.12,52,3,2,3,13636,Victory,1,1,3.457
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_012,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_012.12,52,3,2,4,16430,Victory,1,1,5.143
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_014,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_014.12,52,3,2,4,15335,Victory,0,1,4.077
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_015,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_015.12,52,3,2,5,19422,Victory,0,1,4.816
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_016,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_016.12,52,3,2,5,18664,Victory,1,1,5.781
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_017,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_017.12,52,3,2,12,46128,Victory,0,1,11.934
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_018,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_018.12,52,3,2,5,18385,Victory,0,1,4.611
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_019,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_019.12,52,3,2,3,12000,Victory,0,1,3.256
+Q03-Study-02,RealmStudyReview12,Saved/Logs/RealmStudyReview12.log,BAY_2_020,12,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_020.12,52,3,2,5,20291,Victory,0,1,5.089
