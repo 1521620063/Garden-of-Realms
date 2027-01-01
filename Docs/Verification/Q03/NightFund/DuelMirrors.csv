@@ -1,0 +1,8 @@
+BuildId,Pair,Seed,RunAB,WinnerAB,RunBA,WinnerBA,Pattern
+Q03-NightFund-01,ARC/NGT,6,BAY_2_008.6,Timeout,BAY_2_018.6,ARC,Timeout
+Q03-NightFund-01,ARC/NGT,8,BAY_2_008.8,NGT,BAY_2_018.8,Timeout,Timeout
+Q03-NightFund-01,EMR/NGT,5,BAY_2_016.5,Timeout,BAY_2_020.5,Timeout,Timeout
+Q03-NightFund-01,FED/NGT,5,BAY_2_004.5,Timeout,BAY_2_017.5,FED,Timeout
+Q03-NightFund-01,FED/NGT,10,BAY_2_004.10,Timeout,BAY_2_017.10,Timeout,Timeout
+Q03-NightFund-01,TAI/NGT,6,BAY_2_012.6,Timeout,BAY_2_019.6,TAI,Timeout
+Q03-NightFund-01,TAI/NGT,10,BAY_2_012.10,Timeout,BAY_2_019.10,TAI,Timeout
