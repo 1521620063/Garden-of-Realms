@@ -126,7 +126,9 @@ bool FRealmReleaseCoverage::RunTest(const FString& Parameters)
 		TEXT("/Game/Environment/Bay/BayRidge/BAY_Ridge_Road"),
 		TEXT("/Game/Environment/Bay/BayRidge/BAY_Ridge_Rock"),
 		TEXT("/Game/Environment/Bay/BayRidge/BAY_Ridge_Rails"),
-		TEXT("/Game/Environment/Bay/BayRidge/BAY_Ridge_Beacons")})
+		TEXT("/Game/Environment/Bay/BayRidge/BAY_Ridge_Beacons"),
+		TEXT("/Game/Environment/Bay/BayPlaza/BAY_Plaza_Paving"),
+		TEXT("/Game/Environment/Bay/BayPlaza/BAY_Plaza_Inlay")})
 	{
 		TestTrue(*Path, FPackageName::DoesPackageExist(Path));
 		CheckPackage(Path);

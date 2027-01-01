@@ -42,6 +42,7 @@ public:
 	int64 SimulationStep() const { return CurrentStep; }
 	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
 	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
+	bool HasBayPlazas() const { return bBay && bBayPlazas; }
 	bool IsAir(uint32 Id) const;
 	bool Blink(uint32 Id, FVector Goal, uint8 Layer, double DashRange = 0., FRealmPath* OutPath = nullptr);
 	FVector FormationSlot(uint32 Id, FVector Goal, uint8 Layer, int32 Index, int32 Count, double HalfMap) const;
@@ -76,6 +77,7 @@ private:
 	TObjectPtr<const URealmCatalogAsset> Catalog;
 	bool bBridge = false;
 	bool bBay = false;
+	bool bBayPlazas = false;
 	FRealmRoadGraph Graph;
 	TMap<uint32, uint8> Corridors;
 	TMap<uint32, int8> OldRoadDirections;

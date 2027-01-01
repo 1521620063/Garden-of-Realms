@@ -183,7 +183,8 @@ void URealmTrackedVisual::UpdateChassis(float Seconds, int32 Health, FVector Sho
 	const double Scale = FRealmRoadGraph::RaisedRoadScale(Point);
 	auto Height = [&](double X, double Y)
 	{
-		return RealmHubHeight(Point.Y + GetComponentQuat().RotateVector({X,Y,0.}).Y, Scale, 50.) - Point.Z - 50.;
+		const FVector Sample = Point + GetComponentQuat().RotateVector({X,Y,0.});
+		return RealmHubHeight(GetWorld(), Sample, Scale, 50.) - Point.Z - 50.;
 	};
 	const double FL = Height(200., -143.), FR = Height(200., 143.);
 	const double BL = Height(-200., -143.), BR = Height(-200., 143.);

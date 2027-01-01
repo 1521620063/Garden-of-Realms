@@ -1,0 +1,76 @@
+{
+  "MeshKey": "BAY_Plaza_Mesh",
+  "Source": "BAY_Plaza_Mesh.blend",
+  "Folder": "Environment/Bay",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "common ground centre of the quay circle",
+  "Socket": {
+    "Paving": [
+      0,
+      0,
+      0
+    ],
+    "Inlay": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Pivots": {
+    "Paving": [
+      0,
+      0,
+      0
+    ],
+    "Inlay": [
+      0,
+      0,
+      0
+    ]
+  },
+  "Palette": {
+    "plazaSand": "C9AD8D",
+    "plazaSun": "D0B797",
+    "plazaOchre": "B99A7C",
+    "plazaGrout": "9C8774",
+    "plazaPale": "D8BE9B",
+    "plazaCopper": "A96D4F",
+    "plazaWorn": "BF8962",
+    "plazaPatina": "80796C"
+  },
+  "SizeCm": [
+    4000.0,
+    4000.0,
+    38.0
+  ],
+  "Triangles": 25132,
+  "PartTriangles": {
+    "Paving": 16516,
+    "Inlay": 8616
+  },
+  "Collision": [],
+  "Bones": [],
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "OriginUEcm": [
+    [
+      0,
+      -6000,
+      0
+    ],
+    [
+      0,
+      6000,
+      0
+    ]
+  ],
+  "RadiusCm": 2000,
+  "RayCount": 12,
+  "ReferenceOnly": true,
+  "License": "Original Garden of Realms project geometry"
+}

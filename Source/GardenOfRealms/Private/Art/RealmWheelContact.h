@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Art/RealmBayPlazaVisual.h"
 #include "Navigation/RealmRoadGraph.h"
 
 // Highest supporting point on the bank, slope or crown. At a sharp crest
@@ -26,4 +27,9 @@ inline double RealmHubHeight(double Y, double Scale, double TyreRadius)
 	}
 	const double Rise = FMath::Sqrt(FMath::Square(TyreRadius) - FMath::Square(Along - Contact));
 	return FMath::Max(TyreRadius, Scale * FRealmRoadGraph::SurfaceZ(Contact) + Rise);
+}
+
+inline double RealmHubHeight(UWorld* World, const FVector& Hub, double Scale, double Radius)
+{
+	return RealmHubHeight(Hub.Y, Scale, Radius) + ARealmBayPlazaVisual::PavingHeight(World, Hub);
 }

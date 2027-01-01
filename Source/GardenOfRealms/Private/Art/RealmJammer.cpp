@@ -205,8 +205,8 @@ void URealmJammer::Drive(float Seconds)
 	for (int32 I = 0; I < Wheels.Num(); ++I)
 	{
 		auto Offset = Wheels[I]->GetRelativeLocation();
-		const double Y = Point.Y + GetComponentQuat().RotateVector(Offset).Y;
-		const double Z = RealmHubHeight(Y, Road, Radius);
+		const FVector Sample = Point + GetComponentQuat().RotateVector(Offset);
+		const double Z = RealmHubHeight(GetWorld(), Sample, Road, Radius);
 		if (bMoving)
 		{
 			const double Distance = FMath::Sqrt(Travel.SizeSquared2D() + FMath::Square(Z - Previous.Z - Offset.Z));

@@ -115,8 +115,8 @@ void URealmSwordCannonVisual::Present(float Seconds, int32 Cooldown, uint32 Targ
 	for (int32 I = 0; I < Wheels.Num(); ++I)
 	{
 		auto Offset = Wheels[I]->GetRelativeLocation();
-		const double Y = Point.Y + GetComponentQuat().RotateVector(Offset).Y;
-		const double Z = RealmHubHeight(Y, Road, 64.);
+		const FVector Sample = Point + GetComponentQuat().RotateVector(Offset);
+		const double Z = RealmHubHeight(GetWorld(), Sample, Road, 64.);
 		if (bRolling)
 		{
 			const double Arc = FMath::Sqrt(Travel.SizeSquared2D() + FMath::Square(Z - Previous.Z - Offset.Z));

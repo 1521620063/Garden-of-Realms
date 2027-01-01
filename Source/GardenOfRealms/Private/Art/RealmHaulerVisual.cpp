@@ -90,8 +90,8 @@ void URealmHaulerVisual::UpdateHaul(int32 Amount, bool bFull, int32 Loading, int
 	for (int32 I = 0; I < Wheels.Num(); ++I)
 	{
 		auto Offset = Wheels[I]->GetRelativeLocation();
-		const double Y = Point.Y + GetComponentQuat().RotateVector(Offset).Y;
-		const double Hub = RealmHubHeight(Y, Road, TyreRadius);
+		const FVector Sample = Point + GetComponentQuat().RotateVector(Offset);
+		const double Hub = RealmHubHeight(GetWorld(), Sample, Road, TyreRadius);
 		const double Vertical = Hub - (Point.Z - Travel.Z + Offset.Z);
 		if (Distance > .01)
 		{
