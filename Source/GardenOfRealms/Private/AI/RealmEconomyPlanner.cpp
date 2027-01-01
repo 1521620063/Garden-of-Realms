@@ -5,6 +5,7 @@
 #include "AI/RealmRecovery.h"
 #include "Buildings/RealmPlacement.h"
 #include "Core/RealmCatalog.h"
+#include "Technology/RealmResearch.h"
 
 TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 {
@@ -225,9 +226,9 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 			}
 		}
 	}
+	const bool bHasSiege = RealmReadiness::First(View, View.Type(TEXT("_U08"))) != nullptr;
 	if (!Train(TEXT("_U08"), 1))
 	{
-		const bool bHasSiege = RealmReadiness::First(View, View.Type(TEXT("_U08"))) != nullptr;
 		const bool bNeedsSupport = View.Civilization == TEXT("EMR") || View.Civilization == TEXT("NGT")
 			? bHasSiege : RealmRecovery::Patient(View, Catalog, *Home) != nullptr;
 		if (!(bNeedsSupport && Train(TEXT("_U09"), 1, true)) && bHasSiege
@@ -244,6 +245,24 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 	if (Available >= 400)
 	{
 		Train(TEXT("_U02"), 1);
+	}
+
+	// Fund logistics only from the balance left after construction, replacements and training.
+	if (bHasSiege && View.Age >= 2 && Lab && Lab->Producing.IsNone() && Available > 0)
+	{
+		FRealmResearch Research;
+		if (Research.Restore(Catalog, View.Civilization, View.Age, View.Technologies))
+		{
+			for (const TCHAR* Suffix : {TEXT("_T01"), TEXT("_T02")})
+			{
+				const auto* Tech = Catalog.GetTechnologies().Find(View.Type(Suffix));
+				if (Tech && Tech->LabId == Lab->Definition && Research.Eligible(*Tech) && Available >= Tech->Cost)
+				{
+					Request(K::Produce, Lab->Id, Tech->Id);
+					break;
+				}
+			}
+		}
 	}
 	return Orders;
 }
