@@ -228,6 +228,7 @@ void FRealmRoadGraph::ConfigureLayout(const FRealmLayoutData& Layout)
 	ConfigureLayout(Layout.Starts.Num());
 	HalfExtent = Layout.HalfExtent;
 	Starts = Layout.Starts;
+	Expansions = Layout.Expansions;
 }
 
 FVector FRealmRoadGraph::Flank(FVector Home, int32 Side)

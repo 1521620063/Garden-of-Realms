@@ -24,7 +24,7 @@ TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 }
 
 TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVector NearMine, int64 Step,
-	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog, bool bWorkshopPaused)
+	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog, bool bWorkshopPaused, TOptional<FVector> Expansion)
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -46,6 +46,27 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 	const auto* Station = View.Own(Refinery);
 	const int32 Workers = View.Count(Worker);
 	const bool bRecovering = !Station || !Workers;
+	// A missing contact is not evidence of depletion. Keep one worker scouting by
+	// position until a deposit can be targeted through the seat's own vision.
+	bool bNearEmpty = false;
+	bool bExpansionEmpty = false;
+	bool bExploring = false;
+	if (Expansion && Station)
+	{
+		for (const auto& Contact : View.Entities)
+		{
+			if (!Contact.bRemembered && Contact.Definition == TEXT("CrystalDeposit") && Contact.Stock == 0)
+			{
+				bNearEmpty |= FVector::DistSquared2D(Contact.Location, NearMine) <= 1.;
+				bExpansionEmpty |= FVector::DistSquared2D(Contact.Location, *Expansion) <= 1.;
+			}
+			if (Contact.Owner == View.Seat && Contact.Definition == Worker && Contact.OrderKind == K::Move
+				&& FVector::DistSquared2D(Contact.Goal, *Expansion) <= FMath::Square(600.))
+			{
+				bExploring = true;
+			}
+		}
+	}
 	int32 Available = View.Balance - View.ConstructionDue;
 	for (const auto& Item : View.Entities)
 	{
@@ -69,12 +90,17 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		{
 			continue;
 		}
+		if (Item.CarriedCrystals)
+		{
+			Request(K::Interact, Item.Id).TargetEntityId = Station->Id;
+			continue;
+		}
 		const FRealmObservedEntity* Closest = nullptr;
 		double Best = TNumericLimits<double>::Max();
 		for (const auto& Mine : View.Entities)
 		{
 			const double Distance = FVector::DistSquared2D(Item.Location, Mine.Location);
-			if (Mine.Stock > 0 && Distance < Best)
+			if (!Mine.bRemembered && Mine.Stock > 0 && Distance < Best)
 			{
 				Best = Distance;
 				Closest = &Mine;
@@ -84,7 +110,16 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		{
 			Request(K::Interact, Item.Id).TargetEntityId = Closest->Id;
 		}
-		else if (FVector::DistSquared2D(Item.Location, NearMine) > FMath::Square(600.))
+		else if (Expansion && bNearEmpty)
+		{
+			if (!bExpansionEmpty && !bExploring && FVector::DistSquared2D(Item.Location, *Expansion) > FMath::Square(600.))
+			{
+				Request(K::Move, Item.Id).Destination = *Expansion - (*Expansion - Home->Location).GetSafeNormal2D() * 500.;
+				bExploring = true;
+			}
+		}
+		else if (FVector::DistSquared2D(Item.Location, NearMine) > FMath::Square(600.)
+			&& !(Expansion && bExpansionEmpty && FVector::DistSquared2D(Item.Location, *Expansion) <= FMath::Square(600.)))
 		{
 			Request(K::Move, Item.Id).Destination = NearMine - (NearMine - Home->Location).GetSafeNormal2D() * 500.;
 		}

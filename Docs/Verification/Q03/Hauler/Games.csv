@@ -1,0 +1,8 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_2_001,3,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_001.3,52,3,2,4,17539,Victory,1,1,4.723
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_2_004,8,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_004.8,52,3,2,16,58200,Victory,0,1,20.585
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_2_005,3,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_005.3,52,3,2,16,59748,Victory,1,1,18.373
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_2_009,6,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_009.6,52,3,2,20,72000,Timeout,-1,2,44.589
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_2_018,6,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_018.6,52,3,2,20,72000,Timeout,-1,2,33.310
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_3_031,1,0,Normal,Codex,Natural finish by step 72000,失败,BAY_3_031.1,52,3,3,20,72000,Timeout,-1,2,28.753
+Q03-Hauler-01,RealmHaulerCheck1,Saved/Logs/RealmHaulerCheck1.log,BAY_4_035,2,0,Normal,Codex,Natural finish by step 72000,失败,BAY_4_035.2,52,3,4,20,72000,Timeout,-1,2,36.677

@@ -1,0 +1,30 @@
+{
+  "observed": 7,
+  "missing": 303,
+  "natural": 3,
+  "timeouts": 4,
+  "draws": 0,
+  "controllerSetups": 7,
+  "distinctReportsWithoutSeedOrDuration": 7,
+  "reviewPairs": [
+    "ARC/NGT",
+    "FED/ARC",
+    "FED/NGT",
+    "FED/TAI"
+  ],
+  "duels": {
+    "ARC/NGT": {
+      "Timeout": 1
+    },
+    "FED/ARC": {
+      "ARC": 1,
+      "FED": 1
+    },
+    "FED/NGT": {
+      "NGT": 1
+    },
+    "FED/TAI": {
+      "Timeout": 1
+    }
+  }
+}

@@ -34,11 +34,13 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 	void ConfigureLayout(int32 Count)
 	{
 		Starts.Reset();
+		Expansions.Reset();
 		HalfExtent = 26000. + 6000. * (Count - 2);
 		Ring = Count == 2 ? 0. : Count == 3 ? ShortRingRadius : 34000.;
 	}
 	void ConfigureLayout(const FRealmLayoutData& Layout);
 	TConstArrayView<FVector> PublicStarts() const { return Starts; }
+	TConstArrayView<FVector> PublicExpansions() const { return Expansions; }
 	// Dry connections from the two flanks to the public quays, shared with construction.
 	static FVector Flank(FVector Home, int32 Side);
 	static constexpr double Quay = 6000.;
@@ -58,6 +60,7 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 
 private:
 	TArray<FVector> Starts;
+	TArray<FVector> Expansions;
 	bool bOldRoad = false;
 	double HalfExtent = 26000.;
 	double Ring = 0.;

@@ -104,7 +104,8 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			}
 		}
 	}
-	// The preview shows potential starts. Never consult opponent assignments or hidden actors.
+	// The preview pairs each potential start with an expansion, without revealing stock.
+	TOptional<FVector> Expansion;
 	TArray<FVector, TInlineAllocator<MaxRealmSeats>> Approaches;
 	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
 	const auto* Home = View.Own(View.Type(TEXT("_B01")));
@@ -117,6 +118,10 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		});
 		if (Own != INDEX_NONE)
 		{
+			if (Bay->PublicExpansions().IsValidIndex(Own))
+			{
+				Expansion = Bay->PublicExpansions()[Own];
+			}
 			for (int32 I = 1; I < Starts.Num(); ++I)
 			{
 				const FVector Point = Starts[(Own + I) % Starts.Num()];
@@ -147,7 +152,7 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		return;
 	}
 	// Packing can have started since the seat view was built. Reserve no funds or slots for that line.
-	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog, WorkshopPaused()))
+	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog, WorkshopPaused(), Expansion))
 	{
 		if (Order.Kind == ERealmOrderKind::Build)
 		{
