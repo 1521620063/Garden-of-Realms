@@ -13,6 +13,7 @@
 #include "Art/RealmRiflemanVisual.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmEmeraldInfantryVisual.h"
+#include "Art/RealmNightInfantryVisual.h"
 #include "Art/RealmEmeraldMountVisual.h"
 #include "Art/RealmEmeraldEliteVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
@@ -500,6 +501,11 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 			return;
 		}
 		if (Id == TEXT("TAI_U06") && URealmSwordmasterVisual::Attach(Entity, Color))
+		{
+			return;
+		}
+		if ((Id == TEXT("NGT_U03") || Id == TEXT("NGT_U04") || Id == TEXT("NGT_U05"))
+			&& URealmNightInfantryVisual::Attach(Entity, Color))
 		{
 			return;
 		}

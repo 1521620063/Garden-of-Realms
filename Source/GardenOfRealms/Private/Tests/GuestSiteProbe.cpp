@@ -2059,6 +2059,182 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+const FVector NightCenter(-100., -11400., 0.);
+const FVector NightLead = NightCenter + FVector(-740., 0., 0.);
+TAutoConsoleVariable<int32> NightFlags(TEXT("Realm.NightFlags"), 0, TEXT("PIE infantry, formation, cooldown, effect and shot flags"));
+TAutoConsoleVariable<int32> NightSoldiers(TEXT("Realm.NightSoldiers"), 0, TEXT("PIE visible Night infantry count"));
+TAutoConsoleVariable<int32> NightHealth(TEXT("Realm.NightHealth"), -1, TEXT("PIE shield wall leader health"));
+TAutoConsoleVariable<int32> NightLamps(TEXT("Realm.NightLamps"), 0, TEXT("PIE visible dropped lamps"));
+
+void ReadNightInfantry(const ARealmPlayerController* Player)
+{
+	int32 Flags = 0;
+	int32 Soldiers = 0;
+	int32 Health = -1;
+	int32 Lamps = 0;
+	if (Player)
+	{
+		for (const auto& Row : Player->BattleView().Entities)
+		{
+			if (Row.bRemembered || FVector::Dist2D(Row.Location, NightCenter) > 4500.)
+			{
+				continue;
+			}
+			if (Row.Owner == 0)
+			{
+				Flags |= Row.Definition == TEXT("FED_U06") && Row.ShatterSteps ? 64 : 0;
+				Flags |= Row.Definition == TEXT("FED_U09") && Row.AirSlowPercent == 25 && Row.Location.Z == 1200. ? 128 : 0;
+				continue;
+			}
+			if (Row.Owner != 1)
+			{
+				continue;
+			}
+			if (Row.Definition == TEXT("SoulLamp") && Row.LampSteps > 0 && Row.LampSteps <= 600)
+			{
+				++Lamps;
+				continue;
+			}
+			const bool bShield = Row.Definition == TEXT("NGT_U03");
+			const int32 Role = bShield ? 1 : Row.Definition == TEXT("NGT_U04") ? 2 : Row.Definition == TEXT("NGT_U05") ? 4 : 0;
+			if (!Role)
+			{
+				continue;
+			}
+			++Soldiers;
+			if (bShield)
+			{
+				if (!Row.Location.Equals(NightLead, 1.))
+				{
+					continue;
+				}
+				Health = Row.Health;
+				Flags |= Row.bShieldWall ? 8 : 0;
+			}
+			Flags |= Role;
+			Flags |= !bShield && Row.AbilityCooldown ? Role << 3 : 0;
+			Flags |= !Row.ShotTargets.IsEmpty() ? Role << 8 : 0;
+			Flags |= !bShield && Row.CastHeading == 9001 ? Role << 10 : 0;
+		}
+	}
+	NightFlags.AsVariable()->Set(Flags, ECVF_SetByCode);
+	NightSoldiers.AsVariable()->Set(Soldiers, ECVF_SetByCode);
+	NightHealth.AsVariable()->Set(Health, ECVF_SetByCode);
+	NightLamps.AsVariable()->Set(Lamps, ECVF_SetByCode);
+}
+
+void NightInfantryProbe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightInfantryPIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		ReadNightInfantry(Cast<ARealmPlayerController>(World->GetFirstPlayerController()));
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Stage"))
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		if (!Data)
+		{
+			return;
+		}
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Offset)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(NightCenter + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(5000);
+			Unit->Tags.Add(TEXT("NightInfantryProbe"));
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit;
+		};
+		// Only the middle soldier is within 3.6 m of both neighbours.
+		Spawn(1, TEXT("NGT_U03"), {-740., 0., 0.})->Tags.Add(TEXT("NightLead"));
+		Spawn(1, TEXT("NGT_U03"), {-1060., 0., 0.});
+		Spawn(1, TEXT("NGT_U03"), {-420., 0., 0.});
+		Spawn(1, TEXT("NGT_U04"), {0., 0., 0.});
+		Spawn(1, TEXT("NGT_U05"), {740., 0., 0.});
+		Spawn(0, TEXT("FED_U01"), {-740., 700., 0.});
+		Spawn(0, TEXT("FED_U06"), {0., 700., 0.});
+		Spawn(0, TEXT("FED_U09"), {740., 700., 1200.});
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return;
+	}
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	auto* State = World->GetGameState<ARealmGameState>();
+	TArray<ARealmUnit*> Soldiers;
+	uint32 Armor = 0;
+	uint32 Aircraft = 0;
+	for (TActorIterator<ARealmUnit> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("NightInfantryProbe")))
+		{
+			continue;
+		}
+		if (It->GetOwnerSeat() == 1)
+		{
+			Soldiers.Add(*It);
+		}
+		else if (It->GetDefinitionId() == TEXT("FED_U06"))
+		{
+			Armor = It->GetEntityId();
+		}
+		else if (It->GetDefinitionId() == TEXT("FED_U09"))
+		{
+			Aircraft = It->GetEntityId();
+		}
+	}
+	for (auto* Unit : Soldiers)
+	{
+		const FName Type = Unit->GetDefinitionId();
+		if (Args[0] == TEXT("Cast") && Type != TEXT("NGT_U03"))
+		{
+			const bool bGuard = Type == TEXT("NGT_U04");
+			FRealmOrder Order;
+			Order.Kind = ERealmOrderKind::Ability;
+			Order.Sequence = Router->LastConsumed(1) + 1;
+			Order.UnitIds = {Unit->GetEntityId()};
+			Order.DefinitionId = bGuard ? TEXT("NGT_A04") : TEXT("NGT_A05");
+			Order.TargetEntityId = bGuard ? Armor : Aircraft;
+			const auto Result = Router->Submit(1, Order);
+			UE_LOG(LogTemp, Display, TEXT("Night infantry guest %s result %d"), *Order.DefinitionId.ToString(), int32(Result));
+		}
+		else if (Args[0] == TEXT("Destroy"))
+		{
+			Combat->ScheduleImpact(0, Unit->GetEntityId(), 10000, State->Step() + 1);
+		}
+		else if (Type == TEXT("NGT_U03") && (Args[0] == TEXT("Hit") || Args[0] == TEXT("Separate")))
+		{
+			if (Unit->ActorHasTag(TEXT("NightLead")))
+			{
+				Combat->ScheduleImpact(0, Unit->GetEntityId(), 100, State->Step() + 1);
+			}
+			else if (Args[0] == TEXT("Separate"))
+			{
+				// Keep the flankers alive but out of host sight through the lethal step.
+				const double X = Unit->GetActorLocation().X < NightLead.X ? -3800. : -3200.;
+				Unit->SetActorLocation(NightCenter + FVector(X, 0., 0.));
+			}
+		}
+	}
+	if (Args[0] == TEXT("Separate"))
+	{
+		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs NightInfantryCommand(TEXT("Realm.NightInfantryProbe"), TEXT("Check night infantry in two PIE views"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&NightInfantryProbe));
+
 TAutoConsoleVariable<int32> EmeraldSample(TEXT("Realm.EmeraldSample"), 0, TEXT("Visible Emerald infantry state in PIE"));
 
 void EmeraldInfantryProbe(const TArray<FString>& Args, UWorld* World)

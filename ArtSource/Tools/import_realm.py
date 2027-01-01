@@ -134,21 +134,24 @@ assemblies += ('LongbowElf', 'VineGuard', 'HawkArcher')
 assemblies += ('OrcRider', 'EagleKnight', 'ThunderEagle')
 assemblies += ('LeafHunter', 'ForestPriest', 'AncientMammoth', 'WorldTree')
 assemblies += ('CrystalShed', 'LifeSpring', 'VineTower', 'ElderCouncil', 'BeastPen', 'EagleNest', 'WindTree', 'MigrationCamp', 'AncientGrove', 'WorldBloom')
+assemblies += ('NightInfantry',)
 assembly = next((name for name in assemblies
                 if f'-Realm{name}Parts' in ue.SystemLibrary.get_command_line()
                 or (name == 'Rifleman' and '-RealmRifleman' in ue.SystemLibrary.get_command_line())), None)
 if assembly:
     base = base / assembly
-    entry = json.loads((base/(assembly+'.json')).read_text(encoding='utf-8'))
-    data['Palette'].update(entry.get('Palette', {}))
-    hull = import_sample(entry)
-    for name in entry['Socket']:
-        socket = hull.find_socket(name)
-        assert socket, name
-        ue.log(f'GARDEN socket {name} {socket.get_editor_property("relative_location")}')
-    for name in entry['Pivots']:
-        import_sample(dict(MeshKey=entry['MeshKey'].removesuffix('Mesh') + name, Folder=entry['Folder']+'/'+assembly,
-                           Bones=[], LOD=entry['LOD']))
+    manifests = ('NGT_U03', 'NGT_U04', 'NGT_U05') if assembly == 'NightInfantry' else (assembly,)
+    for manifest in manifests:
+        entry = json.loads((base/(manifest+'.json')).read_text(encoding='utf-8'))
+        data['Palette'].update(entry.get('Palette', {}))
+        hull = import_sample(entry)
+        for name in entry['Socket']:
+            socket = hull.find_socket(name)
+            assert socket, name
+            ue.log(f'GARDEN socket {name} {socket.get_editor_property("relative_location")}')
+        for name in entry['Pivots']:
+            import_sample(dict(MeshKey=entry['MeshKey'].removesuffix('Mesh') + name, Folder=entry['Folder']+'/'+assembly,
+                               Bones=[], LOD=entry['LOD']))
     ue.log('GARDEN imported '+assembly.lower())
 elif '-RealmBridgeParts' in ue.SystemLibrary.get_command_line():
     base = base / 'Span'

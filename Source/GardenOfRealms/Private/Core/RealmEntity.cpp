@@ -60,6 +60,7 @@
 #include "Art/RealmSkyCarrier.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmEmeraldInfantryVisual.h"
+#include "Art/RealmNightInfantryVisual.h"
 #include "Art/RealmEmeraldMountVisual.h"
 #include "Art/RealmEmeraldEliteVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
@@ -345,6 +346,10 @@ void URealmEntityRegistry::ApplyView(const FRealmSeatView& View, const URealmCat
 					if (auto* Scout = Actor->FindComponentByClass<URealmElfScoutVisual>())
 					{
 						Scout->Wreck();
+					}
+					if (auto* Infantry = Actor->FindComponentByClass<URealmNightInfantryVisual>())
+					{
+						Infantry->Wreck();
 					}
 					if (auto* Infantry = Actor->FindComponentByClass<URealmEmeraldInfantryVisual>())
 					{

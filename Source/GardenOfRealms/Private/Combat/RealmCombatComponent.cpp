@@ -21,6 +21,7 @@
 #include "Art/RealmSkyCarrier.h"
 #include "Art/RealmElfScoutVisual.h"
 #include "Art/RealmEmeraldInfantryVisual.h"
+#include "Art/RealmNightInfantryVisual.h"
 #include "Art/RealmEmeraldMountVisual.h"
 #include "Art/RealmEmeraldEliteVisual.h"
 #include "Art/RealmWraithScoutVisual.h"
@@ -1038,7 +1039,8 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				|| Definition == TEXT("FED_U12") || Definition == TEXT("FED_U13") || Definition == TEXT("FED_U14")
 				|| Definition == TEXT("FED_U15") || Definition == TEXT("FED_B02") || Definition == TEXT("FED_B03") || Definition == TEXT("FED_B04") || Definition == TEXT("FED_B05") || Definition == TEXT("FED_B11") || Definition == TEXT("FED_B12")
 				|| Definition == TEXT("FED_B10") || Definition == TEXT("FED_B09") || Definition == TEXT("FED_B08") || Definition == TEXT("FED_B06")
-				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
+				|| Definition == TEXT("NGT_U01") || Definition == TEXT("NGT_U02") || Definition == TEXT("NGT_U03") || Definition == TEXT("NGT_U04")
+				|| Definition == TEXT("NGT_U05") || Definition == TEXT("NGT_U06") || Definition == TEXT("NGT_U08")
 				|| Definition == TEXT("EMR_B02") || Definition == TEXT("EMR_B03") || Definition == TEXT("EMR_B04") || Definition == TEXT("EMR_B05") || Definition == TEXT("EMR_B06")
 				|| Definition == TEXT("EMR_B07") || Definition == TEXT("EMR_B08") || Definition == TEXT("EMR_B09") || Definition == TEXT("EMR_B10") || Definition == TEXT("EMR_B11") || Definition == TEXT("EMR_B12")
 				|| Definition == TEXT("EMR_U01") || Definition == TEXT("EMR_U02") || Definition == TEXT("EMR_U06") || Definition == TEXT("EMR_U08")
@@ -1105,6 +1107,10 @@ void URealmCombatComponent::ResolveStep(int64 Step)
 				if (auto* Scout = Entity->FindComponentByClass<URealmElfScoutVisual>())
 				{
 					Scout->Wreck();
+				}
+				if (auto* Infantry = Entity->FindComponentByClass<URealmNightInfantryVisual>())
+				{
+					Infantry->Wreck();
 				}
 				if (auto* Infantry = Entity->FindComponentByClass<URealmEmeraldInfantryVisual>())
 				{

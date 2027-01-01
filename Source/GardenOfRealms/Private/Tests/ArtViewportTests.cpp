@@ -13219,6 +13219,412 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightInfantryView, "GardenOfRealms.Art.NightInfantryViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNightInfantryRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int32 Phase = 0;
+	uint32 Ids[3] = {};
+	uint32 Flanks[2] = {};
+	uint32 Targets[3] = {};
+	bool bLeft[3] = {};
+	bool bRight[3] = {};
+	bool bHit[3] = {};
+	bool bFell[3] = {};
+	double Shot[3] = {};
+	double CastTravel[3] = {};
+	double ShieldY = 0.;
+	double HookX = 0.;
+	bool bDrawn = false;
+	FString Prefix;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNightInfantry, FAutomationTestBase*, Test, TSharedPtr<FNightInfantryRun>, Run);
+
+bool FObserveNightInfantry::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 75.)
+	{
+		Test->AddError(FString::Printf(TEXT("NightInfantry timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const FVector Center(-100., -11400., 0.);
+	const FName Types[] = {TEXT("NGT_U03"), TEXT("NGT_U04"), TEXT("NGT_U05")};
+	const FName Sockets[] = {TEXT("Hand_R"), TEXT("Muzzle"), TEXT("Arrow")};
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point)
+	{
+		TArray<FString> Errors;
+		const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Seat ? 5000 : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	if (!Run->Ids[0])
+	{
+		// Keep the three unarmed targets stationary through both five-second effects.
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Run->Ids[I] = Spawn(0, Types[I], Center + FVector((I - 1) * 740., -840., 0.));
+		}
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNightInfantryFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - FVector(0., 840., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightInfantry phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Actor, FName Tag)
+	{
+		const auto Pieces = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Pieces.Num() == 1 ? Cast<UStaticMeshComponent>(Pieces[0]) : nullptr;
+	};
+	if (Run->Phase == 12)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NightInfantryRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			Test->TestFalse(TEXT("Nonblocking fallen infantry"), It->GetActorEnableCollision());
+			const int32 I = It->ActorHasTag(Types[0]) ? 0 : It->ActorHasTag(Types[1]) ? 1 : 2;
+			const auto* Body = Part(*It, TEXT("NightBody"));
+			const auto* Weapon = Part(*It, TEXT("NightWeapon"));
+			const auto* Bolt = Part(*It, TEXT("NightBolt"));
+			const auto* Link = Part(*It, TEXT("NightLink"));
+			if (Body && Weapon && Bolt && Age >= 14 && Age <= 22)
+			{
+				Run->bFell[I] |= !Bolt->IsVisible() && (!Link || !Link->IsVisible())
+					&& Body->GetRelativeLocation().Z < 75. && Weapon->GetRelativeLocation().Z < 85.
+					&& FMath::Abs(Body->GetRelativeRotation().Pitch) > 65.
+					&& Weapon->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
+			}
+		}
+		if (Age >= 43)
+		{
+			Test->TestEqual(TEXT("All three remnants cleared"), Count, 0);
+			for (int32 I = 0; I < 3; ++I)
+			{
+				int32 Lamps = 0;
+				for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+				{
+					Lamps += It->DeathId == Run->Ids[I];
+				}
+				Test->TestEqual(Types[I].ToString() + TEXT(" one surviving soul lamp"), Lamps, 1);
+				Test->TestTrue(Types[I].ToString() + TEXT(" dropped gear and cleared selection"), Run->bFell[I]
+					&& !Registry->Find(Run->Ids[I]) && !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test, TEXT("NGT_U03-U05"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	ARealmUnit* Units[3];
+	ARealmUnit* Targets[3] = {};
+	for (int32 I = 0; I < 3; ++I)
+	{
+		auto* Unit = Units[I] = Cast<ARealmUnit>(Registry->Find(Run->Ids[I]));
+		if (!Test->TestNotNull(Types[I].ToString(), Unit))
+		{
+			return true;
+		}
+		const auto* Body = Part(Unit, TEXT("NightBody"));
+		const auto* Left = Part(Unit, TEXT("NightBootL"));
+		const auto* Right = Part(Unit, TEXT("NightBootR"));
+		const auto* Weapon = Part(Unit, TEXT("NightWeapon"));
+		const auto* Bolt = Part(Unit, TEXT("NightBolt"));
+		if (!Test->TestTrue(Types[I].ToString() + TEXT(" articulated infantry"), Body && Left && Right && Weapon
+			&& Bolt && Weapon->DoesSocketExist(Sockets[I])))
+		{
+			return true;
+		}
+		if (Run->Phase == 1)
+		{
+			const double Stride = Left->GetComponentLocation().Y - Right->GetComponentLocation().Y;
+			Run->bLeft[I] |= Stride > 15.;
+			Run->bRight[I] |= Stride < -15.;
+		}
+		if (I == 2)
+		{
+			const auto* Hook = Part(Unit, TEXT("NightHook"));
+			if (!Test->TestNotNull(TEXT("Bow hook"), Hook))
+			{
+				return true;
+			}
+			const double X = Weapon->GetComponentTransform().InverseTransformPosition(Hook->GetComponentLocation()).X;
+			if (Run->Phase == 0)
+			{
+				Run->HookX = X;
+			}
+			else if (Run->Phase == 10 && Age < 12)
+			{
+				Run->bDrawn |= X < Run->HookX - 4.;
+			}
+		}
+		if (Run->Phase >= 8 && Run->Phase <= 10)
+		{
+			Targets[I] = Cast<ARealmUnit>(Registry->Find(Run->Targets[I]));
+			if (!Test->TestNotNull(TEXT("Live practice target"), Targets[I]))
+			{
+				return true;
+			}
+			const FVector Delta = Bolt->GetComponentLocation() - Weapon->GetSocketLocation(Sockets[I]);
+			if (Bolt->IsVisible() && (I != 2 || Delta.Z > 40.))
+			{
+				if (Run->Phase == 8)
+				{
+					Run->Shot[I] = FMath::Max(Run->Shot[I], Delta.Y);
+				}
+				else if (Run->Phase == 8 + I && Age <= 12)
+				{
+					Run->CastTravel[I] = FMath::Max(Run->CastTravel[I], Delta.Y);
+				}
+			}
+		}
+		if (Run->Phase == 11)
+		{
+			Run->bHit[I] |= Body->GetRelativeRotation().Pitch > 3.;
+		}
+	}
+	const auto* Shield = Part(Units[0], TEXT("NightShield"));
+	const auto* Link = Part(Units[0], TEXT("NightLink"));
+	if (!Test->TestTrue(TEXT("Bone shield and formation glyph"), Shield && Link))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 I, bool bToggle = false)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Units[I]->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, bToggle, false);
+		return Player->GetSelectedIds().Contains(Run->Ids[I]) && (bToggle || Player->GetSelectedIds().Num() == 1);
+	};
+	auto Use = [&](int32 I)
+	{
+		FRealmOrder Order;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Order.UnitIds = {Run->Ids[I]};
+		Order.TargetEntityId = Run->Targets[I];
+		Order.DefinitionId = I == 1 ? TEXT("NGT_A04") : TEXT("NGT_A05");
+		Test->TestTrue(Order.DefinitionId.ToString() + TEXT(" accepted"), Router->Submit(0, Order) == ERealmOrderResult::Accepted);
+		Test->TestEqual(TEXT("Rightward skill cue"), int32(Combat->VisibleCastHeading(Run->Ids[I], 0)), 9001);
+		Order.Sequence = Router->LastConsumed(0) + 1;
+		Test->TestTrue(TEXT("Immediate repeat rejected"), Router->Submit(0, Order) != ERealmOrderResult::Accepted);
+	};
+	if (Run->Phase <= 4)
+	{
+		Camera->FocusGround(Units[1]->GetActorLocation());
+	}
+	if (Run->Phase == 0 && Age >= 26)
+	{
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FVector Goal = Center + FVector((I - 1) * 740., 0., 0.);
+			Test->TestTrue(Types[I].ToString() + TEXT(" move selected unit"), Pick(I)
+				&& Player->Issue(ERealmOrderKind::Move, Goal, 0, false) == ERealmOrderResult::Accepted);
+		}
+		Next();
+	}
+	else if (Run->Phase == 1 && Age >= 54)
+	{
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Test->TestTrue(Types[I].ToString() + TEXT(" alternating steps to destination"), Run->bLeft[I] && Run->bRight[I]
+				&& FMath::Abs(Units[I]->GetActorLocation().Y - Center.Y) < 105.);
+		}
+		Next();
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 20)
+	{
+		const int32 Width[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Separate picks at all three widths"), Pick(0) && Pick(1) && Pick(2)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Width[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			const FVector Hold = Units[0]->GetActorLocation();
+			Camera->FocusGround(Hold);
+			Run->Flanks[0] = Spawn(0, Types[0], Hold - FVector(360., 0., 0.));
+			Run->Flanks[1] = Spawn(0, Types[0], Hold - FVector(0., 361., 0.));
+			Fog->RefreshCurrent();
+		}
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 18)
+	{
+		Test->TestTrue(TEXT("Only one neighbor in range"), Pick(0) && !Units[0]->InShieldWall() && !Link->IsVisible());
+		Run->ShieldY = Shield->GetRelativeLocation().Y;
+		Registry->Find(Run->Flanks[1])->SetActorLocation(Units[0]->GetActorLocation() - FVector(0., 360., 0.));
+		Test->TestTrue(TEXT("Wall impact"), Combat->ScheduleImpact(1, Run->Ids[0], 20, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 6 && Age >= 25)
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightInfantry wall shield %.1f to %.1f HP %d"),
+			Run->ShieldY, Shield->GetRelativeLocation().Y, Units[0]->GetHealth()));
+		Test->TestTrue(TEXT("Two neighbors at 360 cm close the shield and reduce damage to 18"),
+			Units[0]->InShieldWall() && Link->IsVisible() && Shield->GetRelativeLocation().Y > Run->ShieldY + 8.
+			&& Units[0]->GetHealth() == 105);
+		Registry->Find(Run->Flanks[1])->SetActorLocation(Units[0]->GetActorLocation() - FVector(0., 361., 0.));
+		Test->TestTrue(TEXT("Open impact"), Combat->ScheduleImpact(1, Run->Ids[0], 20, Step + 1));
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 18)
+	{
+		Test->TestTrue(TEXT("Moving one neighbor to 361 cm clears the link and restores full damage"),
+			!Units[0]->InShieldWall() && !Link->IsVisible() && Units[0]->GetHealth() == 85
+			&& FMath::IsNearlyEqual(Shield->GetRelativeLocation().Y, Run->ShieldY, .5));
+		for (uint32 Id : Run->Flanks)
+		{
+			Registry->Find(Id)->Destroy();
+		}
+		const FName Victims[] = {TEXT("FED_U01"), TEXT("EMR_U09"), TEXT("FED_U09")};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Run->Targets[I] = Spawn(1, Victims[I], Units[I]->GetActorLocation() + FVector(0., 1100., I == 2 ? 1200. : 0.));
+		}
+		Fog->RefreshCurrent();
+		Camera->FocusGround(Center + FVector(360., 550., 0.));
+		Next();
+	}
+	else if (Run->Phase == 8 && Age >= 17)
+	{
+		const int32 Expected[] = {4987, 4918, 4944};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightInfantry %s first hit HP %d travel %.1f"),
+				*Types[I].ToString(), Targets[I]->GetHealth(), Run->Shot[I]));
+			Test->TestEqual(Types[I].ToString() + TEXT(" first unmodified hit"), Targets[I]->GetHealth(), Expected[I]);
+			Test->TestTrue(Types[I].ToString() + TEXT(" visible bolt toward target"), Run->Shot[I] > 80.);
+		}
+		Camera->FocusGround(Units[1]->GetActorLocation() + FVector(0., 550., 0.));
+		Use(1);
+		Test->TestTrue(TEXT("Five second shatter"), Targets[1]->ShatterSteps() == 100 && Units[1]->CombatSkillCooldown() == 400);
+		Next();
+	}
+	else if (Run->Phase == 9 && Age >= 33)
+	{
+		// Cast before the second piercing shot. The cast itself must not deal a second hit.
+		Test->AddInfo(FString::Printf(TEXT("NightInfantry shatter travel %.1f HP %d steps %d"),
+			Run->CastTravel[1], Targets[1]->GetHealth(), Targets[1]->ShatterSteps()));
+		Test->TestTrue(TEXT("Shatter fires independently and boosts the next hit to 99"),
+			Run->CastTravel[1] > 80. && Targets[1]->GetHealth() == 4819 && Targets[1]->ShatterSteps() > 0);
+		Camera->FocusGround(Units[2]->GetActorLocation() + FVector(380., 550., 0.));
+		Use(2);
+		Test->TestTrue(TEXT("Five second wing lock"), Targets[2]->AirSlowPercent() == 25
+			&& Targets[2]->AirSlowSteps() == 100 && Units[2]->CombatSkillCooldown() == 320);
+		Next();
+	}
+	else if (Run->Phase == 10)
+	{
+		if (Age > 26)
+		{
+			Camera->FocusGround(Center + FVector(360., 550., 0.));
+		}
+		if (Age >= 106)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightInfantry lock travel %.1f hook %d height %.1f HEAVY HP %d AIR HP %d"),
+				Run->CastTravel[2], int32(Run->bDrawn), Targets[2]->GetActorLocation().Z, Targets[1]->GetHealth(), Targets[2]->GetHealth()));
+			Test->TestTrue(TEXT("Hook retracts and bolt rises during wing lock"),
+				Run->bDrawn && Run->CastTravel[2] > 80. && FMath::IsNearlyEqual(Targets[2]->GetActorLocation().Z, 1200., 1.));
+			Test->TestTrue(TEXT("Both effects expire during cooldown"), !Targets[1]->ShatterSteps() && !Targets[2]->AirSlowPercent()
+				&& Units[1]->CombatSkillCooldown() > 0 && Units[2]->CombatSkillCooldown() > 0);
+			Test->TestEqual(TEXT("Only the two marked strikes get the bonus"), Targets[1]->GetHealth(), 4638);
+			Test->TestEqual(TEXT("Wing lock adds no damage to five air hits"), Targets[2]->GetHealth(), 4720);
+			for (int32 I = 0; I < 3; ++I)
+			{
+				Targets[I]->Destroy();
+				Test->TestTrue(TEXT("Nonlethal impact"), Combat->ScheduleImpact(1, Run->Ids[I], 20, Step + 1));
+			}
+			Camera->FocusGround(Center);
+			Next();
+		}
+	}
+	else if (Run->Phase == 11 && Age >= 24)
+	{
+		Test->TestTrue(TEXT("Select all three before the final blow"), Pick(0) && Pick(1, true) && Pick(2, true)
+			&& Player->GetSelectedIds().Num() == 3);
+		const int32 Expected[] = {65, 94, 85};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const auto* Bolt = Part(Units[I], TEXT("NightBolt"));
+			const auto* Weapon = Part(Units[I], TEXT("NightWeapon"));
+			Test->TestTrue(Types[I].ToString() + TEXT(" recoils and reloads"), Run->bHit[I] && Units[I]->GetHealth() == Expected[I]
+				&& Bolt->IsVisible() && FVector::Dist(Bolt->GetComponentLocation(), Weapon->GetSocketLocation(Sockets[I])) < 85.);
+			Test->TestTrue(TEXT("Lethal impact"), Combat->ScheduleImpact(1, Run->Ids[I], 500, Step + 1));
+		}
+		Next();
+	}
+	return false;
+}
+
+bool FRealmNightInfantryView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightInfantry(this, MakeShared<FNightInfantryRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmEmeraldInfantryView, "GardenOfRealms.Art.EmeraldInfantryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)

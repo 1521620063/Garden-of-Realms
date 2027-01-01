@@ -113,7 +113,8 @@ if cart_test:
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
 wraith_test = "-RealmWraithScoutPIE" in ue.SystemLibrary.get_command_line()
-if wraith_test or court_test:
+night_infantry = "-RealmNightInfantryPIE" in ue.SystemLibrary.get_command_line()
+if wraith_test or court_test or night_infantry:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
@@ -155,7 +156,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
+            or ((night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -2016,6 +2017,116 @@ def check():
                     if any(counts) or any(f & 7 for f in flags):
                         return False
                     ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
+                    return True
+    elif night_infantry:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+
+        def night_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightInfantryProbe " + action, pc)
+
+        def night_view(pc):
+            night_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Night" + name)
+                         for name in ("Flags", "Soldiers", "Health", "Lamps"))
+
+        def night_pose(pc):
+            bodies, links, gaps = 0, [], {}
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden") or (unit.get_actor_location() - center).length() > 4500:
+                    continue
+                pieces = unit.get_components_by_class(ue.StaticMeshComponent)
+
+                def part(tag):
+                    return next((m for m in pieces if m.component_has_tag("Night" + tag)), None)
+
+                body = part("Body")
+                if not body or not body.is_visible():
+                    continue
+                bodies += 1
+                link = part("Link")
+                if link and link.is_visible():
+                    links.append((unit.get_actor_location() - center - ue.Vector(-740, 0, 0)).length())
+                kind = next((i for i in (3, 4, 5) if unit.actor_has_tag(f"NGT_U0{i}_Mesh")), None)
+                if kind and (unit.get_actor_location() - center).length() < 800:
+                    bolt, weapon = part("Bolt"), part("Weapon")
+                    assert bolt and weapon and weapon.is_visible(), (kind, bolt, weapon)
+                    if bolt.is_visible():
+                        gaps[kind] = (bolt.get_world_location() - weapon.get_world_location()).length()
+            return bodies, len(links) if all(d < 5 for d in links) else -1, gaps
+
+        # Low byte contains the three roles, shield wall, two cooldowns and two target effects.
+        squad, wall, cooldowns, effects = 7, 8, 48, 192
+        if phase == 5:
+            night_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [dict(shots=0, casts=0, travel={}) for _ in pcs]
+        else:
+            views = [night_view(pc) for pc in pcs]
+            poses = [night_pose(pc) for pc in pcs]
+            flags = [v[0] for v in views]
+            assert time.monotonic() - start_age < 20, (phase, views, poses, original)
+            assert not flags[1] & cooldowns, ("enemy cooldown leaked", views)
+            if phase == 6:
+                if [v[:2] for v in poses] != [(5, 1), (5, 1)] or any(f & 255 != (squad | wall) for f in flags):
+                    return False
+                assert all(v[1:] == (5, 5000, 0) for v in views), views
+                ue.log(f"GARDEN night wall with two neighbours, guest and host {views}")
+                night_command("Hit")
+            elif phase == 7:
+                if any(v[2] != 4910 for v in views):
+                    return False
+                assert [v[:2] for v in poses] == [(5, 1), (5, 1)], poses
+                ue.log(f"GARDEN night wall reduced 100 to 90 {views}")
+                night_command("Separate")
+            elif phase == 8:
+                if [v[1:] for v in views] != [(5, 4810, 0), (3, 4810, 0)] or any(f & 255 != squad for f in flags):
+                    return False
+                if [v[:2] for v in poses] != [(5, 0), (3, 0)]:
+                    return False
+                ue.log(f"GARDEN night open shields took 100, two flankers out of host sight {views}")
+                night_command("Cast")
+            elif phase in (9, 10):
+                assert [v[:2] for v in poses] == [(5, 0), (3, 0)], poses
+                assert [v[1:] for v in views] == [(5, 4810, 0), (3, 4810, 0)], views
+                for i, (_, _, gaps) in enumerate(poses):
+                    original[i]["shots"] |= (flags[i] >> 8) & 7
+                    original[i]["casts"] |= (flags[i] >> 10) & 6
+                    for kind, gap in gaps.items():
+                        travel = original[i]["travel"]
+                        lo, hi = travel.get(kind, (gap, gap))
+                        travel[kind] = min(lo, gap), max(hi, gap)
+                if phase == 9:
+                    if [f & 255 for f in flags] != [squad | cooldowns | effects, squad | effects]:
+                        return False
+                    if not all(s["casts"] == 6 for s in original):
+                        return False
+                    ue.log(f"GARDEN night private cooldowns, shared northward casts, shatter and 25% slow aloft {views}")
+                else:
+                    if [f & 255 for f in flags] != [squad | cooldowns, squad]:
+                        return False
+                    assert not any(f >> 11 for f in flags), views
+                    for sample in original:
+                        assert sample["shots"] == 7, original
+                        assert set(sample["travel"]) == {3, 4, 5}, original
+                        assert all(hi - lo > 100 for lo, hi in sample["travel"].values()), original
+                    ue.log(f"GARDEN night effects expired, both views saw all three roles fire {original}")
+                    night_command("Destroy")
+            else:
+                counts = [len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NightInfantryRemnant"))
+                          for pc in pcs]
+                assert counts[0] <= 5 and counts[1] <= 3, counts
+                if phase == 11:
+                    if counts != [5, 3] or [v[3] for v in views] != [5, 3]:
+                        return False
+                    ue.log(f"GARDEN night visible losses and lamps, guest and host {counts} {views}")
+                else:
+                    if any(counts) or any(pose[0] for pose in poses):
+                        return False
+                    assert views == [(0, 0, -1, 5), (0, 0, -1, 3)], views
+                    ue.log("GARDEN PIE passed, night infantry wall, skills, hidden flank losses and independent lamps")
                     return True
     elif emerald_infantry:
         center = ue.Vector(-100, -11400, 0)
