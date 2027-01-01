@@ -1,0 +1,131 @@
+{
+  "MeshKey": "NGT_B05_Mesh",
+  "Source": "NGT_B05_Mesh.blend",
+  "Folder": "Civilizations/EternalNight",
+  "Scale": 100,
+  "Forward": "+X",
+  "Up": "+Z",
+  "Pivot": "ground center",
+  "Socket": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "RibL": [
+      0,
+      1.1,
+      0.18
+    ],
+    "RibR": [
+      0,
+      -1.1,
+      0.18
+    ],
+    "Rack": [
+      0,
+      0,
+      1.24
+    ],
+    "JawL": [
+      0,
+      0.76,
+      1.74
+    ],
+    "JawR": [
+      0,
+      -0.76,
+      1.74
+    ],
+    "Heart": [
+      -0.98,
+      0,
+      1.84
+    ],
+    "Spike": [
+      0.55,
+      0,
+      1.74
+    ],
+    "Muzzle": [
+      1.68,
+      0,
+      1.74
+    ]
+  },
+  "Collision": [
+    [
+      [
+        0,
+        0,
+        0.62
+      ],
+      [
+        3.12,
+        3.12,
+        1.24
+      ]
+    ]
+  ],
+  "Bones": [],
+  "SizeCm": [
+    386.0,
+    386.0,
+    235.74
+  ],
+  "Triangles": 8456,
+  "LOD": [
+    1.0,
+    0.52,
+    0.23
+  ],
+  "License": "Original Garden of Realms project geometry",
+  "Pivots": {
+    "Base": [
+      0,
+      0,
+      0
+    ],
+    "RibL": [
+      0,
+      1.1,
+      0.18
+    ],
+    "RibR": [
+      0,
+      -1.1,
+      0.18
+    ],
+    "Rack": [
+      0,
+      0,
+      1.24
+    ],
+    "JawL": [
+      0,
+      0.76,
+      1.74
+    ],
+    "JawR": [
+      0,
+      -0.76,
+      1.74
+    ],
+    "Heart": [
+      -0.98,
+      0,
+      1.84
+    ],
+    "Spike": [
+      0.55,
+      0,
+      1.74
+    ]
+  },
+  "Palette": {
+    "basalt": "342B46",
+    "dusk": "827498",
+    "ironrust": "AB5544",
+    "coldwick": "86CEFF"
+  }
+}

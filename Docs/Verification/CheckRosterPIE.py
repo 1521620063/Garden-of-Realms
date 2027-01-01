@@ -111,7 +111,8 @@ cart_test = "-RealmSoulCartPIE" in ue.SystemLibrary.get_command_line()
 furnace_test = "-RealmNightFurnacePIE" in ue.SystemLibrary.get_command_line()
 graveyard_test = "-RealmNightGraveyardPIE" in ue.SystemLibrary.get_command_line()
 name_tower_test = "-RealmNameTowerPIE" in ue.SystemLibrary.get_command_line()
-if cart_test or furnace_test or graveyard_test or name_tower_test:
+bone_watch_test = "-RealmBoneWatchPIE" in ue.SystemLibrary.get_command_line()
+if cart_test or furnace_test or graveyard_test or name_tower_test or bone_watch_test:
     guest_civ = "NGT"
 disciple_test = "-RealmDisciplePIE" in ue.SystemLibrary.get_command_line()
 elf_test = "-RealmElfScoutPIE" in ue.SystemLibrary.get_command_line()
@@ -154,7 +155,7 @@ def check():
     global phase, last, home, original, start_age, plane_name, soldier_name, dash_goal
     global last_sites, returning_to_base
     fast = ((factory_art and phase >= 17) or ((station_test or refinery_test or sanctum_test or mountain_test or court_test) and phase >= 7)
-            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
+            or ((migration_test or wind_test or nest_test or pen_test or grove_test or bloom_test or elder_test or vine_test or bone_watch_test or shed_test or furnace_test or kiln_test or circle_test or branch_test or ward_test or thunder_test or hall_test or forge_test or peak_test or altar_test or shrine_test) and phase >= 6)
             or ((barracks_test or yard_test) and phase >= 8)
             or ((graveyard_test or name_tower_test) and phase >= 7)
             or (sentry_test and phase >= 8)
@@ -1244,6 +1245,128 @@ def check():
                     return False
                 ue.log("GARDEN PIE passed, guest thunder array and host saw aim, withdrawal and destruction")
                 return True
+    elif bone_watch_test:
+        center = ue.Vector(0, -11500, 0)
+        pcs = (guest, host)
+        now = ue.GameplayStatics.get_time_seconds(host.get_world())
+
+        def watch_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.SwordWardProbe " + action, pc)
+
+        def health(pc):
+            watch_command("Read", pc)
+            return tuple(ue.SystemLibrary.get_console_variable_int_value("Realm.Bone" + key + "HP")
+                         for key in ("Watch", "Truck", "Drone"))
+
+        def part(actor, name):
+            mesh, = [m for m in actor.get_components_by_class(ue.StaticMeshComponent) if m.component_has_tag("BoneWatch" + name)]
+            return mesh
+
+        def watch(pc):
+            found = [b for b in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmBuilding)
+                     if b.actor_has_tag("NGT_B05_Mesh") and not b.get_editor_property("hidden")
+                     and (b.get_actor_location() - center).length() < 1]
+            assert len(found) <= 1
+            return found[0] if found else None
+
+        def loaded(site):
+            dart = part(site, "Spike")
+            return (dart.is_visible() and (dart.get_editor_property("relative_location") - ue.Vector(55, 0, 50)).length() < 1
+                    and abs(part(site, "JawL").get_editor_property("relative_location").y + 76) < 1
+                    and abs(part(site, "JawR").get_editor_property("relative_location").y - 76) < 1)
+
+        if phase == 5:
+            watch_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            original = set()
+            start_age = now
+        else:
+            sites = [watch(pc) for pc in pcs]
+            age = now - start_age
+            assert age < 15, (phase, sites, original)
+            if phase == 6:
+                for label, site in zip(("guest", "host"), sites):
+                    if not site or label in original:
+                        continue
+                    tip = part(site, "Rack").get_socket_location("Muzzle") - center
+                    dart = part(site, "Spike")
+                    shot = dart.get_world_location() - center
+                    left, right = [part(site, n).get_editor_property("relative_location").y for n in ("JawL", "JawR")]
+                    if dart.is_visible() and shot.y > 310 and abs(left + 40) < 3 and abs(right - 40) < 3:
+                        assert (tip - ue.Vector(0, 168, 174)).length() < 2 and abs(shot.z - 174) < 2 and abs(shot.x) < 2, (tip, shot)
+                        original.add(label)
+                        ue.log(f"GARDEN bone watch {label} clamp {left:.1f}/{right:.1f} muzzle {tip} flight {shot}")
+                if len(original) != 2:
+                    return False
+            elif phase == 7:
+                if not all(site and loaded(site) for site in sites):
+                    return False
+                views = [health(pc) for pc in pcs]
+                if views[0] != views[1]:
+                    return False
+                tower, truck, drone = views[0]
+                assert tower == 820 and 0 < truck < 5000 and (5000 - truck) % 35 == 0 and drone == 255, views
+                ue.log(f"GARDEN bone watch both reloaded, tower/truck/drone {views}")
+                original = views[0]
+                watch_command("Withdraw")
+                start_age = now
+            elif phase == 8:
+                if age < .4:
+                    return False
+                assert all(site and loaded(site) for site in sites), sites
+                if age < 1.4:
+                    return False
+                assert all(abs(part(b, "Rack").get_editor_property("relative_rotation").yaw) <= 26 for b in sites)
+                truck, = [u for u in ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmUnit)
+                          if u.actor_has_tag("BoneWatchTestTarget")]
+                assert (truck.get_actor_location() - center - ue.Vector(0, 2250, 0)).length() < 1
+                assert health(host) == original, original
+                start_age = now
+            elif phase == 9:
+                assert all(site and loaded(site) for site in sites), sites
+                if age < 1.25:
+                    return False
+                assert health(host) == original and health(guest)[::2] == (820, 255), original
+                ue.log(f"GARDEN bone watch truck at 2250 cm, no further shots, host HP {original}")
+                watch_command("Hit")
+                original = set()
+                start_age = now
+            elif phase == 10:
+                for label, site in zip(("guest", "host"), sites):
+                    angles = [part(site, n).get_editor_property("relative_rotation").roll for n in ("RibL", "RibR")]
+                    if min(map(abs, angles)) > .5 and label not in original:
+                        original.add(label)
+                        ue.log(f"GARDEN bone watch {label} hit, ribs {angles}")
+                if len(original) != 2 or age < .9:
+                    return False
+                assert all(health(pc)[::2] == (420, 255) for pc in pcs)
+                assert all(abs(part(b, n).get_editor_property("relative_rotation").roll) < .1
+                           for b in sites for n in ("RibL", "RibR"))
+                ue.log("GARDEN bone watch both at 420 HP, ribs settled")
+                watch_command("Destroy")
+            else:
+                shells = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "BoneWatchRemnant") for pc in pcs]
+                assert all(len(group) <= 1 for group in shells)
+                if phase == 11:
+                    if not all(shells):
+                        return False
+                    fallen = []
+                    for wreck, in shells:
+                        assert (wreck.get_actor_location() - center).length() < 1
+                        assert not any(part(wreck, n).is_visible() for n in ("Heart", "Spike"))
+                        height = part(wreck, "Rack").get_editor_property("relative_location").z
+                        left, right = [part(wreck, n).get_editor_property("relative_location").y for n in ("RibL", "RibR")]
+                        if height >= 90 or left >= -120 or right <= 120:
+                            return False
+                        fallen.append((height, left, right))
+                    ue.log(f"GARDEN bone watch guest/host fallen rack and split ribs {fallen}")
+                else:
+                    if any(shells) or any(sites):
+                        return False
+                    assert health(guest)[0] == 0 and health(host)[::2] == (0, 255)
+                    ue.log("GARDEN PIE passed, bone watch aimed, clamped, fired, reloaded, stopped on withdrawal and cleared on both peers")
+                    return True
     elif vine_test:
         center = ue.Vector(0, -11500, 0)
         pcs = [guest, host]

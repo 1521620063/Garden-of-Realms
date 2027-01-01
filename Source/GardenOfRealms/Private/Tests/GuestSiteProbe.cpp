@@ -543,18 +543,56 @@ void WindTreeProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs WindTreeCommand(TEXT("Realm.WindTreeProbe"),TEXT("PIE test of anti-air tracking"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WindTreeProbe));
 
+TAutoConsoleVariable<int32> BoneWatchHP(TEXT("Realm.BoneWatchHP"), 0, TEXT("PIE visible watch health"));
+TAutoConsoleVariable<int32> BoneTruckHP(TEXT("Realm.BoneTruckHP"), 0, TEXT("PIE visible target health"));
+TAutoConsoleVariable<int32> BoneDroneHP(TEXT("Realm.BoneDroneHP"), 0, TEXT("PIE visible spotter health"));
+
 void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 {
-	if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() != NM_ListenServer
-		|| Args.Num() != 1 || (!FParse::Param(FCommandLine::Get(), TEXT("RealmSwordWardPIE"))
-			&& !FParse::Param(FCommandLine::Get(), TEXT("RealmVineTowerPIE"))))
+	const bool bBoneWatch = FParse::Param(FCommandLine::Get(), TEXT("RealmBoneWatchPIE"));
+	const bool bVines = FParse::Param(FCommandLine::Get(), TEXT("RealmVineTowerPIE"));
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| (!bBoneWatch && !bVines && !FParse::Param(FCommandLine::Get(), TEXT("RealmSwordWardPIE"))))
 	{
 		return;
 	}
 	const FVector Center(0.,-11500.,0.);
+	const FName Definition = bBoneWatch ? TEXT("NGT_B05") : (bVines ? TEXT("EMR_B05") : TEXT("TAI_B05"));
+	if (bBoneWatch && Args[0] == TEXT("Read"))
+	{
+		int32 Tower = 0, Truck = 0, Drone = 0;
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			for (const auto& Row : Player->BattleView().Entities)
+			{
+				if (Row.bRemembered || FVector::Dist2D(Row.Location, Center) > 2400.)
+				{
+					continue;
+				}
+				if (Row.Owner == 1 && Row.Definition == Definition)
+				{
+					Tower = Row.Health;
+				}
+				else if (Row.Owner == 0 && Row.Definition == TEXT("FED_U01"))
+				{
+					Truck = Row.Health;
+				}
+				else if (Row.Owner == 0 && Row.Definition == TEXT("FED_U09"))
+				{
+					Drone = Row.Health;
+				}
+			}
+		}
+		BoneWatchHP.AsVariable()->Set(Tower, ECVF_SetByCode);
+		BoneTruckHP.AsVariable()->Set(Truck, ECVF_SetByCode);
+		BoneDroneHP.AsVariable()->Set(Drone, ECVF_SetByCode);
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
 	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
-	const FName Definition = FParse::Param(FCommandLine::Get(), TEXT("RealmVineTowerPIE"))
-		? TEXT("EMR_B05") : TEXT("TAI_B05");
 	if (Args[0] == TEXT("Stage"))
 	{
 		TArray<FString> Errors;
@@ -567,10 +605,34 @@ void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 		Observer->Initialize(0,TEXT("FED_U01"));
 		Observer->SetMaxHealth(5000);
 		FRealmBlockout::Dress(Observer,Data);
+		if (bBoneWatch)
+		{
+			Observer->Tags.Add(TEXT("BoneWatchTestTarget"));
+			// This unarmed aircraft keeps the enemy site in sight when the truck withdraws.
+			auto* Drone = World->SpawnActor<ARealmUnit>(Center + FVector(0., -650., 1200.), FRotator::ZeroRotator);
+			Drone->Initialize(0, TEXT("FED_U09"));
+			Drone->SetMaxHealth(255);
+			FRealmBlockout::Dress(Drone, Data);
+		}
 		World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
 		return;
 	}
-	if (Args[0] == TEXT("Destroy"))
+	if (bBoneWatch && Args[0] == TEXT("Withdraw"))
+	{
+		for (uint32 Id : Registry->OwnedIds(0))
+		{
+			auto* Truck = Registry->Find(Id);
+			if (Truck && Truck->ActorHasTag(TEXT("BoneWatchTestTarget")))
+			{
+				Truck->SetActorLocation(Center + FVector(0., 2250., 0.));
+				World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+				return;
+			}
+		}
+		return;
+	}
+	const bool bHit = bBoneWatch && Args[0] == TEXT("Hit");
+	if (bHit || Args[0] == TEXT("Destroy"))
 	{
 		for (uint32 Id : Registry->OwnedIds(1))
 		{
@@ -578,7 +640,7 @@ void SwordWardProbe(const TArray<FString>& Args, UWorld* World)
 			if (Site && Site->GetDefinitionId() == Definition && Site->GetActorLocation().Equals(Center,1.))
 			{
 				auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
-				Combat->ScheduleImpact(0,Id,1250,World->GetGameState<ARealmGameState>()->Step()+1);
+				Combat->ScheduleImpact(0, Id, bHit ? 400 : 1250, World->GetGameState<ARealmGameState>()->Step() + 1);
 				return;
 			}
 		}

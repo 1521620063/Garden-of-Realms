@@ -5826,6 +5826,342 @@ bool FRealmVineTowerView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmBoneWatchView, "GardenOfRealms.Art.BoneWatchViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FBoneWatchRun
+{
+	FArtFrameSample Timing;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int64 LastShot = -1;
+	int32 Phase = 0;
+	uint32 Station = 0;
+	uint32 Ground = 0;
+	uint32 Air = 0;
+	int32 GroundHP = 340;
+	int32 Cycles = 0;
+	double MinYaw = 180.;
+	double MaxYaw = -180.;
+	double Furthest = 0.;
+	bool bRising = false;
+	bool bClamped = false;
+	bool bFlying = false;
+	bool bShook = false;
+	bool bDropped = false;
+	FString Prefix;
+
+	static UStaticMeshComponent* Part(AActor* Actor, const TCHAR* Name)
+	{
+		const FName Tag(*(FString(TEXT("BoneWatch")) + Name));
+		const auto Parts = Actor->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Parts.Num() == 1 ? Cast<UStaticMeshComponent>(Parts[0]) : nullptr;
+	}
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveBoneWatch, FAutomationTestBase*, Test, TSharedPtr<FBoneWatchRun>, Run);
+
+bool FObserveBoneWatch::Update()
+{
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Lines = Player ? Player->GetProduction() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 60.)
+	{
+		Test->AddError(FString::Printf(TEXT("BoneWatch timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Lines || !Lines->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Run->Last == Step)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	const FVector Center(0., -11500., 0.);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Offset)
+	{
+		auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+		const uint32 Id = Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Id;
+	};
+	if (!Run->Station)
+	{
+		// Keep the two unarmed contacts stationary for the range and sight checks.
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		auto* Site = World->SpawnActor<ARealmBuilding>(Center, FRotator::ZeroRotator);
+		Run->Station = Site->Initialize(0, TEXT("NGT_B05"));
+		Site->SetMaxHealth(Data->GetCatalog().GetBuildings().FindChecked(TEXT("NGT_B05")).Health);
+		FRealmBlockout::Dress(Site, Data);
+		Run->Air = Spawn(1, TEXT("FED_U09"), {-250., -720., 1200.});
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmBoneWatchFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center + FVector(180., 300., 0.));
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("BoneWatch phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 3))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto* Site = Cast<ARealmBuilding>(Registry->Find(Run->Station));
+	if (Run->Phase == 10)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("BoneWatchRemnant")))
+			{
+				continue;
+			}
+			++Count;
+			const auto* Left = Run->Part(*It, TEXT("RibL"));
+			const auto* Right = Run->Part(*It, TEXT("RibR"));
+			const auto* Rack = Run->Part(*It, TEXT("Rack"));
+			const auto* Heart = Run->Part(*It, TEXT("Heart"));
+			const auto* Spike = Run->Part(*It, TEXT("Spike"));
+			if (!Test->TestTrue(TEXT("One dark, disarmed, nonblocking wreck"), Count == 1 && Left && Right && Rack && Heart && Spike
+				&& !Heart->IsVisible() && !Spike->IsVisible() && !It->GetActorEnableCollision()
+				&& !Rack->CanEverAffectNavigation() && Rack->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+			{
+				return true;
+			}
+			Run->bDropped |= Rack->GetRelativeLocation().Z < 85.
+				&& Left->GetRelativeLocation().Y < -125. && Right->GetRelativeLocation().Y > 125.;
+		}
+		if (Age >= 46)
+		{
+			Test->TestTrue(TEXT("Ribs scatter, rack drops, wreck and selection clear"), Run->bDropped && !Count
+				&& !Site && !Player->GetSelectedIds().Contains(Run->Station));
+			Camera->SetActorTickEnabled(true);
+			Run->Timing.Report(Test, TEXT("NGT_B05"));
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto* Air = Cast<ARealmUnit>(Registry->Find(Run->Air));
+	auto* Ground = Run->Ground ? Cast<ARealmUnit>(Registry->Find(Run->Ground)) : nullptr;
+	if (!Test->TestTrue(TEXT("Live tower and visible, unharmed aircraft"), Site && Air && Air->GetHealth() == 255
+		&& Fog->CanObserve(0, Run->Air) && (!Run->Phase || Ground)))
+	{
+		return true;
+	}
+	const auto* Left = Run->Part(Site, TEXT("RibL"));
+	const auto* Right = Run->Part(Site, TEXT("RibR"));
+	const auto* Rack = Run->Part(Site, TEXT("Rack"));
+	const auto* JawL = Run->Part(Site, TEXT("JawL"));
+	const auto* JawR = Run->Part(Site, TEXT("JawR"));
+	const auto* Heart = Run->Part(Site, TEXT("Heart"));
+	const auto* Spike = Run->Part(Site, TEXT("Spike"));
+	if (!Test->TestTrue(TEXT("Complete rack with a rotating muzzle"), Left && Right && Rack && JawL && JawR && Heart
+		&& Spike && Rack->DoesSocketExist(TEXT("Muzzle")) && Spike->GetAttachParent() == Rack))
+	{
+		return true;
+	}
+	auto Pick = [&](int32 Width)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Center, Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, false, false);
+		return Player->GetSelectionCount() == 1 && Player->GetSelectedIds().Contains(Run->Station)
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Width * 50., .1);
+	};
+	const double Yaw = Rack->GetRelativeRotation().Yaw;
+	const double L = JawL->GetRelativeLocation().Y;
+	const double R = JawR->GetRelativeLocation().Y;
+	const FVector Dart = Spike->GetRelativeLocation();
+	const bool bLoaded = Spike->IsVisible() && Dart.Equals(FVector(55., 0., 50.), .5)
+		&& FMath::Abs(L + 76.) < .5 && FMath::Abs(R - 76.) < .5;
+	const auto* Shot = Combat->RecentShots().FindByPredicate([&](const FRealmShot& Event)
+	{
+		return Event.Source == Run->Station;
+	});
+	if (Shot && Shot->Step != Run->LastShot)
+	{
+		if (!Test->TestTrue(TEXT("Only sighted ground targets trigger fire"), Ground && Shot->Target == Run->Ground
+			&& (Run->Phase == 1 || Run->Phase == 4) && Fog->CanObserve(0, Run->Ground)))
+		{
+			return true;
+		}
+		Test->AddInfo(FString::Printf(TEXT("BoneWatch shot %lld target HP %d air HP %d"), Shot->Step, Ground->GetHealth(), Air->GetHealth()));
+		if (Run->Phase == 1 && Run->LastShot >= 0)
+		{
+			Test->TestTrue(TEXT("Shot cadence respects the 20-step cooldown"),
+				Shot->Step > Run->LastShot && (Shot->Step - Run->LastShot) % 20 == 0);
+		}
+		Run->LastShot = Shot->Step;
+	}
+	if (Run->Phase == 0)
+	{
+		Run->bRising |= Left->GetRelativeScale3D().Z < .9 && Right->GetRelativeScale3D().Z < .9 && Rack->GetRelativeLocation().Z < 117.;
+		if (Age >= 26)
+		{
+			Run->MinYaw = FMath::Min(Run->MinYaw, Yaw);
+			Run->MaxYaw = FMath::Max(Run->MaxYaw, Yaw);
+		}
+		if (Age >= 82)
+		{
+			Test->AddInfo(FString::Printf(TEXT("BoneWatch patrol %.1f to %.1f degrees"), Run->MinYaw, Run->MaxYaw));
+			Test->TestTrue(TEXT("Ribs lift a scanning rack, ignoring aircraft"), Run->bRising && Run->MaxYaw - Run->MinYaw > 15.
+				&& Left->GetRelativeScale3D().Z > .99 && Right->GetRelativeScale3D().Z > .99
+				&& FMath::Abs(Rack->GetRelativeLocation().Z - 124.) < .5 && Heart->IsVisible() && bLoaded && Pick(45));
+			Run->Ground = Spawn(1, TEXT("FED_U01"), {0., 1120., 0.});
+			Fog->RefreshCurrent();
+			Next();
+		}
+		return false;
+	}
+	if (Run->Phase == 1 || Run->Phase == 4)
+	{
+		const int32 HP = Ground->GetHealth();
+		if (HP != Run->GroundHP)
+		{
+			Test->TestEqual(TEXT("One light hit per volley"), Run->GroundHP - HP, 35);
+			Run->GroundHP = HP;
+		}
+		if (FMath::Abs(L + 40.) < 5. && FMath::Abs(R - 40.) < 5.)
+		{
+			Run->bClamped = true;
+		}
+		if (Spike->IsVisible() && Dart.X > 220.)
+		{
+			const FVector Tip = Rack->GetSocketLocation(TEXT("Muzzle")) - Center;
+			Test->TestTrue(TEXT("Horizontal shot follows the rotating muzzle"), Tip.Equals(FVector(0., 168., 174.), 2.)
+				&& FMath::Abs(Dart.Z - 50.) < .5 && FMath::Abs(Dart.Y) < .5 && Fog->CanObserve(0, Run->Ground));
+			Run->Furthest = FMath::Max(Run->Furthest, Dart.X);
+			if (!Run->bFlying)
+			{
+				Test->AddInfo(FString::Printf(TEXT("BoneWatch flight step %lld spike %.1f jaws %.1f/%.1f"), Step, Dart.X, L, R));
+				Run->bFlying = true;
+			}
+		}
+		if (Run->bFlying && bLoaded)
+		{
+			Run->bFlying = false;
+			++Run->Cycles;
+		}
+		if (Run->Phase == 1 && HP <= 235 && bLoaded && !Shot)
+		{
+			Test->AddInfo(FString::Printf(TEXT("BoneWatch reloaded cycles %d max spike %.1f HP %d"), Run->Cycles, Run->Furthest, HP));
+			Test->TestTrue(TEXT("Three hits with jaw closure, flight and reload"), HP == 235 && Run->bClamped && Run->Cycles >= 2);
+			Ground->SetActorLocation(Center + FVector(0., 1500., 0.));
+			Fog->RefreshCurrent();
+			Next();
+		}
+		else if (Run->Phase == 4 && HP < 235 && Run->bFlying)
+		{
+			// Interrupt the visible flight by crossing the range boundary without breaking sight.
+			Test->AddInfo(FString::Printf(TEXT("BoneWatch border shot at 1700 cm HP %d"), HP));
+			Ground->SetActorLocation(Center + FVector(0., 1701., 0.));
+			Fog->RefreshCurrent();
+			Next();
+		}
+		else if (Age >= (Run->Phase == 1 ? 90 : 55))
+		{
+			Test->AddError(FString::Printf(TEXT("BoneWatch missing volley in phase %d HP %d"), Run->Phase, HP));
+			return true;
+		}
+		return false;
+	}
+	if (Age >= 6 && !Test->TestTrue(TEXT("No fire or tracking outside sight or range"), !Shot && Ground->GetHealth() == Run->GroundHP
+		&& bLoaded && FMath::Abs(Yaw) <= 26. && Fog->CanObserve(0, Run->Ground) == (Run->Phase != 2)))
+	{
+		return true;
+	}
+	if (Run->Phase == 2 && Age >= 32)
+	{
+		// A friendly unarmed collector grants vision beyond the tower's 12 m sight radius.
+		Test->AddInfo(FString::Printf(TEXT("BoneWatch fog at 1500 cm HP %d spike %.1f"), Ground->GetHealth(), Dart.X));
+		Ground->SetActorLocation(Center + FVector(0., 1701., 0.));
+		Spawn(0, TEXT("NGT_U01"), {750., 1360., 0.});
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 3 && Age >= 32)
+	{
+		Test->AddInfo(FString::Printf(TEXT("BoneWatch seen at 1701 cm HP %d"), Ground->GetHealth()));
+		Ground->SetActorLocation(Center + FVector(0., 1700., 0.));
+		Fog->RefreshCurrent();
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 32)
+	{
+		Test->AddInfo(FString::Printf(TEXT("BoneWatch stopped at 1701 cm HP %d spike %.1f"), Ground->GetHealth(), Dart.X));
+		Next();
+	}
+	else if (Run->Phase >= 6 && Run->Phase <= 8 && Age >= 22)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Pick only the tower"), Pick(Widths[Run->Phase - 6]));
+		Camera->SetViewWidth(Run->Phase == 8 ? 45 : Widths[Run->Phase - 5]);
+		if (Run->Phase == 8)
+		{
+			Test->TestTrue(TEXT("Hit tower"), Combat->ScheduleImpact(1, Run->Station, 400, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 9)
+	{
+		const double RollL = Left->GetRelativeRotation().Roll;
+		const double RollR = Right->GetRelativeRotation().Roll;
+		Run->bShook |= FMath::Abs(RollL) > .5 && FMath::Abs(RollR) > .5;
+		if (Age >= 30)
+		{
+			Test->TestTrue(TEXT("Damaged ribs shake and settle"), Site->GetHealth() == 420 && Run->bShook
+				&& FMath::Abs(RollL) < .1 && FMath::Abs(RollR) < .1);
+			Test->TestTrue(TEXT("Destroy tower"), Combat->ScheduleImpact(1, Run->Station, 2000, Step + 1));
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmBoneWatchView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveBoneWatch(this, MakeShared<FBoneWatchRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmSentryView, "GardenOfRealms.Art.SentryViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
