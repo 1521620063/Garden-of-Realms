@@ -218,7 +218,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 				Item.bJamming = Item.Definition == TEXT("FED_U13") && Steps > 0;
 				Item.bEscorting = Item.Definition == TEXT("FED_U15") && Steps > 0;
 				Item.bFieldPose = Steps > 0 && (Item.Definition == TEXT("ARC_U14") || Item.Definition == TEXT("ARC_U15")
-					|| Item.Definition == TEXT("EMR_U13") || Item.Definition == TEXT("EMR_U15"));
+					|| Item.Definition == TEXT("EMR_U13") || Item.Definition == TEXT("EMR_U15") || Item.Definition == TEXT("NGT_U13"));
 				if (Item.Owner == SeatId)
 				{
 					Item.FieldSteps = Steps;

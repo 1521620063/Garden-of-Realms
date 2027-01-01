@@ -117,7 +117,8 @@ night_infantry = "-RealmNightInfantryPIE" in ue.SystemLibrary.get_command_line()
 nightmare_test = "-RealmNightmarePIE" in ue.SystemLibrary.get_command_line()
 name_priest_test = "-RealmNamePriestPIE" in ue.SystemLibrary.get_command_line()
 night_wings_test = "-RealmNightWingsPIE" in ue.SystemLibrary.get_command_line()
-if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test or night_wings_test:
+night_veil_test = "-RealmNightVeilPIE" in ue.SystemLibrary.get_command_line()
+if wraith_test or court_test or night_infantry or nightmare_test or name_priest_test or night_wings_test or night_veil_test:
     guest_civ = "NGT"
 taixu_infantry = "-RealmTaixuInfantryPIE" in ue.SystemLibrary.get_command_line()
 taixu_riders = "-RealmTaixuRiderPIE" in ue.SystemLibrary.get_command_line()
@@ -159,7 +160,7 @@ def check():
             or (scholar_test and phase >= 7)
             or (specialist_test and phase >= 7)
             or ((aerie_test or taixu_infantry or taixu_riders or herbalist or sky_junk or shade or master_test or lord_test or dragon_test) and phase >= 6)
-            or ((night_wings_test or name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
+            or ((night_veil_test or night_wings_test or name_priest_test or nightmare_test or night_infantry or emerald_infantry or emerald_mounts or emerald_elites or archmage_test) and phase >= 6)
             or ((campus_test or towers_test or industry_test or arc_sky_test or arc_gate_test or observatory_test) and phase >= 6)
             or (colossus_test and phase >= 6)
             or ((pack_test or cart_test) and phase >= 6)
@@ -2021,6 +2022,168 @@ def check():
                         return False
                     ue.log("GARDEN PIE passed, emerald mounts abilities and cleanup")
                     return True
+    elif night_veil_test:
+        center = ue.Vector(-100, -11400, 0)
+        pcs = (guest, host)
+
+        def veil_command(action, pc=host):
+            ue.SystemLibrary.execute_console_command(pc.get_world(), "Realm.NightVeilProbe " + action, pc)
+            if action != "Read":
+                assert ue.SystemLibrary.get_console_variable_int_value("Realm.VeilCheck") == 1, (phase, action)
+
+        def veil_view(pc):
+            veil_command("Read", pc)
+            keys = ("Seen", "Cloak", "Field", "Marked", "Recon", "Duration", "BladeCD", "StaffCD", "Scan",
+                    "Mage", "Scout", "Rifle", "Shots", "Lamps", "Error")
+            return {key: ue.SystemLibrary.get_console_variable_int_value("Realm.Veil" + key) for key in keys}
+
+        def veil_pose(pc):
+            mask = objects = 0
+            blades = roll = None
+            for unit in ue.GameplayStatics.get_all_actors_of_class(pc.get_world(), ue.RealmUnit):
+                if unit.get_editor_property("hidden"):
+                    continue
+                knife = unit.actor_has_tag("NGT_U12_Mesh")
+                if not knife and not unit.actor_has_tag("NGT_U13_Mesh"):
+                    continue
+                at = unit.get_actor_location() - center
+                if abs(at.x) > 4200 or abs(at.y) > 1300:
+                    continue
+                bit = 1 if knife else (2 if at.x < 2500 else 4)
+                assert not mask & bit and (pc == guest or bit != 4), (bit, mask, at)
+                mask |= bit
+                pieces = unit.get_components_by_class(ue.StaticMeshComponent)
+
+                def part(name):
+                    matches = [m for m in pieces if m.component_has_tag("NightVeil" + name)]
+                    assert len(matches) == 1, (bit, name, len(matches))
+                    return matches[0]
+
+                for name in ("Body", "Head", "ArmL", "ArmR", "BracerL", "BracerR", "ThighL", "ThighR",
+                             "BootL", "BootR", "CloakL", "CloakR"):
+                    part(name)
+                if part("Projectile").is_visible():
+                    objects |= bit
+                if knife:
+                    blades = sum(part("Blade" + side).is_visible() for side in ("L", "R"))
+                else:
+                    assert part("Staff").is_visible() and part("Window").is_visible()
+                    if bit == 2:
+                        roll = part("Window").get_editor_property("relative_rotation").roll
+            return mask, blades, roll, objects
+
+        if phase == 5:
+            veil_command("Stage")
+            for pc in pcs:
+                ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).focus_ground(center)
+            start_age = time.monotonic()
+            original = [dict(roll=None, idle=0., reverse=0., resume=0., objects=0, shots=0,
+                             hp=0, normal=False, weak=False, restored=False) for pc in pcs]
+        else:
+            views = [veil_view(pc) for pc in pcs]
+            poses = [veil_pose(pc) for pc in pcs]
+            wrecks = [ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), "NightVeilRemnant") for pc in pcs]
+            counts = [len(group) for group in wrecks]
+
+            def values(key):
+                return [v[key] for v in views]
+
+            def match(host_mask):
+                return values("Seen") == [7, host_mask] and [p[0] for p in poses] == [7, host_mask]
+
+            assert time.monotonic() - start_age < 75, (phase, views, poses, counts, original)
+            assert not any(values("Error")), ("malformed veil data", views)
+            assert not views[0]["Scan"] and not (views[1]["Seen"] & 4), views
+            assert not any(views[1][key] for key in ("BladeCD", "StaffCD", "Duration", "Recon")), views
+            assert all((a.get_actor_location() - center).x < 2500 for a in wrecks[1]), ("unseen loss", counts)
+            if phase <= 11:
+                assert counts == [0, 0] and not any(values("Lamps")), ("stealth treated as death", views, counts)
+            for view, pose, log in zip(views, poses, original):
+                log["shots"] |= view["Shots"]
+                log["objects"] |= pose[3]
+                assert not (pose[3] & 4), ("distant mage fired", pose)
+                if pose[2] is not None:
+                    if log["roll"] is not None:
+                        delta = (pose[2] - log["roll"] + 180.) % 360. - 180.
+                        mode = "idle" if phase == 6 else "reverse" if view["Field"] else "resume"
+                        log[mode] += delta
+                    log["roll"] = pose[2]
+                if view["Mage"] and log["hp"] and view["Mage"] != log["hp"]:
+                    damage = log["hp"] - view["Mage"]
+                    assert damage in (25, 28), ("unexpected combined rifle damage", damage, view)
+                    if phase == 6 and damage == 28:
+                        log["normal"] = True
+                    if view["Field"] and damage == 25:
+                        log["weak"] = True
+                    if phase == 11 and not view["Field"] and damage == 28:
+                        log["restored"] = True
+                log["hp"] = view["Mage"]
+                if view["Rifle"]:
+                    assert (4002 - view["Rifle"]) % 51 == 0, view
+                if view["Scout"]:
+                    assert (4001 - view["Scout"]) % 45 == 0, view
+                assert view["Marked"] in (0, 1), ("701 cm marked", view)
+            if phase == 6:
+                if not match(3) or not all(s["normal"] and s["idle"] > 15 and s["objects"] == s["shots"] == 2
+                                           for s in original):
+                    return False
+                assert all(p[1] == 2 for p in poses) and values("Scout") == [4001, 4001], (views, poses)
+                assert not any(v[k] for v in views for k in ("Cloak", "Field", "Marked", "BladeCD", "StaffCD", "Scan"))
+                ue.log(f"GARDEN night veil idle, 28 damage and staff shots {views} {original}")
+                veil_command("Cast")
+            elif phase == 7:
+                if not match(2) or values("Cloak") != [1, 0] or poses[0][1] != 0:
+                    return False
+                assert values("Field") == values("Marked") == [1, 1] and poses[1][1] is None, (views, poses)
+                assert 0 < views[0]["Recon"] <= 180 and 0 < views[0]["Duration"] <= 160, views
+                assert views[0]["BladeCD"] == views[0]["StaffCD"] == views[0]["Duration"] + 540, views
+                assert views[0]["Recon"] == views[0]["Duration"] + 20, views
+                ue.log(f"GARDEN night veil hidden guest, wither 700/701 cm, timers private {views} {poses}")
+                veil_command("Detect")
+            elif phase == 8:
+                if not match(3) or values("Cloak") != [1, 1] or not all(p[1] == 0 for p in poses):
+                    return False
+                assert values("Scan") == [0, 1400] and views[0]["Recon"] > 0 and values("Scout") == [4001, 4001], views
+                assert values("Field") == values("Marked") == [1, 1], views
+                ue.log(f"GARDEN night veil detected without blades or timers at 1250 cm {views} {poses}")
+            elif phase == 9:
+                if not match(2) or any(values("Scan")):
+                    return False
+                assert views[0]["Recon"] > 0 and values("Cloak") == [1, 0] and poses[0][1] == 0, (views, poses)
+                assert all(s["reverse"] < -180. and s["weak"] for s in original), original
+                assert values("Field") == values("Marked") == [1, 1] and values("Scout") == [4001, 4001], views
+                ue.log(f"GARDEN night veil scan faded, reversed window and 25 damage {views} {original}")
+                veil_command("Approach")
+            elif phase == 10:
+                if not match(3) or not all(s["shots"] == s["objects"] == 3 for s in original):
+                    return False
+                if not all(p[1] == 2 for p in poses):
+                    return False
+                assert not any(values("Cloak") + values("Recon") + values("Scan")), views
+                assert views[0]["BladeCD"] > 520 and views[0]["Duration"] > 0 and values("Scout") == [3956, 3956], views
+                ue.log(f"GARDEN night veil attack at 1000 cm ended cloak early, both saw blade {views} {poses}")
+            elif phase == 11:
+                if any(values("Field") + values("Duration") + values("Marked")) or not match(3):
+                    return False
+                if not all(s["restored"] and s["resume"] > 15. for s in original):
+                    return False
+                assert 0 < views[0]["BladeCD"] == views[0]["StaffCD"] <= 540, views
+                ue.log(f"GARDEN night veil expired, window turns forward, 28 damage restored {views} {original}")
+                veil_command("Destroy")
+            elif phase == 12:
+                assert counts[0] <= 3 and counts[1] <= 2, counts
+                if counts != [3, 2] or values("Lamps") != [3, 2] or any(values("Seen")) or any(p[0] for p in poses):
+                    return False
+                for group, expected in zip(wrecks, ((1, 2), (1, 1))):
+                    assert tuple(sum(a.actor_has_tag(tag) for a in group) for tag in ("NGT_U12", "NGT_U13")) == expected, group
+                veil_command("Verify")
+                ue.log(f"GARDEN night veil distinct lamps and witnessed wrecks {views} {counts}")
+            else:
+                if any(counts):
+                    return False
+                assert values("Lamps") == [3, 2] and not any(values("Seen")) and not any(p[0] for p in poses), views
+                ue.log("GARDEN PIE passed, night veil concealment, scan, fire, wither, timers, witnessed losses and cleanup")
+                return True
     elif night_wings_test:
         center = ue.Vector(-100, -11400, 0)
         pcs = (guest, host)

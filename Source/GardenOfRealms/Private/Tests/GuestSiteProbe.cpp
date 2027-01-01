@@ -2059,6 +2059,246 @@ void EmeraldMountProbe(const TArray<FString>& Args, UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs MountProbeCommand(TEXT("Realm.MountProbe"), TEXT("Exercise Emerald mounts in PIE"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EmeraldMountProbe));
 
+namespace NightVeilPIE
+{
+const FVector Center(-100., -11400., 0.);
+TAutoConsoleVariable<int32> Seen(TEXT("Realm.VeilSeen"), 0, TEXT("PIE visible assassin, mage and distant mage"));
+TAutoConsoleVariable<int32> Cloak(TEXT("Realm.VeilCloak"), 0, TEXT("PIE visible concealment"));
+TAutoConsoleVariable<int32> Field(TEXT("Realm.VeilField"), 0, TEXT("PIE visible wither pose"));
+TAutoConsoleVariable<int32> Marked(TEXT("Realm.VeilMarked"), 0, TEXT("PIE withered riflemen at 700 and 701 cm"));
+TAutoConsoleVariable<int32> Recon(TEXT("Realm.VeilRecon"), 0, TEXT("PIE private cloak time"));
+TAutoConsoleVariable<int32> Duration(TEXT("Realm.VeilDuration"), 0, TEXT("PIE private field time"));
+TAutoConsoleVariable<int32> BladeCD(TEXT("Realm.VeilBladeCD"), 0, TEXT("PIE private assassin cooldown"));
+TAutoConsoleVariable<int32> StaffCD(TEXT("Realm.VeilStaffCD"), 0, TEXT("PIE private mage cooldown"));
+TAutoConsoleVariable<int32> Scan(TEXT("Realm.VeilScan"), 0, TEXT("PIE private scan radius"));
+TAutoConsoleVariable<int32> Mage(TEXT("Realm.VeilMage"), 0, TEXT("PIE near mage HP"));
+TAutoConsoleVariable<int32> Scout(TEXT("Realm.VeilScout"), 0, TEXT("PIE scout HP"));
+TAutoConsoleVariable<int32> Rifle(TEXT("Realm.VeilRifle"), 0, TEXT("PIE rifleman HP"));
+TAutoConsoleVariable<int32> Shots(TEXT("Realm.VeilShots"), 0, TEXT("PIE seen dagger and staff attacks"));
+TAutoConsoleVariable<int32> Lamps(TEXT("Realm.VeilLamps"), 0, TEXT("PIE lamps"));
+TAutoConsoleVariable<int32> Error(TEXT("Realm.VeilError"), 0, TEXT("PIE unexpected data"));
+TAutoConsoleVariable<int32> Check(TEXT("Realm.VeilCheck"), 0, TEXT("PIE authoritative checks"));
+
+void Read(const FRealmSeatView& View)
+{
+	int32 Mask = 0, Hidden = 0, Casting = 0, Affected = 0, Stealth = 0, Time = 0, Blade = 0, Staff = 0;
+	int32 Radius = 0, MageHP = 0, ScoutHP = 0, RifleHP = 0, Fire = 0, Fallen = 0, Invalid = 0;
+	for (const auto& Row : View.Entities)
+	{
+		const FVector Offset = Row.Location - Center;
+		if (Row.bRemembered || FMath::Abs(Offset.X) > 4200. || FMath::Abs(Offset.Y) > 1300.)
+		{
+			continue;
+		}
+		if (Row.Owner != View.Seat && (Row.AbilityCooldown || Row.ReconSteps || Row.ScanRadius || Row.FieldSteps
+			|| Row.Target || !Row.Waypoints.IsEmpty()))
+		{
+			Invalid |= 1;
+		}
+		const bool bMarked = (Row.FieldEffects & FRealmAbilityResolver::Wither) != 0;
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U02") && Row.MaxHealth == 4001)
+		{
+			Radius = Row.ScanRadius;
+			ScoutHP = Row.Health;
+			Invalid |= bMarked || Row.bFieldPose ? 2 : 0;
+		}
+		if (Row.Owner == 0 && Row.Definition == TEXT("FED_U03") && (Row.MaxHealth == 4002 || Row.MaxHealth == 4003))
+		{
+			const bool bEdge = Row.MaxHealth == 4002;
+			if (bMarked)
+			{
+				Affected |= bEdge ? 1 : 2;
+			}
+			if (bEdge)
+			{
+				RifleHP = Row.Health;
+			}
+			Invalid |= Row.bFieldPose || (!bEdge && Row.Health != 4003) ? 4 : 0;
+		}
+		if (Row.Owner != 1)
+		{
+			continue;
+		}
+		if (Row.Definition == TEXT("SoulLamp"))
+		{
+			++Fallen;
+			Invalid |= Row.LampSteps <= 0 || Row.LampSteps > 600 || (View.Seat == 0 && Offset.X > 2500.) ? 8 : 0;
+		}
+		const bool bKnife = Row.Definition == TEXT("NGT_U12");
+		if (!bKnife && Row.Definition != TEXT("NGT_U13"))
+		{
+			continue;
+		}
+		const int32 Bit = bKnife ? 1 : Offset.X < 2500. ? 2 : 4;
+		Invalid |= (Mask & Bit) || bMarked || (Bit != 1 && Row.bConcealed) || (Bit != 2 && Row.bFieldPose) ? 16 : 0;
+		Mask |= Bit;
+		if (Bit == 1)
+		{
+			Hidden = Row.bConcealed;
+			Stealth = Row.ReconSteps;
+			Blade = Row.AbilityCooldown;
+		}
+		if (Bit == 2)
+		{
+			Casting = Row.bFieldPose;
+			Time = Row.FieldSteps;
+			Staff = Row.AbilityCooldown;
+			MageHP = Row.Health;
+		}
+		for (uint32 Id : Row.ShotTargets)
+		{
+			const auto* Other = View.Entities.FindByPredicate([Id](const auto& Item) { return Item.Id == Id; });
+			Invalid |= Bit == 4 || !Other || Other->bRemembered || Other->Owner != 0
+				|| Other->MaxHealth != (bKnife ? 4001 : 4002) ? 32 : 0;
+			Fire |= Bit;
+		}
+	}
+	Seen.AsVariable()->Set(Mask, ECVF_SetByCode);
+	Cloak.AsVariable()->Set(Hidden, ECVF_SetByCode);
+	Field.AsVariable()->Set(Casting, ECVF_SetByCode);
+	Marked.AsVariable()->Set(Affected, ECVF_SetByCode);
+	Recon.AsVariable()->Set(Stealth, ECVF_SetByCode);
+	Duration.AsVariable()->Set(Time, ECVF_SetByCode);
+	BladeCD.AsVariable()->Set(Blade, ECVF_SetByCode);
+	StaffCD.AsVariable()->Set(Staff, ECVF_SetByCode);
+	Scan.AsVariable()->Set(Radius, ECVF_SetByCode);
+	Mage.AsVariable()->Set(MageHP, ECVF_SetByCode);
+	Scout.AsVariable()->Set(ScoutHP, ECVF_SetByCode);
+	Rifle.AsVariable()->Set(RifleHP, ECVF_SetByCode);
+	Shots.AsVariable()->Set(Fire, ECVF_SetByCode);
+	Lamps.AsVariable()->Set(Fallen, ECVF_SetByCode);
+	Error.AsVariable()->Set(Invalid, ECVF_SetByCode);
+}
+
+void Probe(const TArray<FString>& Args, UWorld* World)
+{
+	if (!World || World->WorldType != EWorldType::PIE || Args.Num() != 1
+		|| !FParse::Param(FCommandLine::Get(), TEXT("RealmNightVeilPIE")))
+	{
+		return;
+	}
+	if (Args[0] == TEXT("Read"))
+	{
+		if (const auto* Player = World->GetFirstPlayerController<ARealmPlayerController>())
+		{
+			Read(Player->BattleView());
+		}
+		return;
+	}
+	if (World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	Check.AsVariable()->Set(0, ECVF_SetByCode);
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Router = World->GetSubsystem<URealmOrderRouter>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	auto* Combat = World->GetAuthGameMode()->FindComponentByClass<URealmCombatComponent>();
+	static TArray<uint32> Casters;
+	static uint32 Detector = 0;
+	static uint32 Edge = 0;
+	static uint32 Outside = 0;
+	if (Args[0] == TEXT("Stage"))
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto Spawn = [&](uint8 Seat, FName Type, FVector Offset, int32 HP)
+		{
+			auto* Unit = World->SpawnActor<ARealmUnit>(Center + Offset, FRotator::ZeroRotator);
+			Unit->Initialize(Seat, Type);
+			Unit->SetMaxHealth(HP);
+			FRealmBlockout::Dress(Unit, Data);
+			return Unit->GetEntityId();
+		};
+		Casters.Reset();
+		Casters.Add(Spawn(1, TEXT("NGT_U12"), {-1050., 0., 0.}, 196));
+		Casters.Add(Spawn(1, TEXT("NGT_U13"), {1050., 0., 0.}, 3000));
+		Casters.Add(Spawn(1, TEXT("NGT_U13"), {3800., 0., 0.}, 332));
+		// The scout can see the assassin at 1250 cm, but neither can attack yet.
+		Detector = Spawn(0, TEXT("FED_U02"), {-2300., 0., 0.}, 4001);
+		Edge = Spawn(0, TEXT("FED_U03"), {1050., -700., 0.}, 4002);
+		Outside = Spawn(0, TEXT("FED_U03"), {1050., 701., 0.}, 4003);
+		Fog->RefreshCurrent();
+		Check.AsVariable()->Set(Fog->CanObserve(0, Casters[0]) && Fog->CanObserve(0, Casters[1])
+			&& !Fog->CanObserve(0, Casters[2]) ? 1 : -1, ECVF_SetByCode);
+		return;
+	}
+	const auto* Civ = Router->Civilization.Get();
+	if (!Combat || !Civ || Casters.Num() != 3)
+	{
+		return;
+	}
+	auto Use = [&](uint8 Seat, uint32 Id, FName Skill)
+	{
+		FRealmOrder Order;
+		Order.Sequence = Router->LastConsumed(Seat) + 1;
+		Order.Kind = ERealmOrderKind::Ability;
+		Order.UnitIds = {Id};
+		Order.DefinitionId = Skill;
+		return Router->Submit(Seat, Order) == ERealmOrderResult::Accepted;
+	};
+	bool bOK = true;
+	if (Args[0] == TEXT("Cast"))
+	{
+		const auto* Inner = Cast<ARealmUnit>(Registry->Find(Edge));
+		const auto* Outer = Cast<ARealmUnit>(Registry->Find(Outside));
+		bOK = Inner && Outer && Use(1, Casters[0], TEXT("NGT_A12")) && Use(1, Casters[1], TEXT("NGT_A13"))
+			&& !Use(1, Casters[0], TEXT("NGT_A12")) && !Use(1, Casters[1], TEXT("NGT_A13"))
+			&& Civ->Abilities.ReconSteps(Casters[0]) == 180 && Civ->Abilities.FieldSteps(Casters[1]) == 160
+			&& (Civ->Abilities.FieldEffects(*Inner) & FRealmAbilityResolver::Wither)
+			&& !(Civ->Abilities.FieldEffects(*Outer) & FRealmAbilityResolver::Wither)
+			&& !Fog->CanObserve(0, Casters[0]);
+	}
+	else if (Args[0] == TEXT("Detect"))
+	{
+		bOK = Use(0, Detector, TEXT("FED_A02")) && Fog->CanObserve(0, Casters[0])
+			&& Civ->Abilities.DetectionRadius(Detector) == 1400 && Civ->Abilities.ReconSteps(Casters[0]) > 0;
+	}
+	else if (Args[0] == TEXT("Approach"))
+	{
+		auto* Observer = Registry->Find(Detector);
+		bOK = Observer && !Fog->CanObserve(0, Casters[0]) && Civ->Abilities.ReconSteps(Casters[0]) > 0
+			&& Observer->SetActorLocation(Center + FVector(-2050., 0., 0.));
+		Fog->RefreshCurrent();
+		bOK &= !Fog->CanObserve(0, Casters[0]);
+	}
+	else if (Args[0] == TEXT("Destroy"))
+	{
+		const int64 Due = World->GetGameState<ARealmGameState>()->Step() + 1;
+		bOK = !Civ->Abilities.ReconSteps(Casters[0]) && !Civ->Abilities.FieldSteps(Casters[1])
+			&& Fog->CanObserve(0, Casters[0]) && Fog->CanObserve(0, Casters[1]) && !Fog->CanObserve(0, Casters[2]);
+		for (uint32 Id : Casters)
+		{
+			bOK &= Combat->ScheduleImpact(0, Id, 5000, Due);
+		}
+	}
+	else if (Args[0] == TEXT("Verify"))
+	{
+		TSet<uint32> Pending;
+		for (uint32 Id : Casters)
+		{
+			Pending.Add(Id);
+			bOK &= !Registry->Find(Id);
+		}
+		for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+		{
+			if (It->GetOwnerSeat() == 1)
+			{
+				bOK &= Pending.Remove(It->DeathId) == 1;
+			}
+		}
+		bOK &= Pending.IsEmpty();
+	}
+	else
+	{
+		return;
+	}
+	Check.AsVariable()->Set(bOK ? 1 : -1, ECVF_SetByCode);
+}
+
+FAutoConsoleCommandWithWorldAndArgs Command(TEXT("Realm.NightVeilProbe"), TEXT("Exercise concealment and wither in two PIE worlds"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Probe));
+}
+
 namespace NightWingsPIE
 {
 const FVector Center(-100., -11400., 0.);

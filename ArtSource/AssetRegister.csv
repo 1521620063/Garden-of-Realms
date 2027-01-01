@@ -270,8 +270,8 @@ NGT_U07,NGT_U07_Mesh,/Game/Civilizations/EternalNight/NGT_U07_Mesh,Accepted,ArtS
 NGT_U09,NGT_U09_Mesh,/Game/Civilizations/EternalNight/NGT_U09_Mesh,Accepted,ArtSource/Samples/NamePriest/NGT_U09_Mesh.blend,Original Garden of Realms project geometry,Remaining110,守名祭司,长册与高灯杖
 NGT_U10,NGT_U10_Mesh,/Game/Civilizations/EternalNight/NGT_U10_Mesh,Accepted,ArtSource/Samples/NightWings/NGT_U10_Mesh.blend,Original Garden of Realms project geometry,Remaining110,幽翼石像鬼,折角短翼与石爪
 NGT_U11,NGT_U11_Mesh,/Game/Civilizations/EternalNight/NGT_U11_Mesh,Accepted,ArtSource/Samples/NightWings/NGT_U11_Mesh.blend,Original Garden of Realms project geometry,Remaining110,夜幕飞兽,宽膜翼和下垂长尾
-NGT_U12,NGT_U12_Mesh,,Planned,,,Remaining110,无声刺客,尖帽与反握双刃
-NGT_U13,NGT_U13_Mesh,,Planned,,,Remaining110,亡灵法师,镂空花窗杖
+NGT_U12,NGT_U12_Mesh,/Game/Civilizations/EternalNight/NGT_U12_Mesh,Accepted,ArtSource/Samples/NightVeil/NGT_U12_Mesh.blend,Original Garden of Realms project geometry,Remaining110,无声刺客,尖帽与反握双刃
+NGT_U13,NGT_U13_Mesh,/Game/Civilizations/EternalNight/NGT_U13_Mesh,Accepted,ArtSource/Samples/NightVeil/NGT_U13_Mesh.blend,Original Garden of Realms project geometry,Remaining110,亡灵法师,镂空花窗杖
 NGT_U14,NGT_U14_Mesh,,Planned,,,Remaining110,深渊骨巨人,突起脊柱与双长臂
 NGT_U15,NGT_U15_Mesh,,Planned,,,Remaining110,远古骸骨巨龙,透空肋骨与锯齿骨翼
 FED_B02,FED_B02_Mesh,/Game/Civilizations/Federation/FED_B02_Mesh,Accepted,ArtSource/Samples/Refinery/FED_B02_Mesh.blend,Original Garden of Realms project geometry,Remaining110,庭晶精炼站,斜坡和高料斗

@@ -13219,6 +13219,467 @@ bool FRealmEmeraldMountView::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightVeilView, "GardenOfRealms.Art.NightVeilViewport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
+	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+struct FNightVeilRun
+{
+	FArtFrameSample Timing;
+	FString Prefix;
+	double Start = FPlatformTime::Seconds();
+	int64 Last = -1;
+	int64 Since = 0;
+	int64 CastAt = 0;
+	int64 AmbushAt = 0;
+	int32 Phase = 0;
+	uint32 Ids[2] = {};
+	uint32 Rifle = 0;
+	uint32 Ambusher = 0;
+	uint32 Truck = 0;
+	double RestZ[2] = {};
+	double Lead[2] = {};
+	double Trail[2] = {};
+	double Recoil[2] = {};
+	double Drop[2] = {};
+	double LastRoll = 0.;
+	double Turning = 0.;
+	double Reversed = 0.;
+	double Resumed = 0.;
+	double Bolt = 0.;
+	double Knife = 0.;
+	double Lean = 0.;
+	FQuat Grip = FQuat::Identity;
+	bool bHidden = false;
+	bool bRevealed = false;
+};
+
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FObserveNightVeil, FAutomationTestBase*, Test, TSharedPtr<FNightVeilRun>, Run);
+
+bool FObserveNightVeil::Update()
+{
+	using R = ERealmOrderResult;
+	auto* World = AutomationCommon::GetAnyGameWorld();
+	auto* Player = World ? Cast<ARealmPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	auto* Camera = Player ? Cast<ARealmCameraPawn>(Player->GetPawn()) : nullptr;
+	auto* Mode = World ? World->GetAuthGameMode() : nullptr;
+	auto* Combat = Mode ? Mode->FindComponentByClass<URealmCombatComponent>() : nullptr;
+	auto* Router = World ? World->GetSubsystem<URealmOrderRouter>() : nullptr;
+	if (FPlatformTime::Seconds() - Run->Start > 100.)
+	{
+		Test->AddError(FString::Printf(TEXT("NightVeil timeout in phase %d"), Run->Phase));
+		return true;
+	}
+	if (!Camera || !Combat || !Router || !Router->Civilization.IsValid())
+	{
+		return false;
+	}
+	auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+	const int64 Step = Nav->SimulationStep();
+	if (!Step || Step == Run->Last)
+	{
+		return false;
+	}
+	Run->Last = Step;
+	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
+	const auto& Abilities = Router->Civilization->Abilities;
+	const FName Types[] = {TEXT("NGT_U12"), TEXT("NGT_U13")};
+	const FVector Center(-100., -11400., 0.);
+	const FVector End[] = {Center - FVector(0., 820., 0.), Center + FVector(0., 820., 0.)};
+	const FVector Approach(1200., 0., 0.);
+	auto Spawn = [&](uint8 Seat, FName Type, FVector Point, int32 HP = 0)
+	{
+		const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
+		auto* Unit = World->SpawnActor<ARealmUnit>(Point, FRotator::ZeroRotator);
+		Unit->Initialize(Seat, Type);
+		Unit->SetMaxHealth(HP ? HP : Data->GetCatalog().GetUnits().FindChecked(Type).Health);
+		FRealmBlockout::Dress(Unit, Data);
+		return Unit;
+	};
+	if (!Run->Ids[0])
+	{
+		for (auto* Strategy : TInlineComponentArray<URealmAIStrategyComponent*>(Mode))
+		{
+			Nav->AfterVision.RemoveAll(Strategy);
+		}
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Run->Ids[I] = Spawn(0, Types[I], End[I] - Approach)->GetEntityId();
+		}
+		Fog->RefreshCurrent();
+		FParse::Value(FCommandLine::Get(), TEXT("RealmNightVeilFrames="), Run->Prefix);
+		Camera->SetActorTickEnabled(false);
+		Camera->SetViewWidth(45);
+		Camera->FocusGround(Center - Approach);
+		Run->Timing.Start();
+		Run->Since = Step;
+		return false;
+	}
+	const int64 Age = Step - Run->Since;
+	auto Next = [&]()
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightVeil phase %d step %lld"), Run->Phase, Step));
+		++Run->Phase;
+		Run->Since = Step;
+	};
+	if (!Run->Prefix.IsEmpty() && (Run->Phase || Age > 4))
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%d-%06lld.png"), *Run->Prefix, Run->Phase, Step), false, false);
+	}
+	auto Part = [](AActor* Owner, FName Tag)
+	{
+		const auto Matches = Owner->GetComponentsByTag(UStaticMeshComponent::StaticClass(), Tag);
+		return Matches.Num() == 1 ? Cast<UStaticMeshComponent>(Matches[0]) : nullptr;
+	};
+	if (Run->Phase == 12)
+	{
+		int32 Counts[2] = {};
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("NightVeilRemnant")))
+			{
+				continue;
+			}
+			const int32 I = It->ActorHasTag(Types[0]) ? 0 : 1;
+			const auto* Body = Part(*It, TEXT("NightVeilBody"));
+			if (!Test->TestTrue(TEXT("Unique nonblocking remains"), ++Counts[I] == 1 && It->ActorHasTag(Types[I])
+				&& Body && !It->GetActorEnableCollision() && !Body->CanEverAffectNavigation()
+				&& Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision))
+			{
+				return true;
+			}
+			Run->Drop[I] = FMath::Max(Run->Drop[I], Run->RestZ[I] - Body->GetComponentLocation().Z);
+		}
+		if (Age >= 44)
+		{
+			for (int32 I = 0; I < 2; ++I)
+			{
+				int32 Lamps = 0;
+				for (TActorIterator<ARealmSoulLamp> It(World); It; ++It)
+				{
+					if (It->DeathId == Run->Ids[I])
+					{
+						++Lamps;
+						Test->TestTrue(TEXT("Lamp stays at the fallen unit"), It->GetActorLocation().Equals(End[I], .5)
+							&& !It->IsHidden() && !Nav->GetLayer(It->GetEntityId()));
+					}
+				}
+				Test->AddInfo(FString::Printf(TEXT("NightVeil %s drop %.1f remnants %d lamps %d"),
+					*Types[I].ToString(), Run->Drop[I], Counts[I], Lamps));
+				Test->TestTrue(Types[I].ToString() + TEXT(" falls, clears selection and leaves one lamp"),
+					Run->Drop[I] > 22. && !Counts[I] && Lamps == 1 && !Registry->Find(Run->Ids[I])
+					&& !Player->GetSelectedIds().Contains(Run->Ids[I]));
+			}
+			Run->Timing.Report(Test, TEXT("NGT_U12-U13"));
+			Camera->SetActorTickEnabled(true);
+			Next();
+			return true;
+		}
+		return false;
+	}
+	auto Find = [&](uint32 Id) { return Cast<ARealmUnit>(Registry->Find(Id)); };
+	ARealmUnit* Units[] = {Find(Run->Ids[0]), Find(Run->Ids[1])};
+	const UStaticMeshComponent* Bodies[2];
+	for (int32 I = 0; I < 2; ++I)
+	{
+		if (!Test->TestNotNull(TEXT("Living caster"), Units[I]))
+		{
+			return true;
+		}
+		Bodies[I] = Part(Units[I], TEXT("NightVeilBody"));
+		const auto* Left = Part(Units[I], TEXT("NightVeilBootL"));
+		const auto* Right = Part(Units[I], TEXT("NightVeilBootR"));
+		if (!Test->TestTrue(TEXT("Body, boots and cloak halves"), Bodies[I] && Left && Right
+			&& Part(Units[I], TEXT("NightVeilCloakL")) && Part(Units[I], TEXT("NightVeilCloakR"))))
+		{
+			return true;
+		}
+		if (Run->Phase == 1)
+		{
+			const double Lead = Left->GetComponentLocation().X - Right->GetComponentLocation().X;
+			Run->Lead[I] = FMath::Max(Run->Lead[I], Lead);
+			Run->Trail[I] = FMath::Min(Run->Trail[I], Lead);
+		}
+	}
+	const auto* LeftBlade = Part(Units[0], TEXT("NightVeilBladeL"));
+	const auto* RightBlade = Part(Units[0], TEXT("NightVeilBladeR"));
+	const auto* Staff = Part(Units[1], TEXT("NightVeilStaff"));
+	const auto* Window = Part(Units[1], TEXT("NightVeilWindow"));
+	const auto* Bolt = Part(Units[1], TEXT("NightVeilProjectile"));
+	if (!Test->TestTrue(TEXT("Both blades, staff, tracer and attached window"), LeftBlade && RightBlade && Staff
+		&& Staff->DoesSocketExist(TEXT("StaffTip")) && Window && Window->GetAttachParent() == Staff && Bolt))
+	{
+		return true;
+	}
+	const double Roll = Window->GetRelativeRotation().Roll;
+	const double Turn = FMath::FindDeltaAngleDegrees(Run->LastRoll, Roll);
+	Run->LastRoll = Roll;
+	const int64 Elapsed = Step - Run->CastAt;
+	const bool bCovered = !LeftBlade->IsVisible() && !RightBlade->IsVisible();
+	const bool bArmed = LeftBlade->IsVisible() && RightBlade->IsVisible();
+	auto Pick = [&](ARealmUnit* Unit, bool bExtend = false)
+	{
+		FVector2D Pixel;
+		if (!Player->ProjectWorldLocationToScreen(Unit->GetActorLocation(), Pixel))
+		{
+			return false;
+		}
+		Player->SelectScreen(Pixel, Pixel, bExtend, false);
+		return Player->GetSelectionCount() == (bExtend ? 2 : 1) && Player->GetSelectedIds().Contains(Unit->GetEntityId());
+	};
+	Camera->FocusGround((Units[0]->GetActorLocation() + Units[1]->GetActorLocation()) * .5);
+	if (Run->Phase >= 5)
+	{
+		const int32 Left = Abilities.ReconSteps(Run->Ids[0]);
+		const int32 Field = Abilities.FieldSteps(Run->Ids[1]);
+		if (!Test->TestTrue(TEXT("Actual concealment and wither timers, sight and cooldowns"),
+			Left == FMath::Max<int64>(0, 180 - Elapsed) && Field == FMath::Max<int64>(0, 160 - Elapsed)
+			&& Abilities.ReconCooldown(Run->Ids[0]) == 700 - Elapsed && Units[1]->CombatSkillCooldown() == 700 - Elapsed
+			&& Fog->CanObserve(0, Run->Ids[0]) && Fog->CanObserve(1, Run->Ids[0]) == (Left == 0)))
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightVeil age %lld conceal %d field %d sight %d cooldowns %d/%d"),
+				Elapsed, Left, Field, Fog->CanObserve(1, Run->Ids[0]), Abilities.ReconCooldown(Run->Ids[0]), Units[1]->CombatSkillCooldown()));
+			return true;
+		}
+		if (Elapsed >= 12 && Elapsed < 178)
+		{
+			if (!Test->TestTrue(TEXT("The first assassin keeps both blades covered"), bCovered))
+			{
+				return true;
+			}
+			Run->bHidden = true;
+		}
+		if (Elapsed >= 12 && Elapsed < 156)
+		{
+			Run->Reversed += Turn;
+		}
+		if (Elapsed >= 167)
+		{
+			Run->Resumed += Turn;
+		}
+		if (Bolt->IsVisible())
+		{
+			Run->Bolt = FMath::Max(Run->Bolt, FVector::Dist(Staff->GetSocketLocation(TEXT("StaffTip")), Bolt->GetComponentLocation()));
+		}
+	}
+	if (Run->Phase == 0)
+	{
+		if (!Run->RestZ[0])
+		{
+			Run->Grip = RightBlade->GetComponentQuat();
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Run->RestZ[I] = Bodies[I]->GetComponentLocation().Z;
+			}
+		}
+		else
+		{
+			Run->Turning += Turn;
+		}
+		Run->Lean = FMath::Max(Run->Lean, FMath::RadiansToDegrees(Run->Grip.AngularDistance(RightBlade->GetComponentQuat())));
+		if (Age >= 45)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightVeil idle blade %.1f window %.1f"), Run->Lean, Run->Turning));
+			Test->TestTrue(TEXT("Ready blades and rotating openwork"), bArmed && Run->Lean > 1. && Run->Turning > 45.);
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->TestTrue(TEXT("Approach"), Pick(Units[I])
+					&& Player->Issue(ERealmOrderKind::Move, End[I], 0, false) == R::Accepted);
+			}
+			Next();
+		}
+	}
+	else if (Run->Phase == 1 && Age >= 68)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightVeil %s boots %.1f..%.1f"), *Types[I].ToString(), Run->Trail[I], Run->Lead[I]));
+			Test->TestTrue(TEXT("Alternate feet on approach"), Run->Trail[I] < -5. && Run->Lead[I] > 5.
+				&& Units[I]->GetActorLocation().Equals(End[I], .25));
+		}
+		Next();
+	}
+	else if (Run->Phase >= 2 && Run->Phase <= 4 && Age >= 19)
+	{
+		const int32 Widths[] = {45, 100, 180};
+		Test->TestTrue(TEXT("Individually selectable at all zooms"), Pick(Units[0]) && Pick(Units[1])
+			&& FMath::IsNearlyEqual(Camera->GetViewExtent().Y, Widths[Run->Phase - 2] * 50., .1));
+		Camera->SetViewWidth(Widths[(Run->Phase - 1) % 3]);
+		if (Run->Phase == 4)
+		{
+			// An unarmed air observer can see both assassins without triggering their ground weapons.
+			Spawn(1, TEXT("FED_U09"), End[0] + FVector(-1100., -700., 1200.));
+			// Keep a single rifleman alive across five staff shots.
+			auto* Enemy = Spawn(1, TEXT("FED_U03"), End[1] + FVector(0., 700., 0.), 600);
+			Run->Rifle = Enemy->GetEntityId();
+			Fog->RefreshCurrent();
+			Test->TestTrue(TEXT("Initially visible, reject targeted casts"), Fog->CanObserve(1, Run->Ids[0])
+				&& Pick(Units[0]) && Player->UseAbility(TEXT("NGT_A12"), Run->Rifle) != R::Accepted
+				&& !Abilities.ReconCooldown(Run->Ids[0]) && Pick(Units[1])
+				&& Player->UseAbility(TEXT("NGT_A13"), Run->Rifle) != R::Accepted && !Units[1]->CombatSkillCooldown());
+			if (!Test->TestTrue(TEXT("Self casts at full duration, no repeat"), Pick(Units[0])
+				&& Player->UseAbility(TEXT("NGT_A12")) == R::Accepted && !Fog->CanObserve(1, Run->Ids[0])
+				&& Abilities.ReconSteps(Run->Ids[0]) == 180 && Abilities.ReconCooldown(Run->Ids[0]) == 700
+				&& Player->UseAbility(TEXT("NGT_A12")) != R::Accepted && Pick(Units[1])
+				&& Player->UseAbility(TEXT("NGT_A13")) == R::Accepted && Abilities.FieldSteps(Run->Ids[1]) == 160
+				&& Units[1]->CombatSkillCooldown() == 700 && Player->UseAbility(TEXT("NGT_A13")) != R::Accepted
+				&& (Abilities.FieldEffects(*Enemy) & FRealmAbilityResolver::Wither)
+				&& !(Abilities.FieldEffects(*Units[1]) & FRealmAbilityResolver::Wither)))
+			{
+				return true;
+			}
+			Run->CastAt = Step;
+		}
+		Next();
+	}
+	else if (Run->Phase == 5 && Age >= 13)
+	{
+		auto* Enemy = Find(Run->Rifle);
+		if (!Test->TestNotNull(TEXT("Rifleman at seven metres"), Enemy))
+		{
+			return true;
+		}
+		Test->AddInfo(FString::Printf(TEXT("NightVeil 700 cm mage %d rifle %d bolt %.1f"), Units[1]->GetHealth(), Enemy->GetHealth(), Run->Bolt));
+		Test->TestTrue(TEXT("Wither reduces the first round from 14 to 11"), Units[1]->GetHealth() == 321 && Enemy->GetHealth() == 549);
+		Enemy->SetActorLocation(End[1] + FVector(0., 701., 0.));
+		Fog->RefreshCurrent();
+		Test->TestFalse(TEXT("One centimetre outside"), (Abilities.FieldEffects(*Enemy) & FRealmAbilityResolver::Wither) != 0);
+		Next();
+	}
+	else if (Run->Phase == 6 && Elapsed >= 30)
+	{
+		auto* Enemy = Find(Run->Rifle);
+		if (!Test->TestNotNull(TEXT("Rifleman outside"), Enemy))
+		{
+			return true;
+		}
+		Test->AddInfo(FString::Printf(TEXT("NightVeil 701 cm mage %d rifle %d"), Units[1]->GetHealth(), Enemy->GetHealth()));
+		Test->TestEqual(TEXT("Second round deals all 14"), Units[1]->GetHealth(), 307);
+		Enemy->SetActorLocation(End[1] + FVector(0., 700., 0.));
+		// A second attacker exercises the firing exit while the first waits the full nine seconds.
+		auto* Ambusher = Spawn(0, Types[0], End[0] - FVector(740., 160., 0.));
+		Run->Ambusher = Ambusher->GetEntityId();
+		Fog->RefreshCurrent();
+		if (!Test->TestTrue(TEXT("Reentry and second independent veil"), (Abilities.FieldEffects(*Enemy) & FRealmAbilityResolver::Wither)
+			&& Fog->CanObserve(1, Run->Ambusher) && Pick(Ambusher) && Player->UseAbility(TEXT("NGT_A12")) == R::Accepted
+			&& !Fog->CanObserve(1, Run->Ambusher) && Abilities.ReconSteps(Run->Ambusher) == 180))
+		{
+			return true;
+		}
+		Run->AmbushAt = Step;
+		Next();
+	}
+	else if (Run->Phase == 7 && Age >= 26)
+	{
+		auto* Ambusher = Find(Run->Ambusher);
+		auto* Truck = Spawn(1, TEXT("FED_U01"), End[0] - FVector(740., 1100., 0.));
+		Run->Truck = Truck->GetEntityId();
+		Fog->RefreshCurrent();
+		if (!Test->TestTrue(TEXT("Invisible attacker orders a throw"), Ambusher && !Fog->CanObserve(1, Run->Ambusher)
+			&& Abilities.ReconSteps(Run->Ambusher) > 0 && Pick(Ambusher)
+			&& Player->Issue(ERealmOrderKind::Attack, FVector::ZeroVector, Run->Truck, false) == R::Accepted))
+		{
+			return true;
+		}
+		Next();
+	}
+	else if (Run->Phase == 8)
+	{
+		auto* Ambusher = Find(Run->Ambusher);
+		auto* Truck = Find(Run->Truck);
+		if (!Test->TestTrue(TEXT("Ambush pair"), Ambusher && Truck))
+		{
+			return true;
+		}
+		const auto* Knife = Part(Ambusher, TEXT("NightVeilProjectile"));
+		const auto* Blade = Part(Ambusher, TEXT("NightVeilBladeL"));
+		const auto* Other = Part(Ambusher, TEXT("NightVeilBladeR"));
+		if (Knife && Knife->IsVisible())
+		{
+			Run->Knife = FMath::Max(Run->Knife, FVector::Dist(Ambusher->GetActorLocation(), Knife->GetComponentLocation()));
+		}
+		Run->bRevealed |= !Abilities.ReconSteps(Run->Ambusher) && Fog->CanObserve(1, Run->Ambusher)
+			&& Blade && Other && Blade->IsVisible() && Other->IsVisible();
+		if (Age >= 22)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightVeil knife %.1f truck %d revealed %d cooldown %d"),
+				Run->Knife, Truck->GetHealth(), Run->bRevealed, Abilities.ReconCooldown(Run->Ambusher)));
+			Test->TestTrue(TEXT("Opening throw breaks only its own concealment"), Run->bRevealed && bCovered && Run->Knife > 150.
+				&& Truck->GetHealth() == 295 && Abilities.ReconCooldown(Run->Ambusher) == 700 - (Step - Run->AmbushAt));
+			Test->TestTrue(TEXT("Stop before removing the ambush pair"), Pick(Ambusher)
+				&& Player->Issue(ERealmOrderKind::Stop, FVector::ZeroVector, 0, false) == R::Accepted && Pick(Units[1]));
+			Truck->Destroy();
+			Ambusher->Destroy();
+			Next();
+		}
+	}
+	else if (Run->Phase == 9 && Elapsed >= 168)
+	{
+		auto* Enemy = Find(Run->Rifle);
+		if (!Test->TestNotNull(TEXT("Rifleman through expiry"), Enemy))
+		{
+			return true;
+		}
+		Test->AddInfo(FString::Printf(TEXT("NightVeil expiry age %lld reverse %.1f bolt %.1f mage %d rifle %d"),
+			Elapsed, Run->Reversed, Run->Bolt, Units[1]->GetHealth(), Enemy->GetHealth()));
+		// Shots 1, 41, 61, 81, 101, 121, 141 deal 11. Shots 21 and 161 deal 14.
+		Test->TestTrue(TEXT("Field expires at seven metres before concealment"), bCovered && Run->Reversed < -450.
+			&& Run->Bolt > 100. && Units[1]->GetHealth() == 227 && Enemy->GetHealth() == 345
+			&& !(Abilities.FieldEffects(*Enemy) & FRealmAbilityResolver::Wither));
+		Enemy->Destroy();
+		Next();
+	}
+	else if (Run->Phase == 10 && Elapsed >= 201)
+	{
+		Test->AddInfo(FString::Printf(TEXT("NightVeil natural return age %lld blades %d window %.1f"), Elapsed, bArmed, Run->Resumed));
+		Test->TestTrue(TEXT("Concealment expires and both casters reset"), Run->bHidden && bArmed && Run->Resumed > 30.
+			&& !Abilities.ReconSteps(Run->Ids[0]) && Fog->CanObserve(1, Run->Ids[0]) && !Bolt->IsVisible());
+		for (int32 I = 0; I < 2; ++I)
+		{
+			Test->TestTrue(TEXT("Nonlethal strike"), Combat->ScheduleImpact(1, Run->Ids[I], 40, Step + 1));
+		}
+		Next();
+	}
+	else if (Run->Phase == 11)
+	{
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const FRotator Pose = Bodies[I]->GetRelativeRotation();
+			Run->Recoil[I] = FMath::Max(Run->Recoil[I], FMath::Max(FMath::Abs(Pose.Roll), FMath::Abs(Pose.Pitch)));
+		}
+		if (Age >= 25)
+		{
+			Test->AddInfo(FString::Printf(TEXT("NightVeil recoil %.1f/%.1f HP %d/%d"), Run->Recoil[0], Run->Recoil[1],
+				Units[0]->GetHealth(), Units[1]->GetHealth()));
+			Test->TestTrue(TEXT("Both react to impact"), Run->Recoil[0] > 5. && Run->Recoil[1] > 5.
+				&& Units[0]->GetHealth() == 156 && Units[1]->GetHealth() == 187);
+			Test->TestTrue(TEXT("Select both before death"), Pick(Units[0]) && Pick(Units[1], true));
+			for (int32 I = 0; I < 2; ++I)
+			{
+				Test->TestTrue(TEXT("Lethal strike"), Combat->ScheduleImpact(1, Run->Ids[I], Units[I]->GetHealth(), Step + 1));
+			}
+			Next();
+		}
+	}
+	return false;
+}
+
+bool FRealmNightVeilView::RunTest(const FString& Parameters)
+{
+	if (!AutomationOpenMap(TEXT("/Game/Maps/L_Boot")))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FStartBattleView(this, FName(TEXT("NGT")), 2));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.85f));
+	ADD_LATENT_AUTOMATION_COMMAND(FObserveNightVeil(this, MakeShared<FNightVeilRun>()));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));
+	FinishRealmArtSession(this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmNightWingsView, "GardenOfRealms.Art.NightWingsViewport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext
 	| EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
