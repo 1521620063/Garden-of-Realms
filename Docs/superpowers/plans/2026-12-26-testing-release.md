@@ -93,6 +93,8 @@
 
 ### Q03　自动 AI 平衡与真人试玩
 
+**2027-01-02 实测**　[OPEN 首轮](../../Verification/OPEN-Q03.md)完成 310 场，5 场超时均复现，10 对文明中 1 对通过初筛。另跑种子 11 共 27 场。第 4、5 步仍待修正、复测和真人反馈。
+
 **依赖**　A03、C08、Q02
 
 **目标文件**　`Source/GardenOfRealms/Private/Tests/RealmBalanceTests.cpp`、`Docs/Data/TestMatrix.csv`
