@@ -1,0 +1,18 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+UE59-OPEN-416fdd59,OpenWorkshopFinalC,Saved/Logs/OpenWorkshopFinalC.log,OPEN_2_004,4,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.4,53,3,2,0,18534,Victory,0,1,6.338
+UE59-OPEN-416fdd59,OpenWorkshopFinalB,Saved/Logs/OpenWorkshopFinalB.log,OPEN_2_004,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.7,53,3,2,0,17458,Victory,1,1,5.350
+UE59-OPEN-416fdd59,OpenWorkshopFinalA,Saved/Logs/OpenWorkshopFinalA.log,OPEN_2_004,9,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.9,53,3,2,0,17458,Victory,1,1,5.368
+UE59-OPEN-416fdd59,OpenWorkshopFinalA,Saved/Logs/OpenWorkshopFinalA.log,OPEN_2_017,4,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.4,53,3,2,0,49928,Victory,0,1,28.058
+UE59-OPEN-416fdd59,OpenWorkshopFinalC,Saved/Logs/OpenWorkshopFinalC.log,OPEN_2_017,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.7,53,3,2,0,49928,Victory,1,1,27.927
+UE59-OPEN-416fdd59,OpenWorkshopFinalB,Saved/Logs/OpenWorkshopFinalB.log,OPEN_2_017,9,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.9,53,3,2,0,49928,Victory,1,1,28.493
+UE59-OPEN-416fdd59,OpenWorkshopFinalB,Saved/Logs/OpenWorkshopFinalB.log,OPEN_4_010,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_4_010.2,53,3,4,0,66770,Victory,0,1,60.259
+UE59-OPEN-416fdd59,OpenWorkshopFinalA,Saved/Logs/OpenWorkshopFinalA.log,OPEN_5_001,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_001.1,53,3,5,0,34264,Victory,2,1,51.602
+UE59-OPEN-416fdd59,OpenWorkshopFinalB,Saved/Logs/OpenWorkshopFinalB.log,OPEN_5_001,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_001.2,53,3,5,0,15334,Victory,4,1,15.792
+UE59-OPEN-416fdd59,OpenWorkshopFinalC,Saved/Logs/OpenWorkshopFinalC.log,OPEN_5_034,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_034.1,53,3,5,0,69812,Victory,3,1,56.448
+UE59-OPEN-416fdd59,OpenWorkshopFinalA,Saved/Logs/OpenWorkshopFinalA.log,OPEN_5_034,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_034.2,53,3,5,0,21592,Victory,1,1,24.857
+UE59-OPEN-416fdd59,OpenWorkshopFinalB,Saved/Logs/OpenWorkshopFinalB.log,OPEN_5_065,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_065.1,53,3,5,0,19590,Victory,3,1,17.118
+UE59-OPEN-416fdd59,OpenWorkshopFinalC,Saved/Logs/OpenWorkshopFinalC.log,OPEN_5_065,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_065.2,53,3,5,0,19159,Victory,1,1,18.319
+UE59-OPEN-416fdd59,OpenWorkshopFinalA,Saved/Logs/OpenWorkshopFinalA.log,OPEN_5_091,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_091.1,53,3,5,0,11361,Victory,0,1,11.110
+UE59-OPEN-416fdd59,OpenWorkshopFinalB,Saved/Logs/OpenWorkshopFinalB.log,OPEN_5_091,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_091.2,53,3,5,0,15332,Victory,0,1,12.011
+UE59-OPEN-416fdd59,OpenWorkshopFinalC,Saved/Logs/OpenWorkshopFinalC.log,OPEN_5_097,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_097.1,53,3,5,0,23787,Victory,3,1,20.002
+UE59-OPEN-416fdd59,OpenWorkshopFinalA,Saved/Logs/OpenWorkshopFinalA.log,OPEN_5_097,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_097.2,53,3,5,0,14807,Victory,1,1,12.143

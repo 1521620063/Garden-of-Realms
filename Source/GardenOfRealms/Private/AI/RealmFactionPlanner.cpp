@@ -325,7 +325,16 @@ TOptional<FRealmOrder> RotateDisciples(const FRealmSeatView& View)
 
 TOptional<FRealmOrder> MoveWorkshop(const FRealmSeatView& View)
 {
-	const auto* Beast = View.Own(TEXT("EMR_U09"));
+	// A player can hand off a packed workshop on any carrier.
+	const auto* Beast = View.Entities.FindByPredicate([&](const auto& Unit)
+	{
+		return Unit.Owner == View.Seat && Unit.Definition == TEXT("EMR_U09")
+			&& Unit.CampPhase == uint8(ERealmCampPhase::Travelling) && !Unit.Layer && !Unit.StunSteps;
+	});
+	if (!Beast)
+	{
+		Beast = View.Own(TEXT("EMR_U09"));
+	}
 	const auto* Home = View.Own(TEXT("EMR_B01"));
 	const auto* Siege = RealmReadiness::First(View, TEXT("EMR_U08"));
 	if (!Beast || !Home || Beast->Layer || Beast->StunSteps || Beast->CampSteps)

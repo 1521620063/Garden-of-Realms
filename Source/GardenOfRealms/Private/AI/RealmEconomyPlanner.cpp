@@ -208,13 +208,29 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		int32 Cost;
 		int32 Age;
 	};
-	const auto* Carrier = View.Own(TEXT("EMR_U09"));
-	const bool bMigrating = bWorkshopPaused || (Carrier && Carrier->CampPhase != MAX_uint8);
+	auto Missing = [&](FName Id)
+	{
+		if (View.Own(Id))
+		{
+			return false;
+		}
+		return Id != TEXT("EMR_B03") || !View.Entities.ContainsByPredicate([&](const auto& Item)
+		{
+			return Item.Owner == View.Seat && Item.Definition == TEXT("EMR_U09") && Item.CampPhase != MAX_uint8;
+		});
+	};
+	// Completion rechecks prerequisites. A blocked job occupies the only slot needed to replace them.
+	if (const auto* Current = Catalog.FindBuilding(View.Construction);
+		Current && Current->Prerequisites.ContainsByPredicate(Missing))
+	{
+		Request(K::CancelConstruction, View.Core);
+		return Orders;
+	}
 	for (const auto& Plan : {FProject{TEXT("_B03"),320,1}, FProject{TEXT("_B04"),350,1},
 		FProject{TEXT("_B05"),300,1}, FProject{TEXT("_B06"),650,1}, FProject{TEXT("_B07"),800,2}})
 	{
 		const FName Id = View.Type(Plan.Suffix);
-		if (!View.Own(Id) && !(bMigrating && Id == TEXT("EMR_B03")))
+		if (Missing(Id))
 		{
 			if (View.Construction.IsNone() && View.Age >= Plan.Age && Available >= Plan.Cost)
 			{
@@ -240,7 +256,7 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 		const auto* Spec = Catalog.FindUnit(Unit);
 		const auto* Facility = Spec ? View.Own(Spec->ProducerId) : nullptr;
 		if (Facility && Spec->Tier <= View.Age && Slots >= Spec->Population && Facility->Producing.IsNone()
-			&& Available >= Spec->Cost && !(bMigrating && Facility->Definition == TEXT("EMR_B03"))
+			&& Available >= Spec->Cost && !(bWorkshopPaused && Facility->Definition == TEXT("EMR_B03"))
 			&& (bSupportUnit ? View.Count(Unit) : RealmReadiness::Count(View, Unit)) < Limit)
 		{
 			Request(K::Produce, Facility->Id, Unit);

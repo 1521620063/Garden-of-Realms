@@ -90,6 +90,34 @@ OpenSearchFinalChecks 的 7 项 UE 测试通过，包含 16 场出生位与控�
 
 PIE 只验证开局，后期行为由离线对局验证。此次未重跑全量 310 场，未开展异机联机或真人试玩。Q03 第 4、5 步保持未通过。
 
+## 重建途中失去前置建筑
+
+[施工恢复测试](../../Source/GardenOfRealms/Private/Tests/AIRecoveryTests.cpp) · [工坊接管测试](../../Source/GardenOfRealms/Private/Tests/AIWorkshopTests.cpp) · [17 场对照](OPEN-Q03/PrerequisiteTrial/Games.csv) · [66 席记录](OPEN-Q03/PrerequisiteTrial/Seats.csv)
+
+2027-01-02 · GOR-Verify · 模块 `416fdd5952fbaa7f28af9404d38c30206588169864698fcfd4ac979f8de1f1b6`。本轮保留原地图、造价、退款和胜负规则。
+
+### 超时复现
+
+在上一版验证副本中，每 120 步记录一次施工进度与前置建筑。OpenFundingProbeB 的 `OPEN_5_001.1` 除耗时外与 SearchTrial 逐字段一致。翡翠第 12,360 步决定重建长者议会。第 12,840 步已看不到己方生命之泉，议会已付 487。第 13,080 至 72,000 步连续 492 次采样均停在 639 / 640 步，已付 648。末步尚有 717 资源。完工检查要求生命之泉仍然存在，唯一的施工队列却被议会占用。
+
+现在 AI 在策略周期内按建筑目录检查前置。缺少前置时按正常命令取消施工，下一周期按原优先级重建。翡翠工坊在运输中仍被保留。接管时优先让有载荷的可行动载兽展开工坊，另一座可用工坊仍能训练。
+
+OpenPrereqRed 复现前置丢失后无法释放队列。回归测试验证末步阻塞、单次退款、补建泉水、议会重新完工与总支出。OpenWorkshopRed 复现第二只载兽未展开和另一座工坊停训。修复后，原工坊重新落地，等待中的哨塔完成。该测试从 AI 接管时的局面开始，未模拟网络中断。
+
+### 定向复测
+
+OpenWorkshopFinalA 至 OpenWorkshopFinalC 共 17 场、66 席，全部自然结束，零拒单。按 Games.csv 的 Run 列使用 `-RealmBalanceRuns` 和 `-RealmBalanceTrace` 复跑。
+
+| 范围 | 与 SearchTrial 对照 |
+| --- | --- |
+| 6 场双人 | 除构建、批次、日志路径和耗时外，场次与席位字段均一致 |
+| `OPEN_4_010.2` | 仍由太虚获胜，结束步从 63,477 变为 66,770 |
+| 10 场五人轮换 | `OPEN_5_001.1` 翡翠退款 487，联邦在第 34,264 步获胜。其余 9 场胜者不变 |
+
+OpenWorkshopChecks 的 35 项 UE 测试通过。5 项既有测试有世界上下文警告，本轮新增两项无警告。29 项 Python 审计测试通过。
+
+单机 PIE 检查四套布局和五文明。同机双端 PIE 检查五席开局、倒计时、镜头、15 处矿、15 个初始单位和岩石树木的位置。日志在 GOR-Tests/Temp 下的 OpenWorkshopFinal-PIE.txt 和 OpenWorkshopFinal-LAN.txt。后期恢复由离线对局验证。17 场只覆盖定向样本，完整 310 场和平衡初筛仍需复验，真人反馈另记。
+
 ## 复现
 
 在工程根目录加载测试环境，按 AGENTS.md 编译验证副本。下例使用未占用的输出目录。若分批采集，给每批独立的名称，用加号连接该批的完整键，例如 `OPEN_2_001.1+OPEN_2_005.1`。审计时在 `$reports` 中传入同一构建的全部报告目录，核实二进制和矩阵一致。不同构建的战报不得合计。

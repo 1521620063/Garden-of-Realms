@@ -1,9 +1,118 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AI/RealmAIStrategyComponent.h"
+#include "AI/RealmDifficulties.h"
 #include "AI/RealmEconomyPlanner.h"
 #include "AI/RealmFactionPlanner.h"
+#include "Engine/Engine.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/RealmResearchMatch.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmRebuildPrerequisiteTest, "GardenOfRealms.AI.RebuildLostPrerequisite",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmRebuildPrerequisiteTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	FResearchMatch M(Data, TEXT("EMR"));
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(M.World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(M.World); };
+	const auto& Catalog = Data->GetCatalog();
+	auto& Rules = M.World->GetSubsystem<URealmConstructionSubsystem>()->Rules;
+	auto Observe = [&]()
+	{
+		M.World->GetSubsystem<URealmFogOfWarSubsystem>()->RefreshCurrent();
+		return FRealmSeatView::Build(0, *M.Harvest, *M.Lines);
+	};
+	const FName Workshop = TEXT("EMR_B03");
+	const FName Spring = TEXT("EMR_B04");
+	const FName Lab = TEXT("EMR_B06");
+	M.Building(TEXT("_B03"), FVector(-1400., 1400., 0.));
+	M.Building(TEXT("_B05"), FVector(-1400., -1400., 0.));
+	M.Registry->Find(M.Lab)->Destroy();
+	const auto Start = Observe();
+	const auto* Fountain = Start.Own(Spring);
+	const auto* Spec = Catalog.FindBuilding(Lab);
+	const int32 Balance = M.Wallet->GetBalance();
+	if (!TestTrue(TEXT("Rebuilding the lab starts with both prerequisites"), Spec && Fountain && Start.Own(Workshop)
+		&& Rules.Begin(0, Lab, {8, -8}) == ERealmPlacementResult::Allowed))
+	{
+		return false;
+	}
+	const int32 Duration = Spec->Seconds * 20;
+	for (int32 I = 1; I < Duration; ++I)
+	{
+		Rules.AdvanceOneStep();
+	}
+	auto Cancels = [&](const FRealmSeatView& View)
+	{
+		const auto Orders = FRealmEconomyPlanner::Choose(View, FVector::ZeroVector, 120, FRealmAIProfile{}, Catalog);
+		return Orders.ContainsByPredicate([](const auto& O) { return O.Kind == ERealmOrderKind::CancelConstruction; });
+	};
+	auto Packed = Observe();
+	TestFalse(TEXT("Keep valid construction on the last step"), Cancels(Packed));
+	Packed.Entities.RemoveAll([&](const auto& Item) { return Item.Definition == Workshop; });
+	for (int32 I = 0; I < 2; ++I)
+	{
+		auto& Beast = Packed.Entities.AddDefaulted_GetRef();
+		Beast.Owner = 0;
+		Beast.Definition = TEXT("EMR_U09");
+	}
+	auto& Carrier = Packed.Entities.Last();
+	Carrier.CampPhase = uint8(ERealmCampPhase::Travelling);
+	TestFalse(TEXT("A workshop in transit is not destroyed"), Cancels(Packed));
+	Carrier.CampPhase = MAX_uint8;
+	TestTrue(TEXT("Loss of the workshop also blocks the lab"), Cancels(Packed));
+
+	M.Registry->Find(Fountain->Id)->Destroy();
+	Rules.AdvanceOneStep();
+	const auto Blocked = Observe();
+	if (!TestTrue(TEXT("A destroyed spring prevents the last payment"), Blocked.Construction == Lab && !Blocked.Own(Spring)
+		&& Blocked.BuildSteps == Duration - 1 && Blocked.BuildPaid == Balance - M.Wallet->GetBalance() && Blocked.BuildPaid > 0))
+	{
+		return false;
+	}
+	auto* AI = NewObject<URealmAIStrategyComponent>(M.State);
+	FRealmSeat Seat;
+	Seat.ControllerKind = ERealmControllerKind::AI;
+	Seat.CivilizationId = TEXT("EMR");
+	AI->Configure(Seat, {0,3800,0}, M.Harvest, M.Lines);
+	AI->Think(Blocked, 120);
+	if (!TestTrue(TEXT("Release the only construction queue and refund the paid amount once"),
+		!Rules.Current(0) && M.Wallet->GetBalance() == Balance && AI->RejectedOrders() == 0))
+	{
+		return false;
+	}
+	AI->Think(Observe(), 240);
+	if (!TestTrue(TEXT("Use the freed queue to rebuild the missing spring"),
+		Rules.Current(0) && Rules.Current(0)->Definition == Spring && AI->RejectedOrders() == 0))
+	{
+		return false;
+	}
+	const auto& Energy = Catalog.GetBuildings().FindChecked(Spring);
+	for (int32 I = 0; I < Energy.Seconds * 20; ++I)
+	{
+		Rules.AdvanceOneStep();
+	}
+	AI->Think(Observe(), 720);
+	if (!TestTrue(TEXT("Requeue the lab after the spring is operational"), Rules.Current(0) && Rules.Current(0)->Definition == Lab))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < Duration; ++I)
+	{
+		Rules.AdvanceOneStep();
+	}
+	const auto End = Observe();
+	return TestTrue(TEXT("Both buildings finish and only completed construction is charged"),
+		End.Own(Spring) && End.Own(Lab) && !Rules.Current(0) && AI->RejectedOrders() == 0
+		&& Balance - M.Wallet->GetBalance() == Energy.Cost + Spec->Cost);
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmClearFactoryExitTest, "GardenOfRealms.AI.ClearFactoryExit",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
