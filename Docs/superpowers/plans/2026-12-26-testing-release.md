@@ -1,5 +1,7 @@
 # 全面测试、平衡、性能与发布验收 Implementation Plan
 
+> **2027-01-02 排期变更**　先执行[八区大地图 O1–O5](2027-01-02-open-eight.md)，地图验收前暂停其他开发与测试。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **目标**　为完整 Win64 游戏建立可复核的测试证据，确认五文明、白鹭湾、2–5 席及正式资产全部达到放行标准。

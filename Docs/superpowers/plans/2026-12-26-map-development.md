@@ -1,6 +1,10 @@
-# 白鹭湾前哨、布局、界潮与正式资产 Implementation Plan
+# 地图开发与正式资产 Implementation Plan
+
+> **2027-01-02 排期变更**　先执行[八区大地图 O1–O5](2027-01-02-open-eight.md)，地图验收前暂停其他开发与测试。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+## 历史任务与交付记录
 
 **目标**　制作一张融合多线战术的正式地图，覆盖四套人数布局，完成美术、音效与用户界面的生产和验收。
 
