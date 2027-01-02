@@ -516,4 +516,13 @@ python -B Docs/Verification/ReadOpenTimeouts.py @reports --replays @replays --ou
 
 [换位复核](ReviewOpenBalance.py)输出 ControllerMirrors.csv。A、B 按矩阵文明顺序，AB 表示 A 在出生位 0，BA 表示 B 在出生位 0。两场都分出胜负才记录同一文明连胜或同一出生位连胜。Controller 单独记录控制席是否连胜，Split 表示两席各胜一场。NoCoreHitA 和 NoCoreHitB 分别统计该文明在两场中没有命中敌方核心的场数。缺场、超时或平局时这些列保留为短横线。换位结果只能帮助定位异常，不能单独证明成因。
 
+[跨版本逐局对照](CompareOpenBalance.py)读取两份归档中的 Games.csv 和 Seats.csv，校验矩阵、种子、文明、出生位、控制席、规则和内容版本。基线必须覆盖 310 场。定向试验可加 `--subset` 仅比较新版实测的键。若只修改一个文明的行为，加 `--changed-faction NGT` 可检查不含永夜的对照局是否保持一致。每批的 BuildId 来自导出时的标注，仍需单独核实原始报告与模块摘要。
+
+`SameReport` 为 1 表示除运行耗时外全部原始对局和席位字段一致。Before、After 记录胜者文明、平局或超时。Rejected 统计新版该场拒单，输出成功只表明完成配对。下面两份历史归档有 129 场战报一致，5 场超时转为胜局，另有 7 场新增超时。
+
+```powershell
+$archive = 'Docs/Verification/OPEN-Q03'
+python -B Docs/Verification/CompareOpenBalance.py "$archive/PostGarrison" "$archive/PostRunes" --out "$env:TEMP\OpenPaired.csv"
+```
+
 两种审计在基线不完整、出现超时或胜率异常时返回 1 并保留结果。复核脚本只在收到全部 310 场后输出需要增补的参数。每个异常组合只列一个键，UE 自动补齐同组各出生方向。另开批次用该参数替换 `-RealmBalanceRuns`，同时加 `-RealmBalanceTrace`。将相同的加号分隔键串作为 `CheckBalance.py --extra` 的参数，给增补结果指定新的报告和输出目录。原键复跑单独使用 `-RealmBalanceRuns` 与跟踪参数。
