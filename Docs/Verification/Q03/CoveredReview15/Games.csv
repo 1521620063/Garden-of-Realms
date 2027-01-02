@@ -1,0 +1,17 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_002,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_002.15,52,3,2,3,13071,Victory,0,1,3.429
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_004,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_004.15,52,3,2,7,25635,Victory,1,1,7.880
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_006,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_006.15,52,3,2,3,11638,Victory,0,1,2.685
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_007,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_007.15,52,3,2,3,13755,Victory,0,1,3.393
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_008,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_008.15,52,3,2,9,32670,Victory,1,1,8.915
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_009,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_009.15,52,3,2,9,34183,Victory,0,1,9.432
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_010,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_010.15,52,3,2,9,32450,Victory,1,1,8.382
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_011,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_011.15,52,3,2,9,33334,Victory,1,1,8.505
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_012,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_012.15,52,3,2,6,23159,Victory,1,1,6.994
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_014,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_014.15,52,3,2,5,20803,Victory,0,1,4.890
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_015,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_015.15,52,3,2,5,19252,Victory,0,1,4.532
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_016,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_016.15,52,3,2,16,58384,Victory,0,1,18.887
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_017,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_017.15,52,3,2,5,20265,Victory,0,1,4.996
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_018,15,0,Normal,Codex,Natural finish by step 72000,失败,BAY_2_018.15,52,3,2,20,72000,Timeout,-1,2,18.878
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_019,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_019.15,52,3,2,3,12415,Victory,0,1,2.824
+Q03-Covered-02,RealmCoveredReview15,Saved/Logs/RealmCoveredReview15.log,BAY_2_020,15,0,Normal,Codex,Natural finish by step 72000,通过,BAY_2_020.15,52,3,2,6,24948,Victory,0,1,5.730
