@@ -45,6 +45,8 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 	Profile.StrategySteps = FMath::Max(Profile.StrategySteps, 20);
 	Profile.Fronts = FMath::Clamp(Profile.Fronts, 1, 3);
 	Sequence = GetWorld()->GetSubsystem<URealmOrderRouter>()->LastConsumed(SeatId);
+	// A takeover inherits the human queue. Single-player restore replaces Tactics with the saved AI state.
+	Tactics.InheritedThrough = Sequence;
 	LocalMine = NearMine;
 	Economy = Harvest;
 	Lines = Production;

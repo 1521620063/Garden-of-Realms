@@ -11,6 +11,7 @@ struct GARDENOFREALMS_API FRealmTacticsPlanner
 
 private:
 	friend class URealmAIStrategyComponent;
+	uint32 InheritedThrough = 0;
 	uint8 ClearedStarts = 0;
 	struct FAdvance
 	{

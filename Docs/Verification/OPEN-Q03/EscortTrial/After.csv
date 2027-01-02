@@ -1,0 +1,25 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_003,5,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_003.5,53,3,2,0,18396,Victory,0,1,5.549
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_003,8,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_003.8,53,3,2,0,17449,Victory,0,1,5.206
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_004,4,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.4,53,3,2,0,15421,Victory,0,1,4.631
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_004,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.7,53,3,2,0,25750,Victory,0,1,8.833
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_006,3,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_006.3,53,3,2,0,28334,Victory,1,1,9.825
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_006,8,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_006.8,53,3,2,0,17711,Victory,0,1,5.623
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_008,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_008.2,53,3,2,0,11708,Victory,0,1,3.150
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_008,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_008.7,53,3,2,0,26351,Victory,0,1,8.414
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_010,3,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_010.3,53,3,2,0,23240,Victory,0,1,7.357
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_010,8,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_010.8,53,3,2,0,17375,Victory,1,1,5.497
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_012,3,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_012.3,53,3,2,0,10899,Victory,0,1,2.901
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_012,8,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_012.8,53,3,2,0,10884,Victory,1,1,2.797
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_013,5,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_013.5,53,3,2,0,17379,Victory,1,1,5.362
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_013,8,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_013.8,53,3,2,0,17407,Victory,1,1,5.075
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_016,5,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_016.5,53,3,2,0,11058,Victory,0,1,3.016
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_016,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_016.7,53,3,2,0,19777,Victory,0,1,6.225
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_017,4,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.4,53,3,2,0,44172,Victory,0,1,15.570
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_017,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.7,53,3,2,0,18025,Victory,0,1,5.645
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_018,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_018.2,53,3,2,0,18712,Victory,0,1,6.021
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_018,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_018.7,53,3,2,0,17943,Victory,0,1,5.527
+UE59-OPEN-07fb2a71,EscortAfterB,Saved/Logs/EscortAfterB.log,OPEN_2_019,3,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_019.3,53,3,2,0,26455,Victory,0,1,8.819
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_019,8,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_019.8,53,3,2,0,45361,Victory,1,1,17.813
+UE59-OPEN-07fb2a71,EscortAfterC,Saved/Logs/EscortAfterC.log,OPEN_2_020,5,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_020.5,53,3,2,0,16621,Victory,1,1,4.966
+UE59-OPEN-07fb2a71,EscortAfterA,Saved/Logs/EscortAfterA.log,OPEN_2_020,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_020.7,53,3,2,0,15660,Victory,0,1,4.524

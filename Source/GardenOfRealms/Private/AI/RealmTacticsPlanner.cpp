@@ -302,9 +302,25 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 				Front = Unit.Goal.Equals(Flank, 1.) ? 1 : Unit.Goal.X == -10500. && Fronts == 3 ? 2 : 0;
 			}
 			const bool bOnFlank = bDuel && bCrossing && (bSiege || Front == 1);
-			const bool bViaField = FieldApproach && (bSiege || Front == 1)
+			bool bViaField = bSiege || Front == 1;
+			const bool bBeforeField = FieldApproach
 				&& FVector::DotProduct(Unit.Location - *FieldApproach, Home->Location.GetSafeNormal2D()) > 300.;
-			if (bViaField)
+			// Keep an escort on its active approach when earlier units drop out of the formation.
+			if (bBeforeField && !bSiege && !Unit.bIdle && !Unit.Layer && !Unit.GoalLayer
+				&& Unit.OrderSequence > InheritedThrough)
+			{
+				const bool bMarching = Unit.OrderKind == K::AttackMove && !Unit.Target;
+				if (bMarching && Unit.Goal.Equals(*FieldApproach, 1.))
+				{
+					bViaField = true;
+				}
+				else if ((bMarching && (Unit.Goal.Equals(Site, 1.) || Unit.Goal.Equals(Goal, 1.)))
+					|| (Core && Unit.OrderKind == K::Attack && Unit.Target == Core->Id))
+				{
+					bViaField = false;
+				}
+			}
+			if (bBeforeField && bViaField)
 			{
 				Order.Kind = K::AttackMove;
 				Order.Destination = *FieldApproach;

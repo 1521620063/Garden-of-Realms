@@ -265,6 +265,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 			if (!Item.bIdle && (!Queue[0].TargetEntityId || Fog->CanObserve(SeatId, Queue[0].TargetEntityId)))
 			{
 				Item.OrderKind = Queue[0].Kind;
+				Item.OrderSequence = Queue[0].Sequence;
 				if (Civ && Item.OrderKind == ERealmOrderKind::Ability)
 				{
 					Item.SupportState = static_cast<uint8>(Civ->Support.State(Item.Id));
