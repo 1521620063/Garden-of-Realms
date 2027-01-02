@@ -320,162 +320,152 @@ bool FRealmTravelFairnessTest::RunTest(const FString& Parameters)
 	}
 	for (int32 Count = 2; Count <= 5; ++Count)
 	{
-		const FString Key = FString::Printf(TEXT("BAY_%d"), Count);
+		const FString Key = FString::Printf(TEXT("OPEN_%d"), Count);
 		const auto* Asset = LoadObject<URealmLayout>(nullptr, *FString::Printf(TEXT("/Game/Data/Maps/DA_%s.DA_%s"), *Key, *Key));
 		FRealmLayoutData Sites;
-		if (!TestTrue(*Key, Asset && Asset->Resolve(TEXT("BAY"), Count, Sites)))
+		if (!TestTrue(*Key, Asset && Asset->Resolve(TEXT("OPEN"), Count, Sites)))
 		{
 			return false;
 		}
-		for (bool bOpen : {false, true})
+		constexpr int32 Seed = 20261229;
+		for (FName Civilization : {FName(TEXT("FED")), FName(TEXT("ARC")), FName(TEXT("TAI")), FName(TEXT("EMR")), FName(TEXT("NGT"))})
 		{
-			constexpr int32 Seed = 20261229;
-			for (FName Civilization : {FName(TEXT("FED")), FName(TEXT("ARC")), FName(TEXT("TAI")), FName(TEXT("EMR")), FName(TEXT("NGT"))})
+			FRealmTravelMetrics Times;
+			for (int32 Spawn = 0; Spawn < Count; ++Spawn)
 			{
-				FRealmTravelMetrics Times;
-				for (int32 Spawn = 0; Spawn < Count; ++Spawn)
+				auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+				auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+				auto* Router = World->GetSubsystem<URealmOrderRouter>();
+				const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
+				auto* Owner = World->SpawnActor<ARealmGameState>();
+				auto* Harvest = NewObject<URealmHarvestComponent>(Owner);
+				auto* Lines = NewObject<URealmProductionComponent>(Owner);
+				auto* Civ = NewObject<URealmCivilizationComponent>(Owner);
+				for (const auto& Forest : Sites.Woodlands)
 				{
-					auto* World = UWorld::CreateWorld(EWorldType::Game, false);
-					auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
-					auto* Router = World->GetSubsystem<URealmOrderRouter>();
-					const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
-					auto* Owner = World->SpawnActor<ARealmGameState>();
-					auto* Harvest = NewObject<URealmHarvestComponent>(Owner);
-					auto* Lines = NewObject<URealmProductionComponent>(Owner);
-					auto* Civ = NewObject<URealmCivilizationComponent>(Owner);
-					for (const auto& Forest : Sites.Woodlands)
-					{
-						Civ->AddWoodland(Forest.Center, Forest.Direction);
-					}
-					auto ResetRoute = [&]()
-					{
-						Nav->Configure(Catalog, false);
-						Nav->ConfigureBay(Count);
-						Nav->Bay()->ConfigureLayout(Sites);
-						Nav->Bay()->SetOldRoad(bOpen);
-						Router->Start(Count, Sites.HalfExtent);
-					};
-					ResetRoute();
-					const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), Count, Civilization, Spawn, Seed);
-					const auto& Seat = Config.Seats[0];
-					const FVector Base = Sites.Starts[Spawn];
-					TestTrue(TEXT("Full construction radius inside map"), FMath::Max(FMath::Abs(Base.X), FMath::Abs(Base.Y)) + 3600. <= Sites.HalfExtent);
-					if (!TestTrue(TEXT("Open standard base"), Seat.SpawnIndex == Spawn && Harvest->OpenSeat(Seat, Base)
-						&& Harvest->GetWorkers(0).Num() == 2 && Registry->OwnedIds(0).Num() == 5 && Harvest->GetEconomy(0)->GetBalance() == 2000))
-					{
-						World->DestroyWorld(false);
-						return false;
-					}
-					Lines->Configure(Catalog, Harvest);
-					Civ->Configure(Harvest, Lines);
-					const uint32 Worker = Harvest->GetWorkers(0)[0];
-					FRealmOrder Gather;
-					Gather.UnitIds = {Worker};
-					Gather.Kind = ERealmOrderKind::Interact;
-					Gather.TargetEntityId = Harvest->AddDeposit(Sites.NearMines[Spawn], 12000, 0);
-					Gather.Sequence = 1;
-					TestTrue(TEXT("Start harvesting"), Router->Submit(0, Gather) == ERealmOrderResult::Accepted);
-					// The first trip starts partway to the mine. Time the next three dock-to-dock cycles.
-					TArray<int32> Trips;
-					int32 LastDelivery = 0;
-					auto* Economy = Harvest->GetEconomy(0);
-					for (int32 Step = 1; Step <= 3000 && Trips.Num() < 3; ++Step)
-					{
-						const int32 Before = Economy->GetBalance();
-						Nav->Step();
-						Harvest->AdvanceOneStep();
-						if (Economy->GetBalance() >= Before + 100)
-						{
-							if (LastDelivery)
-							{
-								Trips.Add(Step - LastDelivery);
-							}
-							LastDelivery = Step;
-						}
-					}
-					if (!TestTrue(TEXT("Three complete round trips"), Trips.Num() == 3 && Harvest->Stock(Gather.TargetEntityId) == 11600))
-					{
-						World->DestroyWorld(false);
-						return false;
-					}
-					Trips.Sort();
-					Times.Harvest.Add(Trips[1]);
-
-					const FName ScoutId(*(Civilization.ToString() + TEXT("_U02")));
-					ARealmEntity* Scout = nullptr;
-					for (uint32 Id : Registry->OwnedIds(0))
-					{
-						if (Registry->Find(Id)->GetDefinitionId() == ScoutId)
-						{
-							Scout = Registry->Find(Id);
-						}
-					}
-					if (!TestNotNull(TEXT("Starting scout"), Scout))
-					{
-						World->DestroyWorld(false);
-						return false;
-					}
-					const FVector Origin = Scout->GetActorLocation();
-					auto Fastest = [&](const TArray<FVector>& Targets)
-					{
-						int32 Best = MAX_int32;
-						for (const FVector& Goal : Targets)
-						{
-							// Only an opposite-bank goal can benefit from the underpass.
-							const bool bAcross = Goal.Y * Origin.Y < 0.;
-							for (int32 Layer = 0; Layer <= (bOpen && bAcross ? 1 : 0); ++Layer)
-							{
-								ResetRoute();
-								Scout->SetActorLocation(Origin);
-								FRealmOrder March;
-								March.Kind = ERealmOrderKind::Move;
-								March.Sequence = 1;
-								March.UnitIds = {Scout->GetEntityId()};
-								March.Destination = FVector(Goal.X, Goal.Y, 0.);
-								March.RoadLayer = Layer;
-								if (!TestTrue(TEXT("March accepted"), Router->Submit(0, March) == ERealmOrderResult::Accepted))
-								{
-									continue;
-								}
-								int32 Steps = 0;
-								bool bBelow = false;
-								while (!Router->GetQueue(Scout->GetEntityId()).IsEmpty() && Steps < 3000)
-								{
-									Nav->Step();
-									++Steps;
-									bBelow |= Nav->GetLayer(Scout->GetEntityId()) == 1;
-								}
-								Times.UnderpassTrips += bBelow;
-								TestTrue(TEXT("Old road requires open tide"), !bBelow || (bOpen && Layer == 1));
-								if (TestTrue(*FString::Printf(TEXT("%s #%d reaches %s"), *Key, Spawn, *Goal.ToString()),
-									Steps < 3000 && Scout->GetActorLocation().Equals(Goal, .1) && Nav->GetLayer(Scout->GetEntityId()) == 0))
-								{
-									Best = FMath::Min(Best, Steps);
-								}
-							}
-						}
-						return Best == MAX_int32 ? 0 : Best;
-					};
-					Times.Expansion.Add(Fastest(Sites.Expansions));
-					Times.Rich.Add(Fastest(Sites.RichMines));
-					AddInfo(FString::Printf(TEXT("Fairness %s %s tide=%d spawn=%d trips=%d/%d/%d expansion=%d rich=%d"),
-						*Key, *Civilization.ToString(), bOpen, Spawn, Trips[0], Trips[1], Trips[2], Times.Expansion.Last(), Times.Rich.Last()));
+					Civ->AddWoodland(Forest.Center, Forest.Direction);
+				}
+				auto ResetRoute = [&]()
+				{
+					Nav->Configure(Catalog, false);
+					Nav->ConfigureOpenField(Sites);
+					Router->Start(Count, Sites.HalfExtent);
+				};
+				ResetRoute();
+				const auto Config = URealmMatchTravel::Skirmish(TEXT("OPEN"), Count, Civilization, Spawn, Seed);
+				const auto& Seat = Config.Seats[0];
+				const FVector Base = Sites.Starts[Spawn];
+				TestTrue(TEXT("Full construction radius inside map"), FMath::Max(FMath::Abs(Base.X), FMath::Abs(Base.Y)) + 3600. <= Sites.HalfExtent);
+				if (!TestTrue(TEXT("Open standard base"), Seat.SpawnIndex == Spawn && Harvest->OpenSeat(Seat, Base)
+					&& Harvest->GetWorkers(0).Num() == 2 && Registry->OwnedIds(0).Num() == 5 && Harvest->GetEconomy(0)->GetBalance() == 2000))
+				{
 					World->DestroyWorld(false);
+					return false;
 				}
-				const double HarvestSpread = TravelSpread(Times.Harvest);
-				if (Civilization == TEXT("TAI"))
+				Lines->Configure(Catalog, Harvest);
+				Civ->Configure(Harvest, Lines);
+				const uint32 Worker = Harvest->GetWorkers(0)[0];
+				FRealmOrder Gather;
+				Gather.UnitIds = {Worker};
+				Gather.Kind = ERealmOrderKind::Interact;
+				Gather.TargetEntityId = Harvest->AddDeposit(Sites.NearMines[Spawn], 12000, 0);
+				Gather.Sequence = 1;
+				TestTrue(TEXT("Start harvesting"), Router->Submit(0, Gather) == ERealmOrderResult::Accepted);
+				// The first trip starts partway to the mine. Time the next three dock-to-dock cycles.
+				TArray<int32> Trips;
+				int32 LastDelivery = 0;
+				auto* Economy = Harvest->GetEconomy(0);
+				for (int32 Step = 1; Step <= 3000 && Trips.Num() < 3; ++Step)
 				{
-					TestTrue(TEXT("Returning collectors benefit from the Taixu movement bonus"), Times.Harvest[0] < 276);
+					const int32 Before = Economy->GetBalance();
+					Nav->Step();
+					Harvest->AdvanceOneStep();
+					if (Economy->GetBalance() >= Before + 100)
+					{
+						if (LastDelivery)
+						{
+							Trips.Add(Step - LastDelivery);
+						}
+						LastDelivery = Step;
+					}
 				}
-				const double ExpansionSpread = TravelSpread(Times.Expansion);
-				const double RichSpread = TravelSpread(Times.Rich);
-				const FString Case = FString::Printf(TEXT("%s %s seed=%d tide=%d"), *Key, *Civilization.ToString(), Seed, bOpen);
-				AddInfo(FString::Printf(TEXT("Fairness %s harvest=%.4f expansion=%.4f rich=%.4f underpass=%d"),
-					*Case, HarvestSpread, ExpansionSpread, RichSpread, Times.UnderpassTrips));
-				TestTrue(*(Case + TEXT(" near mine within 5%")), HarvestSpread <= .05);
-				TestTrue(*(Case + TEXT(" expansion within 10%")), ExpansionSpread <= .10);
-				TestTrue(*(Case + TEXT(" rich within 10%")), RichSpread <= .10);
+				if (!TestTrue(TEXT("Three complete round trips"), Trips.Num() == 3 && Harvest->Stock(Gather.TargetEntityId) == 11600))
+				{
+					World->DestroyWorld(false);
+					return false;
+				}
+				Trips.Sort();
+				Times.Harvest.Add(Trips[1]);
+
+				const FName ScoutId(*(Civilization.ToString() + TEXT("_U02")));
+				ARealmEntity* Scout = nullptr;
+				for (uint32 Id : Registry->OwnedIds(0))
+				{
+					if (Registry->Find(Id)->GetDefinitionId() == ScoutId)
+					{
+						Scout = Registry->Find(Id);
+					}
+				}
+				if (!TestNotNull(TEXT("Starting scout"), Scout))
+				{
+					World->DestroyWorld(false);
+					return false;
+				}
+				const FVector Origin = Scout->GetActorLocation();
+				auto Fastest = [&](const TArray<FVector>& Targets)
+				{
+					int32 Best = MAX_int32;
+					for (const FVector& Goal : Targets)
+					{
+						ResetRoute();
+						Scout->SetActorLocation(Origin);
+						FRealmOrder March;
+						March.Kind = ERealmOrderKind::Move;
+						March.Sequence = 1;
+						March.UnitIds = {Scout->GetEntityId()};
+						March.Destination = FVector(Goal.X, Goal.Y, 0.);
+						March.RoadLayer = 0;
+						if (!TestTrue(TEXT("March accepted"), Router->Submit(0, March) == ERealmOrderResult::Accepted))
+						{
+							continue;
+						}
+						int32 Steps = 0;
+						bool bBelow = false;
+						while (!Router->GetQueue(Scout->GetEntityId()).IsEmpty() && Steps < 3000)
+						{
+							Nav->Step();
+							++Steps;
+							bBelow |= Nav->GetLayer(Scout->GetEntityId()) == 1;
+						}
+						Times.UnderpassTrips += bBelow;
+						TestFalse(TEXT("OPEN movement stays on ground"), bBelow);
+						if (TestTrue(*FString::Printf(TEXT("%s #%d reaches %s"), *Key, Spawn, *Goal.ToString()),
+							Steps < 3000 && Scout->GetActorLocation().Equals(Goal, .1) && Nav->GetLayer(Scout->GetEntityId()) == 0))
+						{
+							Best = FMath::Min(Best, Steps);
+						}
+					}
+					return Best == MAX_int32 ? 0 : Best;
+				};
+				Times.Expansion.Add(Fastest(Sites.Expansions));
+				Times.Rich.Add(Fastest(Sites.RichMines));
+				AddInfo(FString::Printf(TEXT("Fairness %s %s spawn=%d trips=%d/%d/%d expansion=%d rich=%d"),
+					*Key, *Civilization.ToString(), Spawn, Trips[0], Trips[1], Trips[2], Times.Expansion.Last(), Times.Rich.Last()));
+				World->DestroyWorld(false);
 			}
+			const double HarvestSpread = TravelSpread(Times.Harvest);
+			if (Civilization == TEXT("TAI"))
+			{
+				TestTrue(TEXT("Returning collectors benefit from the Taixu movement bonus"), Times.Harvest[0] < 276);
+			}
+			const double ExpansionSpread = TravelSpread(Times.Expansion);
+			const double RichSpread = TravelSpread(Times.Rich);
+			const FString Case = FString::Printf(TEXT("%s %s seed=%d"), *Key, *Civilization.ToString(), Seed);
+			AddInfo(FString::Printf(TEXT("Fairness %s harvest=%.4f expansion=%.4f rich=%.4f underpass=%d"),
+				*Case, HarvestSpread, ExpansionSpread, RichSpread, Times.UnderpassTrips));
+			TestTrue(*(Case + TEXT(" near mine within 5%")), HarvestSpread <= .05);
+			TestTrue(*(Case + TEXT(" expansion within 10%")), ExpansionSpread <= .10);
+			TestTrue(*(Case + TEXT(" rich within 10%")), RichSpread <= .10);
 		}
 	}
 	return true;

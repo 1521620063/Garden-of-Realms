@@ -11,8 +11,8 @@ import CheckBalance as check
 
 
 def sample(n=2):
-    key = f'BAY_{n}_001.1'
-    game = dict(zip(check.GAME, [key, '52', '3', str(n), '1', '4230', 'Victory', '0', '1', '2.345'], strict=True))
+    key = f'OPEN_{n}_001.1'
+    game = dict(zip(check.GAME, [key, '52', '3', str(n), '0', '4230', 'Victory', '0', '1', '2.345'], strict=True))
     seats = []
     for i, faction in enumerate(check.CIVS[:n]):
         seats.append(dict(zip(check.SEAT, [
@@ -20,7 +20,7 @@ def sample(n=2):
             '800', '400', '400', '0', '50', '2', '0', '-', '2', f'{faction}_U03=2',
             '0', '0' if not i else '1', '0', str(n - 1) if not i else '0',
             '610', '125.0', '235.0', '4230', '312', '2200' if not i else '0', '24' if not i else '0',
-            '1', '1', '215', '0'
+            '0', '0', '215', '0'
         ], strict=True)))
     return game, seats
 
@@ -35,10 +35,50 @@ class BalanceEvidence(unittest.TestCase):
 
     def test_plan_and_mirrors(self):
         self.assertEqual(len(self.plan), 310)
-        self.assertEqual(self.plan['BAY_2_001.10'], ('FED', 'ARC'))
-        self.assertEqual(self.plan['BAY_2_005.10'], ('ARC', 'FED'))
-        self.assertNotIn('BAY_3_004.1', self.plan)
-        self.assertNotIn('BAY_5_001.3', self.plan)
+        self.assertEqual(self.plan['OPEN_2_001.10'], ('FED', 'ARC'))
+        self.assertEqual(self.plan['OPEN_2_005.10'], ('ARC', 'FED'))
+        self.assertEqual(len({key.partition('.')[0] for key in self.plan}), 75)
+        self.assertEqual([sum(len(order) == n for order in self.plan.values()) for n in range(2, 6)],
+                         [200, 60, 40, 10])
+        self.assertNotIn('OPEN_3_004.1', self.plan)
+        self.assertNotIn('OPEN_5_001.3', self.plan)
+
+    def test_matrix_includes_unscheduled_spawns(self):
+        with (Path(__file__).resolve().parents[1] / 'Data/TestMatrix.csv').open(encoding='utf-8-sig', newline='') as src:
+            header, *rows = csv.reader(src)
+        self.assertEqual(len(rows), 320)
+        self.assertEqual(sum(r[11] == '0' for r in rows), 245)
+        zero = next(r for r in rows if r[0] == 'OPEN_3_004')
+        others = [r for r in rows if r != zero]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'matrix.csv'
+
+            def read(records, columns=header):
+                with path.open('w', encoding='utf-8', newline='') as stream:
+                    csv.writer(stream).writerows([columns, *records])
+                return check.schedule(matrix=path)
+
+            self.assertEqual(read(reversed(rows)), self.plan)
+            for bad in (others, rows + [zero], others + [zero[:-1]], others + [zero + ['extra']]):
+                with self.assertRaises(ValueError):
+                    read(bad)
+            with self.assertRaises(ValueError):
+                read(rows, header[:-1] + ['CaseId'])
+            for field, value in [('CaseId', 'BAY_3_004'), ('MapId', 'BAY'), ('LayoutId', 'OPEN_4'),
+                                 ('Combination', 'FED|TAI|ARC'), ('SeatCount', '4'), ('Spawn1', 'ARC'),
+                                 ('Spawn3', 'NGT'), ('PlannedMatches', '2'), ('SeedRange', '1-2')]:
+                row = zero.copy()
+                row[header.index(field)] = value
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    read(others + [row])
+
+    def test_old_map_records_cannot_enter_open_baseline(self):
+        game, seats = sample()
+        old = 'BAY_2_001.1'
+        with self.assertRaises(ValueError):
+            self.verify({**game, 'Run': old}, [{**s, 'Run': old} for s in seats])
+        with self.assertRaises(ValueError):
+            self.verify(game, [{**seats[0], 'OldRoadEntries': '1', 'FirstTideEntries': '1'}, seats[1]])
 
     def test_real_seat_mapping_not_array_order(self):
         game, seats = sample()
@@ -54,14 +94,14 @@ class BalanceEvidence(unittest.TestCase):
     def test_reject_bad_reports(self):
         game, seats = sample()
         self.verify(game, seats)
-        for field, value in [('Winner', '1'), ('Result', 'Timeout'), ('Run', 'BAY_2_001.11'),
-                             ('Alive', '2'), ('Steps', '72001'), ('Openings', '2'), ('Seconds', 'nan')]:
+        for field, value in [('Winner', '1'), ('Result', 'Timeout'), ('Run', 'OPEN_2_001.11'),
+                             ('Alive', '2'), ('Steps', '72001'), ('Openings', '1'), ('Seconds', 'nan')]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.verify({**game, field: value}, seats)
-        for field, value in [('Run', 'BAY_2_005.1'), ('Seat', '1'), ('Faction', 'NGT'),
+        for field, value in [('Run', 'OPEN_2_005.1'), ('Seat', '1'), ('Faction', 'NGT'),
                              ('Status', 'Out'), ('CoreHP', '0'), ('Income', '10'), ('Produced', '0'),
                              ('UnitCounts', 'EMR_U01=2'), ('LastHit', '4231'), ('CoreHits', '0'),
-                             ('Studies', '3'), ('FirstTideEntries', '2'), ('Rejected', '215')]:
+                             ('Studies', '3'), ('FirstTideEntries', '1'), ('OldRoadEntries', '1'), ('Rejected', '215')]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.verify(game, [{**seats[0], field: value}, seats[1]])
         with self.assertRaises(ValueError):
@@ -103,7 +143,7 @@ class BalanceEvidence(unittest.TestCase):
     def test_pair_by_seed_and_spawn_even_when_controller_changes(self):
         game, seats = sample()
         first = game['Run']
-        reverse = 'BAY_2_005.1'
+        reverse = 'OPEN_2_005.1'
         second = {**game, 'Run': reverse}
         flipped = [{**s, 'Run': reverse, 'Spawn': str(1 - int(s['Spawn']))} for s in seats]
         self.verify(second, flipped)
@@ -123,7 +163,7 @@ class BalanceEvidence(unittest.TestCase):
 
     def test_spawn_one_wins_both_directions_only_for_the_same_seed(self):
         runs = {}
-        for key in ('BAY_2_001.1', 'BAY_2_005.2', 'BAY_2_001.3', 'BAY_2_005.3'):
+        for key in ('OPEN_2_001.1', 'OPEN_2_005.2', 'OPEN_2_001.3', 'OPEN_2_005.3'):
             game, seats = sample()
             game['Run'] = key
             for s in seats:
@@ -139,13 +179,13 @@ class BalanceEvidence(unittest.TestCase):
     def test_pair_keeps_missing_draw_timeout_and_free_for_all_separate(self):
         game, seats = sample()
         draw, tied = sample()
-        draw.update(Run='BAY_2_005.1', Result='Draw', Winner='-1', Alive='0')
+        draw.update(Run='OPEN_2_005.1', Result='Draw', Winner='-1', Alive='0')
         for s in tied:
             s.update(Run=draw['Run'], Spawn=str(1 - int(s['Spawn'])), Status='Draw', CoreHP='0',
                      BuildingsLost='1', BuildingsDestroyed='1', FirstCoreHit='2200', CoreHits='1')
         self.verify(draw, tied)
         timeout, survivors = sample()
-        timeout.update(Run='BAY_2_005.2', Result='Timeout', Steps='72000', Openings='20', Winner='-1', Alive='2')
+        timeout.update(Run='OPEN_2_005.2', Result='Timeout', Steps='72000', Winner='-1', Alive='2')
         for s in survivors:
             s.update(Run=timeout['Run'], Spawn=str(1 - int(s['Spawn'])), Status='Alive', TimePlayed='72000',
                      CoreHP='1', BuildingsLost='0', BuildingsDestroyed='0')
@@ -156,7 +196,7 @@ class BalanceEvidence(unittest.TestCase):
         self.assertEqual((one['WinnerBA'], one['Pattern']), ('Draw', 'Draw'))
         self.assertEqual((two['RunAB'], two['WinnerAB'], two['WinnerBA'], two['Pattern']),
                          ('-', '-', 'Timeout', 'Incomplete'))
-        game2 = {**game, 'Run': 'BAY_2_001.2'}
+        game2 = {**game, 'Run': 'OPEN_2_001.2'}
         runs[game2['Run']] = (game2, [{**s, 'Run': game2['Run']} for s in seats])
         self.assertEqual(check.duel_mirrors(runs)[1]['Pattern'], 'Timeout')
         with tempfile.TemporaryDirectory() as root:
@@ -174,7 +214,7 @@ class BalanceEvidence(unittest.TestCase):
         self.assertEqual((mixed['WinnerAB'], mixed['WinnerBA'], mixed['Pattern']), ('Draw', 'Timeout', 'Timeout'))
 
     def test_mirror_sorts_seeds_numerically_and_accepts_extra_rotations(self):
-        plan = check.schedule('BAY_2_001.100+BAY_2_001.11')
+        plan = check.schedule('OPEN_2_001.100+OPEN_2_001.11')
         runs = {}
         for key, order in plan.items():
             game, seats = sample()
@@ -187,12 +227,17 @@ class BalanceEvidence(unittest.TestCase):
 
     def test_timeout_never_scores(self):
         game, seats = sample()
-        game.update(Result='Timeout', Steps='72000', Winner='-1', Alive='2', Openings='20')
+        game.update(Result='Timeout', Steps='72000', Winner='-1', Alive='2')
         for seat in seats:
             seat.update(Status='Alive', TimePlayed='72000', CoreHP='500', BuildingsLost='0', BuildingsDestroyed='0')
         self.verify(game, seats)
-        with self.assertRaises(ValueError):
-            self.verify({**game, 'Winner': '0'}, seats)
+        summary = check.audit({game['Run']: (game, seats)}, self.plan)
+        self.assertEqual((summary['natural'], summary['timeouts']), (0, 1))
+        self.assertEqual(summary['duels']['FED/ARC'], {'Timeout': 1})
+        self.assertEqual(summary['reviewPairs'], ['FED/ARC'])
+        for field, value in [('Winner', '0'), ('Openings', '20'), ('Steps', '71999')]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.verify({**game, field: value}, seats)
         with self.assertRaises(ValueError):
             self.verify({**game, 'Result': 'Draw'}, seats)
 
@@ -209,7 +254,7 @@ class BalanceEvidence(unittest.TestCase):
 
     def test_duplicates_are_not_independent_games(self):
         game, seats = sample()
-        clone = 'BAY_2_001.2'
+        clone = 'OPEN_2_001.2'
         games = {game['Run']: (game, seats),
                  clone: ({**game, 'Run': clone, 'Seconds': '3.0'}, [{**s, 'Run': clone} for s in seats])}
         summary = check.audit(games, self.plan)
@@ -224,7 +269,7 @@ class BalanceEvidence(unittest.TestCase):
 
     def test_mirror_pair_win_rate_limits(self):
         games = {}
-        for case, factions in [('BAY_2_001', ('FED', 'ARC')), ('BAY_2_005', ('ARC', 'FED'))]:
+        for case, factions in [('OPEN_2_001', ('FED', 'ARC')), ('OPEN_2_005', ('ARC', 'FED'))]:
             for seed in range(1, 11):
                 game, seats = sample()
                 key = f'{case}.{seed}'
@@ -236,7 +281,7 @@ class BalanceEvidence(unittest.TestCase):
         self.assertEqual(check.audit(games, self.plan)['reviewPairs'], [])
         self.assertEqual([r['Pattern'] for r in check.duel_mirrors(games)], ['Spawn:0'] * 10)
         for seed in range(1, 4):
-            game, seats = games[f'BAY_2_005.{seed}']
+            game, seats = games[f'OPEN_2_005.{seed}']
             game['Winner'] = '1'
             for field in ['Status', 'CoreHP', 'BuildingsDestroyed', 'BuildingsLost', 'CoreHits', 'FirstCoreHit']:
                 seats[0][field], seats[1][field] = seats[1][field], seats[0][field]
@@ -264,11 +309,11 @@ class ExtraSeeds(unittest.TestCase):
         folder = self.root / name
         folder.mkdir()
         messages = ['Balance rows=75 runs=310 counts=200/60/40/10', *markers]
-        for case, factions in [('BAY_2_001', ('FED', 'ARC')), ('BAY_2_005', ('ARC', 'FED'))]:
+        for case, factions in [('OPEN_2_001', ('FED', 'ARC')), ('OPEN_2_005', ('ARC', 'FED'))]:
             game, seats = sample()
             game['Run'] = f'{case}.{seed}'
-            if timeout and case == 'BAY_2_001':
-                game.update(Result='Timeout', Steps='72000', Winner='-1', Alive='2', Openings='20')
+            if timeout and case == 'OPEN_2_001':
+                game.update(Result='Timeout', Steps='72000', Winner='-1', Alive='2')
                 for seat in seats:
                     seat.update(Status='Alive', TimePlayed='72000', CoreHP='500', BuildingsLost='0', BuildingsDestroyed='0')
             for seat, faction in zip(seats, factions, strict=True):
@@ -285,24 +330,24 @@ class ExtraSeeds(unittest.TestCase):
             check.read_report(self.report('mixed', 1), check.schedule())
 
     def test_extra_seeds_expand_only_selected_rotations(self):
-        plan = check.schedule('BAY_2_005.2147483647+BAY_3_016.3+BAY_4_001.3+BAY_5_097.3')
+        plan = check.schedule('OPEN_2_005.2147483647+OPEN_3_016.3+OPEN_4_001.3+OPEN_5_097.3')
         self.assertEqual(set(plan), {
-            'BAY_2_001.2147483647', 'BAY_2_005.2147483647',
-            'BAY_3_001.3', 'BAY_3_016.3', 'BAY_3_025.3',
-            'BAY_4_001.3', 'BAY_4_033.3', 'BAY_4_061.3', 'BAY_4_073.3',
-            'BAY_5_001.3', 'BAY_5_034.3', 'BAY_5_065.3', 'BAY_5_091.3', 'BAY_5_097.3'
+            'OPEN_2_001.2147483647', 'OPEN_2_005.2147483647',
+            'OPEN_3_001.3', 'OPEN_3_016.3', 'OPEN_3_025.3',
+            'OPEN_4_001.3', 'OPEN_4_033.3', 'OPEN_4_061.3', 'OPEN_4_073.3',
+            'OPEN_5_001.3', 'OPEN_5_034.3', 'OPEN_5_065.3', 'OPEN_5_091.3', 'OPEN_5_097.3'
         })
-        self.assertEqual(plan['BAY_3_025.3'], ('TAI', 'FED', 'ARC'))
+        self.assertEqual(plan['OPEN_3_025.3'], ('TAI', 'FED', 'ARC'))
 
     def test_reject_bad_extra_requests(self):
-        for request in ('', 'all', 'BAY_2_001.11+', '+BAY_2_001.11', 'BAY_2_001.011', 'BAY_2_001.11 ',
-                        'BAY_2_001.0', 'BAY_2_001.-1', 'BAY_2_001.10', 'BAY_3_001.2', 'BAY_3_004.3',
-                        'BAY_2_001.2147483648', 'BAY_2_001.11+BAY_2_001.11', 'BAY_3_001.3+BAY_3_025.3'):
+        for request in ('', 'all', 'BAY_2_001.11', 'OPEN_2_001.11+', '+OPEN_2_001.11', 'OPEN_2_001.011', 'OPEN_2_001.11 ',
+                        'OPEN_2_001.0', 'OPEN_2_001.-1', 'OPEN_2_001.10', 'OPEN_3_001.2', 'OPEN_3_004.3',
+                        'OPEN_2_001.2147483648', 'OPEN_2_001.11+OPEN_2_001.11', 'OPEN_3_001.3+OPEN_3_025.3'):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 check.schedule(request)
 
     def test_extra_reports_require_exact_keys_and_one_matching_marker(self):
-        plan = check.schedule('BAY_2_001.11')
+        plan = check.schedule('OPEN_2_001.11')
         for i, markers in enumerate([(), ('Balance extra runs=1',), ('Balance extra runs=2',) * 2]):
             with self.subTest(markers=markers), self.assertRaises(ValueError):
                 check.read_report(self.report(str(i), 11, markers), plan, extra=True)
@@ -314,8 +359,8 @@ class ExtraSeeds(unittest.TestCase):
     def test_repeated_extra_switch_cannot_discard_a_request(self):
         out = self.root / 'overwritten'
         run = subprocess.run([sys.executable, '-B', check.__file__, self.report('input', 11),
-                              '--build', 'Test', '--out', out, '--extra', 'BAY_2_001.12',
-                              '--extra', 'BAY_2_001.11'], capture_output=True)
+                              '--build', 'Test', '--out', out, '--extra', 'OPEN_2_001.12',
+                              '--extra', 'OPEN_2_001.11'], capture_output=True)
         self.assertNotEqual(run.returncode, 0)
         self.assertFalse(out.exists())
 
@@ -331,7 +376,7 @@ class ExtraSeeds(unittest.TestCase):
             with self.subTest(name=name):
                 out = self.root / name
                 run = subprocess.run([sys.executable, '-B', check.__file__, *folders, '--build', 'Test',
-                                      '--out', out, '--extra', 'BAY_2_005.11+BAY_2_001.12'], capture_output=True)
+                                      '--out', out, '--extra', 'OPEN_2_005.11+OPEN_2_001.12'], capture_output=True)
                 self.assertEqual(run.returncode, rc, run.stderr)
                 summary = json.loads((out / 'Summary.json').read_text(encoding='utf-8'))
                 self.assertEqual(summary['mode'], 'extra')

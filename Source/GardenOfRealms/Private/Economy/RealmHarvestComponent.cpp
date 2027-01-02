@@ -83,6 +83,16 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
 	const int32 Side = Bay ? Bay->MineSide(Origin) : 1;
 	const double Across = Bay && Bay->IsOpenField() ? Side : 1.;
+	// Use the exit facing this spawn's expansion. The refinery can be on either side of the core.
+	double ScoutExit = Across;
+	if (Bay && Bay->IsOpenField() && Bay->PublicExpansions().IsValidIndex(Seat.SpawnIndex))
+	{
+		const double DeltaX = Bay->PublicExpansions()[Seat.SpawnIndex].X - Origin.X;
+		if (!FMath::IsNearlyZero(DeltaX))
+		{
+			ScoutExit = FMath::Sign(DeltaX);
+		}
+	}
 	TArray<ARealmEntity*> Roster;
 	auto Spawn = [&](UClass* Class, const TCHAR* Suffix, FVector Offset)
 	{
@@ -99,7 +109,7 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 		// Both starting workers can see their local deposit from the opening positions.
 		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300. * Across,Side * 2850.,0})
 		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300. * Across,Side * 2850.,0})
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {Bay && Bay->IsOpenField() ? 1050. * Side : 1050.,0,0}))
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {1050. * ScoutExit,0,0}))
 	{
 		for (auto* Entity : Roster)
 		{

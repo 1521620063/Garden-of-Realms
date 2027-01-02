@@ -38,8 +38,8 @@ bool FRealmMatchConfigTest::RunTest(const FString& Parameters)
 {
 	using EResult = ERealmConfigResult;
 	FRealmMatchConfig Full;
-	Full.MapId = TEXT("BAY");
-	Full.LayoutId = TEXT("BAY_5");
+	Full.MapId = TEXT("OPEN");
+	Full.LayoutId = TEXT("OPEN_5");
 	Full.Seed = 2177;
 	const FName Civilizations[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
 	if (!TestEqual(TEXT("Full lobby"), Full.Seats.Num(), 5))
@@ -66,7 +66,7 @@ bool FRealmMatchConfigTest::RunTest(const FString& Parameters)
 	Expect(TEXT("Six seats"), EResult::InvalidSeatCount, [](auto& C) { C.Seats.SetNum(6); });
 	Expect(TEXT("Map"), EResult::InvalidMap, [](auto& C) { C.MapId = TEXT("OTHER"); C.LayoutId = TEXT("OTHER_5"); });
 	Expect(TEXT("Foreign layout"), EResult::InvalidLayout, [](auto& C) { C.LayoutId = TEXT("SEA_5"); });
-	Expect(TEXT("Capacity"), EResult::InvalidLayout, [](auto& C) { C.LayoutId = TEXT("BAY_4"); });
+	Expect(TEXT("Capacity"), EResult::InvalidLayout, [](auto& C) { C.LayoutId = TEXT("OPEN_4"); });
 	Expect(TEXT("Rules"), EResult::RulesMismatch, [](auto& C) { ++C.RulesVersion; });
 	Expect(TEXT("Data"), EResult::ContentMismatch, [](auto& C) { ++C.ContentRevision; });
 	Expect(TEXT("Duplicate seat"), EResult::InvalidSeatId, [](auto& C) { C.Seats[2].SeatId = 0; });

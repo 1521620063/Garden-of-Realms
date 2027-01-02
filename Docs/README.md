@@ -1,6 +1,6 @@
 # 《万象之庭》游戏设定与开发计划
 
-> **2027-01-02 排期变更**　先执行[八区大地图 O1–O5](superpowers/plans/2027-01-02-open-eight.md)，地图验收前暂停其他开发与测试。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
+> **2027-01-02 排期变更**　[八区大地图 O1–O6](superpowers/plans/2027-01-02-open-eight.md)已完成[实机验收](Verification/OPEN.md)，席位与平衡测试按新图重新执行。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
 
 **策划基线 V1.0 · 2026 年 12 月 26 日 · [P0 工程](Verification/P0.md) · [P1 操作](Verification/P1.md) · [P2 白鹭湾首局](Verification/P2.md) · [P3 局域网验证](Verification/P3.md) · [P4 文明玩法](Verification/P4.md) · [P5 地图与界潮](Verification/P5.md) · [M06 样板](Verification/M06.md) · 2026 年 12 月 27 日**
 
@@ -63,7 +63,7 @@
 | [Abilities.csv](Data/Abilities.csv) | 86 | [技能效果测试表](Verification/AbilityCoverage.csv)对应 75 条单位能力、5 套文明机制、5 个终极能力与 1 个联邦工厂指令 |
 | [AnimationBriefs.csv](Data/AnimationBriefs.csv) | 135 | 每个单位与建筑的待机、移动或施工、工作、受击和退场、挂点与远景特征 |
 | [EffectBriefs.csv](Data/EffectBriefs.csv) | 86 | 每项能力的预警、启动、生效、收尾、视野限制、低画质提示和音效 |
-| [TestMatrix.csv](Data/TestMatrix.csv) | 320 | 白鹭湾所有合法席位排列，共 26 组文明组合。其中 75 行安排 310 局平衡测试 |
+| [TestMatrix.csv](Data/TestMatrix.csv) | 320 | [OPEN 所有合法席位排列](Verification/OPEN-Q02.md)，共 26 组文明组合。其中 75 行安排 310 局平衡测试 |
 
 **阅读边界**　价格、伤害、时长、研究效果、性能目标和 670–1,220 人日估算都是首轮建议。按实测结果逐步校准。上述 CSV 可用 Excel 以 UTF-8 打开。测试矩阵列出待测组合，实际结果另存于[验收记录](Verification/)。[Q02 席位与通路](Verification/Q02.md)记录了全部 320 种开局和 140 组行军实测。[Q03 普通 AI 会战](Verification/Q03.md)按构建分开记录排程、超时和复测结果。
 

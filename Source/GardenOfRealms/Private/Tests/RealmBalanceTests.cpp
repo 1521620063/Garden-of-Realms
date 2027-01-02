@@ -80,6 +80,10 @@ namespace RealmBalance
 		TArray<FRealmRunCase> Validated;
 		for (const auto& Row : Rows)
 		{
+			if (Row.Config.MapId != TEXT("OPEN"))
+			{
+				return false;
+			}
 			if (!IsRotation(Row))
 			{
 				if (Row.PlannedMatches != TEXT("0") || Row.SeedRange != TEXT("-"))
@@ -159,6 +163,32 @@ namespace RealmBalance
 	static FString Key(const FRealmRunCase& Run)
 	{
 		return Run.CaseId + TEXT(".") + FString::FromInt(Run.Config.Seed);
+	}
+
+	// Resolve the entire request before any latent matches are queued.
+	static bool SelectRuns(const TArray<FRealmRunCase>& Runs, const FString& Request, TArray<int32>& Chosen)
+	{
+		Chosen.Reset();
+		const bool bAll = Request.Equals(TEXT("all"), ESearchCase::CaseSensitive);
+		TArray<FString> Names;
+		Request.ParseIntoArray(Names, TEXT("+"), false);
+		for (int32 I = 0; I < Runs.Num(); ++I)
+		{
+			const FString Id = Key(Runs[I]);
+			if (bAll || Names.ContainsByPredicate([&Id](const FString& Name)
+			{
+				return Id.Equals(Name, ESearchCase::CaseSensitive);
+			}))
+			{
+				Chosen.Add(I);
+			}
+		}
+		if (Chosen.IsEmpty() || Chosen.Num() != (bAll ? 310 : Names.Num()))
+		{
+			Chosen.Reset();
+			return false;
+		}
+		return true;
 	}
 
 	// Only called after validating the baseline. Each new seed covers every planned rotation of the group.
@@ -276,6 +306,20 @@ namespace RealmBalance
 		{
 			return false;
 		}
+		const auto* Graph = Game.Nav->Bay();
+		const auto* Tide = Game.World->GetSubsystem<URealmTideSubsystem>();
+		if (!Test.TestTrue(TEXT("Recorder uses the OPEN three-seat battlefield"), Graph && Graph->IsOpenField()
+			&& Graph->MapHalfExtent() == 60000. && Graph->PublicStarts().Num() == 3 && Graph->PublicRichMines().Num() == 3
+			&& !Graph->IsOldRoadOpen() && Game.Nav->PreferredLayer() == 0 && Tide))
+		{
+			return false;
+		}
+		for (int64 Step : {0, 3000, 3600, 4500, 72000})
+		{
+			const auto Phase = Tide->Evaluate(Step);
+			Test.TestTrue(TEXT("No tide warning or opening at historical boundaries"),
+				!Phase.bWarning && !Phase.bOpen && Phase.Cycle == 0 && Phase.StepsLeft == 0);
+		}
 		ObserveHits(Game, Stats);
 		auto& Combat = Game.Match.Combat;
 		const auto& Harvest = Game.Match.Harvest;
@@ -318,13 +362,16 @@ namespace RealmBalance
 			return false;
 		}
 		FSeatStats Stats[MaxRealmSeats];
-		TSet<uint32> UnderBridge;
+		bool bLayerViolation = false;
 		FOfflineWorld Game(*Catalog);
 		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
 		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
 		const auto& State = *Game.State;
-		if (!Test.TestTrue(Id + TEXT(" all AI seated"), Game.Start(Run.Config)
-			&& State.AliveCount() == Count && Game.Match.Strategies.Num() == Count))
+		if (!Test.TestTrue(Id + TEXT(" all AI seated on OPEN"), Run.Config.MapId == TEXT("OPEN") && Game.Start(Run.Config)
+			&& State.AliveCount() == Count && Game.Match.Strategies.Num() == Count && Game.Nav->Bay()
+			&& Game.Nav->Bay()->IsOpenField() && Game.Nav->Bay()->MapHalfExtent() == 60000.
+			&& Game.Nav->Bay()->PublicStarts().Num() == Count && Game.Nav->Bay()->PublicRichMines().Num() == Count
+			&& !Game.Nav->Bay()->IsOldRoadOpen() && Game.Nav->PreferredLayer() == 0))
 		{
 			return false;
 		}
@@ -351,42 +398,37 @@ namespace RealmBalance
 		}
 		const auto* Registry = Game.World->GetSubsystem<URealmEntityRegistry>();
 		const auto* Tide = Game.World->GetSubsystem<URealmTideSubsystem>();
-		// Count distinct transitions onto the lower central segment, including units killed later in the step.
+		// Retain the legacy report columns as zero invariants. Observe layers before combat can remove a unit.
 		Game.Nav->AfterMovement.AddLambda([&]()
 		{
-			TSet<uint32> Current;
 			for (const auto& Layer : Game.Nav->RoadLayers())
 			{
-				if (Layer.Value == 1)
+				if (Layer.Value != 0)
 				{
-					if (const auto* Entity = Registry->Find(Layer.Key))
+					bLayerViolation = true;
+					if (const auto* Entity = Registry->Find(Layer.Key); Entity && Entity->GetOwnerSeat() < Count)
 					{
-						if (!UnderBridge.Contains(Layer.Key))
-						{
-							auto& S = Stats[Entity->GetOwnerSeat()];
-							++S.OldRoadEntries;
-							S.FirstTideEntries += Game.Nav->SimulationStep() + 1 < 4500;
-						}
-						Current.Add(Layer.Key);
+						auto& S = Stats[Entity->GetOwnerSeat()];
+						++S.OldRoadEntries;
+						S.FirstTideEntries += Game.Nav->SimulationStep() + 1 < 4500;
 					}
 				}
 			}
-			UnderBridge = MoveTemp(Current);
 		});
 		int32 Openings = 0;
-		bool bOpen = false;
 		EOutcome Outcome = EOutcome::Running;
 		for (int64 Step = 1; Outcome == EOutcome::Running; ++Step)
 		{
 			Game.Nav->Step();
-			const bool bNext = Game.Nav->Bay()->IsOldRoadOpen();
-			if (Game.Nav->SimulationStep() != Step || State.Step() != Step || bNext != Tide->Evaluate(Step).bOpen)
+			const auto Phase = Tide->Evaluate(Step);
+			const auto* Graph = Game.Nav->Bay();
+			Openings += Phase.bOpen || (Graph && Graph->IsOldRoadOpen());
+			if (Game.Nav->SimulationStep() != Step || State.Step() != Step || !Graph || !Graph->IsOpenField()
+				|| Openings != 0 || Phase.bWarning || Phase.Cycle != 0 || Phase.StepsLeft != 0 || bLayerViolation)
 			{
-				Test.AddError(Id + TEXT(" simulation or tide clock mismatch"));
+				Test.AddError(FString::Printf(TEXT("%s step=%lld invalid OPEN clock, tide or bridge layer"), *Id, Step));
 				return false;
 			}
-			Openings += bNext && !bOpen;
-			bOpen = bNext;
 			Outcome = Classify(Step, State.IsFinished(), State.IsDraw());
 			if (Step % 12000 == 0 && bTrace)
 			{
@@ -414,6 +456,10 @@ namespace RealmBalance
 			const auto* Wallet = Game.Match.Harvest.GetEconomy(I);
 			const auto* Report = bTimeout ? Game.Match.Combat.TestCounters(I) : Game.Match.Combat.Report(I);
 			const auto& S = Stats[I];
+			if (!Test.TestTrue(Id + TEXT(" no old-road or tide entries"), S.OldRoadEntries == 0 && S.FirstTideEntries == 0))
+			{
+				return false;
+			}
 			int32 Total = 0;
 			for (const auto& Pair : S.Trained)
 			{
@@ -483,7 +529,7 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 	for (const auto& Run : Runs)
 	{
 		const auto& Config = Run.Config;
-		if (!TestTrue(Run.CaseId, FRealmMatchRules::Validate(Config) == ERealmConfigResult::Valid))
+		if (!TestTrue(Run.CaseId, Config.MapId == TEXT("OPEN") && FRealmMatchRules::Validate(Config) == ERealmConfigResult::Valid))
 		{
 			return false;
 		}
@@ -507,14 +553,15 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 	}
 	TArray<FRealmRunCase> Extra;
 	TestTrue(TEXT("Extra seeds cover the whole rotation without changing the scheduled keys"),
-		ExtraRuns(Rows, TEXT("BAY_2_005.11+BAY_3_016.3+BAY_4_001.3+BAY_5_097.2147483647+BAY_2_001.12"), Extra)
+		ExtraRuns(Rows, TEXT("OPEN_2_005.11+OPEN_3_016.3+OPEN_4_001.3+OPEN_5_097.2147483647+OPEN_2_001.12"), Extra)
 		&& Extra.Num() == 16 && Runs.Num() == 310);
 	TSet<FString> ExtraKeys;
 	for (const auto& Run : Extra)
 	{
 		ExtraKeys.Add(Key(Run));
 		const auto* Row = Rows.FindByPredicate([&](const auto& R) { return R.Id == Run.CaseId; });
-		TestTrue(TEXT("Valid additional match"), FRealmMatchRules::Validate(Run.Config) == ERealmConfigResult::Valid);
+		TestTrue(TEXT("Valid additional OPEN match"), Run.Config.MapId == TEXT("OPEN")
+			&& FRealmMatchRules::Validate(Run.Config) == ERealmConfigResult::Valid);
 		for (const auto& Seat : Run.Config.Seats)
 		{
 			TestTrue(TEXT("Extra match uses the same spawn rules and AI"), Row && Row->Spawns.IsValidIndex(Seat.SpawnIndex)
@@ -523,12 +570,12 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("Include both duel directions and multiplayer rotations"), ExtraKeys.Num() == 16
-		&& ExtraKeys.Contains(TEXT("BAY_2_001.11")) && ExtraKeys.Contains(TEXT("BAY_2_005.12"))
-		&& ExtraKeys.Contains(TEXT("BAY_3_025.3")) && ExtraKeys.Contains(TEXT("BAY_4_073.3"))
-		&& ExtraKeys.Contains(TEXT("BAY_5_001.2147483647")));
-	for (const TCHAR* Bad : {TEXT(""), TEXT("all"), TEXT("BAY_2_001.10"), TEXT("BAY_3_001.2"), TEXT("BAY_3_004.3"),
-		TEXT("BAY_2_001.011"), TEXT("BAY_2_001.2147483648"), TEXT("BAY_2_001.11+"), TEXT("BAY_2_001.11+BAY_2_005.11"),
-		TEXT("BAY_2_001.11+BAY_2_001.11"), TEXT("bay_2_001.11"), TEXT("BAY_2_001.11+BAY_2_999.14")})
+		&& ExtraKeys.Contains(TEXT("OPEN_2_001.11")) && ExtraKeys.Contains(TEXT("OPEN_2_005.12"))
+		&& ExtraKeys.Contains(TEXT("OPEN_3_025.3")) && ExtraKeys.Contains(TEXT("OPEN_4_073.3"))
+		&& ExtraKeys.Contains(TEXT("OPEN_5_001.2147483647")));
+	for (const TCHAR* Bad : {TEXT(""), TEXT("all"), TEXT("OPEN_2_001.10"), TEXT("OPEN_3_001.2"), TEXT("OPEN_3_004.3"),
+		TEXT("OPEN_2_001.011"), TEXT("OPEN_2_001.2147483648"), TEXT("OPEN_2_001.11+"), TEXT("OPEN_2_001.11+OPEN_2_005.11"),
+		TEXT("OPEN_2_001.11+OPEN_2_001.11"), TEXT("open_2_001.11"), TEXT("BAY_2_001.11"), TEXT("OPEN_2_001.11+OPEN_2_999.14")})
 	{
 		TestTrue(FString(TEXT("Reject entire extra batch ")) + Bad, !ExtraRuns(Rows, Bad, Extra) && Extra.IsEmpty());
 	}
@@ -545,6 +592,11 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 		TestFalse(Label, Schedule(Bad, Invalid));
 		TestTrue(TEXT("No partial schedule"), Invalid.IsEmpty());
 	};
+	Reject(TEXT("Legacy layout with a current case ID"), [](auto& Bad)
+	{
+		Bad[0].Config.MapId = TEXT("BAY");
+		Bad[0].Config.LayoutId = TEXT("BAY_2");
+	});
 	Reject(TEXT("Missing mirror"), [](auto& Bad) { Bad[0].PlannedMatches = TEXT("0"); Bad[0].SeedRange = TEXT("-"); });
 	Reject(TEXT("Shifted seed range"), [](auto& Bad) { Bad[0].SeedRange = TEXT("2-11"); });
 	Reject(TEXT("Extra match"), [](auto& Bad) { Bad[0].PlannedMatches = TEXT("11"); });
@@ -565,14 +617,26 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	TArray<int32> Chosen;
+	TestTrue(TEXT("Exact OPEN baseline selection"), SelectRuns(Runs, TEXT("OPEN_2_001.1+OPEN_5_001.2"), Chosen)
+		&& Chosen.Num() == 2 && SelectRuns(Runs, TEXT("all"), Chosen) && Chosen.Num() == 310);
+	for (const TCHAR* Bad : {TEXT(""), TEXT("ALL"), TEXT("BAY_2_001.1"), TEXT("open_2_001.1"),
+		TEXT("OPEN_2_001.1+"), TEXT("OPEN_2_001.1+OPEN_2_001.1"), TEXT("OPEN_2_001.1+BAY_2_001.1"),
+		TEXT("OPEN_2_001.11"), TEXT("OPEN_3_004.1"), TEXT("OPEN_2_001.01")})
+	{
+		TestTrue(FString(TEXT("Reject entire baseline batch ")) + Bad, !SelectRuns(Runs, Bad, Chosen) && Chosen.IsEmpty());
+	}
 	FString Requested;
 	FString Additional;
 	const TCHAR* Command = FCommandLine::Get();
-	const bool bBaseline = FParse::Value(Command, TEXT("RealmBalanceRuns="), Requested, false);
+	const TCHAR* BaselineTail = nullptr;
+	const bool bBaseline = FParse::Value(Command, TEXT("RealmBalanceRuns="), Requested, false, &BaselineTail);
 	const TCHAR* Tail = nullptr;
 	const bool bExtra = FParse::Value(Command, TEXT("RealmBalanceExtra="), Additional, false, &Tail);
 	FString Duplicate;
-	if (!TestTrue(TEXT("Supply a single extra seed list with a value"), !FParse::Param(Command, TEXT("RealmBalanceExtra"))
+	if (!TestTrue(TEXT("Supply a single baseline list with a value"), !FParse::Param(Command, TEXT("RealmBalanceRuns"))
+		&& !(bBaseline && FParse::Value(BaselineTail, TEXT("RealmBalanceRuns="), Duplicate, false)))
+		|| !TestTrue(TEXT("Supply a single extra seed list with a value"), !FParse::Param(Command, TEXT("RealmBalanceExtra"))
 		&& !(bExtra && FParse::Value(Tail, TEXT("RealmBalanceExtra="), Duplicate, false))))
 	{
 		return false;
@@ -592,18 +656,7 @@ bool FRealmBalanceSchedule::RunTest(const FString& Parameters)
 	}
 	else if (bBaseline)
 	{
-		TArray<FString> Names;
-		Requested.ParseIntoArray(Names, TEXT("+"), false);
-		TArray<int32> Chosen;
-		for (int32 I = 0; I < Runs.Num(); ++I)
-		{
-			if (Requested == TEXT("all") || Names.Contains(Key(Runs[I])))
-			{
-				Chosen.Add(I);
-			}
-		}
-		if (!TestTrue(TEXT("Exact batch selection"), !Chosen.IsEmpty()
-			&& Chosen.Num() == (Requested == TEXT("all") ? 310 : Names.Num())))
+		if (!TestTrue(TEXT("Exact batch selection"), SelectRuns(Runs, Requested, Chosen)))
 		{
 			return false;
 		}
@@ -627,7 +680,7 @@ bool FRealmCrowdedBankFactory::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (const TCHAR* Id : {TEXT("BAY_3_049"), TEXT("BAY_5_097")})
+	for (const TCHAR* Id : {TEXT("OPEN_3_049"), TEXT("OPEN_5_097")})
 	{
 		const auto* Row = Rows.FindByPredicate([Id](const auto& R) { return R.Id == Id; });
 		if (!TestTrue(Id, Row && !Row->Spawns.IsEmpty() && Row->Spawns[0] == TEXT("NGT")))
@@ -639,7 +692,8 @@ bool FRealmCrowdedBankFactory::RunTest(const FString& Parameters)
 		FOfflineWorld Game(*Data);
 		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
 		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
-		if (!TestTrue(TEXT("Start BAY at spawn zero"), Seat && Game.Start(Run.Config)))
+		if (!TestTrue(TEXT("Start OPEN at spawn zero"), Seat && Run.Config.MapId == TEXT("OPEN") && Game.Start(Run.Config)
+			&& Game.Nav->Bay() && Game.Nav->Bay()->IsOpenField()))
 		{
 			return false;
 		}

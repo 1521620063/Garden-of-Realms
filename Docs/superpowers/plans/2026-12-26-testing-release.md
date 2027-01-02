@@ -1,10 +1,10 @@
 # 全面测试、平衡、性能与发布验收 Implementation Plan
 
-> **2027-01-02 排期变更**　先执行[八区大地图 O1–O5](2027-01-02-open-eight.md)，地图验收前暂停其他开发与测试。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
+> **2027-01-02 排期变更**　[八区大地图 O1–O6](2027-01-02-open-eight.md)已经验收。恢复 Q02、Q03，在 OPEN 重新采样。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**目标**　为完整 Win64 游戏建立可复核的测试证据，确认五文明、白鹭湾、2–5 席及正式资产全部达到放行标准。
+**目标**　为完整 Win64 游戏建立可复核的测试证据，确认五文明、OPEN、2–5 席及正式资产全部达到放行标准。
 
 **架构**　从规则单测逐层进入关卡、打包版本、网络进程和真人实机。每个结果都需能追踪到候选包、配置、随机种子和证据，未运行项保留未执行状态。
 
@@ -15,7 +15,7 @@
 ## 全局约束
 
 - UE 5.9、Win64、简体中文、单一 GardenOfRealms 运行时模块。遵循 本地 `AGENTS.md` 的目录、构建和测试规范。
-- 2–5 席自由混战，真人与 AI 共享五个唯一文明名额。每方一座不可重建的固定核心。界潮只改变通路。
+- 2–5 席自由混战，真人与 AI 共享五个唯一文明名额。每方一座不可重建的固定核心。陆路常开，不触发界潮。
 - 所有任务均为后续实施计划。路径相对项目根目录，`模块` 指 `Source/GardenOfRealms/`。代码任务使用该模块下的 Public 和 Private。蓝图、地图与模型用编辑器创建和移动。
 - 每个任务先增加测试或验收场景，编译 Development Editor 后验证未满足行为，再实现并复测。下列断言为测试意图示例，变量由同任务夹具构造。编辑器控制台按用例全名运行，出现 0 条用例、编译失败或缺少证据不能记为通过。多人变更另查 PIE 两端。
 - 阶段完成时记录环境、修订、结果与问题。提交前只暂存本任务内容，检查 `git diff --cached`。本地令牌、编辑器缓存和代理设置排除在外。
@@ -42,7 +42,7 @@
 | 5 | 1 | 120 | 5 | 1–2 | 10 |
 | 合计 | 26 | 320 | 75 | — | 310 |
 
-每组 n 个文明先按固定顺序排列，再轮换 n 次，保证同组每种文明都到过每个出生点。双人十个种子，其他人数两个种子。白鹭湾共 310 场，完整平衡基线由 200 场双人局与 110 场多人局组成。自动化专用全 AI 驱动不向正式菜单开放。零局排列仍做装载、合法性和开局检查。
+每组 n 个文明先按固定顺序排列，再轮换 n 次，保证同组每种文明都到过每个出生点。双人十个种子，其他人数两个种子。OPEN 共 310 场，完整平衡基线由 200 场双人局与 110 场多人局组成。自动化专用全 AI 驱动不向正式菜单开放。零局排列仍做装载、合法性和开局检查。
 
 ## 频率与证据
 
@@ -75,7 +75,9 @@
 
 **依赖**　G03、M04、M05、C08
 
-**实测记录**　[Q02 席位与通路](../../Verification/Q02.md)已验证 320 种开局、600 条路线、11 个反例和 140 组采集与行军样本。
+**当前证据**　[OPEN 开局和通路复核](../../Verification/OPEN-Q02.md)
+
+**迁移顺序**　[原 Q02 数据](../../Verification/Q02.md)只作历史记录。先用 OPEN 新矩阵验证旧检查器不能通过。重新检查 320 行、26 个组合、四套开局、保护区、每席三类矿和实际可达路线。覆盖五文明全部 14 个出生位置，无潮地图不虚构第二种潮态。随后复测 Q03 的 310 场调度、超时判定和轮换，战报另存。
 
 **目标文件**　`Docs/Data/TestMatrix.csv`、`Source/GardenOfRealms/Private/Tests/RealmMatrixTests.cpp`
 
@@ -83,9 +85,9 @@
 
 **接口**　`bool ValidateCase(const FRealmMatrixCase& Case, const FRealmMatchConfig& Config)`，测试输入取自打包外的 CSV。
 
-- [x] 1. 设置测试场景。4 个布局、26 个文明组合、320 个有序配置、无效对照和 600 个路线检查。关键断言为 `TestTrue(TEXT("Matrix"), UniqueCases == 320 && Groups == 26 && Paths == 600)`。
+- [x] 1. 设置测试场景。4 个布局、26 个文明组合、320 个有序配置、无效对照和 600 个单位路线检查和 808 条两翼与资源路线。关键断言为 `TestTrue(TEXT("Matrix"), UniqueCases == 320 && Groups == 26 && Paths == 1408)`。
 - [x] 2. 运行 `Automation RunTests GardenOfRealms.RealmMatrix.UniqueLayouts`，确认用例已注册，在实现前复现风险。名称重复、漏掉文明组合、非法排列被允许或开局找不到路线。
-- [x] 3. 按固定顺序独立枚举所有合法排列，与表逐一比较并加载。检查席位、资源、文明、出生、潮态、永久道路及保护区。另注入重复文明、错图和错误人数。
+- [x] 3. 按固定顺序独立枚举所有合法排列，与表逐一比较并加载。检查席位、资源、文明、出生、地面通路、矿点往返、双翼路线及保护区。另注入重复文明、错图和错误人数。
 - [x] 4. 重建后再运行 `Automation RunTests GardenOfRealms.RealmMatrix.UniqueLayouts`，确认用例通过并核对以下结果。所有有效配置可初始化，所有反例被拒绝，M05 资源和行军公平性报告齐备。
 - [x] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Cover every map and seat assignment`。
 
@@ -101,7 +103,7 @@
 
 - [x] 1. 设置测试场景。75 个有完整对局的有序配置，同档普通 AI，双人互换出生位和多人轮换。关键断言为 `TestTrue(TEXT("Schedule"), DuelRuns == 200 && FreeForAllRuns == 110)`。
 - [x] 2. 运行 `Automation RunTests GardenOfRealms.RealmBalance.Schedule`，确认用例已注册，在实现前复现风险。只对一个出生方向取样，或者把卡死对局计成一方胜利。
-- [x] 3. 开发测试驱动按表生成任务，全量记录阵容、胜者、淘汰顺序、经济、科技、交战、潮路和单位使用率。超过 60 分钟模拟时间标为超时复查，禁止超时判胜。
+- [x] 3. 开发测试驱动按表生成任务，全量记录阵容、胜者、淘汰顺序、经济、科技、交战和单位使用率，确认界潮及桥下通行计数均为零。超过 60 分钟模拟时间标为超时复查，禁止超时判胜。
 - [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.RealmBalance.Schedule`，确认用例通过并核对以下结果。310 场有实际完整战报，每对文明双人胜率初筛 40%–60%，异常组合增加种子、调整并复测，真人试玩反馈单独记录。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Schedule mirrored AI balance matches`。
 
@@ -118,7 +120,7 @@
 - [ ] 1. 设置测试场景。2–5 席、真人数 1 至 n 的 14 种组合，网络场景另跑正常、100 毫秒延迟、2% 丢包及两者同时出现。关键断言为 `TestTrue(TEXT("LAN"), UniqueFactions && SameOutcome && NoDuplicateOrders)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Network.FullLanMatrix`，确认用例已注册，在实现前复现风险。仅靠 PIE 验证，忽略掉线、版本不符、房主先出局和重开。
 - [ ] 3. 从 PIE 到独立进程，再到五台设备五名真人完整对局。覆盖抢选、满房交换、更换人数布局、掉线 AI、主动投降、房主出局和退出、迟到客户端和 20 次重开。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Network.FullLanMatrix`，确认用例通过并核对以下结果。白鹭湾完成五真人联机验收，日志与两端视野一致，损失连接不改变合法胜负。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Network.FullLanMatrix`，确认用例通过并核对以下结果。OPEN 完成五真人联机验收，日志与两端视野一致，损失连接不改变合法胜负。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Exercise full LAN match lifecycle`。
 
 ### Q05　性能与命令延迟
@@ -170,7 +172,7 @@
 - [ ] 1. 设置测试场景。Development 与 Shipping 包、没有 UE 与 VS 的 Win64 机器、断网单机和局域网环境。关键断言为 `TestTrue(TEXT("Cook"), Maps == 1 && Placeholders == 0 && MissingAssets == 0)`。
 - [ ] 2. 运行 `Automation RunTests GardenOfRealms.Release.CookedContent`，确认用例已注册，在实现前复现风险。编辑器可运行但干净机器上缺地图、插件、模型或混入测试工具与敏感配置。
 - [ ] 3. 先运行 Development 自动化，再打 Shipping。启动菜单和正式依赖单列，排除测试关卡、调试入口、MCP 配置、密钥、原始素材与参考库。逐条复核来源、授权和可再分发性。
-- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Release.CookedContent`，确认用例通过并核对以下结果。安装、启动、存读档、重开、白鹭湾四套布局进入、完整单机与 LAN 对局和退出全部可操作。
+- [ ] 4. 重建后再运行 `Automation RunTests GardenOfRealms.Release.CookedContent`，确认用例通过并核对以下结果。安装、启动、存读档、重开、OPEN 四套布局进入、完整单机与 LAN 对局和退出全部可操作。
 - [ ] 5. 留存输入、预期和实际结果。复核本次差异后按任务提交，建议主题为 `Audit distributable Windows content`。
 
 ### Q08　发布候选整体验收
@@ -204,7 +206,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
 ## 最终放行清单
 
 - [ ] 5 个文明均能独立发展，75 种单位、60 种建筑、60 项研究与 86 条能力记录经过验证。
-- [ ] 白鹭湾 4 套布局、26 种文明组合、320 个有序配置全部合格。额外 600 组路线基础检查通过。
+- [ ] OPEN 4 套布局、26 种文明组合、320 个有序配置全部合格。600 条单位路线和 808 条两翼与资源路线检查通过。
 - [ ] 310 场基线完整战报无缺口。异常对阵、位置偏差、僵局及失败种子已复验，保留真人反馈。
 - [ ] 单机、AI、局域网、混合席位、五台设备、所有文明确认唯一。掉线接管和房主退出路径逐项通过。
 - [ ] 正常、异常和同一步核心毁灭的胜负结果一致。无已知的严重崩溃、进度阻断、错误结算、重复消费、存档损坏或网络不同步。

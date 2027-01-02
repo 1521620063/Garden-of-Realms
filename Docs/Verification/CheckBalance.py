@@ -1,4 +1,4 @@
-"""Audit the opt-in RealmBalance runs in UE Automation index.json reports."""
+"""Audit the opt-in OPEN RealmBalance runs in UE Automation index.json reports."""
 import argparse
 from collections import Counter, defaultdict
 import csv
@@ -14,6 +14,9 @@ SEAT = ('Run Seat Spawn Faction Status TimePlayed CoreHP Income Collected CoreIn
         'Age Studies TechIds Produced UnitCounts UnitsLost BuildingsLost UnitsDestroyed BuildingsDestroyed '
         'FirstHit FirstXcm FirstYcm LastHit Hits FirstCoreHit CoreHits OldRoadEntries FirstTideEntries Orders Rejected').split()
 LIMIT = 72000
+MATRIX = Path(__file__).resolve().parents[1] / 'Data/TestMatrix.csv'
+HEADER = ('CaseId MapId LayoutId SeatCount Combination Spawn0 Spawn1 Spawn2 Spawn3 Spawn4 ConfigStatus '
+          'PlannedMatches SeedRange MatchStatus').split()
 
 
 def require(condition, message):
@@ -21,28 +24,37 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def schedule(extra=None):
-    """Rebuild the specified rotations using a separate permutation generator."""
+def schedule(extra=None, *, matrix=MATRIX):
+    """Check every OPEN placement, including the 245 without a scheduled match."""
+    with matrix.open(encoding='utf-8-sig', newline='') as stream:
+        reader = csv.DictReader(stream)
+        require(reader.fieldnames == HEADER, 'unexpected matrix columns')
+        cases = {}
+        for row in reader:
+            case = row['CaseId']
+            require(None not in row and row['MatchStatus'] is not None, f'incomplete or extra columns in {case}')
+            require(case not in cases, f'duplicate matrix case {case}')
+            cases[case] = row
+
     expected = {}
     for n in range(2, 6):
         for index, order in enumerate(permutations(CIVS, n), 1):
+            case = f'OPEN_{n}_{index:03}'
+            row = cases.pop(case, None)
+            require(row is not None, f'missing matrix case {case}')
             group = tuple(c for c in CIVS if c in order)
+            require(row['MapId'] == 'OPEN' and row['LayoutId'] == f'OPEN_{n}' and row['SeatCount'] == str(n),
+                    f'{case} map or seat count')
+            require(row['Combination'] == '|'.join(group)
+                    and tuple(row[f'Spawn{i}'] for i in range(5)) == order + ('-',) * (5 - n), f'{case} lineup')
             offset = group.index(order[0])
-            if group[offset:] + group[:offset] == order:
-                for seed in range(1, 11 if n == 2 else 3):
-                    expected[f'BAY_{n}_{index:03}.{seed}'] = order
-    actual = {}
-    matrix = Path(__file__).resolve().parents[1] / 'Data/TestMatrix.csv'
-    with matrix.open(encoding='utf-8-sig', newline='') as stream:
-        for row in csv.DictReader(stream):
-            n = int(row['SeatCount'])
-            count = int(row['PlannedMatches'])
-            require(count in (0, 2, 10) and row['SeedRange'] == ('-' if count == 0 else f'1-{count}'), row['CaseId'])
+            rotation = group[offset:] + group[:offset] == order
+            count = (10 if n == 2 else 2) if rotation else 0
+            require(row['PlannedMatches'] == str(count) and row['SeedRange'] == (f'1-{count}' if count else '-'),
+                    f'{case} match count or seed range')
             for seed in range(1, count + 1):
-                key = f"{row['CaseId']}.{seed}"
-                require(key not in actual, f'duplicate {key}')
-                actual[key] = tuple(row[f'Spawn{i}'] for i in range(n))
-    require(actual == expected and len(expected) == 310, 'matrix rotations or seed ranges differ from plan')
+                expected[f'{case}.{seed}'] = order
+    require(not cases and len(expected) == 310, f'unexpected matrix cases {sorted(cases)}')
     if extra is None:
         return expected
 
@@ -72,7 +84,7 @@ def validate(game, seats, plan):
     steps = int(game['Steps'])
     seconds = float(game['Seconds'])
     require(isfinite(seconds) and seconds > 0 and 0 < steps <= LIMIT, f'{key} duration')
-    require(int(game['Openings']) == steps // 3600, f'{key} tide clock')
+    require(game['Openings'] == '0', f'{key} unexpected tide opening on OPEN')
     require(len(seats) == int(game['Seats']) == n, f'{key} incomplete seats')
     for field in ('Seat', 'Spawn'):
         require(sorted(int(s[field]) for s in seats) == list(range(n)), f'{key} {field}')
@@ -104,9 +116,7 @@ def validate(game, seats, plan):
         require(fields['UnitsDestroyed'] + fields['BuildingsDestroyed'] <= fields['Hits'], f'{tag} kills without hits')
         require(fields['Hits'] != 1 or fields['FirstHit'] == fields['LastHit'], f'{tag} single hit span')
         require(fields['Orders'] > fields['Rejected'], f'{tag} inactive AI')
-        require(fields['FirstTideEntries'] <= fields['OldRoadEntries'], f'{tag} tide usage')
-        if steps < 3600:
-            require(fields['OldRoadEntries'] == 0, f'{tag} closed road')
+        require(fields['OldRoadEntries'] == fields['FirstTideEntries'] == 0, f'{tag} unexpected tide road on OPEN')
         require(all(isfinite(float(seat[k])) for k in ('FirstXcm', 'FirstYcm')), f'{tag} first hit location')
         require(0 <= fields['FirstHit'] <= fields['LastHit'] <= played
                 and bool(fields['FirstHit']) == bool(fields['LastHit']) == bool(fields['Hits']), f'{tag} hits')
@@ -292,7 +302,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True, help='new directory for the evidence')
     parser.add_argument('--build', required=True, help='one build ID for this batch')
     parser.add_argument('--extra', action='append', default=[],
-                        help='independent diagnostics with all rotations, e.g. BAY_2_001.11+BAY_3_001.3')
+                        help='independent diagnostics with all rotations, e.g. OPEN_2_001.11+OPEN_3_001.3')
     args = parser.parse_args()
     if len(args.extra) > 1:
         parser.error('use --extra once and join requests with +')
