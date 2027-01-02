@@ -124,7 +124,7 @@ OpenWorkshopChecks 的 35 项 UE 测试通过。5 项既有测试有世界上下
 
 2027-01-02 · GOR-Verify · OPEN 双人局。原策略每 10 步重新按参战顺序分列。前排受伤退出时，后排可能在富矿侧翼和直达路线之间反复切换。EscortBoundaryRed 在两个出生方向复现 8 条失败断言，接管场景另有 1 条失败。
 
-现在未越过富矿前的护卫会沿用己方 AI 正在执行的进攻路线。可以改为攻击新出现的可见核心。撤退、防守和截击采集车仍优先。真人掉线后，AI 首次分列时忽略接管前的命令序号。只从己方席位视野读取可观察的当前命令，序号不参与网络复制。地图、兵种、资源与存档格式保持不变。
+护卫抵达富矿前会沿用己方 AI 正在执行的进攻路线。可以改为攻击新出现的可见核心。撤退、防守和截击采集车仍优先。真人掉线后，AI 首次分列时忽略接管前的命令序号。只从己方席位视野读取可观察的当前命令，序号不参与网络复制。地图、兵种、资源与存档格式保持不变。
 
 ### 定向对照
 
@@ -156,6 +156,51 @@ OpenWorkshopChecks 的 35 项 UE 测试通过。5 项既有测试有世界上下
 - 最终模块 `c8a3ba60ffdce754ce0a879f5229567dd6ece64d987730d06e91fe0b372f9024` 的 EscortFinalChecks 通过 62 项，含全部 22 项存档测试，15 项有世界上下文警告。三项新增测试无警告。覆盖接管、视野消退、建筑记忆过期、两方向过矿和应敌。第 19 步存档，第 20 步先锋受伤，确认回防命令非空、另两名护卫的目标与序号不变，读档后与连续运行的模拟快照一致。29 项 Python 审计测试通过。
 - 单机 PIE 检查四套布局和五文明，同机双端 PIE 核对倒计时、镜头、15 组岩石、137 棵树、15 处矿和 15 个初始单位。日志为 GOR-Tests/Temp 下的 EscortFinal-PIE.txt 和 EscortFinal-LAN.txt。PIE 只覆盖开局，未开展异机联机和真人试玩。
 
+## 经济恢复和护卫调整后的完整复测
+
+2027-01-02 · 源码 `63a79a8` · GOR-Verify · UE 5.9 · 规则 53 · 内容 3 · 普通 AI · 真人 0。**平衡初筛未通过。** 本轮同时包含富矿侦察、空位巡查、前置重建和双人护卫修正。不能把整轮差异归因于其中一项。
+
+[逐场结果](OPEN-Q03/PostRecovery/Games.csv) · [逐席记录](OPEN-Q03/PostRecovery/Seats.csv) · [汇总](OPEN-Q03/PostRecovery/Summary.json) · [出生位](OPEN-Q03/PostRecovery/DuelMirrors.csv) · [控制席](OPEN-Q03/PostRecovery/ControllerMirrors.csv) · [超时复跑](OPEN-Q03/PostRecovery/Replays.csv) · [末步快照](OPEN-Q03/PostRecovery/Timeouts.csv)
+
+OpenCampaign01 至 OpenCampaign16 完成 310 场、790 席，288,564 条命令，零拒单、零平局。去掉种子和运行耗时后有 290 份不同的战报。首轮超时的 5 个键本轮全部自然结束，但另有 14 个键超时，整体自然结束数从 305 降为 296。所有超时均无胜者。两种基线审计均返回 1。
+
+| 人数 | 自然结束 / 总数 | 超时 | 自然结束步数中位数 | 落在建议时长内 |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 198 / 200 | 2 | 17,323 | 59 |
+| 3 | 55 / 60 | 5 | 16,273 | 9 |
+| 4 | 33 / 40 | 7 | 21,511 | 9 |
+| 5 | 10 / 10 | 0 | 19,374.5 | 1 |
+
+[时长建议](../superpowers/specs/2026-12-26-game-design.md)为双人 15–25 分钟，多人 20–40 分钟。135 场双人局短于 15 分钟，69 场多人局短于 20 分钟。最长自然对局为 `OPEN_3_009.2`，第 71,403 步结束。
+
+### 换位与增补
+
+| 文明 A / B | A 胜 | B 胜 | 超时 | 另跑种子 11 的 A 胜 / B 胜 |
+| --- | ---: | ---: | ---: | ---: |
+| FED / ARC | 14 | 6 | 0 | 1 / 1 |
+| FED / TAI | 6 | 14 | 0 | 0 / 2 |
+| FED / EMR | 7 | 13 | 0 | 2 / 0 |
+| FED / NGT | 9 | 10 | 1 | 2 / 0 |
+| ARC / TAI | 1 | 19 | 0 | 0 / 2 |
+| ARC / EMR | 6 | 14 | 0 | 0 / 2 |
+| ARC / NGT | 12 | 7 | 1 | 0 / 2 |
+| TAI / EMR | 18 | 2 | 0 | 2 / 0 |
+| TAI / NGT | 16 | 4 | 0 | 1 / 1 |
+| EMR / NGT | 15 | 5 | 0 | 1 / 1 |
+
+10 对文明均未通过。太虚在 80 场双人局中赢了 67 场。联邦和永夜各赢 9、10 场，仍有一场超时。100 组换位中 54 组由同一文明连胜，44 组由同一出生位连胜，2 组含超时。控制席 0、1 各连胜 22 组。出生位和控制席可能同时变化。
+
+[种子 11 请求](OPEN-Q03/PostRecovery/Extra11/Requests.txt)覆盖 10 个双人、4 个三人、3 个四人组合。OpenCampaignExtraA 至 OpenCampaignExtraC 共 [44 场](OPEN-Q03/PostRecovery/Extra11/Games.csv)、[124 席](OPEN-Q03/PostRecovery/Extra11/Seats.csv)，零拒单。[增补审计](OPEN-Q03/PostRecovery/Extra11/Summary.json)返回 1，`OPEN_3_018.11`、`OPEN_3_022.11` 和 `OPEN_4_004.11` 超时。增补样本与上轮部分使用相同种子，独立列示，不并入 310 场。
+
+### 超时与可复现性
+
+- 14 场用同一模块和 `-RealmBalanceTrace` 复跑，OpenCampaignReplay 的 14 份战报除运行耗时外全部逐字段一致，席位记录相同。基线和复跑各批次的 index.json 摘要见 Replays.csv。
+- [末步统计工具](ReadOpenTimeouts.py)逐批匹配日志与战报。14 场共有 28 个存活席，其中 13 席为永夜，余额为 55–572，均低于新造一辆投石车的 610。11 席没有生命值达到上限 30% 的投石车，4 席已失去 B07，1 席的 65 个单位占满二时代人口。另两席仍有健康投石车，不能用缺炮解释所有超时。
+- 这 13 席共 480 名低于 30% 生命的单位停在距自家核心 12.5 米内，命令队列为空，每席 24–60 名。空队列仍允许自动防守。另一场 `OPEN_4_098.1` 由联邦与翡翠存活，联邦同类单位有 24 名。仅由末步数据无法判断缺钱和火力不足的先后关系。
+- 例如 `OPEN_2_017.5` 的复跑日志每隔 12,000 步采样一次。永夜上述低血单位的数量依次为 0、9、18、26、30、36。六个采样点均有工厂，均无健康投石车。采样间是否生产过投石车仍需查生产记录。
+- 护卫定向测试的 24 场、48 席和前置重建定向测试的 11 场多人局、54 席与本轮同键对照，排除构建、批次、路径和耗时后逐字段一致。
+- 验证模块 SHA-256 为 `c8a3ba60ffdce754ce0a879f5229567dd6ece64d987730d06e91fe0b372f9024`，输入矩阵与首轮相同。原始日志在 GOR-Verify 的 Saved/Logs 下。尚无真人试玩反馈。
+
 ## 复现
 
 在工程根目录加载测试环境，按 AGENTS.md 编译验证副本。下例使用未占用的输出目录。若分批采集，给每批独立的名称，用加号连接该批的完整键，例如 `OPEN_2_001.1+OPEN_2_005.1`。审计时在 `$reports` 中传入同一构建的全部报告目录，核实二进制和矩阵一致。不同构建的战报不得合计。
@@ -173,11 +218,15 @@ $build = 'UE59-OPEN-' + (Get-FileHash 'D:\dev\GOR-Verify\Binaries\Win64\UnrealEd
   '-RealmBalanceRuns=all'
 $reports = @("$saved\$run")
 python -B -m unittest discover -s Docs/Verification -p 'Test*Balance.py' -v
+python -B -m unittest discover -s Docs/Verification -p 'TestReadOpenTimeouts.py' -v
+python -B Docs/Verification/ReadOpenTimeouts.py @reports --out "$env:TEMP\$run-Timeouts.csv"
 python -B Docs/Verification/CheckBalance.py @reports --build $build --out "$env:TEMP\$run-Audit"
 python -B Docs/Verification/ReviewOpenBalance.py @reports --seed 11 --out "$env:TEMP\$run-Review"
 ```
 
 [战报审计](CheckBalance.py)检查结算、收支、生产、科技、伤亡、命中和席位。每场用 Run 关联 Games.csv 和 Seats.csv，按 Seat 查获胜控制席，按 Spawn 查出生位置。OPEN 没有潮路，相关计数必须为零。
+
+[超时快照](ReadOpenTimeouts.py)支持基线与原键复跑。脚本读取报告目录旁 Logs 下的同名日志，核对整批战报后，只输出超时局的存活席。限二时代且仅研究过 T01、T02 中的零至两项。人口不含生产预留。距离取日志中的整厘米坐标，血量以 Units.csv 为准，太虚弟子的闭关等级若会影响判断则拒绝导出。输出文件必须尚不存在。
 
 [换位复核](ReviewOpenBalance.py)输出 ControllerMirrors.csv。A、B 按矩阵文明顺序，AB 表示 A 在出生位 0，BA 表示 B 在出生位 0。两场都分出胜负才记录同一文明连胜或同一出生位连胜。Controller 单独记录控制席是否连胜，Split 表示两席各胜一场。NoCoreHitA 和 NoCoreHitB 分别统计该文明在两场中没有命中敌方核心的场数。缺场、超时或平局时这些列保留为短横线。换位结果只能帮助定位异常，不能单独证明成因。
 
