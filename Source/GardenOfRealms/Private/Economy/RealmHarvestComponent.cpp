@@ -18,6 +18,28 @@
 
 namespace
 {
+int32 LoadingSide(const FRealmRoadGraph& Field, const FVector& Site)
+{
+	const auto Starts = Field.PublicStarts();
+	const auto Expansions = Field.PublicExpansions();
+	for (int32 I = 0; I < Expansions.Num(); ++I)
+	{
+		if (Starts.IsValidIndex(I) && Expansions[I].Equals(Site, 1.))
+		{
+			// Face this expansion's loading lane toward its local base.
+			return Expansions[I].Y < Starts[I].Y ? -1 : 1;
+		}
+	}
+	for (const auto& Rich : Field.PublicRichMines())
+	{
+		if (Rich.Equals(Site, 1.))
+		{
+			return Rich.Y < 0. || (Rich.Y == 0. && Rich.X < 0.) ? -1 : 1;
+		}
+	}
+	return Field.MineSide(Site);
+}
+
 FName Definition(FName Civilization, const TCHAR* Suffix)
 {
 	return FName(*(Civilization.ToString() + Suffix));
@@ -60,6 +82,7 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 	}
 	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
 	const int32 Side = Bay ? Bay->MineSide(Origin) : 1;
+	const double Across = Bay && Bay->IsOpenField() ? Side : 1.;
 	TArray<ARealmEntity*> Roster;
 	auto Spawn = [&](UClass* Class, const TCHAR* Suffix, FVector Offset)
 	{
@@ -74,8 +97,8 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 	if (!Spawn(ARealmBuilding::StaticClass(), TEXT("_B01"), {0,0,0})
 		|| !Spawn(ARealmBuilding::StaticClass(), TEXT("_B02"), {0,Side * FRealmLayoutData::RefineryOffset,0})
 		// Both starting workers can see their local deposit from the opening positions.
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300,Side * 2850.,0})
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300,Side * 2850.,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300. * Across,Side * 2850.,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300. * Across,Side * 2850.,0})
 		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {Bay && Bay->IsOpenField() ? 1050. * Side : 1050.,0,0}))
 	{
 		for (auto* Entity : Roster)
@@ -296,9 +319,12 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 
 	const int32 Position = Lines.FindChecked(Job.Target).IndexOfByKey(Worker);
 	const int32 Bays = bLoading ? 3 : 1;
-	const double X = bLoading ? (Position % Bays - 1) * 300. : 0.;
 	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
-	const int32 Side = Bay ? Bay->MineSide(Target->GetActorLocation()) : 1;
+	const bool bField = Bay && Bay->IsOpenField();
+	// A deposit has one shared queue, so its dock must depend on the field, not the arriving player.
+	const int32 Side = bField && bLoading ? LoadingSide(*Bay, Target->GetActorLocation())
+		: Bay ? Bay->MineSide(Target->GetActorLocation()) : 1;
+	const double X = bLoading ? (Position % Bays - 1) * 300. * (bField ? Side : 1) : 0.;
 	const double Y = (bLoading ? -Side : Side) * (550. + 300. * (Position / Bays));
 	const FVector Dock = Target->GetActorLocation() + FVector(X, Y, 0.);
 	Router->SetApproach(Worker, Dock);

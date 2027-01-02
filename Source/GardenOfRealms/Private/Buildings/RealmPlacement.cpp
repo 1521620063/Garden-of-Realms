@@ -96,6 +96,11 @@ bool FRealmPlacement::FacesNegativeY(FName Id, FVector Location, const FRealmRoa
 				return Bay->MineSide(Home) < 0;
 			}
 		}
+		// A travelling workshop can reopen outside the home construction radius.
+		if (Id == TEXT("EMR_B03"))
+		{
+			return Location.Y < 0. || (Location.Y == 0. && Location.X < 0.);
+		}
 	}
 	if (!Bay || Bay->MineSide(Location) > 0)
 	{

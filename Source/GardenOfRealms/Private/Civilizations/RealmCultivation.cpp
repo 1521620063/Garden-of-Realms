@@ -260,7 +260,8 @@ bool FRealmCultivation::BeginRetreat(uint32 Id, uint32 Anchor)
 		return false;
 	}
 	const auto& Spec = Data->GetCatalog().GetBuildings().FindChecked(Site->GetDefinitionId());
-	State->Exit = FRealmPlacement::ExitPoint(Spec, Site->GetActorLocation());
+	const auto* Terrain = Site->GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	State->Exit = FRealmPlacement::ExitPoint(Spec, Site->GetActorLocation(), false, Terrain);
 	if (World->GetSubsystem<URealmNavigationSubsystem>()->IsAir(Id))
 	{
 		State->Exit.Z = Unit->GetActorLocation().Z;
@@ -284,9 +285,10 @@ bool FRealmCultivation::TryExit(uint32 Id, FDisciple& State)
 	{
 		return false;
 	}
+	const bool bReverse = Nav->Bay() && Nav->Bay()->IsOpenField() && State.Exit.Y < 0.;
 	for (const FVector& Offset : ExitOffsets())
 	{
-		if (Nav->Blink(Id, State.Exit + Offset, 0))
+		if (Nav->Blink(Id, State.Exit + (bReverse ? -Offset : Offset), 0))
 		{
 			if (!State.bInterrupted)
 			{

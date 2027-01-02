@@ -383,13 +383,29 @@ void URealmOrderRouter::ReturnToTower(const FRealmOrder& Ability, const ARealmEn
 	const auto* Source = GetWorld()->GetSubsystem<URealmEntityRegistry>()->Find(Priest);
 	const FVector Offset = Source->GetActorLocation() - Tower.GetActorLocation();
 	Retire(Priest);
-	// The +Y exit must remain free after handoff, even for a priest already in range.
-	if (Offset.SizeSquared2D() > FMath::Square(450.) || Offset.Y > 300.)
+	// Leave the production exit clear. In an OPEN base, return along the side
+	// facing away from the core so the delivery lane rotates with the tower.
+	const auto* Graph = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const bool bReverse = FRealmPlacement::FacesNegativeY(Tower.GetDefinitionId(), Tower.GetActorLocation(), Graph);
+	double DockX = -450.;
+	if (Graph && Graph->IsOpenField())
+	{
+		for (const FVector& Start : Graph->PublicStarts())
+		{
+			const FVector FromCore = Tower.GetActorLocation() - Start;
+			if (FromCore.SizeSquared2D() <= FMath::Square(3600.))
+			{
+				DockX = (FromCore.X > 0. || (FromCore.X == 0. && bReverse)) ? 450. : -450.;
+				break;
+			}
+		}
+	}
+	if (Offset.SizeSquared2D() > FMath::Square(450.) || (bReverse ? -Offset.Y : Offset.Y) > 300.)
 	{
 		FRealmOrder Move;
 		Move.UnitIds = {Priest};
 		Move.Sequence = Ability.Sequence;
-		Move.Destination = Tower.GetActorLocation() + FVector(-450., 0., 0.);
+		Move.Destination = Tower.GetActorLocation() + FVector(DockX, 0., 0.);
 		Queues.FindOrAdd(Priest).Add(Move);
 	}
 }

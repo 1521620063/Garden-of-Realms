@@ -35,6 +35,10 @@ TOptional<FRealmRoadHit> Landing(const ARealmUnit& Unit, const FRealmPlacement& 
 	const uint32 Id = Unit.GetEntityId();
 	const FVector Origin = Unit.GetActorLocation();
 	const uint8 Layer = Nav.IsAir(Id) ? 0 : Nav.GetLayer(Id);
+	// Equal-distance landing candidates must rotate with the battle on opposing halves of OPEN.
+	const auto* Terrain = Nav.Bay();
+	const bool bRotate = Terrain && Terrain->IsOpenField() && (Origin.Y > 0. || (Origin.Y == 0. && Origin.X < 0.));
+	const double Pitch = bRotate ? -100. : 100.;
 	double Best = TNumericLimits<double>::Max();
 	TOptional<FRealmRoadHit> Result;
 	for (int32 Ring = 0; Ring <= 48 && FMath::Square(Ring * 100.) < Best; ++Ring)
@@ -48,11 +52,11 @@ TOptional<FRealmRoadHit> Landing(const ARealmUnit& Unit, const FRealmPlacement& 
 				{
 					continue;
 				}
-				const FVector Point(Origin.X + X * 100., Origin.Y + Y * 100., 0.);
+				const FVector Point(Origin.X + X * Pitch, Origin.Y + Y * Pitch, 0.);
 				FRealmRoadHit Hit{true, ERealmBayRoute::Shore, Point, Layer};
-				if (const auto* Bay = Nav.Bay())
+				if (Terrain)
 				{
-					Hit = Bay->TraceLayer(FRay(Point + FVector(0,0,5000), FVector::DownVector), Layer);
+					Hit = Terrain->TraceLayer(FRay(Point + FVector(0,0,5000), FVector::DownVector), Layer);
 				}
 				Hit.Layer = FRealmRoadGraph::LayerAt(Hit.Position, Hit.Layer);
 				if (Hit.bHit && Rules.CanLand(Id, Hit.Position, Hit.Layer))

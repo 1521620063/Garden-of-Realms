@@ -72,23 +72,29 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 	}
 	const auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 	const auto* Civ = Lines.IsValid() ? Lines->Civilization.Get() : nullptr;
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const auto* Home = View.Own(View.Type(TEXT("_B01")));
+	const bool bOpenField = Bay && Bay->IsOpenField();
 	const auto* Workshop = View.Civilization == TEXT("EMR") ? View.Own(TEXT("EMR_B03")) : nullptr;
 	// The workshop is visible for one step before it can pack or train again.
 	auto WorkshopPaused = [&]() { return Workshop && Civ && Civ->Workshops.Paused(Workshop->Id); };
 	uint32 Busy = 0;
 	if (const auto* Data = Rules.GetData())
 	{
-		if (auto Ability = FRealmFactionPlanner::ChooseAbility(View, Data->GetCatalog()))
+		if (auto Ability = FRealmFactionPlanner::ChooseAbility(View, Data->GetCatalog(), bOpenField))
 		{
 			const uint32 Source = Ability->UnitIds[0];
 			if (Ability->DefinitionId == TEXT("EMR_A09") && !Ability->TargetEntityId)
 			{
-				const FIntPoint Origin = FRealmPlacement::Snap(Ability->Destination);
+				// Search in base coordinates, then rotate the 4 x 3 workshop footprint back onto the grid.
+				const bool bReverse = bOpenField && Home && Bay->MineSide(Home->Location) < 0;
+				const FIntPoint Origin = FRealmPlacement::Snap(bReverse ? -Ability->Destination : Ability->Destination);
 				for (const auto& Offset : {FIntPoint(0,3), FIntPoint(0,-3), FIntPoint(3,0), FIntPoint(-4,0)})
 				{
-					if (Civ && Civ->Workshops.CanDeploy(Source, Origin + Offset))
+					const FIntPoint Cell = bReverse ? FIntPoint(1, 0) - (Origin + Offset) : Origin + Offset;
+					if (Civ && Civ->Workshops.CanDeploy(Source, Cell))
 					{
-						Ability->Destination = FRealmPlacement::Center(Origin + Offset);
+						Ability->Destination = FRealmPlacement::Center(Cell);
 						Submit(*Ability);
 						break;
 					}
@@ -110,8 +116,6 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 	// The preview pairs each potential start with an expansion, without revealing stock.
 	TOptional<FVector> Expansion;
 	TArray<FVector, TInlineAllocator<MaxRealmSeats>> Approaches;
-	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
-	const auto* Home = View.Own(View.Type(TEXT("_B01")));
 	if (Bay && Home)
 	{
 		const auto Starts = Bay->PublicStarts();
@@ -134,7 +138,7 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			}
 		}
 	}
-	if (const auto Scout = Scouting.Choose(View, Step, Approaches, Bay && Bay->IsOpenField() ? Expansion : TOptional<FVector>()))
+	if (const auto Scout = Scouting.Choose(View, Step, Approaches, bOpenField ? Expansion : TOptional<FVector>()))
 	{
 		Submit(*Scout);
 	}
@@ -163,7 +167,7 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			const auto* Hub = View.Own(View.Type(TEXT("_B01")));
 			const int32 MineSide = Bay ? Bay->MineSide(Hub->Location) : 1;
 			const auto* Building = Catalog->FindBuilding(Order.DefinitionId);
-			const FIntPoint Grid = Bay && Bay->IsOpenField() && Building ? Building->Grid : FIntPoint::ZeroValue;
+			const FIntPoint Grid = bOpenField && Building ? Building->Grid : FIntPoint::ZeroValue;
 			for (FIntPoint Cell : FRealmEconomyPlanner::Sites(Hub->Location, Order.DefinitionId, MineSide, Grid))
 			{
 				if (Rules.Check(SeatId, Order.DefinitionId, Cell) == ERealmPlacementResult::Allowed)

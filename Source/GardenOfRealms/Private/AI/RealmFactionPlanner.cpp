@@ -245,7 +245,7 @@ bool Threatened(const FRealmSeatView& View, FVector Point)
 	});
 }
 
-TOptional<FRealmOrder> AidAtHome(const FRealmSeatView& View, const FRealmCatalog& Catalog)
+TOptional<FRealmOrder> AidAtHome(const FRealmSeatView& View, const FRealmCatalog& Catalog, bool bOpenField)
 {
 	const auto* Medic = View.Own(View.Type(TEXT("_U09")));
 	const auto* Home = View.Own(View.Type(TEXT("_B01")));
@@ -277,7 +277,8 @@ TOptional<FRealmOrder> AidAtHome(const FRealmSeatView& View, const FRealmCatalog
 	if (Medic->bIdle && FVector::DistSquared2D(Medic->Location, Home->Location) >= FMath::Square(1250.))
 	{
 		// A patient may have left before the specialist cleared the factory exit.
-		return Approach(Medic->Id, Home->Location + FVector(900., Home->Location.Y > 0. ? -600. : 600., 0.));
+		const double Side = Home->Location.Y > 0. ? 1. : -1.;
+		return Approach(Medic->Id, Home->Location + FVector(bOpenField ? Side * 900. : 900., -600. * Side, 0.));
 	}
 	return {};
 }
@@ -414,7 +415,7 @@ TOptional<FRealmOrder> RecoverSouls(const FRealmSeatView& View, const FRealmCata
 }
 }
 
-TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView& View, const FRealmCatalog& Catalog)
+TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView& View, const FRealmCatalog& Catalog, bool bOpenField)
 {
 	if (View.Core && View.Civilization == TEXT("FED"))
 	{
@@ -422,7 +423,7 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 		{
 			return Order;
 		}
-		return AidAtHome(View, Catalog);
+		return AidAtHome(View, Catalog, bOpenField);
 	}
 	if (View.Core && View.Civilization == TEXT("ARC"))
 	{
@@ -430,7 +431,7 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 		{
 			return Order;
 		}
-		return AidAtHome(View, Catalog);
+		return AidAtHome(View, Catalog, bOpenField);
 	}
 	if (View.Core && View.Civilization == TEXT("TAI"))
 	{
@@ -438,7 +439,7 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 		{
 			return Order;
 		}
-		return AidAtHome(View, Catalog);
+		return AidAtHome(View, Catalog, bOpenField);
 	}
 	if (View.Core && View.Civilization == TEXT("EMR"))
 	{
