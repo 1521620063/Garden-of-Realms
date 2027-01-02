@@ -97,6 +97,47 @@ bool FRealmIdleHaulerTest::RunTest(const FString& Parameters)
 	Orders = Explore();
 	TestTrue(TEXT("Rebuild before scouting"), Orders.Num() == 1 && Orders[0].Kind == K::Build
 		&& Orders[0].DefinitionId == TEXT("FED_B02"));
+	View.Entities[1].Owner = View.Seat;
+	View.Balance = 0;
+	const FVector RichSite(-15000., 24000., 0.);
+	auto Seek = [&]()
+	{
+		return FRealmEconomyPlanner::Choose(View, NearMine, 20, FRealmAIProfile{}, Data->GetCatalog(), false,
+			Expansion, RichSite);
+	};
+	First.Location = Expansion;
+	Remote.bRemembered = false;
+	auto& Second = View.Entities[3];
+	Orders = Seek();
+	TestTrue(TEXT("Send the empty hauler at home, preserving expansion sight"), Orders.Num() == 1
+		&& Orders[0].UnitIds.Contains(Second.Id) && Orders[0].Kind == K::Move && !Orders[0].TargetEntityId
+		&& FVector::Dist2D(Orders[0].Destination, RichSite) <= 600.);
+	Second.bIdle = false;
+	Second.OrderKind = K::Move;
+	Second.Goal = RichSite;
+	TestTrue(TEXT("Do not send another probe"), Seek().IsEmpty());
+	Second.bIdle = true;
+	Second.OrderKind = K::Stop;
+	First.bIdle = false;
+	Second.CarriedCrystals = 50;
+	Orders = Seek();
+	TestTrue(TEXT("Unload before the rich mine journey"), Orders.Num() == 1 && Orders[0].Kind == K::Interact
+		&& Orders[0].TargetEntityId == View.Entities[1].Id);
+	Second.CarriedCrystals = 0;
+	Remote.bRemembered = true;
+	Orders = Seek();
+	TestTrue(TEXT("A missing expansion contact still requires a visit"), Orders.Num() == 1
+		&& Orders[0].Kind == K::Move && FVector::Dist2D(Orders[0].Destination, Expansion) <= 600.);
+	Remote.bRemembered = false;
+	Local.bRemembered = true;
+	TestTrue(TEXT("Require visible local depletion too"), Seek().IsEmpty());
+	Local.bRemembered = false;
+	Add(TEXT("CrystalDeposit"), RichSite, MAX_uint8);
+	TestTrue(TEXT("Do not cycle between three exhausted deposits"), Seek().IsEmpty());
+	View.Entities.Last().Stock = 100;
+	Orders = Seek();
+	TestTrue(TEXT("Collect visible rich ore without probing"), Orders.Num() == 1 && Orders[0].Kind == K::Interact
+		&& Orders[0].TargetEntityId == View.Entities.Last().Id);
 	return true;
 }
 
@@ -107,6 +148,123 @@ bool FRealmIdleHaulerTest::RunTest(const FString& Parameters)
 #include "EngineUtils.h"
 #include "Misc/ScopeExit.h"
 #include "Tests/RealmOfflineWorld.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAIRichMineTest, "GardenOfRealms.AI.OpenRichMineAfterDepletion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAIRichMineTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (int32 Spawn = 0; Spawn < 2; ++Spawn)
+	{
+		const auto Config = URealmMatchTravel::Skirmish(TEXT("OPEN"), 2, TEXT("EMR"), 1 - Spawn, 2177);
+		constexpr uint8 Seat = 1;
+		FRealmLayoutData Layout;
+		FOfflineWorld Game(*Data);
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
+		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
+		if (!TestTrue(TEXT("Load both OPEN directions"), URealmLayout::LoadForMatch(Config, Layout)
+			&& Game.Start(Config) && Config.Seats[Seat].SpawnIndex == Spawn && Game.Match.Strategies.Num() == 1))
+		{
+			return false;
+		}
+		auto& Harvest = Game.Match.Harvest;
+		auto* Wallet = Harvest.GetEconomy(Seat);
+		auto* Registry = Game.World->GetSubsystem<URealmEntityRegistry>();
+		auto* Router = Game.World->GetSubsystem<URealmOrderRouter>();
+		auto* Fog = Game.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		const FVector RichSite = Layout.RichMines[Spawn];
+		uint32 Local = 0, Expansion = 0, Rich = 0;
+		for (TActorIterator<ARealmDeposit> Mine(Game.World); Mine; ++Mine)
+		{
+			const FVector Site = Mine->GetActorLocation();
+			if (Site.Equals(Layout.NearMines[Spawn], 1.))
+			{
+				Local = Mine->GetEntityId();
+				Mine->Remaining = 0;
+			}
+			if (Site.Equals(Layout.Expansions[Spawn], 1.))
+			{
+				Expansion = Mine->GetEntityId();
+				Mine->Remaining = 0;
+			}
+			if (Site.Equals(RichSite, 1.))
+			{
+				Rich = Mine->GetEntityId();
+			}
+		}
+		const auto View = FRealmSeatView::Build(Seat, Harvest, Game.Match.Production);
+		const auto* Scout = View.Own(TEXT("FED_U02"));
+		if (!TestTrue(TEXT("No accidental reveal from scout or army"), Scout && Registry->Find(Scout->Id)->Destroy()
+			&& Wallet->Spend(Wallet->GetBalance() - 250)))
+		{
+			return false;
+		}
+		Fog->RefreshCurrent();
+		if (!TestTrue(TEXT("Only the depleted near mine is known"), Local && Expansion && Rich
+			&& Fog->CanObserve(Seat, Local) && !Fog->CanObserve(Seat, Expansion)
+			&& !Fog->CanObserve(Seat, Rich) && Harvest.Stock(Rich) == 18000))
+		{
+			return false;
+		}
+		int32 SawEmpty = 0, Probed = 0, Targeted = 0, Loaded = 0;
+		TSet<uint32> Probes;
+		bool bBlindTarget = false;
+		for (int32 Step = 1; Step <= 7500 && !Wallet->GetCollected(); ++Step)
+		{
+			Game.Nav->Step();
+			const bool bVisible = Fog->CanObserve(Seat, Rich);
+			if (!SawEmpty && Fog->CanObserve(Seat, Expansion) && Harvest.Stock(Expansion) == 0)
+			{
+				SawEmpty = Step;
+			}
+			for (uint32 Id : Harvest.GetWorkers(Seat))
+			{
+				const auto& Queue = Router->GetQueue(Id);
+				if (Queue.IsEmpty())
+				{
+					continue;
+				}
+				const auto& Order = Queue[0];
+				if (!bVisible && Order.Kind == ERealmOrderKind::Move && !Order.TargetEntityId
+					&& FVector::Dist2D(Order.Destination, RichSite) <= 600.)
+				{
+					Probes.Add(Id);
+					if (!Probed)
+					{
+						Probed = Step;
+					}
+				}
+				if (Order.Kind == ERealmOrderKind::Interact && Order.TargetEntityId == Rich)
+				{
+					if (!Targeted)
+					{
+						Targeted = Step;
+						bBlindTarget = !bVisible;
+					}
+					if (!Loaded && Harvest.Cargo(Id) > 0)
+					{
+						Loaded = Step;
+					}
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("OPEN spawn=%d empty=%d probe=%d target=%d load=%d step=%lld stock=%d collected=%lld"),
+			Spawn, SawEmpty, Probed, Targeted, Loaded, Game.Nav->SimulationStep(), Harvest.Stock(Rich), Wallet->GetCollected()));
+		TestTrue(TEXT("Only one hauler probes after observing the second empty deposit"),
+			SawEmpty > 0 && Probed >= SawEmpty && Probes.Num() == 1);
+		TestTrue(TEXT("Target rich ore only after acquiring sight"), !bBlindTarget && Probed > 0 && Targeted > Probed);
+		TestTrue(TEXT("Load and deliver rich ore"), Targeted > 0 && Loaded > Targeted && Harvest.Stock(Rich) < 18000
+			&& Wallet->GetCollected() >= 100);
+		TestEqual(TEXT("Every order accepted"), Game.Match.Strategies[0]->RejectedOrders(), 0u);
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAIExpansionTest, "GardenOfRealms.AI.ExpandAfterDepletion",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -115,6 +115,7 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 	}
 	// The preview pairs each potential start with an expansion, without revealing stock.
 	TOptional<FVector> Expansion;
+	TOptional<FVector> RichMine;
 	TArray<FVector, TInlineAllocator<MaxRealmSeats>> Approaches;
 	if (Bay && Home)
 	{
@@ -128,6 +129,10 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			if (Bay->PublicExpansions().IsValidIndex(Own))
 			{
 				Expansion = Bay->PublicExpansions()[Own];
+			}
+			if (bOpenField && Bay->PublicRichMines().IsValidIndex(Own))
+			{
+				RichMine = Bay->PublicRichMines()[Own];
 			}
 			for (int32 I = 1; I < Starts.Num(); ++I)
 			{
@@ -160,7 +165,7 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		return;
 	}
 	// Packing can have started since the seat view was built. Reserve no funds or slots for that line.
-	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog, WorkshopPaused(), Expansion))
+	for (auto& Order : FRealmEconomyPlanner::Choose(View, LocalMine, Step, Profile, *Catalog, WorkshopPaused(), Expansion, RichMine))
 	{
 		if (Order.Kind == ERealmOrderKind::Build)
 		{

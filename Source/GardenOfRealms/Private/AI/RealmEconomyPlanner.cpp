@@ -49,7 +49,8 @@ TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition, in
 }
 
 TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVector NearMine, int64 Step,
-	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog, bool bWorkshopPaused, TOptional<FVector> Expansion)
+	const FRealmAIProfile& Profile, const FRealmCatalog& Catalog, bool bWorkshopPaused, TOptional<FVector> Expansion,
+	TOptional<FVector> RichMine)
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -75,7 +76,9 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 	// position until a deposit can be targeted through the seat's own vision.
 	bool bNearEmpty = false;
 	bool bExpansionEmpty = false;
+	bool bRichEmpty = false;
 	bool bExploring = false;
+	const FRealmObservedEntity* Probe = nullptr;
 	if (Expansion && Station)
 	{
 		for (const auto& Contact : View.Entities)
@@ -84,11 +87,22 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 			{
 				bNearEmpty |= FVector::DistSquared2D(Contact.Location, NearMine) <= 1.;
 				bExpansionEmpty |= FVector::DistSquared2D(Contact.Location, *Expansion) <= 1.;
+				bRichEmpty |= RichMine && FVector::DistSquared2D(Contact.Location, *RichMine) <= 1.;
 			}
-			if (Contact.Owner == View.Seat && Contact.Definition == Worker && Contact.OrderKind == K::Move
-				&& FVector::DistSquared2D(Contact.Goal, *Expansion) <= FMath::Square(600.))
+			if (Contact.Owner != View.Seat || Contact.Definition != Worker)
+			{
+				continue;
+			}
+			if (Contact.OrderKind == K::Move && (FVector::DistSquared2D(Contact.Goal, *Expansion) <= FMath::Square(600.)
+				|| (RichMine && FVector::DistSquared2D(Contact.Goal, *RichMine) <= FMath::Square(600.))))
 			{
 				bExploring = true;
+			}
+			// Prefer a free hauler at home so the worker at the expansion keeps it in sight.
+			if (RichMine && Contact.bIdle && !Contact.CarriedCrystals && (!Probe
+				|| FVector::DistSquared2D(Contact.Location, Station->Location) < FVector::DistSquared2D(Probe->Location, Station->Location)))
+			{
+				Probe = &Contact;
 			}
 		}
 	}
@@ -140,6 +154,12 @@ TArray<FRealmOrder> FRealmEconomyPlanner::Choose(const FRealmSeatView& View, FVe
 			if (!bExpansionEmpty && !bExploring && FVector::DistSquared2D(Item.Location, *Expansion) > FMath::Square(600.))
 			{
 				Request(K::Move, Item.Id).Destination = *Expansion - (*Expansion - Home->Location).GetSafeNormal2D() * 500.;
+				bExploring = true;
+			}
+			else if (bExpansionEmpty && RichMine && !bRichEmpty && !bExploring && Probe == &Item
+				&& FVector::DistSquared2D(Item.Location, *RichMine) > FMath::Square(600.))
+			{
+				Request(K::Move, Item.Id).Destination = *RichMine - (*RichMine - Home->Location).GetSafeNormal2D() * 500.;
 				bExploring = true;
 			}
 		}
