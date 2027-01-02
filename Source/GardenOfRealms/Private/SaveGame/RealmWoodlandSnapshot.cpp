@@ -4,6 +4,7 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmTypes.h"
 #include "Engine/World.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Units/RealmUnit.h"
@@ -11,6 +12,7 @@
 bool URealmCivilizationComponent::TransferWoodland(FArchive& Ar, int64 Step,
 	TMap<uint32, FAmbush>& Ambushes, TMap<uint32, FRoot>& Timers) const
 {
+	const FRealmSnapshotBounds Bounds(GetWorld());
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	const auto* Data = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 	const auto* Skill = Data ? Data->GetCatalog().GetAbilities().Find(TEXT("EMR_A04")) : nullptr;
@@ -54,7 +56,7 @@ bool URealmCivilizationComponent::TransferWoodland(FArchive& Ar, int64 Step,
 				FAmbush Entry = Ar.IsSaving() ? *Current : FAmbush{FVector::ZeroVector};
 				auto& Point = Entry.Previous;
 				Ar << Point.X << Point.Y << Point.Z << Entry.Still << Entry.Cooldown;
-				if (Ar.IsError() || Point.ContainsNaN() || Point.GetAbsMax() > 50000.
+				if (Ar.IsError() || Point.ContainsNaN() || Point.GetAbsMax() > Bounds.PointLimit
 					|| Entry.Still < 0 || Entry.Still > 60 || Entry.Cooldown < 0 || Entry.Cooldown > 160
 					|| (Entry.Cooldown && Entry.Still > 160 - Entry.Cooldown))
 				{

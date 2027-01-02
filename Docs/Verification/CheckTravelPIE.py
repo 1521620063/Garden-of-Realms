@@ -82,7 +82,7 @@ def check():
     if phase < 8:
         return False
     pcs = [p for p in ue.ObjectIterator(ue.RealmPlayerController)
-           if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_BAY')]
+           if p.get_world() and p.is_local_controller() and p.get_world().get_name().endswith('L_OPEN')]
     if len(pcs) != 2:
         return False
     host, guest = sorted(pcs, key=lambda pc: not pc.has_authority())
@@ -101,7 +101,13 @@ def check():
         assert ue.GameplayStatics.get_player_pawn(pc.get_world(), 0), pc
         cameras.append(ue.GameplayStatics.get_player_pawn(pc.get_world(), 0).get_actor_location())
         ue.log(f"GARDEN PIE seat {pc.battle_seat()} {pc.get_path_name()} camera {cameras[-1]}")
+    layout = ue.load_asset('/Game/Data/Maps/DA_OPEN_5')
     assert cameras[0] != cameras[1]
+    for position, pc in zip(cameras, (host, guest)):
+        assert any(abs(position.x - p.x) < 3000 and abs(position.y - p.y) < 3000 for p in layout.get_editor_property('Starts'))
+        assert len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), 'OpenFieldRocks')) == 1
+    assert len(ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmDeposit)) == 15
+    ue.log('GARDEN PIE OPEN_5 host and guest terrain, camera starts and 15 server deposits')
     ue.log("GARDEN PIE passed, countdown " + str(seen) + " server units " + str(len(units)))
     return True
 

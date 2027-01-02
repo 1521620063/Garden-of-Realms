@@ -7,7 +7,7 @@ levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 assert not levels.is_in_play_in_editor()
 assert not ue.EditorLoadingAndSavingUtils.get_dirty_map_packages()
 assert levels.load_level("/Game/Maps/L_Boot")
-cases = [("BAY", 2, "ARC"), ("BAY", 3, "TAI"), ("BAY", 4, "NGT"), ("BAY", 5, "EMR"), ("BAY", 2, "FED")]
+cases = [("OPEN", 2, "ARC"), ("OPEN", 3, "TAI"), ("OPEN", 4, "NGT"), ("OPEN", 5, "EMR"), ("OPEN", 2, "FED")]
 spawns = []
 for map_id, seats, _ in cases:
     layout = ue.EditorAssetLibrary.load_asset(f"/Game/Data/Maps/DA_{map_id}_{seats}")
@@ -38,8 +38,14 @@ def check():
         assert ue.GameplayStatics.get_game_state(world).alive_count() == count
         markers = [a.get_actor_label() for a in ue.GameplayStatics.get_all_actors_of_class(world, ue.StaticMeshActor)
                    if a.get_actor_label().startswith("BayFront_")]
-        for feature in ("Ridge", "SunRing", "StonePier", "Pine"):
-            assert any(label.startswith("BayFront_" + feature) for label in markers), feature
+        assert not markers
+        assert len(ue.GameplayStatics.get_all_actors_with_tag(world, 'OpenFieldRocks')) == 1
+        deposits = ue.GameplayStatics.get_all_actors_of_class(world, ue.RealmDeposit)
+        assert len(deposits) == 3 * count
+        layout = ue.load_asset(f'/Game/Data/Maps/DA_OPEN_{count}')
+        for name in ('NearMines', 'Expansions', 'RichMines'):
+            for point in layout.get_editor_property(name):
+                assert any((d.get_actor_location() - point).length() < 1 for d in deposits), (name, point)
         camera = ue.GameplayStatics.get_player_pawn(world, 0)
         assert camera
         spawn = spawns[index]
@@ -48,7 +54,7 @@ def check():
         ue.log(f"GARDEN battle {code}_{count} {faction} spawn={count - 1} camera={point}")
         index += 1
         if index == len(cases):
-            ue.log("GARDEN PIE passed, four Bay layouts and five civilizations")
+            ue.log("GARDEN PIE passed, four OPEN layouts and five civilizations")
             phase = "done"
             levels.editor_request_end_play()
         else:

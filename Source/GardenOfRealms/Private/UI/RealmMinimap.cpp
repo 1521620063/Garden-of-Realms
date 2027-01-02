@@ -45,7 +45,32 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 		Box(Inset, Field, {.008f, .023f, .032f});
 	}
 	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
-	if (Bay)
+	if (Bay && Bay->IsOpenField())
+	{
+		// Static geography only. The fog contacts below provide live observations.
+		for (const FVector& Rock : Bay->PublicRocks())
+		{
+			const auto Point = Inset + Camera->GroundToMap(Rock) * Field;
+			const FVector2D Radius = Field * (FRealmRoadGraph::RockRadius / (2. * Bay->MapHalfExtent()));
+			Box(Point - Radius, Radius * 2., {.12f,.17f,.18f});
+		}
+		for (const auto& Sites : {Bay->PublicNearMines(), Bay->PublicExpansions()})
+		{
+			for (const FVector& Site : Sites)
+			{
+				const auto Point = Inset + Camera->GroundToMap(Site) * Field;
+				Box(Point - FVector2D(2.5,2.5), {5.,5.}, {.14f,.6f,.48f});
+			}
+		}
+		for (const FVector& Site : Bay->PublicRichMines())
+		{
+			const FVector2f Point(Inset + Camera->GroundToMap(Site) * Field);
+			const FVector2f X(4,0), Y(0,4);
+			FSlateDrawElement::MakeLines(Elements, ++Layer, Geometry.ToPaintGeometry(),
+				{Point-X,Point-Y,Point+X,Point+Y,Point-X}, ESlateDrawEffect::None, Gold, true, 1.5f);
+		}
+	}
+	else if (Bay)
 	{
 		// Public terrain stays visible under fog. Draw contacts on top of it.
 		auto Road = [&](FVector Start, FVector End, FLinearColor Color, double Width)
@@ -149,7 +174,7 @@ int32 URealmMinimap::NativePaint(const FPaintArgs& Args, const FGeometry& Geomet
 	Line({A.X,B.Y}, A, FLinearColor::White, 2.f);
 	if (Player)
 	{
-		if (Bay)
+		if (Bay && !Bay->IsOpenField())
 		{
 			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->HasAuthority() ? GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep() : Player->BattleView().Step);
 			const bool bOpen = Bay->IsOldRoadOpen();

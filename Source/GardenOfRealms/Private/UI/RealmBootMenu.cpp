@@ -276,5 +276,5 @@ TSharedRef<SWidget> URealmBootMenu::RebuildWidget()
 			[Main]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(120, 0, 0, 65)
-		[Label(TEXT("白鹭湾前哨    /    自由港站台"), 14, Gold)];
+		[Label(TEXT("自由混战    /    2–5 席"), 14, Gold)];
 }

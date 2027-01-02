@@ -52,7 +52,9 @@ struct GARDENOFREALMS_API FRealmPlacement
 	static FVector Center(FIntPoint Cell);
 	static FVector FootprintCenter(FIntPoint Cell, FIntPoint Grid);
 	static constexpr double ExitRadius = 105.;
-	static FVector ExitPoint(const FRealmBuildingDefinition& Building, FVector Location, bool bAir = false);
+	static FVector ExitPoint(const FRealmBuildingDefinition& Building, FVector Location, bool bAir = false,
+		const struct FRealmRoadGraph* Bay = nullptr);
+	static bool FacesNegativeY(FName Id, FVector Location, const struct FRealmRoadGraph* Bay);
 	static FIntPoint Snap(FVector Point);
 	static FString Message(ERealmPlacementResult Result);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBuilt, ARealmBuilding*);

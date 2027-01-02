@@ -8,6 +8,7 @@
 #include "SaveGame/RealmSnapshotService.h"
 #include "Styling/CoreStyle.h"
 #include "UI/RealmBootMenu.h"
+#include "UI/RealmMatchSetup.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -86,13 +87,10 @@ TSharedRef<SWidget> URealmSaveSlots::RebuildWidget()
 		FString Detail;
 		if (bReadable)
 		{
-			static const TMap<FName, FString> Factions = {
-				{TEXT("FED"), TEXT("曙光联邦")}, {TEXT("ARC"), TEXT("奥术议会")}, {TEXT("TAI"), TEXT("太虚仙盟")},
-				{TEXT("EMR"), TEXT("翡翠王庭")}, {TEXT("NGT"), TEXT("永夜帝国")}
-			};
 			const int64 Seconds = Save.Step / 20;
-			Detail = FString::Printf(TEXT("白鹭湾前哨　 ·　%s　 ·　%d 席　 ·　%02lld:%02lld"),
-				*Factions.FindRef(Save.Match.Seats[0].CivilizationId), Save.Match.Seats.Num(), Seconds / 60, Seconds % 60);
+			Detail = FString::Printf(TEXT("%s　 ·　%s　 ·　%d 席　 ·　%02lld:%02lld"),
+				*URealmMatchSetup::MapTitle(Save.Match.MapId), *URealmMatchSetup::FactionTitle(Save.Match.Seats[0].CivilizationId),
+				Save.Match.Seats.Num(), Seconds / 60, Seconds % 60);
 		}
 		else if (!bExists)
 		{

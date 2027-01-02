@@ -339,7 +339,8 @@ ARealmUnit* URealmProductionComponent::Deploy(ARealmBuilding* Facility, const FR
 	const auto& Building = Data.GetBuildings().FindChecked(Facility->GetDefinitionId());
 	const auto& Spec = Data.GetUnits().FindChecked(Job.Definition);
 	const bool bAir = Spec.Movement == TEXT("空");
-	const FVector Exit = FRealmPlacement::ExitPoint(Building, Facility->GetActorLocation(), bAir);
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const FVector Exit = FRealmPlacement::ExitPoint(Building, Facility->GetActorLocation(), bAir, Bay);
 	const auto* Registry = GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	for (const auto& Pair : Registry->Entities)
 	{

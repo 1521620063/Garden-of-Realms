@@ -6,16 +6,17 @@
 #include "Core/RealmCatalogAsset.h"
 #include "Core/RealmMatchRules.h"
 #include "Engine/World.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Units/RealmUnit.h"
 
 namespace
 {
-bool EffectPoint(FArchive& Ar, FVector& Point)
+bool EffectPoint(FArchive& Ar, FVector& Point, double Limit)
 {
 	Ar << Point.X << Point.Y << Point.Z;
-	return !Ar.IsError() && !Point.ContainsNaN() && Point.GetAbsMax() <= 50000.;
+	return !Ar.IsError() && !Point.ContainsNaN() && Point.GetAbsMax() <= Limit;
 }
 
 bool EffectCount(FArchive& Ar, int32& Count, int32 Limit)
@@ -61,6 +62,7 @@ bool TransferRecipients(FArchive& Ar, TSet<uint32>& Set, const URealmEntityRegis
 bool FRealmAbilityResolver::TransferAbilities(FArchive& Ar, const FRealmMatchConfig& Config, int64 Step)
 {
 	const auto* World = Production->GetWorld();
+	const FRealmSnapshotBounds Bounds(World);
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 	uint32 Version = 1;
@@ -207,7 +209,7 @@ bool FRealmAbilityResolver::TransferAbilities(FArchive& Ar, const FRealmMatchCon
 	{
 		auto& Zone = Ar.IsSaving() ? Nightfalls[I] : Nightfalls.Add_GetRef(FNightfall{});
 		Ar << Zone.Owner << Zone.Layer << Zone.Until;
-		if (!EffectPoint(Ar, Zone.Center) || !Owns(Zone.Owner, TEXT("NGT")) || Zone.Layer > 1
+		if (!EffectPoint(Ar, Zone.Center, Bounds.PointLimit) || !Owns(Zone.Owner, TEXT("NGT")) || Zone.Layer > Bounds.MaxLayer
 			|| !FMath::IsNearlyZero(Zone.Center.Z, .01) || Zone.Until <= Clock || Zone.Until > Clock + NightfallDuration)
 		{
 			return false;
@@ -230,11 +232,12 @@ bool FRealmAbilityResolver::TransferAbilities(FArchive& Ar, const FRealmMatchCon
 		const bool bBombs = Owns(Run.Owner, TEXT("FED"));
 		const auto* Spec = BurstFor(bAsh ? TEXT("NGT_U15") : bBombs ? TEXT("FED_U11") : TEXT("TAI_U08"));
 		Run.Interval = bAsh ? 20 : FRealmGroundBurst::SalvoInterval;
-		if (!Spec || (!bAsh && !bBombs && !Owns(Run.Owner, TEXT("TAI"))) || Run.Layer > 1
+		if (!Spec || (!bAsh && !bBombs && !Owns(Run.Owner, TEXT("TAI"))) || Run.Layer > Bounds.MaxLayer
 			|| Run.Next <= Clock || Run.Next > Clock + Run.Interval || Area.Pulses <= 0
 			|| Area.Pulses > (bAsh ? 5 : FRealmGroundBurst::SalvoCount)
 			|| (Ar.IsSaving() && Area.Ability != Spec->Skill)
-			|| !EffectPoint(Ar, Area.Center) || !EffectPoint(Ar, Run.Stride) || !EffectPoint(Ar, Area.Forward)
+			|| !EffectPoint(Ar, Area.Center, Bounds.PointLimit) || !EffectPoint(Ar, Run.Stride, Bounds.PointLimit)
+			|| !EffectPoint(Ar, Area.Forward, Bounds.PointLimit)
 			|| !FMath::IsNearlyZero(Area.Center.Z, .01) || Run.Stride.Z != 0. || Area.Forward.Z != 0.
 			|| (bAsh ? !Area.Forward.IsUnit() : !Area.Forward.IsZero())
 			|| (bBombs ? !FMath::IsNearlyEqual(Run.Stride.Size(), 2. * Spec->Radius, .001) : !Run.Stride.IsZero()))
@@ -256,7 +259,7 @@ bool FRealmAbilityResolver::TransferAbilities(FArchive& Ar, const FRealmMatchCon
 		auto& Event = Ar.IsSaving() ? Casts[I] : Casts.Add_GetRef(FCast{});
 		auto& Area = Event.Area;
 		Ar << Event.Owner << Event.Next << Area.Pulses;
-		if (!EffectPoint(Ar, Area.Center) || !Config.Seats.IsValidIndex(Event.Owner))
+		if (!EffectPoint(Ar, Area.Center, Bounds.PointLimit) || !Config.Seats.IsValidIndex(Event.Owner))
 		{
 			return false;
 		}

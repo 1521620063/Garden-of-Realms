@@ -99,7 +99,7 @@ bool FRealmMatchSnapshot::Capture(const FRealmMatchConfig& Config, FRealmOffline
 	const auto* Sites = World->GetSubsystem<URealmConstructionSubsystem>();
 	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 	const int64 Step = State.Step();
-	if (!Nav->Bay() || Nav->SimulationStep() != Step)
+	if (!Nav->Bay() || Nav->SimulationStep() != Step || Nav->Bay()->IsOpenField() != (Config.MapId == TEXT("OPEN")))
 	{
 		return false;
 	}
@@ -216,8 +216,15 @@ bool FRealmMatchSnapshot::RestoreFresh(const FRealmOfflineSnapshot& Save)
 	auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 	World->GetSubsystem<URealmOrderRouter>()->Start(Count, Layout.HalfExtent);
 	Nav->Configure(&Data, false);
-	Nav->ConfigureBay(Count);
-	Nav->Bay()->ConfigureLayout(Layout);
+	if (Layout.bOpenField)
+	{
+		Nav->ConfigureOpenField(Layout);
+	}
+	else
+	{
+		Nav->ConfigureBay(Count);
+		Nav->Bay()->ConfigureLayout(Layout);
+	}
 	if (!FRealmEntitySnapshot::Restore(Harvest, Data, Config, Parts[EntitiesPart], &Civ.Workshops))
 	{
 		UE_LOG(LogTemp, Verbose, TEXT("Snapshot restore failed at Entities"));

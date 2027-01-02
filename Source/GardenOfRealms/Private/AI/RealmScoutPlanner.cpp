@@ -2,7 +2,7 @@
 
 #include "AI/RealmReadiness.h"
 
-TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, int64 Step, TConstArrayView<FVector> Approaches)
+TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, int64 Step, TConstArrayView<FVector> Approaches, TOptional<FVector> FieldExpansion)
 {
 	const auto* Scout = RealmReadiness::First(View, View.Type(TEXT("_U02")));
 	const auto* Home = View.Own(View.Type(TEXT("_B01")));
@@ -67,7 +67,7 @@ TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, in
 	if (Lookout)
 	{
 		// The active move identifies the detour, including immediately after loading a save.
-		const bool bCrossing = Scout->Location.Y * Side >= 2800. && Lookout->Y * Side < 0.;
+		const bool bCrossing = !FieldExpansion && Scout->Location.Y * Side >= 2800. && Lookout->Y * Side < 0.;
 		const FVector Alternate = bCrossing
 			? FVector(Lookout->X < 0. ? -19500. : 12500., -4200. * Side, 0.)
 			: *Lookout + FVector(0., Lookout->Y > 0. ? -1200. : 1200., 0.);
@@ -91,7 +91,15 @@ TOptional<FRealmOrder> FRealmScoutPlanner::Choose(const FRealmSeatView& View, in
 		return {};
 	}
 	Order.Kind = ERealmOrderKind::Move;
-	Order.Destination = Approaches.IsValidIndex(Waypoint - 2) ? Approaches[Waypoint - 2] : Goals[Waypoint];
+	if (FieldExpansion && !Approaches.IsEmpty())
+	{
+		const int32 Index = Waypoint % (Approaches.Num() + 1);
+		Order.Destination = Index ? Approaches[Index - 1] : *FieldExpansion;
+	}
+	else
+	{
+		Order.Destination = Approaches.IsValidIndex(Waypoint - 2) ? Approaches[Waypoint - 2] : Goals[Waypoint];
+	}
 	Waypoint = (Waypoint + 1) % UE_ARRAY_COUNT(Goals);
 	LastAdvance = Step;
 	return Order;

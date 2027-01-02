@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Units/RealmUnit.h"
@@ -21,7 +22,7 @@ constexpr uint32 RosterVersion = 2;
 
 // Packed workshops keep their original actor and queue but have no targetable registry entry.
 bool TransferCamps(FArchive& Ar, TMap<uint32, FRealmCamp>& Camps, TSet<uint32>& Resuming,
-	const TMap<uint32, ARealmEntity*>& Actors, TSet<uint32>& Cargo, int32 Boundary)
+	const TMap<uint32, ARealmEntity*>& Actors, TSet<uint32>& Cargo, double Boundary)
 {
 	TArray<uint32> Beasts;
 	Camps.GenerateKeyArray(Beasts);
@@ -119,7 +120,8 @@ struct FRecord
 	FVector Point = FVector::ZeroVector;
 	FRotator Rotation = FRotator::ZeroRotator;
 
-	UClass* Transfer(FArchive& Ar, const FRealmMatchConfig& Config, const FRealmCatalog& Catalog)
+	UClass* Transfer(FArchive& Ar, const FRealmMatchConfig& Config, const FRealmCatalog& Catalog,
+		const FRealmSnapshotBounds& Bounds)
 	{
 		Ar << Id << Owner << Visible << Hidden << Layer;
 		Ar << Point.X << Point.Y << Point.Z << Rotation.Pitch << Rotation.Yaw << Rotation.Roll;
@@ -134,9 +136,9 @@ struct FRecord
 			FCStringAnsi::Strncpy(Name, TCHAR_TO_ANSI(*Text), UE_ARRAY_COUNT(Name));
 		}
 		Ar.Serialize(Name, sizeof(Name));
-		if (Ar.IsError() || !Id || Name[23] || !Name[0] || Hidden > 1 || Layer > 1
+		if (Ar.IsError() || !Id || Name[23] || !Name[0] || Hidden > 1 || Layer > Bounds.MaxLayer
 			|| Visible >= (1 << Config.Seats.Num()) || Point.ContainsNaN() || Rotation.ContainsNaN()
-			|| Point.GetAbsMax() > 26000. + 6000. * (Config.Seats.Num() - 2))
+			|| Point.GetAbsMax() > Bounds.ActorLimit(Config.Seats.Num()))
 		{
 			return nullptr;
 		}
@@ -231,6 +233,7 @@ bool FRealmEntitySnapshot::Capture(const URealmHarvestComponent& Harvest, const 
 		return false;
 	}
 	const auto* Registry = Harvest.GetWorld()->GetSubsystem<URealmEntityRegistry>();
+	const FRealmSnapshotBounds Bounds(Harvest.GetWorld());
 	const auto* Nav = Harvest.GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	TArray<uint32> Ids;
 	TMap<uint32, ARealmEntity*> Actors;
@@ -292,13 +295,13 @@ bool FRealmEntitySnapshot::Capture(const URealmHarvestComponent& Harvest, const 
 		Record.Point = Entity->GetActorLocation();
 		Record.Rotation = Entity->GetActorRotation();
 		Record.Layer = Entity->IsA<ARealmSoulLamp>() ? Nav->GetLayer(Id) : 0;
-		if (Record.Transfer(Writer, Config, Data.GetCatalog()) != Entity->GetClass() || !State(Writer, *Entity, Data))
+		if (Record.Transfer(Writer, Config, Data.GetCatalog(), Bounds) != Entity->GetClass() || !State(Writer, *Entity, Data))
 		{
 			return false;
 		}
 	}
 	TSet<uint32> Cargo;
-	if (!Next || Writer.IsError() || !TransferCamps(Writer, Camps, Resuming, Actors, Cargo, 26000 + 6000 * (Config.Seats.Num() - 2)))
+	if (!Next || Writer.IsError() || !TransferCamps(Writer, Camps, Resuming, Actors, Cargo, Bounds.ActorLimit(Config.Seats.Num())))
 	{
 		return false;
 	}
@@ -314,6 +317,7 @@ bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealm
 		return false;
 	}
 	auto* World = Harvest.GetWorld();
+	const FRealmSnapshotBounds Bounds(World);
 	auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	if (Registry->NextId != 1 || !Registry->Entities.IsEmpty())
 	{
@@ -359,7 +363,7 @@ bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealm
 	for (int32 I = 0; I < Count; ++I)
 	{
 		FRecord Record;
-		auto* Class = Record.Transfer(Reader, Config, Data.GetCatalog());
+		auto* Class = Record.Transfer(Reader, Config, Data.GetCatalog(), Bounds);
 		if (!Class || Record.Id <= Previous || Record.Id >= Next)
 		{
 			return false;
@@ -405,7 +409,7 @@ bool FRealmEntitySnapshot::Restore(URealmHarvestComponent& Harvest, const URealm
 	}
 	TMap<uint32, FRealmCamp> Camps;
 	TSet<uint32> Resuming, Cargo;
-	if (Alive < 2 || !TransferCamps(Reader, Camps, Resuming, Live, Cargo, 26000 + 6000 * (Config.Seats.Num() - 2))
+	if (Alive < 2 || !TransferCamps(Reader, Camps, Resuming, Live, Cargo, Bounds.ActorLimit(Config.Seats.Num()))
 		|| Reader.IsError() || !Reader.AtEnd() || (!Workshops && (!Camps.IsEmpty() || !Resuming.IsEmpty())))
 	{
 		return false;

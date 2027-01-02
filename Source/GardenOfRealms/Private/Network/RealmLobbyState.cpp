@@ -1,4 +1,5 @@
 #include "Network/RealmLobbyState.h"
+#include "Core/RealmMatchTravel.h"
 #include "Core/RealmMatchRules.h"
 
 using ELobby = ERealmLobbyResult;
@@ -293,8 +294,8 @@ bool FRealmLobbyState::FreezeAt(FRealmMatchConfig& OutConfig, uint32 Revision)
 	}
 	FRealmMatchConfig Config;
 	Config.Seats = View.Seats;
-	Config.MapId = TEXT("BAY");
-	Config.LayoutId = FName(*FString::Printf(TEXT("BAY_%d"), Config.Seats.Num()));
+	Config.MapId = URealmMatchTravel::DefaultMap();
+	Config.LayoutId = FName(*FString::Printf(TEXT("%s_%d"), *Config.MapId.ToString().ToUpper(), Config.Seats.Num()));
 	for (const auto& Seat : Config.Seats)
 	{
 		if (!Seat.bReady)

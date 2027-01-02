@@ -7,6 +7,7 @@
 #include "Core/RealmEntity.h"
 #include "Core/RealmTypes.h"
 #include "Engine/World.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -38,6 +39,7 @@ bool TransferEffect(FArchive& Ar, FName& Effect)
 bool FRealmElementField::TransferElements(FArchive& Ar, int64 ExpectedStep)
 {
 	auto* World = Production->GetWorld();
+	const FRealmSnapshotBounds Bounds(World);
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	const auto* Data = World->GetSubsystem<URealmConstructionSubsystem>()->Rules.GetData();
 	uint32 Version = ElementVersion;
@@ -151,8 +153,8 @@ bool FRealmElementField::TransferElements(FArchive& Ar, int64 ExpectedStep)
 		auto& Cell = Zone.Cell;
 		uint8 Frozen = Zone.bFrozen;
 		Ar << Cell.Center.X << Cell.Center.Y << Cell.Center.Z << Cell.Layer << Cell.Seat << Zone.Radius << Zone.End << Frozen;
-		if (!TransferEffect(Ar, Zone.Effect) || Cell.Seat != Seat || Cell.Layer > 1 || Cell.Center.ContainsNaN()
-			|| Cell.Center.GetAbsMax() > 50000. || Frozen > 1 || Zone.End <= Clock)
+		if (!TransferEffect(Ar, Zone.Effect) || Cell.Seat != Seat || Cell.Layer > Bounds.MaxLayer || Cell.Center.ContainsNaN()
+			|| Cell.Center.GetAbsMax() > Bounds.PointLimit || Frozen > 1 || Zone.End <= Clock)
 		{
 			return false;
 		}

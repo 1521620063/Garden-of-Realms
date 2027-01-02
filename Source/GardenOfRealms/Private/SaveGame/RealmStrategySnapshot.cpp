@@ -5,6 +5,7 @@
 #include "Economy/RealmHarvestComponent.h"
 #include "Engine/World.h"
 #include "Navigation/RealmNavigationSubsystem.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Units/RealmUnit.h"
@@ -13,10 +14,10 @@ namespace
 {
 constexpr uint32 StrategyVersion = 1;
 
-bool TransferStrategyPoint(FArchive& Ar, FVector& Point)
+bool TransferStrategyPoint(FArchive& Ar, FVector& Point, double Limit)
 {
 	Ar << Point.X << Point.Y << Point.Z;
-	return !Ar.IsError() && !Point.ContainsNaN() && Point.GetAbsMax() <= 50000.;
+	return !Ar.IsError() && !Point.ContainsNaN() && Point.GetAbsMax() <= Limit;
 }
 }
 
@@ -29,6 +30,7 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 	{
 		return false;
 	}
+	const FRealmSnapshotBounds Bounds(World);
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	const auto* Router = World->GetSubsystem<URealmOrderRouter>();
 	const int64 Current = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
@@ -39,7 +41,7 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 	int32 Fronts = Profile.Fronts;
 	FVector Mine = LocalMine;
 	Ar << Version << Seat << Step << Interval << Fronts << Issued << Failed;
-	if (!TransferStrategyPoint(Ar, Mine) || Version != StrategyVersion || Seat != SeatId || Step < 0 || Step != Current
+	if (!TransferStrategyPoint(Ar, Mine, Bounds.PointLimit) || Version != StrategyVersion || Seat != SeatId || Step < 0 || Step != Current
 		|| Interval != Profile.StrategySteps || Fronts != Profile.Fronts || Mine != LocalMine
 		|| Issued != Router->LastConsumed(SeatId) || Issued == MAX_uint32 || Failed > Issued)
 	{
@@ -55,7 +57,7 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 		Scout.LastPosition = FVector::ZeroVector;
 	}
 	Ar << Scout.ScoutId << Scout.Waypoint << Scout.LastAdvance;
-	if (!TransferStrategyPoint(Ar, Scout.LastPosition) || Scout.Waypoint < 0
+	if (!TransferStrategyPoint(Ar, Scout.LastPosition, Bounds.PointLimit) || Scout.Waypoint < 0
 		|| Scout.Waypoint >= FRealmScoutPlanner::WaypointCount || Scout.LastAdvance < 0 || Scout.LastAdvance > Step)
 	{
 		return false;
@@ -91,7 +93,7 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 		uint8 Detour = March.bDetour;
 		Ar << Id << March.Since << Detour;
 		const auto* Unit = Cast<ARealmUnit>(Registry->Find(Id));
-		if (!TransferStrategyPoint(Ar, March.Position) || Id <= Previous || !Unit || Unit->GetOwnerSeat() != SeatId
+		if (!TransferStrategyPoint(Ar, March.Position, Bounds.PointLimit) || Id <= Previous || !Unit || Unit->GetOwnerSeat() != SeatId
 			|| Id == Scout.ScoutId || March.Since <= 0 || March.Since > Step || Detour > 1)
 		{
 			return false;

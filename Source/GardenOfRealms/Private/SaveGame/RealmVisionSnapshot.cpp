@@ -3,6 +3,7 @@
 #include "Buildings/RealmBuilding.h"
 #include "Core/RealmEntity.h"
 #include "Engine/World.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -25,9 +26,9 @@ bool TransferHistory(FArchive& Ar, FRealmVision& View, int64 Step, const URealmE
 	});
 	int32 Count = Cells.Num();
 	Ar << Count;
-	// 2 m cells on both layers, including sight that projects past the edge of BAY.
-	constexpr int32 Extent = 320;
-	if (Ar.IsError() || Count < 0 || Count > 2 * (2 * Extent + 1) * (2 * Extent + 1)
+	const FRealmSnapshotBounds Bounds(Registry.GetWorld());
+	const int32 Extent = Bounds.CellLimit;
+	if (Ar.IsError() || Count < 0 || Count > (Bounds.MaxLayer + 1) * (2 * Extent + 1) * (2 * Extent + 1)
 		|| (Ar.IsLoading() && Count > (Ar.TotalSize() - Ar.Tell()) / 12))
 	{
 		return false;
@@ -37,7 +38,7 @@ bool TransferHistory(FArchive& Ar, FRealmVision& View, int64 Step, const URealmE
 		FIntVector Cell = Ar.IsSaving() ? Cells[I] : FIntVector::ZeroValue;
 		Ar << Cell.X << Cell.Y << Cell.Z;
 		if (Ar.IsError() || Cell.X < -Extent || Cell.X > Extent || Cell.Y < -Extent || Cell.Y > Extent
-			|| Cell.Z < 0 || Cell.Z > 1)
+			|| Cell.Z < 0 || Cell.Z > Bounds.MaxLayer)
 		{
 			return false;
 		}
@@ -73,8 +74,8 @@ bool TransferHistory(FArchive& Ar, FRealmVision& View, int64 Step, const URealmE
 		FRealmContact Marker = Ar.IsSaving() ? View.Markers.FindChecked(Id) : FRealmContact{};
 		Ar << Id << Marker.Position.X << Marker.Position.Y << Marker.Position.Z << Marker.Step << Marker.Layer;
 		const auto* Actor = Registry.Find(Id);
-		if (Ar.IsError() || Id <= Previous || Marker.Layer > 1 || Marker.Step < 0 || Marker.Step > Step
-			|| Marker.Position.ContainsNaN() || Marker.Position.GetAbsMax() > 50000.
+		if (Ar.IsError() || Id <= Previous || Marker.Layer > Bounds.MaxLayer || Marker.Step < 0 || Marker.Step > Step
+			|| Marker.Position.ContainsNaN() || Marker.Position.GetAbsMax() > Bounds.PointLimit
 			|| (Actor && !Actor->IsA<ARealmBuilding>()))
 		{
 			return false;

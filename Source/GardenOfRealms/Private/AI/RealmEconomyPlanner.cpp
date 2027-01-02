@@ -7,19 +7,20 @@
 #include "Core/RealmCatalog.h"
 #include "Technology/RealmResearch.h"
 
-TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
+TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition, int32 MineSide)
 {
 	const auto Center = FRealmPlacement::Snap(Home);
 	TArray<FIntPoint> Result;
 	if (Definition.ToString().EndsWith(TEXT("_B02")))
 	{
-		Result.Add(Center + FIntPoint(0,7));
+		// Even footprints are centred on the lower grid corner. Snap the pad, not the core.
+		Result.Add(FRealmPlacement::Snap(Home + FVector(100., 1300. * MineSide + 100., 0.)));
 	}
 	for (int32 Y : {7, -7, 0, 12, -12})
 	{
 		for (int32 X : {-7, 7, -12, 12, 0})
 		{
-			Result.AddUnique(Center + FIntPoint(X,Y));
+			Result.AddUnique(Center + FIntPoint(X, Y * MineSide));
 		}
 	}
 	// A producer's protected exit can block a whole row of otherwise usable plots.
@@ -30,7 +31,7 @@ TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition)
 	{
 		for (int32 I = 0; I < Preferred; ++I)
 		{
-			Result.Add(Result[I] + Offset);
+			Result.Add(Result[I] + FIntPoint(Offset.X, Offset.Y * MineSide));
 		}
 	}
 	return Result;

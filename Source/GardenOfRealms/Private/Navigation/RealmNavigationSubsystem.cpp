@@ -47,6 +47,7 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 	Catalog = Data;
 	bBridge = bUseBridge;
 	bBay = false;
+	Graph = FRealmRoadGraph();
 	Corridors.Reset();
 	OldRoadDirections.Reset();
 	bFrozen = false;
@@ -54,6 +55,13 @@ void URealmNavigationSubsystem::Configure(const URealmCatalogAsset* Data, bool b
 	Elapsed = 0.;
 	Layers.Reset();
 	Marches.Reset();
+}
+
+void URealmNavigationSubsystem::ConfigureOpenField(const FRealmLayoutData& Layout)
+{
+	bBay = false;
+	bBridge = false;
+	Graph.ConfigureLayout(Layout);
 }
 
 void URealmNavigationSubsystem::ConfigureBay(int32 SeatCount)
@@ -93,14 +101,14 @@ bool URealmNavigationSubsystem::IsAir(uint32 Id) const
 
 FVector URealmNavigationSubsystem::FormationSlot(uint32 Id, FVector Goal, uint8 Layer, int32 Index, int32 Count, double HalfMap) const
 {
-	if (bBay)
+	if (Bay())
 	{
 		const auto* Unit = UnitSpec(Id);
 		if (Unit && Unit->Movement != TEXT("空"))
 		{
 			FVector Slot = Graph.FormationSlot(Goal, Layer, Unit->Movement == TEXT("大型地面"), Index, Count, HalfMap);
 			// Keep the old road's turning apron clear, even for orders queued before closure.
-			if (FMath::Abs(Slot.Y) >= Bank && FMath::Abs(Slot.Y) < Bank + ShoreMargin
+			if (bBay && FMath::Abs(Slot.Y) >= Bank && FMath::Abs(Slot.Y) < Bank + ShoreMargin
 				&& FMath::Abs(Slot.X + 920.) <= ExitLaneOffset + Gap)
 			{
 				Slot.Y = FMath::Sign(Slot.Y) * (Bank + ShoreMargin);
@@ -145,6 +153,10 @@ FRealmPath URealmNavigationSubsystem::Plan(uint32 UnitId, FVector Goal, uint8 Ro
 		Goal.Z = Start.Z;
 		Path.Points.Add({Goal, 0});
 		return Path;
+	}
+	if (Graph.IsOpenField())
+	{
+		return Graph.Route(Start, Goal, 0, RoadLayer, Unit->Movement == TEXT("大型地面"));
 	}
 	if (bBay)
 	{
@@ -479,85 +491,6 @@ void CollectBuildingBounds(const URealmEntityRegistry& Registry, const FRealmCat
 		}
 	}
 }
-
-bool ClearGroundLeg(FVector A, FVector B, const TArray<FBox>& Bounds)
-{
-	return !Bounds.ContainsByPredicate([&](const FBox& Box)
-	{
-		return FMath::LineBoxIntersection(Box, A, B, B - A);
-	});
-}
-
-// Search visible corners only when a leg becomes obstructed. The bank is a convex
-// half-plane, so two corners on the same bank cannot shortcut across the water.
-bool GroundDetour(FVector From, FVector Goal, double Limit, const TArray<FBox>& Bounds, TArray<FVector>& Turns)
-{
-	Turns.Reset();
-	TArray<FVector> Nodes{From, Goal};
-	const double Side = FMath::Sign(From.Y);
-	for (const FBox& Box : Bounds)
-	{
-		for (double X : {Box.Min.X - 1., Box.Max.X + 1.})
-		{
-			for (double Y : {Box.Min.Y - 1., Box.Max.Y + 1.})
-			{
-				if (FMath::Abs(X) <= Limit && Side * Y >= Bank && FMath::Abs(Y) <= Limit)
-				{
-					Nodes.Emplace(X, Y, 0.);
-				}
-			}
-		}
-	}
-	TArray<int32> Parent;
-	TArray<double> Distance;
-	TBitArray<> Visited(false, Nodes.Num());
-	Parent.Init(INDEX_NONE, Nodes.Num());
-	Distance.Init(BIG_NUMBER, Nodes.Num());
-	Distance[0] = 0.;
-	for (;;)
-	{
-		int32 Best = INDEX_NONE;
-		double Lowest = BIG_NUMBER;
-		for (int32 I = 0; I < Nodes.Num(); ++I)
-		{
-			if (!Visited[I] && Distance[I] < Lowest)
-			{
-				const double Score = Distance[I] + FVector::Dist2D(Nodes[I], Goal);
-				if (Score < Lowest)
-				{
-					Best = I;
-					Lowest = Score;
-				}
-			}
-		}
-		if (Best == INDEX_NONE)
-		{
-			return false;
-		}
-		if (Best == 1)
-		{
-			for (int32 I = Parent[Best]; I > 0; I = Parent[I])
-			{
-				Turns.Add(Nodes[I]);
-			}
-			return true;
-		}
-		Visited[Best] = true;
-		for (int32 I = 1; I < Nodes.Num(); ++I)
-		{
-			if (Visited[I])
-			{
-				continue;
-			}
-			const double Cost = Distance[Best] + FVector::Dist2D(Nodes[Best], Nodes[I]);
-			if (Cost < Distance[I] && ClearGroundLeg(Nodes[Best], Nodes[I], Bounds))
-			{
-				Distance[I] = Cost;
-				Parent[I] = Best;
-			}
-		}
-	}
-}
 }
 
 void URealmNavigationSubsystem::Step()
@@ -643,7 +576,7 @@ void URealmNavigationSubsystem::Step()
 			March.Sequence = Order.Sequence;
 			March.Speed = Catalog->GetCatalog().GetUnits().FindChecked(Registry->Find(Id)->GetDefinitionId()).SpeedCmPerSec;
 			const double StartY = Registry->Find(Id)->GetActorLocation().Y;
-			March.Direction = Path.Points.Num() == 1 ? 0 : (Path.Points.Last().Location.Y < StartY ? -1 : 1);
+			March.Direction = Graph.IsOpenField() || Path.Points.Num() == 1 ? 0 : (Path.Points.Last().Location.Y < StartY ? -1 : 1);
 			March.Path = MoveTemp(Path);
 		}
 		Moving.Add(Id);
@@ -685,8 +618,8 @@ void URealmNavigationSubsystem::Step()
 		}
 		const auto& Target = March.Path.Points[March.Next];
 		FVector Goal = Target.Location;
-		if (bBay && !March.bEvacuating && !March.Path.bAir && FMath::Abs(From.Y) >= Bank
-			&& Goal.Y * FMath::Sign(From.Y) >= Bank)
+		const bool bOnBank = bBay && FMath::Abs(From.Y) >= Bank && Goal.Y * FMath::Sign(From.Y) >= Bank;
+		if ((Graph.IsOpenField() || bOnBank) && !March.bEvacuating && !March.Path.bAir)
 		{
 			const uint8 Seat = Entity->GetOwnerSeat();
 			if (!Buildings.Contains(Seat))
@@ -704,12 +637,12 @@ void URealmNavigationSubsystem::Step()
 					break;
 				}
 			}
-			if (ClearGroundLeg(From, Goal, Bounds))
+			if (Graph.ClearGroundLeg(From, Goal, Bounds))
 			{
 				March.Detour.Reset();
 			}
-			else if ((March.Detour.IsEmpty() || !ClearGroundLeg(From, March.Detour.Last(), Bounds))
-				&& !GroundDetour(From, Goal, Graph.MapHalfExtent(), Bounds, March.Detour))
+			else if ((March.Detour.IsEmpty() || !Graph.ClearGroundLeg(From, March.Detour.Last(), Bounds))
+				&& !Graph.GroundDetour(From, Goal, Bounds, March.Detour))
 			{
 				continue;
 			}

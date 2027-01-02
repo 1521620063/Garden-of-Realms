@@ -1,0 +1,195 @@
+"""Bake the shared 1,200 m OPEN grassland albedo using only Pillow and Python."""
+
+import argparse
+import math
+import random
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
+
+
+SIZE = 4096
+METRE = SIZE / 1200.0
+SEED = 178491
+
+
+def ramp(channel, stops):
+    """Convert a height field into a channel or an RGB palette."""
+    scalar = isinstance(stops[0][1], int)
+    values = [(key, (color,) if scalar else color) for key, color in stops]
+    table = []
+    for (x, a), (y, b) in zip(values, values[1:]):
+        for value in range(x, y):
+            table.extend(round(lo + (hi - lo) * (value - x) / (y - x)) for lo, hi in zip(a, b))
+    table.extend(values[-1][1])
+    if scalar:
+        return channel.point(table)
+    indexed = channel.copy()
+    indexed.putpalette(table)
+    return indexed.convert("RGB")
+
+
+def stretch(channel, deviation):
+    stat = ImageStat.Stat(channel)
+    mean = stat.mean[0]
+    scale = deviation / max(1.0, stat.stddev[0])
+    return channel.point(lambda x: 128 + (x - mean) * scale)
+
+
+def field(rng, periods, deviation=40):
+    """Independent bicubic value-noise octaves. Each period is in metres."""
+    result = None
+    total = 0
+    for wavelength, weight in periods:
+        side = min(SIZE, max(2, round(1200 / wavelength)))
+        noise = Image.frombytes("L", (side, side), rng.randbytes(side * side))
+        if side < SIZE:
+            noise = noise.resize((SIZE, SIZE), Image.Resampling.BICUBIC)
+        total += weight
+        result = noise if result is None else Image.blend(result, noise, weight / total)
+    return stretch(result, deviation)
+
+
+def spline(points):
+    """Interpolate soft bends and sample at approximately one-metre spacing."""
+    stops = [points[0], *points, points[-1]]
+    result = []
+    for a, b, c, d in zip(stops, stops[1:], stops[2:], stops[3:]):
+        length = max(1, int(math.dist(b, c)))
+        for i in range(length):
+            t = i / length
+            result.append(tuple(
+                q + 0.5 * t * (r - p + t * (2*p - 5*q + 4*r - s + t * (3*(q-r) + s-p)))
+                for p, q, r, s in zip(a, b, c, d)
+            ))
+    return result
+
+
+def wear(rng, texture, flecks):
+    """Fragmented field paths with grassy centre strips and occasional twin ruts."""
+    paths = [
+        [(-660, -173), (-498, -149), (-414, -116), (-330, -106), (-228, -85),
+         (-159, -106), (-108, -137), (-33, -147), (61, -138), (157, -73),
+         (259, -56), (378, -94), (468, -97), (640, -83)],
+        [(-586, 342), (-467, 242), (-356, 229), (-260, 196), (-153, 142),
+         (-82, 117), (13, 118), (93, 153), (166, 170), (287, 197),
+         (393, 254), (477, 293), (579, 354)],
+        [(-156, -570), (-114, -425), (-104, -356), (-145, -249), (-148, -175),
+         (-159, -106), (-132, 34), (-153, 142), (-143, 260), (-174, 356),
+         (-250, 452), (-265, 604)],
+        [(384, -554), (340, -432), (273, -330), (251, -258), (201, -163),
+         (157, -73), (148, -4), (114, 85), (93, 153), (67, 260),
+         (89, 320), (98, 439), (151, 612)],
+        [(-498, -336), (-394, -261), (-281, -235), (-153, -270),
+         (-68, -330), (25, -335), (140, -285), (251, -258), (365, -246),
+         (439, -183), (468, -97), (471, -7), (437, 66), (406, 199), (393, 254)],
+        [(-414, -116), (-377, -18), (-369, 57), (-394, 159), (-356, 229),
+         (-327, 288), (-276, 324), (-174, 356), (-23, 361), (89, 320),
+         (176, 307), (259, 345), (334, 407)],
+        [(-260, 196), (-193, 94), (-132, 34), (-60, 12), (4, -17), (61, -138),
+         (69, -233), (25, -335), (16, -449)],
+        [(-228, -85), (-143, -53), (-74, -63), (4, -17), (48, 57),
+         (114, 85), (216, 64), (311, 41), (437, 66), (550, 90)],
+        [(-230, 548), (-144, 430), (-23, 361), (42, 352), (89, 320)],
+        [(-552, 96), (-467, 65), (-369, 57), (-267, 24), (-132, 34)],
+        [(259, -56), (261, 16), (279, 104), (287, 197), (259, 345)],
+    ]
+    bed = Image.new("L", (SIZE, SIZE))
+    tracks = bed.copy()
+    brush = ImageDraw.Draw(bed)
+    wheels = ImageDraw.Draw(tracks)
+    for index, path in enumerate(paths):
+        points = spline(path)
+        phase = rng.uniform(0, math.tau)
+        width = rng.uniform(4.0, 6.4) if index < 4 else rng.uniform(2.8, 4.8)
+        prev = None
+        for i, ((x, y), (xx, yy)) in enumerate(zip(points, points[1:])):
+            angle = math.atan2(yy - y, xx - x)
+            vx, vy = -math.sin(angle), math.cos(angle)
+            wander = 1.1 * math.sin(i * .081 + phase) + .28 * math.sin(i * .19 + phase)
+            px = (600 + x + vx * wander) * METRE
+            py = (600 + y + vy * wander) * METRE
+            pressure = 0.74 + .21 * math.sin(i * .021 + phase) + .08 * math.sin(i * .063)
+            pressure *= min(1, i / 65, (len(points) - i) / 65)
+            radius = width * METRE * (.36 + .22 * pressure)
+            alpha = round(pressure * (207 if index < 4 else 151))
+            brush.ellipse((px - radius, py - radius, px + radius, py + radius), alpha)
+            if index < 5 or index == 7:
+                axle = METRE * (1.02 + .09 * math.sin(i * .22))
+                pair = [(px + k * vx * axle, py + k * vy * axle) for k in (-1, 1)]
+                if prev and math.sin(i * .027 + phase) + .4 * math.cos(i * .093) > -.42:
+                    for a, b in zip(prev, pair):
+                        wheels.line((a, b), round(pressure * 220), 2)
+                prev = pair
+    softness = Image.blend(bed.filter(ImageFilter.GaussianBlur(8.5)),
+                           bed.filter(ImageFilter.GaussianBlur(2)), .48)
+    varied = ImageChops.multiply(softness, texture.point(lambda x: x * 1.4 + 35))
+    rut_mask = ImageChops.multiply(tracks.filter(ImageFilter.GaussianBlur(.72)),
+                                   flecks.point(lambda x: x + 64))
+    return varied, rut_mask
+
+
+def add_grain(color, values):
+    return ImageChops.add(color, Image.merge("RGB", (values, values, values)), offset=-128)
+
+
+def bake():
+    rng = random.Random(SEED)
+    moisture = field(rng, [(194, 1), (101, .95), (48, .72), (23, .52), (9, .45), (4, .31), (1.6, .26)])
+    soil = field(rng, [(89, 1), (51, .84), (26, .71), (13, .6), (5, .47), (2.3, .37), (.9, .31)])
+    flecks = field(rng, [(3.0, .75), (1.5, .82), (.67, .96), (.29, 1.0)], 47)
+    rock = field(rng, [(34, .84), (19, 1), (9, .76), (4, .64), (1.8, .51), (.76, .41)])
+    grass = ramp(moisture, [
+        (0, (51, 74, 46)), (62, (66, 89, 52)), (116, (86, 103, 58)),
+        (148, (104, 113, 62)), (194, (121, 119, 69)), (255, (142, 126, 78)),
+    ])
+    earth = ramp(soil, [
+        (0, (78, 68, 47)), (72, (107, 84, 58)), (145, (137, 111, 75)),
+        (212, (156, 132, 89)), (255, (166, 144, 107)),
+    ])
+    shale = ramp(rock, [
+        (0, (70, 67, 56)), (134, (96, 90, 73)), (202, (120, 110, 90)),
+        (231, (137, 126, 105)), (255, (151, 141, 119)),
+    ])
+    wear_mask, ruts = wear(rng, soil, flecks)
+    mud = stretch(Image.blend(Image.blend(soil, moisture, .23), flecks, .18), 41)
+    exposed = ramp(mud, [(0, 0), (132, 2), (160, 25), (178, 91), (204, 177), (229, 204), (255, 229)])
+    exposed = ImageChops.screen(exposed, wear_mask)
+    result = Image.composite(earth, grass, exposed)
+    del grass, earth, exposed, mud
+    outcrops = stretch(Image.blend(Image.blend(rock, soil, .24), flecks, .21), 42)
+    stones = ramp(outcrops, [(0, 0), (156, 0), (177, 18), (201, 72), (212, 173), (233, 217), (255, 229)])
+    stones = ImageChops.multiply(stones, ImageChops.invert(wear_mask))
+    result = Image.composite(shale, result, stones)
+    del shale, outcrops, wear_mask
+    relief = ImageChops.subtract(flecks, ImageChops.offset(flecks, 1, 2), scale=2.6, offset=128)
+    gravel = ImageChops.add(stretch(flecks, 12), relief, offset=-128)
+    grain = Image.composite(gravel, stretch(flecks, 7.3), stones)
+    result = add_grain(result, grain)
+    del grain, relief, gravel, stones
+    # Small, scattered grass tufts. No baked objects or strategic markers.
+    draw = ImageDraw.Draw(result, "RGBA")
+    for _ in range(7400):
+        x, y = rng.randrange(SIZE), rng.randrange(SIZE)
+        if moisture.getpixel((x, y)) > 178 or soil.getpixel((x, y)) > 177:
+            continue
+        tone = rng.choice([(166, 163, 90, 49), (56, 75, 42, 57), (123, 136, 67, 71)])
+        for _ in range(rng.randint(4, 15)):
+            a, b = x + rng.gauss(0, 5), y + rng.gauss(0, 4)
+            draw.line((a, b, a + rng.uniform(-.5, 2), b - rng.uniform(1, 3)), tone, 1)
+    del draw
+    result = Image.composite(Image.new("RGB", result.size, (74, 57, 36)), result,
+                             ruts.point(lambda x: x * .65))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="Path to the baked 4096 px RGB PNG")
+    args = parser.parse_args()
+    baked = bake()
+    baked.save(args.output, format="PNG", compress_level=4)
+
+
+if __name__ == "__main__":
+    main()

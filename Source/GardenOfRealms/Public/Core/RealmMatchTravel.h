@@ -11,6 +11,7 @@ class GARDENOFREALMS_API URealmMatchTravel : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	static FName DefaultMap() { return TEXT("OPEN"); }
 	static FRealmMatchConfig Skirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn, int32 Seed);
 	UFUNCTION(BlueprintCallable, Category = Match)
 	bool LaunchSkirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn);

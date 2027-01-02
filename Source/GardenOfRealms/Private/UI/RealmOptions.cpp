@@ -313,7 +313,7 @@ TSharedRef<SWidget> URealmOptions::RebuildWidget()
 	Percent(TEXT("镜头速度"), TEXT("Slower"), TEXT("Faster"), &FRealmLocalOptions::CameraPercent, 50, 200);
 	Toggle(TEXT("边缘滚动"), TEXT("EdgeScroll"), &FRealmLocalOptions::bEdgeScroll);
 	Toggle(TEXT("会战操作提示"), TEXT("ShowTips"), &FRealmLocalOptions::bShowTips);
-	Rows = Section(EPage::Audio, TEXT("静音保留各组音量，界潮预警仍显示倒数。"));
+	Rows = Section(EPage::Audio, TEXT("静音时保留各组音量设置。"));
 	Toggle(TEXT("全部静音"), TEXT("Mute"), &FRealmLocalOptions::bMuted);
 	Percent(TEXT("音乐"), TEXT("MusicDown"), TEXT("MusicUp"), &FRealmLocalOptions::Music);
 	Percent(TEXT("音效与站钟"), TEXT("EffectsDown"), TEXT("EffectsUp"), &FRealmLocalOptions::Effects);

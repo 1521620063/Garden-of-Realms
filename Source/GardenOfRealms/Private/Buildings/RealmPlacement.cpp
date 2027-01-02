@@ -84,10 +84,22 @@ FVector FRealmPlacement::FootprintCenter(FIntPoint Cell, FIntPoint Grid)
 	return Center(Cell) - FVector(Grid.X % 2 ? 0. : 100., Grid.Y % 2 ? 0. : 100., 0.);
 }
 
-FVector FRealmPlacement::ExitPoint(const FRealmBuildingDefinition& Building, FVector Location, bool bAir)
+bool FRealmPlacement::FacesNegativeY(FName Id, FVector Location, const FRealmRoadGraph* Bay)
 {
-	// The positive Y side of the starting core is reserved for its refinery.
-	const double Side = Building.Id.ToString().EndsWith(TEXT("_B01")) ? -1. : 1.;
+	if (!Bay || Bay->MineSide(Location) > 0)
+	{
+		return false;
+	}
+	const FString Name = Id.ToString();
+	return Name.EndsWith(TEXT("_B01")) || Name.EndsWith(TEXT("_B02"));
+}
+
+FVector FRealmPlacement::ExitPoint(const FRealmBuildingDefinition& Building, FVector Location, bool bAir,
+	const FRealmRoadGraph* Bay)
+{
+	// Core scouts leave opposite the refinery. The refinery sends workers toward the deposit.
+	const bool bCore = Building.Id.ToString().EndsWith(TEXT("_B01"));
+	const double Side = bCore != FacesNegativeY(Building.Id, Location, Bay) ? -1. : 1.;
 	return Location + FVector(0., Side * (Building.Grid.Y * Pitch * .5 + 250.), bAir ? 1200. : 0.);
 }
 
@@ -156,9 +168,10 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 			}
 		}
 	}
-	for (const FVector& Start : Sites.Starts)
+	for (int32 Index = 0; Index < Sites.Starts.Num(); ++Index)
 	{
-		const FIntPoint Home = Snap(Start);
+		const FIntPoint Home = Snap(Sites.Starts[Index]);
+		const int32 MineSide = Sites.MineSide(Index);
 		// Reserve three 2 m cells across each flank, extending beyond the 36 m build radius.
 		for (int32 Side : {-1, 1})
 		{
@@ -171,14 +184,14 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 			}
 		}
 
-		// The core produces on -Y. Join both flanks without encroaching on the refinery (+Y).
+		// Join the core exit to both flanks, leaving room for the refinery on the opposite side.
 		for (int32 X = -5; X <= 5; ++X)
 		{
 			for (int32 Y = -5; Y <= -2; ++Y)
 			{
 				if (Y <= -3 || FMath::Abs(X) >= 3)
 				{
-					ProtectExit(Home + FIntPoint(X, Y));
+					ProtectExit(Home + FIntPoint(X, Y * MineSide));
 				}
 			}
 		}
@@ -187,7 +200,7 @@ void FRealmPlacement::ApplyLayout(FName MapId, const FRealmLayoutData& Sites)
 		{
 			for (int32 Y = 10; Y <= 19; ++Y)
 			{
-				ProtectExit(Home + FIntPoint(X, Y));
+				ProtectExit(Home + FIntPoint(X, Y * MineSide));
 			}
 		}
 	}
@@ -297,6 +310,11 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 			return R::Unreachable;
 		}
 	}
+	const auto* Bay = World->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	if (Bay && Bay->OverlapsRock(Site, FVector2D(Grid) * (Pitch * .5)))
+	{
+		return R::InvalidSurface;
+	}
 	for (FIntPoint Point : Cells)
 	{
 		const FVector P = Center(Point);
@@ -343,13 +361,14 @@ ERealmPlacementResult FRealmPlacement::CheckSite(uint8 Seat, FName Id, FIntPoint
 		}
 	}
 	const bool bProducer = GroundProducers.Contains(Id);
-	const FVector Exit = ExitPoint(*Spec, Site);
-	bool bBlocksExit = bProducer && (FMath::Abs(Exit.X) + ExitRadius > HalfMap || FMath::Abs(Exit.Y) + ExitRadius > HalfMap);
+	const FVector Exit = ExitPoint(*Spec, Site, false, Bay);
+	bool bBlocksExit = bProducer && (FMath::Abs(Exit.X) + ExitRadius > HalfMap || FMath::Abs(Exit.Y) + ExitRadius > HalfMap
+		|| (Bay && Bay->OverlapsRock(Exit, FVector2D(ExitRadius, ExitRadius))));
 	auto CheckExits = [&](const FRealmBuildingDefinition& Other, FVector Position)
 	{
 		const FVector2D Clearance(ExitRadius, ExitRadius);
 		bBlocksExit |= (bProducer && Overlap(Position, Other.Grid, Exit, Clearance))
-			|| (GroundProducers.Contains(Other.Id) && Overlap(Site, Grid, ExitPoint(Other, Position), Clearance));
+			|| (GroundProducers.Contains(Other.Id) && Overlap(Site, Grid, ExitPoint(Other, Position, false, Bay), Clearance));
 	};
 	for (uint32 EntityId : VisibleIds)
 	{
@@ -588,6 +607,10 @@ bool FRealmPlacement::CanLand(uint32 Id, FVector Point, uint8 Layer, const FReal
 		return false;
 	}
 	const FVector2D Radius(Unit->GetPickRadius(), Unit->GetPickRadius());
+	if (Nav->Bay() && Nav->Bay()->OverlapsRock(Point, Radius))
+	{
+		return false;
+	}
 	// A dash sweeps the footprint along the route. Units only block the landing.
 	auto Obstructed = [&](FVector CenterPoint, FIntPoint Grid)
 	{

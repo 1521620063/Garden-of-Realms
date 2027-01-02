@@ -1,4 +1,5 @@
 #include "AI/RealmTacticsPlanner.h"
+#include "Navigation/RealmRoadGraph.h"
 
 #include "AI/RealmReadiness.h"
 #include "Buildings/RealmPlacement.h"
@@ -9,7 +10,8 @@ namespace
 {
 // Support units have no attack target to draw them away from their spawn point.
 // Only clear a paid deployment. Current support orders take precedence in Think.
-TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEntity& Unit, const FRealmCatalog& Catalog)
+TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEntity& Unit, const FRealmCatalog& Catalog,
+	const FRealmRoadGraph* Bay)
 {
 	if (!Unit.bIdle || Unit.Health <= 0 || Unit.StunSteps || Unit.RootSteps || Unit.RetreatSteps
 		|| Unit.bCarryingSoul || Unit.CampPhase != MAX_uint8)
@@ -35,7 +37,7 @@ TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEnt
 		{
 			continue;
 		}
-		const FVector Exit = FRealmPlacement::ExitPoint(*Site, Plant.Location, Unit.bAir);
+		const FVector Exit = FRealmPlacement::ExitPoint(*Site, Plant.Location, Unit.bAir, Bay);
 		if (FVector::DistSquared2D(Exit, Unit.Location) >= FMath::Square(Clearance))
 		{
 			continue;
@@ -54,7 +56,7 @@ TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEnt
 					const FVector Delta = (Goal - Other.Location).GetAbs();
 					return (Delta.X < Building->Grid.X * 100. + FRealmPlacement::ExitRadius
 						&& Delta.Y < Building->Grid.Y * 100. + FRealmPlacement::ExitRadius)
-						|| FVector::DistSquared2D(Goal, FRealmPlacement::ExitPoint(*Building, Other.Location)) < FMath::Square(Clearance);
+						|| FVector::DistSquared2D(Goal, FRealmPlacement::ExitPoint(*Building, Other.Location, false, Bay)) < FMath::Square(Clearance);
 				}
 				return FVector::DistSquared2D(Goal, Other.Location) < FMath::Square(Clearance);
 			});
@@ -69,7 +71,7 @@ TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEnt
 }
 
 TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int64 Step, int32 Fronts,
-	int32 RoadSteps, const FRealmCatalog* Catalog, TConstArrayView<FVector> Approaches) const
+	int32 RoadSteps, const FRealmCatalog* Catalog, TConstArrayView<FVector> Approaches, const FRealmRoadGraph* Bay) const
 {
 	using K = ERealmOrderKind;
 	TArray<FRealmOrder> Orders;
@@ -146,7 +148,22 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	const FVector Site = Approaches.IsEmpty() ? FVector(0, -15800. * Side, 0)
 		: Approaches[(Step / SearchSteps) % Approaches.Num()];
 	const FVector Goal = Memory && !Core ? FVector(Memory->Location.X, Memory->Location.Y, 0.) : Site;
+	const bool bOpenField = Bay && Bay->IsOpenField();
 	const bool bDuel = Approaches.Num() == 1 && Fronts >= 2;
+	// Approach the neighbouring field by the near flank. Opposite homes have
+	// opposite flanks, so their siege columns can pass instead of meeting head-on.
+	TOptional<FVector> FieldApproach;
+	if (bOpenField && bDuel)
+	{
+		const int32 Spawn = Bay->PublicStarts().IndexOfByPredicate([&](const FVector& P)
+		{
+			return P.Equals(Home->Location, 1.);
+		});
+		if (Bay->PublicRichMines().IsValidIndex(Spawn))
+		{
+			FieldApproach = Bay->PublicRichMines()[Spawn];
+		}
+	}
 	auto CanHitGround = [](const FRealmObservedEntity& Unit)
 	{
 		return Unit.Targets == TEXT("地") || Unit.Targets == TEXT("地空");
@@ -160,7 +177,9 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		// Only nearby guards respond to a raid on a distant worker.
 		auto CanRespond = [&](const FRealmObservedEntity* Enemy)
 		{
-			return Enemy && (Distance(*Enemy) < FMath::Square(4200.)
+			// Reserves close to home handle raids. On the large field a remote column
+			// cannot cover a raid in time and would abandon its entire crossing.
+			return Enemy && ((!bOpenField || Distance(Unit) <= FMath::Square(9000.)) && Distance(*Enemy) < FMath::Square(4200.)
 				|| FVector::DistSquared2D(Unit.Location, Enemy->Location) < FMath::Square(4200.));
 		};
 		const auto* Threat = CanHitGround(Unit) && CanRespond(GroundThreat) ? GroundThreat : nullptr;
@@ -201,7 +220,9 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		const bool bCanFight = (bGround || CanHitAir(Unit)) && Unit.Definition != Scout;
 		const auto* Threat = SelectThreat(Unit);
 		// Finish an existing assault after the guns withdraw. Keep the home reserve in place.
-		const bool bAcross = bDuel && Unit.Location.Y * Side <= -2800. && Goal.Y * Side < 0.;
+		const bool bAcross = bDuel && (bOpenField
+			? FVector::DistSquared2D(Unit.Location, Goal) < Distance(Unit)
+			: Unit.Location.Y * Side <= -2800. && Goal.Y * Side < 0.);
 		if (bCovered && bAcross && Unit.Definition == Siege && Threat == GroundThreat)
 		{
 			Threat = nullptr;
@@ -233,7 +254,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			{
 				continue;
 			}
-			const auto GoalPoint = YieldExit(View, Unit, *Catalog);
+			const auto GoalPoint = YieldExit(View, Unit, *Catalog, Bay);
 			if (!GoalPoint)
 			{
 				continue;
@@ -255,14 +276,21 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		{
 			const bool bSiege = Unit.Definition == Siege;
 			int32 Front = bSiege ? 0 : ++Column % Fronts;
-			const bool bCrossing = Unit.Location.Y * Side > -2800. && Goal.Y * Side < 0.;
+			const bool bCrossing = !bOpenField && Unit.Location.Y * Side > -2800. && Goal.Y * Side < 0.;
 			// Retain each column's crossing as units withdraw or the spotter gains sight.
 			if (bDuel && bCrossing && !bSiege && !Unit.bIdle && Unit.OrderKind == K::AttackMove)
 			{
 				Front = Unit.Goal.Equals(Flank, 1.) ? 1 : Unit.Goal.X == -10500. && Fronts == 3 ? 2 : 0;
 			}
 			const bool bOnFlank = bDuel && bCrossing && (bSiege || Front == 1);
-			if (Core && !bOnFlank)
+			const bool bViaField = FieldApproach && (bSiege || Front == 1)
+				&& FVector::DotProduct(Unit.Location - *FieldApproach, Home->Location.GetSafeNormal2D()) > 300.;
+			if (bViaField)
+			{
+				Order.Kind = K::AttackMove;
+				Order.Destination = *FieldApproach;
+			}
+			else if (Core && !bOnFlank)
 			{
 				Order.Kind = K::Attack;
 				Order.TargetEntityId = Core->Id;
@@ -295,7 +323,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			continue;
 		}
 		// Only divert a column that has stopped on the home bank, never one firing in range.
-		if (!Threat && bAdvance && !bHurt && Unit.Location.Y * Side >= 2800.
+		if (!bOpenField && !Threat && bAdvance && !bHurt && Unit.Location.Y * Side >= 2800.
 			&& (Core ? Core->Location.Y : Order.Destination.Y) * Side < 0.)
 		{
 			auto& Advance = Active.Add(Unit.Id, Marches.FindRef(Unit.Id));
@@ -320,7 +348,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 				Order.Destination = FVector(bViaRidge ? -19500. : 12500., -4200. * Side, 0.);
 			}
 		}
-		if (Fronts == 3 && View.bOldRoadOpen && RoadSteps > 0 && Order.Kind == K::AttackMove && Catalog
+		if (!bOpenField && Fronts == 3 && View.bOldRoadOpen && RoadSteps > 0 && Order.Kind == K::AttackMove && Catalog
 			&& FMath::Abs(Order.Destination.X) < 6000. && Unit.Location.Y * Order.Destination.Y < 0.)
 		{
 			const auto* Spec = Catalog->FindUnit(Unit.Definition);

@@ -14,7 +14,7 @@
 namespace
 {
 constexpr uint32 Signature = 0x31524F47; // GOR1
-constexpr uint32 Format = 1;
+constexpr uint32 Format = 2;
 constexpr int32 MaxPayload = 64 * 1024 * 1024;
 const FName Factions[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
 
@@ -47,23 +47,24 @@ bool Offline(const FRealmMatchConfig& Config)
 	return true;
 }
 
-// Version 1 has a single map, BAY. Seat count identifies its layout.
+// Version 2 records the battlefield explicitly. Version 1 had no map identifier.
 // Store fixed identifiers so a damaged file cannot allocate names or arbitrary arrays.
 bool Header(FArchive& Ar, FRealmMatchConfig& Config, int64& Step, int32& Size)
 {
 	uint32 Magic = Signature;
 	uint32 Version = Format;
 	uint8 Count = Config.Seats.Num();
-	Ar << Magic << Version << Config.RulesVersion << Config.ContentRevision << Config.Seed << Step << Size << Count;
-	if (Ar.IsError() || Magic != Signature || Version != Format || Count < 2 || Count > MaxRealmSeats
+	uint8 Field = Config.MapId == TEXT("OPEN") ? 1 : 0;
+	Ar << Magic << Version << Config.RulesVersion << Config.ContentRevision << Config.Seed << Step << Size << Count << Field;
+	if (Ar.IsError() || Magic != Signature || Version != Format || Field > 1 || Count < 2 || Count > MaxRealmSeats
 		|| Step < 0 || Size <= 0 || Size > MaxPayload)
 	{
 		return false;
 	}
 	if (Ar.IsLoading())
 	{
-		Config.MapId = TEXT("BAY");
-		Config.LayoutId = FName(*FString::Printf(TEXT("BAY_%d"), Count));
+		Config.MapId = Field ? TEXT("OPEN") : TEXT("BAY");
+		Config.LayoutId = FName(*FString::Printf(TEXT("%s_%d"), *Config.MapId.ToString(), Count));
 		Config.Seats.SetNum(Count);
 	}
 	for (auto& Seat : Config.Seats)

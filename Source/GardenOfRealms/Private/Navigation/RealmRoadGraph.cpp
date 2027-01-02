@@ -76,7 +76,7 @@ TOptional<FVector> FRealmRoadGraph::ProjectSurface(FVector Point, uint8 Layer) c
 TOptional<FVector> FRealmRoadGraph::ProjectExistingEffect(FVector Point, uint8 Layer) const
 {
 	// Closing the entrances does not remove the road underneath departing units.
-	if (!bOldRoad)
+	if (!bOpenField && !bOldRoad)
 	{
 		FRealmRoadGraph Terrain = *this;
 		Terrain.SetOldRoad(true);
@@ -97,7 +97,11 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 	{
 		return {};
 	}
-	if (FMath::Abs(Ground.Y) >= Bank)
+	if (bOpenField && OverlapsRock(Ground, FVector2D::ZeroVector))
+	{
+		return {};
+	}
+	if (bOpenField || FMath::Abs(Ground.Y) >= Bank)
 	{
 		return {true, ERealmBayRoute::Shore, Ground, 0};
 	}
@@ -153,6 +157,23 @@ FRealmRoadHit FRealmRoadGraph::TraceLayer(const FRay& Ray, uint8 PreferredLayer)
 
 FVector FRealmRoadGraph::FormationSlot(FVector Goal, uint8 Preferred, bool bHeavy, int32 Index, int32 Count, double HalfMap) const
 {
+	if (bOpenField)
+	{
+		// Shift the formation as a group so the back rank cannot clip the rock.
+		const double Width = (FMath::CeilToInt(FMath::Sqrt(double(Count))) - 1) * FRealmFormation::Pitch * .5;
+		const double Depth = FRealmFormation::HalfDepth(Count);
+		const double Radius = RockRadius + FMath::Sqrt(Width * Width + Depth * Depth) + 1.;
+		for (const auto& Rock : Rocks)
+		{
+			const FVector Delta = Goal - Rock;
+			if (Delta.SizeSquared2D() < Radius * Radius)
+			{
+				const FVector Direction = Delta.IsNearlyZero() ? FVector::ForwardVector : Delta.GetSafeNormal2D();
+				Goal = Rock + Direction * Radius;
+			}
+		}
+		return FRealmFormation::Slot(Goal, Index, Count, HalfMap);
+	}
 	if (Count == 1)
 	{
 		return Goal;
@@ -174,9 +195,148 @@ FVector FRealmRoadGraph::FormationSlot(FVector Goal, uint8 Preferred, bool bHeav
 	return FVector((bLow ? OldRoadX(Y) : X) + Offset, Y, 0.);
 }
 
+bool FRealmRoadGraph::OverlapsRock(FVector Center, FVector2D HalfSize) const
+{
+	for (const FVector& Rock : Rocks)
+	{
+		const double X = FMath::Max(0., FMath::Abs(Center.X - Rock.X) - HalfSize.X);
+		const double Y = FMath::Max(0., FMath::Abs(Center.Y - Rock.Y) - HalfSize.Y);
+		if (X * X + Y * Y <= RockRadius * RockRadius)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FRealmRoadGraph::ClearGroundLeg(FVector A, FVector B, const TArray<FBox>& Bounds) const
+{
+	for (const FVector& Rock : Rocks)
+	{
+		if (FMath::PointDistToSegmentSquared(Rock, A, B) <= RockRadius * RockRadius)
+		{
+			return false;
+		}
+	}
+	return !Bounds.ContainsByPredicate([&](const FBox& Box)
+	{
+		return FMath::LineBoxIntersection(Box, A, B, B - A);
+	});
+}
+
+// Search visible corners only when a leg becomes obstructed. The bank is a convex
+// half-plane, so two corners on the same bank cannot shortcut across the water.
+bool FRealmRoadGraph::GroundDetour(FVector From, FVector Goal, const TArray<FBox>& Bounds, TArray<FVector>& Turns) const
+{
+	const double Limit = HalfExtent;
+	Turns.Reset();
+	TArray<FVector> Nodes{From, Goal};
+	const double Side = FMath::Sign(From.Y);
+	for (const FBox& Box : Bounds)
+	{
+		for (double X : {Box.Min.X - 1., Box.Max.X + 1.})
+		{
+			for (double Y : {Box.Min.Y - 1., Box.Max.Y + 1.})
+			{
+				if (FMath::Abs(X) <= Limit && (bOpenField || Side * Y >= Bank) && FMath::Abs(Y) <= Limit)
+				{
+					Nodes.Emplace(X, Y, 0.);
+				}
+			}
+		}
+	}
+	// The sides of this octagon stay outside the disk. Include both terrain and
+	// visible building corners so a local detour cannot pass through a rock.
+	for (const FVector& Rock : Rocks)
+	{
+		constexpr int32 Count = 8;
+		const double Radius = (RockRadius + 120.) / FMath::Cos(UE_DOUBLE_PI / Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double Angle = Index * (2. * UE_DOUBLE_PI / Count);
+			const FVector Point = Rock + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Radius;
+			if (Point.GetAbsMax() <= Limit)
+			{
+				Nodes.Add(Point);
+			}
+		}
+	}
+	TArray<int32> Parent;
+	TArray<double> Distance;
+	TBitArray<> Visited(false, Nodes.Num());
+	Parent.Init(INDEX_NONE, Nodes.Num());
+	Distance.Init(BIG_NUMBER, Nodes.Num());
+	Distance[0] = 0.;
+	for (;;)
+	{
+		int32 Best = INDEX_NONE;
+		double Lowest = BIG_NUMBER;
+		for (int32 I = 0; I < Nodes.Num(); ++I)
+		{
+			if (!Visited[I] && Distance[I] < Lowest)
+			{
+				const double Score = Distance[I] + FVector::Dist2D(Nodes[I], Goal);
+				if (Score < Lowest)
+				{
+					Best = I;
+					Lowest = Score;
+				}
+			}
+		}
+		if (Best == INDEX_NONE)
+		{
+			return false;
+		}
+		if (Best == 1)
+		{
+			for (int32 I = Parent[Best]; I > 0; I = Parent[I])
+			{
+				Turns.Add(Nodes[I]);
+			}
+			return true;
+		}
+		Visited[Best] = true;
+		for (int32 I = 1; I < Nodes.Num(); ++I)
+		{
+			if (Visited[I])
+			{
+				continue;
+			}
+			const double Cost = Distance[Best] + FVector::Dist2D(Nodes[Best], Nodes[I]);
+			if (Cost < Distance[I] && ClearGroundLeg(Nodes[Best], Nodes[I], Bounds))
+			{
+				Distance[I] = Cost;
+				Parent[I] = Best;
+			}
+		}
+	}
+}
+
 FRealmPath FRealmRoadGraph::Route(FVector Start, FVector Goal, uint8 Layer, uint8 Preferred, bool bHeavy) const
 {
 	FRealmPath Path;
+	if (bOpenField)
+	{
+		Start.Z = Goal.Z = 0.;
+		if (Layer != 0 || Preferred != 0 || !ProjectSurface(Start, 0) || !ProjectSurface(Goal, 0))
+		{
+			return Path;
+		}
+		if (!ClearGroundLeg(Start, Goal, {}))
+		{
+			TArray<FVector> Turns;
+			if (!GroundDetour(Start, Goal, {}, Turns))
+			{
+				return Path;
+			}
+			for (int32 I = Turns.Num() - 1; I >= 0; --I)
+			{
+				Path.Points.Add({Turns[I], 0});
+			}
+		}
+		Path.Points.Add({Goal, 0});
+		return Path;
+	}
 	const bool bInside = FMath::Abs(Start.Y) < Bank;
 	const bool bToRoad = FMath::Abs(Goal.Y) < Bank;
 	const double D = Goal.Y >= Start.Y ? 1. : -1.;
@@ -229,6 +389,33 @@ void FRealmRoadGraph::ConfigureLayout(const FRealmLayoutData& Layout)
 	HalfExtent = Layout.HalfExtent;
 	Starts = Layout.Starts;
 	Expansions = Layout.Expansions;
+	NearMines = Layout.NearMines;
+	RichMines = Layout.RichMines;
+	bOpenField = Layout.bOpenField;
+	if (bOpenField)
+	{
+		Rocks = Layout.Rocks;
+		bOldRoad = false;
+		Ring = 0.;
+	}
+	for (int32 Index = 0; Index < Starts.Num(); ++Index)
+	{
+		if (Layout.MineSide(Index) < 0)
+		{
+			ReversedPads.Add(Starts[Index]);
+			ReversedPads.Add(Starts[Index] - FVector(0., FRealmLayoutData::RefineryOffset, 0.));
+			ReversedPads.Add(Layout.NearMines[Index]);
+		}
+	}
+}
+
+int32 FRealmRoadGraph::MineSide(FVector Site) const
+{
+	// A rebuilt 4 x 4 refinery snaps up to half a grid cell off its original centre on each axis.
+	return ReversedPads.ContainsByPredicate([Site](const FVector& Pad)
+	{
+		return Site.Equals(Pad, 100.);
+	}) ? -1 : 1;
 }
 
 FVector FRealmRoadGraph::Flank(FVector Home, int32 Side)
@@ -254,6 +441,23 @@ FRealmPath FRealmRoadGraph::ProtectedRoute(uint8 From, uint8 To, int32 Side, ERe
 	}
 	const FVector Entry = Flank(A, Side);
 	const FVector Exit = Flank(B, Side);
+	if (bOpenField)
+	{
+		// Probe opposite sides of the centre line without assuming a particular spawn axis.
+		const FVector Normal = FVector::CrossProduct(FVector::UpVector, B - A).GetSafeNormal2D();
+		FVector Start = A + Offset;
+		for (const FVector& End : {Entry, Normal * (6000. * Side), Exit, B + Offset})
+		{
+			const auto Leg = Route(Start, End, 0, 0, Mobility == ERealmMobility::Heavy);
+			if (Leg.Points.IsEmpty())
+			{
+				return {};
+			}
+			Path.Points.Append(Leg.Points);
+			Start = End;
+		}
+		return Path;
+	}
 	const double NearY = FMath::Sign(A.Y) * Quay;
 	const double FarY = FMath::Sign(B.Y) * Quay;
 	Path.Points.Add({Entry, 0});

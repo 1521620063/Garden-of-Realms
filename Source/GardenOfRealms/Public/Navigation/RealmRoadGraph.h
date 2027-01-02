@@ -27,18 +27,33 @@ struct FRealmRoadHit
 
 struct GARDENOFREALMS_API FRealmRoadGraph
 {
-	void SetOldRoad(bool bOpen) { bOldRoad = bOpen; }
+	void SetOldRoad(bool bOpen) { bOldRoad = bOpen && !bOpenField; }
 	bool IsOldRoadOpen() const { return bOldRoad; }
+	bool IsOpenField() const { return bOpenField; }
+	static constexpr double RockRadius = 2200.;
+	TConstArrayView<FVector> PublicRocks() const { return Rocks; }
+	TConstArrayView<FVector> PublicRichMines() const { return RichMines; }
+	TConstArrayView<FVector> PublicNearMines() const { return NearMines; }
+	bool OverlapsRock(FVector Center, FVector2D HalfSize) const;
+	bool ClearGroundLeg(FVector A, FVector B, const TArray<FBox>& Bounds) const;
+	bool GroundDetour(FVector From, FVector Goal, const TArray<FBox>& Bounds, TArray<FVector>& Turns) const;
 	static bool CanStrike(uint8 From, uint8 To) { return From == To; }
 	static constexpr double ShortRingRadius = 27000.;
 	void ConfigureLayout(int32 Count)
 	{
 		Starts.Reset();
+		ReversedPads.Reset();
 		Expansions.Reset();
+		Rocks.Reset();
+		NearMines.Reset();
+		RichMines.Reset();
+		bOpenField = false;
 		HalfExtent = 26000. + 6000. * (Count - 2);
 		Ring = Count == 2 ? 0. : Count == 3 ? ShortRingRadius : 34000.;
 	}
 	void ConfigureLayout(const FRealmLayoutData& Layout);
+	// Only home cores, their refinery pads and their near deposits follow the layout's mine side.
+	int32 MineSide(FVector Site) const;
 	TConstArrayView<FVector> PublicStarts() const { return Starts; }
 	TConstArrayView<FVector> PublicExpansions() const { return Expansions; }
 	// Dry connections from the two flanks to the public quays, shared with construction.
@@ -60,7 +75,12 @@ struct GARDENOFREALMS_API FRealmRoadGraph
 
 private:
 	TArray<FVector> Starts;
+	TArray<FVector> ReversedPads;
 	TArray<FVector> Expansions;
+	TArray<FVector> Rocks;
+	TArray<FVector> NearMines;
+	TArray<FVector> RichMines;
+	bool bOpenField = false;
 	bool bOldRoad = false;
 	double HalfExtent = 26000.;
 	double Ring = 0.;

@@ -138,8 +138,8 @@ bool FRealmFirstMatchTest::RunTest(const FString& Parameters)
 		== ERealmConfigResult::Valid);
 	TestTrue(TEXT("Invalid shore rejected"), FRealmMatchRules::Validate(URealmMatchTravel::Duel(false, 256, 2177))
 		== ERealmConfigResult::InvalidSpawn);
-	const auto* Layout = LoadObject<URealmLayout>(nullptr, TEXT("/Game/Data/Maps/DA_BAY_2.DA_BAY_2"));
-	if (!TestNotNull(TEXT("Bay layout"), Layout))
+	const auto* Layout = LoadObject<URealmLayout>(nullptr, TEXT("/Game/Data/Maps/DA_OPEN_2.DA_OPEN_2"));
+	if (!TestNotNull(TEXT("Open field layout"), Layout))
 	{
 		return false;
 	}
@@ -162,12 +162,20 @@ bool FRealmFirstMatchTest::RunTest(const FString& Parameters)
 		for (int32 Round = 0; Round < 2; ++Round)
 		{
 			Gate->Prepare(Config);
-			const auto Handoff = Gate->Consume(TEXT("L_BAY"), true);
+			const auto Handoff = Gate->Consume(TEXT("L_OPEN"), true);
 			if (!TestTrue(TEXT("Validated handoff"), Handoff.IsSet()))
 			{
 				return false;
 			}
+			FRealmLayoutData Sites;
+			if (!TestTrue(TEXT("Resolve the selected layout"), Layout->Resolve(Handoff->MapId, Handoff->Seats.Num(), Sites)))
+			{
+				return false;
+			}
 			auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+			auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
+			Nav->Configure(Data, false);
+			Nav->ConfigureOpenField(Sites);
 			auto* Owner = World->SpawnActor<AActor>();
 			auto* Harvest = NewObject<URealmHarvestComponent>(Owner);
 			auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
@@ -486,7 +494,7 @@ bool FPlayDuel::Update()
 	{
 		Test->TestTrue(TEXT("Economy, army, research and kills"), Stats->Income > 2000 && Stats->Produced >= 5
 			&& Stats->BuildingsDestroyed >= 1 && Stats->Age >= 2);
-		Test->AddInfo(FString::Printf(TEXT("BAY_2 case %d step %lld income %lld made %d kills %d/%d lost %d/%d age %d"),
+		Test->AddInfo(FString::Printf(TEXT("OPEN_2 case %d step %lld income %lld made %d kills %d/%d lost %d/%d age %d"),
 			Choice, State->Step(), Stats->Income, Stats->Produced, Stats->UnitsDestroyed, Stats->BuildingsDestroyed,
 			Stats->UnitsLost, Stats->BuildingsLost, Stats->Age));
 	}
@@ -531,7 +539,7 @@ bool FRealmDuelTravelTest::RunTest(const FString& Parameters)
 			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.3f));
 		}
 		ADD_LATENT_AUTOMATION_COMMAND(FConfigureDuel(this, Choice));
-		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_BAY")));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForSpecifiedMapToLoadCommand(TEXT("L_OPEN")));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.5f));
 		ADD_LATENT_AUTOMATION_COMMAND(FPlayDuel(this, Choice, false));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(.35f));

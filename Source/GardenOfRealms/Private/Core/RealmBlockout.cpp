@@ -1,4 +1,7 @@
 #include "Core/RealmBlockout.h"
+#include "Core/RealmLayout.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Navigation/RealmNavigationSubsystem.h"
 #include "Art/RealmBayForestVisual.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
@@ -129,6 +132,59 @@ void FRealmBlockout::Populate(UWorld* World, const URealmCatalogAsset* Data, URe
 	Production->OnProduced.AddWeakLambda(Production, [Data](ARealmUnit* Recruit) { Dress(Recruit, Data); });
 }
 
+void FRealmBlockout::OpenField(UWorld* World, const FRealmLayoutData& Sites)
+{
+	if (World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	auto* Terrain = World->SpawnActor<AActor>();
+	Terrain->Tags.Add(TEXT("OpenFieldRocks"));
+	auto* Root = NewObject<USceneComponent>(Terrain);
+	Terrain->SetRootComponent(Root);
+	Root->RegisterComponent();
+	auto Batch = [Terrain, Root](const TCHAR* Shape, const TCHAR* Surface)
+	{
+		auto* Parts = NewObject<UInstancedStaticMeshComponent>(Terrain);
+		Parts->SetupAttachment(Root);
+		Parts->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
+		Parts->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, Surface));
+		Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Parts->SetCanEverAffectNavigation(false);
+		Parts->RegisterComponent();
+		return Parts;
+	};
+	auto* Stone = Batch(TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Game/Environment/Bay/Surface/MI_Rock.MI_Rock"));
+	auto* Shale = Batch(TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Game/Environment/Bay/Surface/MI_Iron.MI_Iron"));
+	auto* Pine = Batch(TEXT("/Engine/BasicShapes/Cone.Cone"), TEXT("/Game/Environment/Bay/Surface/MI_Pine.MI_Pine"));
+	auto* Crown = Batch(TEXT("/Engine/BasicShapes/Cone.Cone"), TEXT("/Game/Environment/Bay/Surface/MI_Fern.MI_Fern"));
+	auto* Base = Batch(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), TEXT("/Game/Environment/Bay/Surface/MI_Moss.MI_Moss"));
+	FRandomStream Random(418);
+	const double Radius = FRealmRoadGraph::RockRadius;
+	for (const FVector& Center : Sites.Rocks)
+	{
+		Base->AddInstance(FTransform(FRotator::ZeroRotator, Center, FVector(Radius / 50., Radius / 50., .08)));
+		for (int32 I = 0; I < 27; ++I)
+		{
+			const double Angle = 2.4 * I;
+			const FVector Dir(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
+			const double T = FMath::Sqrt(I / 27.);
+			const double Size = 3. + 7. * (1. - T);
+			const double Height = Random.FRandRange(7.f, 16.f) * (1.1 - .68 * T);
+			const FVector Offset = Dir * (Radius * .87 * T) + FVector(0., 0., Height * 32.);
+			const FRotator Rotation(Random.FRandRange(-21.f, 21.f), Random.FRandRange(0.f, 90.f), 13.);
+			(I % 4 ? Stone : Shale)->AddInstance(FTransform(Rotation, Center + Offset, FVector(Size, 1.16 * Size, Height)));
+			if (I > 11)
+			{
+				const double H = Random.FRandRange(4.f, 9.f);
+				const FVector Tree = Center + Dir * (Radius * Random.FRandRange(.77f, .96f));
+				Pine->AddInstance(FTransform(FRotator::ZeroRotator, Tree + FVector(0., 0., H * 49.), FVector(.52 * H, .52 * H, H)));
+				Crown->AddInstance(FTransform(FRotator::ZeroRotator, Tree + FVector(0., 0., H * 79.), FVector(.37 * H, .37 * H, .81 * H)));
+			}
+		}
+	}
+}
+
 void FRealmBlockout::ShortRing(UWorld* World)
 {
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -221,6 +277,11 @@ void FRealmBlockout::Woodland(UWorld* World, FVector Center, FVector Direction)
 
 void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 {
+	if (Entity->IsA<ARealmBuilding>() && FRealmPlacement::FacesNegativeY(Entity->GetDefinitionId(),
+		Entity->GetActorLocation(), Entity->GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay()))
+	{
+		Entity->SetActorRotation(FRotator(0., 180., 0.));
+	}
 	auto* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	auto* Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	auto* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
@@ -243,6 +304,43 @@ void FRealmBlockout::Dress(ARealmEntity* Entity, const URealmCatalogAsset* Data)
 	};
 	if (Entity->IsA<ARealmDeposit>())
 	{
+		const auto* Field = Entity->GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+		if (Field && Field->IsOpenField())
+		{
+			// A cluster has one selectable deposit. Keep the unloading approach clear.
+			const FVector Center = Entity->GetActorLocation();
+			const bool bRich = Field->PublicRichMines().ContainsByPredicate([&](FVector P) { return P.Equals(Center, 1.); });
+			const int32 Side = Field->MineSide(Center);
+			auto Cluster = [Entity](UStaticMesh* Shape, UMaterialInterface* Material)
+			{
+				auto* Parts = NewObject<UInstancedStaticMeshComponent>(Entity);
+				Parts->SetupAttachment(Entity->GetRootComponent());
+				Parts->SetStaticMesh(Shape);
+				Parts->SetMaterial(0, Material);
+				Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Parts->RegisterComponent();
+				return Parts;
+			};
+			auto* Ore = Cluster(Box, bRich ? Gold : Aqua);
+			auto* Tip = Cluster(Cone, bRich ? Clay : Ivory);
+			auto* Bed = Cluster(Round, bRich ? Clay : Jade);
+			const int32 Count = bRich ? 42 : 26;
+			FRandomStream Random(2177 + Count);
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const double Range = FMath::Sqrt(double(I) / Count);
+				const double Angle = 2.4 * I;
+				const double H = Random.FRandRange(1.8f, 4.8f) * (1. - .73 * Range);
+				const FVector P((bRich ? 1000. : 740.) * FMath::Cos(Angle) * Range,
+					Side * (130. + 515. * FMath::Sin(Angle) * Range), 0.);
+				const double W = .65 + H * .34;
+				const FRotator Tilt(11., I * 79., -6.);
+				Bed->AddInstance(FTransform(FRotator::ZeroRotator, P, FVector(3.2, 2.5, .18)));
+				Ore->AddInstance(FTransform(Tilt, P + FVector(0., 0., H * 45.), FVector(W, W, H)));
+				Tip->AddInstance(FTransform(Tilt, P + FVector(0., 0., H * 106.), FVector(W * 1.18, W * 1.18, H * .54)));
+			}
+			return;
+		}
 		Part(Round, Jade, {0,0,15}, {7.2,7.2,.3});
 		for (int32 I = -1; I <= 1; ++I)
 		{

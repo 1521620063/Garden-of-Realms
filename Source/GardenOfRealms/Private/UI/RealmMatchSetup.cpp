@@ -34,10 +34,10 @@ namespace
 {
 const FName Factions[] = {TEXT("FED"), TEXT("ARC"), TEXT("TAI"), TEXT("EMR"), TEXT("NGT")};
 
-class SRealmBayPreview final : public SLeafWidget
+class SRealmMapPreview final : public SLeafWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SRealmBayPreview) {}
+	SLATE_BEGIN_ARGS(SRealmMapPreview) {}
 		SLATE_ARGUMENT(URealmMatchSetup*, Setup)
 	SLATE_END_ARGS()
 
@@ -78,46 +78,59 @@ public:
 		};
 		Box(FVector2f::ZeroVector, Size, Terrain);
 		++Layer;
-		const float River = FRealmRoadGraph::Bank * Scale;
-		Box({Center.X - River,0}, {2 * River,Size.Y}, {.013f,.135f,.21f});
-		++Layer;
 		for (int32 I = 1; I < 8; ++I)
 		{
 			const FVector2f P = Size * (I / 8.f);
 			Line({{P.X,0},{P.X,Size.Y}}, {.3f,.55f,.6f,.09f}, 1);
 			Line({{0,P.Y},{Size.X,P.Y}}, {.3f,.55f,.6f,.09f}, 1);
 		}
-		const float Coast = FRealmRoadGraph::Quay * Scale;
-		float North = 12500.f * Scale;
-		float South = 19500.f * Scale;
-		FRealmRoadGraph Graph;
-		Graph.ConfigureLayout(Map.Starts.Num());
-		if (Graph.OuterRadius() > 0.)
+		if (Map.bOpenField)
 		{
-			const float Ring = Graph.OuterRadius() * Scale;
-			North = South = Ring;
-			for (float Sign : {-1.f, 1.f})
+			const float Radius = FRealmRoadGraph::RockRadius * Scale;
+			for (const FVector& Rock : Map.Rocks)
 			{
-				const float Y = Center.Y + Sign * Ring;
-				Line({{Center.X - Coast,Y}, {Center.X + Coast,Y}}, Road, 3);
+				const auto P = ToMap(Rock);
+				const FVector2f X(Radius * .5f, 0.f);
+				Line({P - X, P + X}, {.21f,.28f,.29f}, Radius * 1.75f);
 			}
 		}
-		for (const FVector& Start : Map.Starts)
+		else
 		{
-			const auto Base = ToMap(Start);
-			North = FMath::Max(North, Center.Y - Base.Y);
-			South = FMath::Max(South, Base.Y - Center.Y);
-			Line({Base, {Center.X + FMath::Sign(Base.X - Center.X) * Coast, Base.Y}}, Road, 3);
-		}
-		for (float Side : {-1.f, 1.f})
-		{
-			const float X = Center.X + Side * Coast;
-			Line({{X, Center.Y - North}, {X, Center.Y + South}}, Road, 3);
-		}
-		for (float Crossing : {12500.f, 0.f, -10500.f, -19500.f})
-		{
-			const float Y = Center.Y - Crossing * Scale;
-			Line({{Center.X - Coast,Y}, {Center.X + Coast,Y}}, Road, Crossing == 0.f ? 7.f : 4.f);
+			const float River = FRealmRoadGraph::Bank * Scale;
+			Box({Center.X - River,0}, {2 * River,Size.Y}, {.013f,.135f,.21f});
+			++Layer;
+			const float Coast = FRealmRoadGraph::Quay * Scale;
+			float North = 12500.f * Scale;
+			float South = 19500.f * Scale;
+			FRealmRoadGraph Graph;
+			Graph.ConfigureLayout(Map.Starts.Num());
+			if (Graph.OuterRadius() > 0.)
+			{
+				const float Ring = Graph.OuterRadius() * Scale;
+				North = South = Ring;
+				for (float Sign : {-1.f, 1.f})
+				{
+					const float Y = Center.Y + Sign * Ring;
+					Line({{Center.X - Coast,Y}, {Center.X + Coast,Y}}, Road, 3);
+				}
+			}
+			for (const FVector& Start : Map.Starts)
+			{
+				const auto Base = ToMap(Start);
+				North = FMath::Max(North, Center.Y - Base.Y);
+				South = FMath::Max(South, Base.Y - Center.Y);
+				Line({Base, {Center.X + FMath::Sign(Base.X - Center.X) * Coast, Base.Y}}, Road, 3);
+			}
+			for (float Side : {-1.f, 1.f})
+			{
+				const float X = Center.X + Side * Coast;
+				Line({{X, Center.Y - North}, {X, Center.Y + South}}, Road, 3);
+			}
+			for (float Crossing : {12500.f, 0.f, -10500.f, -19500.f})
+			{
+				const float Y = Center.Y - Crossing * Scale;
+				Line({{Center.X - Coast,Y}, {Center.X + Coast,Y}}, Road, Crossing == 0.f ? 7.f : 4.f);
+			}
 		}
 		for (int32 I = 0; I < Map.Starts.Num(); ++I)
 		{
@@ -141,7 +154,7 @@ public:
 			const auto Base = ToMap(Map.Starts[I]);
 			const auto Mine = ToMap(Map.NearMines[I]);
 			const auto Away = (Base - Mine).GetSafeNormal();
-			const FVector2f P = Base + Away * 10.f;
+			const FVector2f P = Base + Away * (Map.bOpenField ? 14.f : 10.f);
 			const auto Color = bSelected ? Gold : FLinearColor(.74f,.87f,.86f);
 			Box(P - FVector2f(13,13), {26,26}, Color);
 			if (bSelected)
@@ -164,7 +177,7 @@ private:
 
 FString URealmMatchSetup::MapTitle(FName Id)
 {
-	return Id == TEXT("BAY") ? TEXT("白鹭湾前哨") : TEXT("");
+	return Id == TEXT("OPEN") ? TEXT("八区大地图") : Id == TEXT("BAY") ? TEXT("白鹭湾前哨") : TEXT("");
 }
 
 FString URealmMatchSetup::FactionTitle(FName Id)
@@ -186,10 +199,6 @@ FString URealmMatchSetup::SpawnTitle(int32 Count, int32 Index)
 	{
 		return TEXT("随机");
 	}
-	if (Count == 2)
-	{
-		return Index ? TEXT("东侧") : TEXT("西侧");
-	}
 	return FString::Printf(TEXT("%d 号"), Index + 1);
 }
 
@@ -200,7 +209,7 @@ bool URealmMatchSetup::SelectBattle(FName MapId, int32 Count, FName Civilization
 	{
 		return false;
 	}
-	if (SeatCount != Count || Layout.Starts.IsEmpty())
+	if (Battlefield != MapId || SeatCount != Count || Layout.Starts.IsEmpty())
 	{
 		FRealmLayoutData Candidate;
 		if (!URealmLayout::LoadForMatch(URealmMatchTravel::Skirmish(MapId, Count, Civilization, Spawn, 0), Candidate))
@@ -306,7 +315,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 34)).ColorAndOpacity(Ivory)
 		.Text_Lambda([this]() { return FText::FromString(MapTitle(Battlefield)); })
 	];
-	Content->AddSlot().AutoHeight()[Label(TEXT("北上石堤，南绕山脊。沿林道伏击，界潮时抢占桥下旧路。"), 15, Ivory)];
+	Content->AddSlot().AutoHeight()[Label(TEXT("从外围建立基地，沿侧翼开矿，或深入内圈争夺富矿。"), 15, Ivory)];
 	auto Options = [&](const TCHAR* Heading, int32 Num, auto Visible, auto Selected, auto Title, auto Choose)
 	{
 		Content->AddSlot().AutoHeight().Padding(0,18,0,7)[Label(Heading, 14, Gold)];
@@ -352,7 +361,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 			switch (Difficulty)
 			{
 			case ERealmAIDifficulty::Easy: return FText::FromString(TEXT("集中一路进攻，基地遇袭时回防。"));
-			case ERealmAIDifficulty::Hard: return FText::FromString(TEXT("最多三路推进，伺机截矿，趁界潮穿过旧路。"));
+			case ERealmAIDifficulty::Hard: return FText::FromString(TEXT("最多三路推进，伺机袭击采矿队。"));
 			default: return FText::FromString(TEXT("最多两路推进，根据侦察结果增派反甲或防空部队。"));
 			}
 		})
@@ -395,7 +404,7 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 			[Label(TEXT("返回　Esc"), 16, Ivory)]
 		]
 	];
-	const auto Chart = SNew(SRealmBayPreview).Setup(this);
+	const auto Chart = SNew(SRealmMapPreview).Setup(this);
 	MapWidget = Chart;
 	const auto Briefing = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,14)
@@ -406,8 +415,8 @@ TSharedRef<SWidget> URealmMatchSetup::RebuildWidget()
 		+ SVerticalBox::Slot().AutoHeight()[Chart]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,14,0,8)
 		[Label(TEXT("数字　出生点　　　■　晶矿　　　◇　富矿"), 14, Ivory)]
-		+ SVerticalBox::Slot().AutoHeight()[Label(TEXT("开局 3 分钟后，桥下旧路开放 45 秒。"), 14, Gold)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)[Label(TEXT("仅限小型地面部队通行。"), 14, Ivory)];
+		+ SVerticalBox::Slot().AutoHeight()[Label(TEXT("全图 1,200 × 1,200 米，灰色岩区阻挡地面单位。"), 14, Gold)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)[Label(TEXT("矿区数量随人数变化，空出生区不会额外产矿。"), 14, Ivory)];
 	return SNew(SBorder).BorderImage(Brush).BorderBackgroundColor(FLinearColor(.004f,.012f,.021f,.52f))
 		.HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(24)
 		[

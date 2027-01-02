@@ -5,7 +5,7 @@
 
 struct FRealmScoutPlanner
 {
-	TOptional<FRealmOrder> Choose(const FRealmSeatView& View, int64 Step, TConstArrayView<FVector> Approaches = {});
+	TOptional<FRealmOrder> Choose(const FRealmSeatView& View, int64 Step, TConstArrayView<FVector> Approaches = {}, TOptional<FVector> FieldExpansion = {});
 
 private:
 	friend class URealmAIStrategyComponent;

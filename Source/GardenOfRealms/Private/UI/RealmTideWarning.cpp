@@ -70,7 +70,7 @@ void URealmTideWarning::RefreshSignal()
 	const auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer());
 	const auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 	const auto* Bay = Nav->Bay();
-	if (!Player || !Bay || Player->IsEliminated())
+	if (!Player || !Bay || Bay->IsOpenField() || Player->IsEliminated())
 	{
 		Caption.Reset();
 		Seconds = INDEX_NONE;

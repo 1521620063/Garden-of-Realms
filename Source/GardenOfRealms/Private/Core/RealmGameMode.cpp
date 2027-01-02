@@ -385,9 +385,10 @@ bool ARealmGameMode::LaunchLobby(uint32 Revision)
 		return false;
 	}
 	auto* Session = GetGameInstance()->GetSubsystem<URealmTravelCoordinator>();
+	const FString Battlefield = TEXT("/Game/Maps/L_") + Config.MapId.ToString().ToUpper();
 	FRealmLayoutData Sites;
 	if (!URealmLayout::LoadForMatch(Config, Sites)
-		|| !FPackageName::DoesPackageExist(TEXT("/Game/Maps/L_BAY"))
+		|| !FPackageName::DoesPackageExist(Battlefield)
 		|| !Session->Gate.Begin(Config, FPlatformTime::Seconds()))
 	{
 		Lobby.Unlock();
@@ -401,7 +402,7 @@ bool ARealmGameMode::LaunchLobby(uint32 Revision)
 	PublishLobby();
 	GetGameInstance()->GetSubsystem<URealmMatchTravel>()->Prepare(Config);
 	bUseSeamlessTravel = true;
-	if (!GetWorld()->ServerTravel(TEXT("/Game/Maps/L_BAY")))
+	if (!GetWorld()->ServerTravel(Battlefield))
 	{
 		GetGameInstance()->GetSubsystem<URealmMatchTravel>()->Consume(TEXT(""), false);
 		Session->ReturnToLobby();
@@ -508,10 +509,21 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 	{
 		GetWorld()->GetSubsystem<URealmOrderRouter>()->Start(Count, Boundary);
 		Nav->Configure(Catalog, false);
-		Nav->ConfigureBay(Count);
-		Nav->Bay()->ConfigureLayout(Sites);
+		if (Sites.bOpenField)
+		{
+			Nav->ConfigureOpenField(Sites);
+		}
+		else
+		{
+			Nav->ConfigureBay(Count);
+			Nav->Bay()->ConfigureLayout(Sites);
+		}
 	}
-	if (Count == 3)
+	if (Sites.bOpenField)
+	{
+		FRealmBlockout::OpenField(GetWorld(), Sites);
+	}
+	else if (Count == 3)
 	{
 		FRealmBlockout::ShortRing(GetWorld());
 	}
@@ -562,11 +574,21 @@ void ARealmGameMode::StartRealmMatch(const FRealmMatchConfig& Config)
 		}
 		for (const FVector& Location : Sites.Expansions)
 		{
-			Harvest->AddDeposit(Location, 9000, MAX_uint8);
+			if (!Harvest->AddDeposit(Location, 9000, MAX_uint8))
+			{
+				UE_LOG(LogGameMode, Error, TEXT("Rejected deposit on %s at %s"), *Config.LayoutId.ToString(), *Location.ToString());
+				UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+				return;
+			}
 		}
 		for (const FVector& Location : Sites.RichMines)
 		{
-			Harvest->AddDeposit(Location, 18000, MAX_uint8);
+			if (!Harvest->AddDeposit(Location, 18000, MAX_uint8))
+			{
+				UE_LOG(LogGameMode, Error, TEXT("Rejected deposit on %s at %s"), *Config.LayoutId.ToString(), *Location.ToString());
+				UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/L_Boot"));
+				return;
+			}
 		}
 		auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
 		Fog->Configure(Catalog, Count);

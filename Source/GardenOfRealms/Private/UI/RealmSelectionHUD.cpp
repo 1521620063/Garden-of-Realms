@@ -381,7 +381,7 @@ void ARealmSelectionHUD::DrawHUD()
 		}
 		const auto* Navigation = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 		const auto* Bay = Navigation ? Navigation->Bay() : nullptr;
-		if (Bay && Canvas)
+		if (Bay && !Bay->IsOpenField() && Canvas)
 		{
 			const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Player->BattleView().Step);
 			const bool bOpen = Bay->IsOldRoadOpen();
@@ -455,7 +455,7 @@ void ARealmSelectionHUD::DrawHUD()
 			}
 			const float X = Mark.X;
 			const float Y = Mark.Y;
-			const bool bUnderpass = Surface.Layer == 1;
+			const bool bUnderpass = Surface.Layer == 1 && (!Bay || !Bay->IsOpenField());
 			DrawRect({.006f,.018f,.035f,.92f}, X - 11.f, Y - 11.f, bUnderpass ? 60.f : 22.f, 22.f);
 			if (bUnderpass)
 			{

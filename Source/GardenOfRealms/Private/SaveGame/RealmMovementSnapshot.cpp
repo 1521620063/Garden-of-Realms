@@ -19,7 +19,7 @@ bool Point(FArchive& Ar, FVector& Value, double Limit)
 	return !Ar.IsError() && !Value.ContainsNaN() && Value.GetAbsMax() <= Limit;
 }
 
-bool TransferMarch(FArchive& Ar, FRealmMarch& March, const FRealmUnitDefinition& Spec, double Limit, bool bBay)
+bool TransferMarch(FArchive& Ar, FRealmMarch& March, const FRealmUnitDefinition& Spec, double Limit, bool bBay, uint8 MaxLayer)
 {
 	int32 Points = March.Path.Points.Num();
 	int32 Corners = March.Detour.Num();
@@ -46,7 +46,7 @@ bool TransferMarch(FArchive& Ar, FRealmMarch& March, const FRealmUnitDefinition&
 	for (auto& Node : March.Path.Points)
 	{
 		Ar << Node.Layer;
-		if (Node.Layer > 1 || !Point(Ar, Node.Location, Limit))
+		if (Node.Layer > MaxLayer || !Point(Ar, Node.Location, Limit))
 		{
 			return false;
 		}
@@ -62,14 +62,14 @@ bool TransferMarch(FArchive& Ar, FRealmMarch& March, const FRealmUnitDefinition&
 }
 
 bool TransferOrder(FArchive& Ar, FRealmOrder& Order, const ARealmEntity& Owner, const URealmEntityRegistry& Registry,
-	uint32 Last, double Limit)
+	uint32 Last, double Limit, uint8 MaxLayer)
 {
 	using K = ERealmOrderKind;
 	uint8 Kind = uint8(Order.Kind);
 	uint8 Append = Order.bAppend;
 	Ar << Kind << Order.Sequence << Order.TargetEntityId << Order.RoadLayer << Append;
 	if (!Point(Ar, Order.Destination, Limit) || !Order.Sequence || Order.Sequence > Last
-		|| Kind > uint8(K::Ability) || Kind == uint8(K::Stop) || Order.RoadLayer > 1 || Append > 1)
+		|| Kind > uint8(K::Ability) || Kind == uint8(K::Stop) || Order.RoadLayer > MaxLayer || Append > 1)
 	{
 		return false;
 	}
@@ -127,7 +127,7 @@ struct FMovementData
 	TMap<uint32, int8> Directions;
 
 	bool Transfer(FArchive& Ar, const FRealmMatchConfig& Config, const URealmEntityRegistry& Registry,
-		const FRealmCatalog& Catalog, double Limit, bool bBay)
+		const FRealmCatalog& Catalog, double Limit, const FRealmRoadGraph* Graph)
 	{
 		if (FRealmMatchRules::Validate(Config) != ERealmConfigResult::Valid || Limit <= 0.
 			|| Sequences.Num() != Config.Seats.Num())
@@ -136,11 +136,15 @@ struct FMovementData
 		}
 		uint32 Version = 1;
 		int32 Count = Sequences.Num();
-		uint8 Bay = bBay;
+		const bool bOpenField = Graph && Graph->IsOpenField();
+		const bool bBay = Graph && !bOpenField;
+		const uint8 MaxLayer = bOpenField ? 0 : 1;
+		const uint8 Terrain = bOpenField ? 2 : uint8(bBay);
+		uint8 SavedTerrain = Terrain;
 		uint8 Open = bOpen;
-		Ar << Version << Step << Count << Bay << Open;
+		Ar << Version << Step << Count << SavedTerrain << Open;
 		if (Ar.IsError() || Version != 1 || Step < 0 || Step >= MAX_int64 || Count != Sequences.Num()
-			|| Bay != uint8(bBay) || Open > Bay)
+			|| bOpenField != (Config.MapId == TEXT("OPEN")) || SavedTerrain != Terrain || Open > uint8(bBay))
 		{
 			return false;
 		}
@@ -199,7 +203,7 @@ struct FMovementData
 				uint8 Corridor = Corridors.Contains(Id) ? Corridors[Id] : MAX_uint8;
 				int8 Direction = Directions.FindRef(Id);
 				Ar << SavedId << Flags << Layer << Corridor << Direction;
-				if (Ar.IsError() || Id != SavedId || Flags > 7 || (Layer != MAX_uint8 && Layer > 1)
+				if (Ar.IsError() || Id != SavedId || Flags > 7 || (Layer != MAX_uint8 && Layer > MaxLayer)
 					|| (Corridor != MAX_uint8 && (!bBay || Corridor > 1)) || Direction < -1 || Direction > 1
 					|| (Direction && Corridor != 1) || (!bUnit && (Flags || Layer != MAX_uint8 || Corridor != MAX_uint8)))
 				{
@@ -238,7 +242,7 @@ struct FMovementData
 					Queue.SetNum(Num);
 					for (auto& Order : Queue)
 					{
-						if (!TransferOrder(Ar, Order, *Entity, Registry, Sequences[I], Limit))
+						if (!TransferOrder(Ar, Order, *Entity, Registry, Sequences[I], Limit, MaxLayer))
 						{
 							return false;
 						}
@@ -259,7 +263,7 @@ struct FMovementData
 					}
 					Engaged.Add(Id);
 				}
-				if ((Flags & 4) && !TransferMarch(Ar, Marches.FindOrAdd(Id), *Spec, Limit, bBay))
+				if ((Flags & 4) && !TransferMarch(Ar, Marches.FindOrAdd(Id), *Spec, Limit, bBay, MaxLayer))
 				{
 					return false;
 				}
@@ -293,7 +297,7 @@ bool FRealmMovementSnapshot::Capture(const URealmNavigationSubsystem& Nav, const
 	TArray<uint8> Bytes;
 	FMemoryWriter Writer(Bytes, true);
 	if (!Data.Transfer(Writer, Config, *World->GetSubsystem<URealmEntityRegistry>(), Nav.Catalog->GetCatalog(),
-		Router->HalfMap, Nav.bBay))
+		Router->HalfMap, Nav.Bay()))
 	{
 		return false;
 	}
@@ -314,7 +318,7 @@ bool FRealmMovementSnapshot::Restore(URealmNavigationSubsystem& Nav, const FReal
 	FMovementData Data;
 	Data.Sequences.Init(0, Router->LastSequence.Num());
 	FMemoryReader Reader(Bytes, true);
-	if (!Data.Transfer(Reader, Config, *Registry, Nav.Catalog->GetCatalog(), Router->HalfMap, Nav.bBay)
+	if (!Data.Transfer(Reader, Config, *Registry, Nav.Catalog->GetCatalog(), Router->HalfMap, Nav.Bay())
 		|| Data.Step != Step || !Reader.AtEnd())
 	{
 		return false;

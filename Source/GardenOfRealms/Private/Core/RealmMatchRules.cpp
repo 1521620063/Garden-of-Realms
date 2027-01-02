@@ -16,7 +16,7 @@ ERealmConfigResult FRealmMatchRules::Validate(const FRealmMatchConfig& Config)
 	{
 		return EResult::ContentMismatch;
 	}
-	if (Config.MapId != TEXT("BAY"))
+	if (Config.MapId != TEXT("OPEN") && Config.MapId != TEXT("BAY"))
 	{
 		return EResult::InvalidMap;
 	}

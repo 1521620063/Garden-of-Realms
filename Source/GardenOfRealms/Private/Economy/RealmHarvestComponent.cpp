@@ -1,4 +1,5 @@
 #include "Economy/RealmHarvestComponent.h"
+#include "Core/RealmLayout.h"
 #include "Art/RealmHaulerVisual.h"
 #include "Art/RealmCollectorVisual.h"
 #include "Art/RealmPuppetVisual.h"
@@ -57,6 +58,8 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 	{
 		return false;
 	}
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const int32 Side = Bay ? Bay->MineSide(Origin) : 1;
 	TArray<ARealmEntity*> Roster;
 	auto Spawn = [&](UClass* Class, const TCHAR* Suffix, FVector Offset)
 	{
@@ -69,11 +72,11 @@ bool URealmHarvestComponent::OpenSeat(const FRealmSeat& Seat, FVector Origin)
 		return Entity->Initialize(Seat.SeatId, Definition(Seat.CivilizationId, Suffix)) != 0;
 	};
 	if (!Spawn(ARealmBuilding::StaticClass(), TEXT("_B01"), {0,0,0})
-		|| !Spawn(ARealmBuilding::StaticClass(), TEXT("_B02"), {0,1300,0})
-		// Both starting workers can see the 38 m deposit with 11 m sight, without revealing the opposite shore.
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300,2850,0})
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300,2850,0})
-		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {1050,0,0}))
+		|| !Spawn(ARealmBuilding::StaticClass(), TEXT("_B02"), {0,Side * FRealmLayoutData::RefineryOffset,0})
+		// Both starting workers can see their local deposit from the opening positions.
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {-300,Side * 2850.,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U01"), {300,Side * 2850.,0})
+		|| !Spawn(ARealmUnit::StaticClass(), TEXT("_U02"), {Bay && Bay->IsOpenField() ? 1050. * Side : 1050.,0,0}))
 	{
 		for (auto* Entity : Roster)
 		{
@@ -294,7 +297,9 @@ void URealmHarvestComponent::AdvanceWorker(uint32 Worker, FRealmConvoy& Fleet)
 	const int32 Position = Lines.FindChecked(Job.Target).IndexOfByKey(Worker);
 	const int32 Bays = bLoading ? 3 : 1;
 	const double X = bLoading ? (Position % Bays - 1) * 300. : 0.;
-	const double Y = (bLoading ? -1. : 1.) * (550. + 300. * (Position / Bays));
+	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
+	const int32 Side = Bay ? Bay->MineSide(Target->GetActorLocation()) : 1;
+	const double Y = (bLoading ? -Side : Side) * (550. + 300. * (Position / Bays));
 	const FVector Dock = Target->GetActorLocation() + FVector(X, Y, 0.);
 	Router->SetApproach(Worker, Dock);
 	if (Position >= Bays || !Unit->GetActorLocation().Equals(Dock, 1.))

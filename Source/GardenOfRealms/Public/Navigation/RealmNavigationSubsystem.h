@@ -40,9 +40,10 @@ class GARDENOFREALMS_API URealmNavigationSubsystem : public UTickableWorldSubsys
 public:
 	void Configure(const URealmCatalogAsset* Data, bool bUseBridge);
 	void ConfigureBay(int32 SeatCount);
+	void ConfigureOpenField(const FRealmLayoutData& Layout);
 	int64 SimulationStep() const { return CurrentStep; }
-	FRealmRoadGraph* Bay() { return bBay ? &Graph : nullptr; }
-	const FRealmRoadGraph* Bay() const { return bBay ? &Graph : nullptr; }
+	FRealmRoadGraph* Bay() { return bBay || Graph.IsOpenField() ? &Graph : nullptr; }
+	const FRealmRoadGraph* Bay() const { return bBay || Graph.IsOpenField() ? &Graph : nullptr; }
 	double BayGroundDetailHeight(const FVector& Point) const;
 	bool HasBayTrack() const { return bBay && bBayTrack; }
 	bool HasBayPlazas() const { return bBay && bBayPlazas; }

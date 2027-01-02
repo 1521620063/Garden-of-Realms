@@ -2,7 +2,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Core/RealmLayout.h"
-#include "Core/RealmTypes.h"
+#include "Core/RealmMatchTravel.h"
 #include "RealmMatchSetup.generated.h"
 
 UCLASS()
@@ -33,7 +33,7 @@ protected:
 
 private:
 	TWeakObjectPtr<class URealmBootMenu> ParentMenu;
-	FName Battlefield = TEXT("BAY");
+	FName Battlefield = URealmMatchTravel::DefaultMap();
 	FName Faction = TEXT("FED");
 	int32 SeatCount = 2;
 	int32 SpawnIndex = INDEX_NONE;

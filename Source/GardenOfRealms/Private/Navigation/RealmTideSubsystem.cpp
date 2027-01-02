@@ -13,6 +13,11 @@ constexpr int32 Duration = 45 * 20;
 
 FRealmTideState URealmTideSubsystem::Evaluate(int64 Step) const
 {
+	const auto* Nav = GetWorld() ? GetWorld()->GetSubsystem<URealmNavigationSubsystem>() : nullptr;
+	if (Nav && Nav->Bay() && Nav->Bay()->IsOpenField())
+	{
+		return {};
+	}
 	Step = FMath::Max<int64>(0, Step);
 	const int32 Phase = Step % Period;
 	const int64 Cycle = Step / Period;

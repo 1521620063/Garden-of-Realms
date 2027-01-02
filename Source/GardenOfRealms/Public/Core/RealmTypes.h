@@ -4,9 +4,9 @@
 #include "RealmTypes.generated.h"
 
 constexpr int32 MaxRealmSeats = 5;
-constexpr int32 RealmRulesVersion = 52;
-// Seat snapshots include the visible carrier escort stance.
-constexpr int32 RealmLanRulesVersion = 63;
+constexpr int32 RealmRulesVersion = 53;
+// OPEN adds a new battlefield and independent field layouts. The unit catalog is unchanged.
+constexpr int32 RealmLanRulesVersion = 64;
 constexpr int32 RealmContentRevision = 3;
 
 inline bool IsRealmCivilization(FName Id)

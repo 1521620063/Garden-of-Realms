@@ -4,6 +4,7 @@
 #include "Combat/RealmCombatComponent.h"
 #include "Core/RealmEntity.h"
 #include "Engine/World.h"
+#include "SaveGame/RealmSnapshotBounds.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -20,6 +21,7 @@ bool FRealmCultivation::TransferCultivation(FArchive& Ar, int64 ExpectedStep)
 	{
 		return false;
 	}
+	const FRealmSnapshotBounds Bounds(Production->GetWorld());
 	const auto* Registry = Production->GetWorld()->GetSubsystem<URealmEntityRegistry>();
 	// Keep the simulation's iteration order when several disciples need a free exit on the same step.
 	TArray<uint32> Ids;
@@ -43,7 +45,7 @@ bool FRealmCultivation::TransferCultivation(FArchive& Ar, int64 ExpectedStep)
 			|| D.Points < 0 || D.Points > MAX_int32 - 3 || D.Rank < 0 || D.Rank > 2
 			|| D.GuardSteps < 0 || D.GuardSteps >= 100 || D.Fraction < 0 || D.Fraction >= 100
 			|| D.CombatSteps < 0 || D.CombatSteps >= 20 || D.EngagedUntil < 0 || D.EngagedUntil > Clock + 20
-			|| D.ReadyAt < 0 || D.ReadyAt > Clock + 400 || D.Exit.ContainsNaN() || D.Exit.GetAbsMax() > 50000.
+			|| D.ReadyAt < 0 || D.ReadyAt > Clock + 400 || D.Exit.ContainsNaN() || D.Exit.GetAbsMax() > Bounds.PointLimit
 			|| Interrupted > 1)
 		{
 			return false;

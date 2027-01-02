@@ -4,7 +4,7 @@
 
 bool FRealmLoadGate::Begin(const FRealmMatchConfig& Config, double Now)
 {
-	if (FRealmMatchRules::Validate(Config) != ERealmConfigResult::Valid || Config.MapId != TEXT("BAY"))
+	if (FRealmMatchRules::Validate(Config) != ERealmConfigResult::Valid)
 	{
 		return false;
 	}

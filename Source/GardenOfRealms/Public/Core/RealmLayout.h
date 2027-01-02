@@ -12,11 +12,19 @@ struct FRealmLayoutWoodland
 struct FRealmLayoutData
 {
 	double HalfExtent = 0.;
+	bool bOpenField = false;
+	TArray<FVector> Rocks;
 	TArray<FVector> Starts;
 	TArray<FVector> NearMines;
 	TArray<FVector> Expansions;
 	TArray<FVector> RichMines;
 	TArray<FRealmLayoutWoodland> Woodlands;
+
+	static constexpr double RefineryOffset = 1300.;
+	int32 MineSide(int32 Index) const
+	{
+		return Starts.IsValidIndex(Index) && NearMines.IsValidIndex(Index) && NearMines[Index].Y < Starts[Index].Y ? -1 : 1;
+	}
 };
 
 UCLASS()

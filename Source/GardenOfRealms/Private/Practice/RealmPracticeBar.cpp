@@ -245,7 +245,8 @@ TSharedRef<SWidget> URealmPracticeBar::BattleSummary()
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
-				.Text(FText::FromString(TEXT("白鹭湾前哨")))
+				.Text(FText::FromString(URealmMatchSetup::MapTitle(UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_OPEN")
+					? TEXT("OPEN") : TEXT("BAY"))))
 			]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -356,14 +357,16 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 	const bool bBridge = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_NavTest");
 	const bool bRecon = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_ScoutTest");
 	const bool bBay = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BAY");
+	const bool bOpenField = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_OPEN");
+	const bool bBattlefield = bBay || bOpenField;
 	const auto* Controller = Cast<ARealmPlayerController>(GetOwningPlayer());
 	const auto* Match = GetWorld() ? GetWorld()->GetAuthGameMode<ARealmGameMode>() : nullptr;
 	const bool bDuel = Match && Match->IsDuel() && Match->GetMatchConfig();
-	const bool bNetwork = bBay && GetWorld()->GetNetMode() != NM_Standalone;
+	const bool bNetwork = bBattlefield && GetWorld()->GetNetMode() != NM_Standalone;
 	const bool bCamp = bBay && !bNetwork && !bDuel && Controller && Controller->CivilizationCode() == TEXT("EMR");
 	const bool bCombat = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_CombatTest");
 	const bool bBuild = UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_BuildTest");
-	const bool bQuarry = bDuel || bBay || bBuild || UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
+	const bool bQuarry = bDuel || bBattlefield || bBuild || UGameplayStatics::GetCurrentLevelName(this) == TEXT("L_HarvestTest");
 	const FLinearColor Gold(.97f, .73f, .37f);
 	const FLinearColor Ink(.012f, .03f, .032f, .92f);
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", 17);
@@ -424,7 +427,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Font(Font).ColorAndOpacity(Gold).Visibility(HUD ? EVisibility::Collapsed : EVisibility::Visible)
-					.Text(FText::FromString(bDuel ? URealmMatchSetup::MapTitle(Match->GetMatchConfig()->MapId) : bBay ? TEXT("白鹭湾前哨") : bCombat ? TEXT("交战训练场") : bBuild ? TEXT("基地训练场") : bRecon ? TEXT("侦察训练场") : bQuarry ? TEXT("采集训练场") : bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
+					.Text(FText::FromString(bDuel ? URealmMatchSetup::MapTitle(Match->GetMatchConfig()->MapId) : bOpenField ? URealmMatchSetup::MapTitle(TEXT("OPEN")) : bBay ? TEXT("白鹭湾前哨") : bCombat ? TEXT("交战训练场") : bBuild ? TEXT("基地训练场") : bRecon ? TEXT("侦察训练场") : bQuarry ? TEXT("采集训练场") : bBridge ? TEXT("双层桥训练") : TEXT("操作训练场")))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(36, 0)
 				[
@@ -526,11 +529,11 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
 					SNew(SButton).Tag(TEXT("BattleMenu")).ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.OnClicked_Lambda([this, bBay]()
+					.OnClicked_Lambda([this, bBattlefield]()
 					{
 						if (auto* Player = Cast<ARealmPlayerController>(GetOwningPlayer()))
 						{
-							if (bBay)
+							if (bBattlefield)
 							{
 								Player->OpenBattleMenu();
 							}
@@ -542,7 +545,7 @@ TSharedRef<SWidget> URealmPracticeBar::RebuildWidget()
 						return FReply::Handled();
 					})
 					[
-						SNew(STextBlock).Font(Font).Text(FText::FromString(bBay ? TEXT("菜单  Esc") : TEXT("返回")))
+						SNew(STextBlock).Font(Font).Text(FText::FromString(bBattlefield ? TEXT("菜单  Esc") : TEXT("返回")))
 					]
 				]
 			]

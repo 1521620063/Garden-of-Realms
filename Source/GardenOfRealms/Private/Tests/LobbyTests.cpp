@@ -149,7 +149,7 @@ bool FRealmLobbyFreezeTest::RunTest(const FString& Parameters)
 		Lobby.SetReady(0, true, Lobby.Revision());
 		Lobby.SetReady(1, true, Lobby.Revision());
 		TestTrue(TEXT("All ready"), Lobby.Freeze(Config));
-		TestTrue(TEXT("Layout and distinct spawns"), Config.LayoutId.ToString() == FString::Printf(TEXT("BAY_%d"), Count)
+		TestTrue(TEXT("Layout and distinct spawns"), Config.LayoutId.ToString() == FString::Printf(TEXT("OPEN_%d"), Count)
 			&& FRealmMatchRules::Validate(Config) == ERealmConfigResult::Valid);
 		TestTrue(TEXT("Locked"), Lobby.TryChoose(0, NAME_None, Lobby.Revision()) == R::Locked
 			&& Lobby.RequestSwap(1, 1, 0, Lobby.Revision()) == R::Locked

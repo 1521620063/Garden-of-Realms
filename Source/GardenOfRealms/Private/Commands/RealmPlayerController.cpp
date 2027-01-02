@@ -293,11 +293,13 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 	Remaining = -1;
 	Seat = SeatId;
 	Selection.Replace(Seat, {});
-	const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_BAY_%d.DA_BAY_%d"), Count, Count);
+	const FString Level = UGameplayStatics::GetCurrentLevelName(this);
+	const FString Map = Level == TEXT("L_OPEN") ? TEXT("OPEN") : Level == TEXT("L_BAY") ? TEXT("BAY") : TEXT("");
+	const FString Path = FString::Printf(TEXT("/Game/Data/Maps/DA_%s_%d.DA_%s_%d"), *Map, Count, *Map, Count);
 	const auto* Layout = LoadObject<URealmLayout>(nullptr, *Path);
 	TArray<FString> Errors;
 	FRealmLayoutData Sites;
-	bool bValid = Layout && Layout->Resolve(TEXT("BAY"), Count, Sites) && Sites.Starts.IsValidIndex(Spawn)
+	bool bValid = Layout && Layout->Resolve(FName(*Map), Count, Sites) && Sites.Starts.IsValidIndex(Spawn)
 		&& URealmCatalogAsset::LoadValidated(Errors) != nullptr;
 #if WITH_DEV_AUTOMATION_TESTS
 	if (SeatId == 1 && Round == 1 && FParse::Param(FCommandLine::Get(), TEXT("RealmTestLoadFailure")))
@@ -312,15 +314,23 @@ void ARealmPlayerController::ClientPrepareBattle_Implementation(uint8 SeatId, in
 			RemoteCatalog = URealmCatalogAsset::LoadValidated(Errors);
 			auto* Nav = GetWorld()->GetSubsystem<URealmNavigationSubsystem>();
 			Nav->Configure(RemoteCatalog, false);
-			Nav->ConfigureBay(Count);
-			Nav->Bay()->ConfigureLayout(Sites);
-			if (Count == 3)
+			if (Sites.bOpenField)
+			{
+				Nav->ConfigureOpenField(Sites);
+				FRealmBlockout::OpenField(GetWorld(), Sites);
+			}
+			else
+			{
+				Nav->ConfigureBay(Count);
+				Nav->Bay()->ConfigureLayout(Sites);
+			}
+			if (!Sites.bOpenField && Count == 3)
 			{
 				FRealmBlockout::ShortRing(GetWorld());
 			}
 			auto& Rules = GetWorld()->GetSubsystem<URealmConstructionSubsystem>()->Rules;
 			Rules.Configure(GetWorld(), RemoteCatalog, nullptr, Sites.HalfExtent);
-			Rules.ApplyLayout(TEXT("BAY"), Sites);
+			Rules.ApplyLayout(FName(*Map), Sites);
 			for (const auto& Forest : Sites.Woodlands)
 			{
 				FRealmBlockout::Woodland(GetWorld(), Forest.Center, Forest.Direction);
@@ -1439,7 +1449,7 @@ ERealmOrderResult ARealmPlayerController::CommandAt(FVector2D Pixel, bool bAppen
 			return ERealmOrderResult::InvalidDestination;
 		}
 		const FVector Ground(Hit.Position.X, Hit.Position.Y, 0.);
-		const uint8 Layer = Hit.Route == ERealmBayRoute::Shore && bLow ? 1 : Hit.Layer;
+		const uint8 Layer = !Bay->IsOpenField() && Hit.Route == ERealmBayRoute::Shore && bLow ? 1 : Hit.Layer;
 		return Issue(bAttackMove ? K::AttackMove : K::Move, Ground, 0, bAppend, Layer);
 	}
 	const FVector Point = Origin - Direction * (Origin.Z / Direction.Z);
@@ -1450,7 +1460,7 @@ bool ARealmPlayerController::ToggleOldRoad()
 {
 #if !UE_BUILD_SHIPPING
 	auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
-	if (HasAuthority() && GetNetMode() == NM_Standalone && Bay)
+	if (HasAuthority() && GetNetMode() == NM_Standalone && Bay && !Bay->IsOpenField())
 	{
 		Bay->SetOldRoad(!Bay->IsOldRoadOpen());
 		return Bay->IsOldRoadOpen();

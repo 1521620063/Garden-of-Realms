@@ -25,7 +25,9 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 	if (Bay && Bay->PublicStarts().IsValidIndex(Seat.SpawnIndex))
 	{
 		FRandomStream Opening(MatchSeed);
-		for (int32 I = 0; I <= Seat.SpawnIndex; ++I)
+		// OPEN swap trials must move the same opening with the player, not the land.
+		const int32 OpeningIndex = Bay->IsOpenField() ? Seat.SeatId : Seat.SpawnIndex;
+		for (int32 I = 0; I <= OpeningIndex; ++I)
 		{
 			Scouting.Waypoint = Opening.RandRange(0, FRealmScoutPlanner::WaypointCount - 1);
 			bUseWestExit = Opening.RandRange(0, 1) == 0;
@@ -126,17 +128,18 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			{
 				const FVector Point = Starts[(Own + I) % Starts.Num()];
 				// Both protected exits are within spotting distance of the public site.
-				Approaches.Add(Point + FVector(bUseWestExit ? -1050. : 1050., 0., 0.));
+				const int32 Orientation = Bay->IsOpenField() ? Bay->MineSide(Point) : 1;
+				Approaches.Add(Point + FVector((bUseWestExit ? -1050. : 1050.) * Orientation, 0., 0.));
 			}
 		}
 	}
-	if (const auto Scout = Scouting.Choose(View, Step, Approaches))
+	if (const auto Scout = Scouting.Choose(View, Step, Approaches, Bay && Bay->IsOpenField() ? Expansion : TOptional<FVector>()))
 	{
 		Submit(*Scout);
 	}
 	const auto Tide = GetWorld()->GetSubsystem<URealmTideSubsystem>()->Evaluate(Step);
 	const auto* Catalog = Rules.GetData() ? &Rules.GetData()->GetCatalog() : nullptr;
-	for (const auto& Order : Tactics.Choose(View, Step, Profile.Fronts, Tide.bOpen ? Tide.StepsLeft : 0, Catalog, Approaches))
+	for (const auto& Order : Tactics.Choose(View, Step, Profile.Fronts, Tide.bOpen ? Tide.StepsLeft : 0, Catalog, Approaches, Bay))
 	{
 		if (!Order.UnitIds.Contains(Busy))
 		{
@@ -157,7 +160,8 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		if (Order.Kind == ERealmOrderKind::Build)
 		{
 			const auto* Hub = View.Own(View.Type(TEXT("_B01")));
-			for (FIntPoint Cell : FRealmEconomyPlanner::Sites(Hub->Location, Order.DefinitionId))
+			const int32 MineSide = Bay ? Bay->MineSide(Hub->Location) : 1;
+			for (FIntPoint Cell : FRealmEconomyPlanner::Sites(Hub->Location, Order.DefinitionId, MineSide))
 			{
 				if (Rules.Check(SeatId, Order.DefinitionId, Cell) == ERealmPlacementResult::Allowed)
 				{

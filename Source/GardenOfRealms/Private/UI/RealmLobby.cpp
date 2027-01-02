@@ -1,6 +1,7 @@
 #include "UI/RealmLobby.h"
 
 #include "Engine/GameInstance.h"
+#include "Core/RealmMatchTravel.h"
 #include "Network/RealmLanSessionService.h"
 #include "Network/RealmLobbyController.h"
 #include "UI/RealmBootMenu.h"
@@ -148,7 +149,7 @@ void URealmLobby::ShowBrowser()
 	using namespace RealmLobbyUI;
 	using E = ERealmSessionAction;
 	Content->AddSlot().AutoHeight()[Label(TEXT("万象之庭     /     局域网对战"), 15, Gold)];
-	Content->AddSlot().AutoHeight().Padding(0,6,0,24)[Label(TEXT("白鹭湾前哨"), 32)];
+	Content->AddSlot().AutoHeight().Padding(0,6,0,24)[Label(URealmMatchSetup::MapTitle(URealmMatchTravel::DefaultMap()), 32)];
 	const bool bIdle = Service->State() == E::Idle;
 	if (bIdle)
 	{
@@ -215,7 +216,7 @@ void URealmLobby::ShowRoom()
 	Content->AddSlot().AutoHeight().Padding(0,6,0,15)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("白鹭湾前哨"), 30)]
+		+ SHorizontalBox::Slot().FillWidth(1)[Label(URealmMatchSetup::MapTitle(URealmMatchTravel::DefaultMap()), 30)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Label(Service->Status(), 15, Muted)]
 	];
 	for (const auto& Seat : View.Seats)

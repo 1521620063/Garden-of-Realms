@@ -33,8 +33,15 @@ struct FOfflineWorld
 		const int32 Seats = Config.Seats.Num();
 		World->GetSubsystem<URealmOrderRouter>()->Start(Seats, Layout.HalfExtent);
 		Nav->Configure(&Match.Data, false);
-		Nav->ConfigureBay(Seats);
-		Nav->Bay()->ConfigureLayout(Layout);
+		if (Layout.bOpenField)
+		{
+			Nav->ConfigureOpenField(Layout);
+		}
+		else
+		{
+			Nav->ConfigureBay(Seats);
+			Nav->Bay()->ConfigureLayout(Layout);
+		}
 		for (const auto& Seat : Config.Seats)
 		{
 			if (!Harvest.OpenSeat(Seat, Layout.Starts[Seat.SpawnIndex])

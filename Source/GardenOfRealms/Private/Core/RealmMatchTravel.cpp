@@ -15,7 +15,7 @@ FRealmMatchConfig URealmMatchTravel::Skirmish(FName MapId, int32 Count, FName Ci
 		Config.Seats.Reset();
 		return Config;
 	}
-	Config.LayoutId = FName(*FString::Printf(TEXT("%s_%d"), *MapId.ToString(), Count));
+	Config.LayoutId = FName(*FString::Printf(TEXT("%s_%d"), *MapId.ToString().ToUpper(), Count));
 	Config.Seats.SetNum(Count);
 	TArray<FName> Roster{TEXT("FED"), TEXT("EMR"), TEXT("ARC"), TEXT("TAI"), TEXT("NGT")};
 	Roster.Swap(0, Roster.IndexOfByKey(Civilization));
@@ -39,12 +39,12 @@ FRealmMatchConfig URealmMatchTravel::Skirmish(FName MapId, int32 Count, FName Ci
 
 FRealmMatchConfig URealmMatchTravel::Duel(bool bEmerald, int32 Spawn, int32 Seed)
 {
-	return Skirmish(TEXT("BAY"), 2, bEmerald ? TEXT("EMR") : TEXT("FED"), Spawn, Seed);
+	return Skirmish(DefaultMap(), 2, bEmerald ? TEXT("EMR") : TEXT("FED"), Spawn, Seed);
 }
 
 bool URealmMatchTravel::LaunchDuel(bool bEmerald, int32 Spawn)
 {
-	return LaunchSkirmish(TEXT("BAY"), 2, bEmerald ? TEXT("EMR") : TEXT("FED"), Spawn);
+	return LaunchSkirmish(DefaultMap(), 2, bEmerald ? TEXT("EMR") : TEXT("FED"), Spawn);
 }
 
 bool URealmMatchTravel::LaunchSkirmish(FName MapId, int32 Count, FName Civilization, int32 Spawn)

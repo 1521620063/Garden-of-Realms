@@ -82,7 +82,7 @@ FRealmSeatView FRealmSeatView::Build(uint8 SeatId, const URealmHarvestComponent&
 	const auto* Fog = World->GetSubsystem<URealmFogOfWarSubsystem>();
 	const auto* Nav = World->GetSubsystem<URealmNavigationSubsystem>();
 	const auto* Civ = Lines.Civilization.Get();
-	View.bOldRoadOpen = Nav->Bay() && Nav->Bay()->IsOldRoadOpen();
+	View.bOldRoadOpen = Nav->Bay() && !Nav->Bay()->IsOpenField() && Nav->Bay()->IsOldRoadOpen();
 	View.RefreshEffects(Civ, *Fog);
 	if (Civ)
 	{
