@@ -133,9 +133,9 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 				{
 					return Unit.Id == Source && Unit.OrderKind == ERealmOrderKind::Move && Unit.Goal.Equals(Ability->Destination, 50.);
 				});
-				// Rune armor is instant and leaves the existing queue untouched.
-				// A new raid can still redirect the golem on this decision step.
-				if ((bMoving || Submit(*Ability)) && Ability->DefinitionId != TEXT("ARC_A06"))
+				// Both instant defenses preserve the queue and allow a response to a raid on this step.
+				const bool bInstantArmor = Ability->DefinitionId == TEXT("ARC_A06") || Ability->DefinitionId == TEXT("NGT_A06");
+				if ((bMoving || Submit(*Ability)) && !bInstantArmor)
 				{
 					Busy = Source;
 				}

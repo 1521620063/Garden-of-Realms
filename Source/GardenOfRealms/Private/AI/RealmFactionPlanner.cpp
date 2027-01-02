@@ -391,6 +391,35 @@ TOptional<FRealmOrder> MoveWorkshop(const FRealmSeatView& View)
 	return Deploy;
 }
 
+TOptional<FRealmOrder> BlackGuard(const FRealmSeatView& View, const FRealmCatalog& Catalog)
+{
+	for (const auto& Unit : View.Entities)
+	{
+		if (!RealmReadiness::Available(View, Unit, TEXT("NGT_U06"))
+			|| Unit.StunSteps || Unit.AbilityCooldown || Unit.GuardSteps || Unit.Shield)
+		{
+			continue;
+		}
+		// Estimate reach from visible contacts and public weapon data only.
+		for (const auto& Enemy : View.Entities)
+		{
+			if (!EnemyUnit(View, Enemy) || Enemy.Layer != Unit.Layer)
+			{
+				continue;
+			}
+			const auto* Spec = Catalog.FindUnit(Enemy.Definition);
+			if (Spec && Spec->HasWeapon() && (Spec->Targets == TEXT("地") || Spec->Targets == TEXT("地空"))
+				&& FVector::DistSquared2D(Enemy.Location, Unit.Location) <= FMath::Square(double(Spec->RangeCm)))
+			{
+				auto Order = Action(Unit.Id, TEXT("NGT_A06"));
+				Order.RoadLayer = Unit.Layer;
+				return Order;
+			}
+		}
+	}
+	return {};
+}
+
 TOptional<FRealmOrder> RecoverSouls(const FRealmSeatView& View, const FRealmCatalog& Catalog)
 {
 	const auto* Tower = View.Own(TEXT("NGT_B04"));
@@ -478,7 +507,11 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 	}
 	if (View.Core && View.Civilization == TEXT("NGT"))
 	{
-		return RecoverSouls(View, Catalog);
+		if (auto Order = RecoverSouls(View, Catalog))
+		{
+			return Order;
+		}
+		return bOpenField ? BlackGuard(View, Catalog) : TOptional<FRealmOrder>();
 	}
 	return {};
 }
