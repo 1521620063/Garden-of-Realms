@@ -86,6 +86,17 @@ FVector FRealmPlacement::FootprintCenter(FIntPoint Cell, FIntPoint Grid)
 
 bool FRealmPlacement::FacesNegativeY(FName Id, FVector Location, const FRealmRoadGraph* Bay)
 {
+	// Production inside the home build radius follows the base. Remote outposts keep their default exits.
+	if (Bay && Bay->IsOpenField())
+	{
+		for (const FVector& Home : Bay->PublicStarts())
+		{
+			if (FVector::DistSquared2D(Home, Location) <= FMath::Square(3600.))
+			{
+				return Bay->MineSide(Home) < 0;
+			}
+		}
+	}
 	if (!Bay || Bay->MineSide(Location) > 0)
 	{
 		return false;

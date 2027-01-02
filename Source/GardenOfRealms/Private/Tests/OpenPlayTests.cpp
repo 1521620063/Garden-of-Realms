@@ -109,11 +109,21 @@ bool FOpenFieldSwaps::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (int32 Seed : {2177, 2184})
+	int32 Wins[2] = {};
+	for (int32 Seed : {2177, 2184, 2191, 2198})
 	{
 		for (int32 Spawn = 0; Spawn < 2; ++Spawn)
 		{
 			auto Config = URealmMatchTravel::Skirmish(TEXT("OPEN"), 2, TEXT("FED"), Spawn, Seed);
+			if (Seed == 2191)
+			{
+				Config.Seats[1].CivilizationId = TEXT("ARC");
+			}
+			else if (Seed == 2198)
+			{
+				Config.Seats[0].CivilizationId = TEXT("TAI");
+				Config.Seats[1].CivilizationId = TEXT("NGT");
+			}
 			Config.Seats[0].ControllerKind = ERealmControllerKind::AI;
 			FOfflineWorld Game(*Catalog);
 			GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
@@ -173,13 +183,18 @@ bool FOpenFieldSwaps::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Both economies and field contact"), Contact > 0 && Harvest.GetEconomy(0)->GetCollected() > 0
 				&& Harvest.GetEconomy(1)->GetCollected() > 0);
 			const int32 Winner = Game.State->Winner();
-			const FString Summary = FString::Printf(TEXT("OPEN trial seed=%d FEDspawn=%d firstSight=%d step=%lld winnerSeat=%d winnerSpawn=%d"),
-				Seed, Spawn, Contact, int64(Game.State->Step()), Winner, Winner == INDEX_NONE ? -1 : int32(Config.Seats[Winner].SpawnIndex));
+			if (Config.Seats.IsValidIndex(Winner))
+			{
+				++Wins[Config.Seats[Winner].SpawnIndex];
+			}
+			const FString Summary = FString::Printf(TEXT("OPEN trial seed=%d %sSpawn=%d opponent=%s firstSight=%d step=%lld winnerSeat=%d winnerSpawn=%d"),
+				Seed, *Config.Seats[0].CivilizationId.ToString(), Spawn, *Config.Seats[1].CivilizationId.ToString(), Contact, int64(Game.State->Step()), Winner, Config.Seats.IsValidIndex(Winner) ? int32(Config.Seats[Winner].SpawnIndex) : -1);
 			TestTrue(TEXT("Swap trial reaches a result within 30 simulated minutes"), Game.State->IsFinished());
 			AddInfo(Summary);
 			UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
 		}
 	}
+	TestTrue(TEXT("Each position can win across swapped openings"), Wins[0] > 0 && Wins[1] > 0);
 	return true;
 }
 #endif

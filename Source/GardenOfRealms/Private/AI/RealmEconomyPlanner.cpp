@@ -7,8 +7,19 @@
 #include "Core/RealmCatalog.h"
 #include "Technology/RealmResearch.h"
 
-TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition, int32 MineSide)
+TArray<FIntPoint> FRealmEconomyPlanner::Sites(FVector Home, FName Definition, int32 MineSide, FIntPoint Grid)
 {
+	if (MineSide < 0 && Grid.X > 0 && Grid.Y > 0)
+	{
+		// Rotate the whole footprint. Even widths put the anchor half a cell above its centre.
+		auto Rotated = Sites(-Home, Definition, 1);
+		const FIntPoint Bias(Grid.X % 2 == 0 ? 1 : 0, Grid.Y % 2 == 0 ? 1 : 0);
+		for (auto& Cell : Rotated)
+		{
+			Cell = Bias - Cell;
+		}
+		return Rotated;
+	}
 	const auto Center = FRealmPlacement::Snap(Home);
 	TArray<FIntPoint> Result;
 	if (Definition.ToString().EndsWith(TEXT("_B02")))

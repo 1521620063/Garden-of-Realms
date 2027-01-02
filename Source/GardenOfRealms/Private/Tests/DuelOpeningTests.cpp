@@ -190,7 +190,7 @@ bool FRealmDuelRebuild::RunTest(const FString& Parameters)
 			return false;
 		}
 		const auto* Bay = Game.Nav->Bay();
-		const auto Sites = FRealmEconomyPlanner::Sites(Home, Type, Bay->MineSide(Home));
+		const auto Sites = FRealmEconomyPlanner::Sites(Home, Type, Bay->MineSide(Home), Spec->Grid);
 		if (!TestTrue(Bank + TEXT("AI has a replacement pad"), !Sites.IsEmpty()))
 		{
 			return false;
@@ -258,6 +258,52 @@ bool FRealmDuelRebuild::RunTest(const FString& Parameters)
 		}
 		TestTrue(Bank + TEXT("new worker delivers to the mine-facing dock"), bLoaded && Wallet->GetCollected() > 0
 			&& Recruit->GetActorLocation().Equals(Site + Rear * 550., 1.));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOpenProductionMirror, "GardenOfRealms.OpenMap.ProductionMirror",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOpenProductionMirror::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	const auto Config = URealmMatchTravel::Duel(false, 0, 2177);
+	FOfflineWorld Game(*Data);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
+	if (!TestTrue(TEXT("Start duel"), Game.Start(Config)))
+	{
+		return false;
+	}
+	const auto* Bay = Game.Nav->Bay();
+	const auto Starts = Bay->PublicStarts();
+	for (FName Type : {FName(TEXT("FED_B03")), FName(TEXT("FED_B07")), FName(TEXT("FED_B08"))})
+	{
+		const auto* Spec = Data->GetCatalog().FindBuilding(Type);
+		if (!TestNotNull(TEXT("Production building"), Spec))
+		{
+			return false;
+		}
+		TArray<FVector> Sites, Exits;
+		for (const FVector Home : Starts)
+		{
+			const auto Cells = FRealmEconomyPlanner::Sites(Home, Type, Bay->MineSide(Home), Spec->Grid);
+			if (!TestFalse(TEXT("At least one building site"), Cells.IsEmpty()))
+			{
+				return false;
+			}
+			const FVector Site = FRealmPlacement::FootprintCenter(Cells[0], Spec->Grid);
+			Sites.Add(Site);
+			Exits.Add(FRealmPlacement::ExitPoint(*Spec, Site, false, Bay));
+		}
+		TestTrue(Type.ToString() + TEXT(" mirrored centres"), Sites[0].Equals(-Sites[1], .1));
+		TestTrue(Type.ToString() + TEXT(" mirrored exits"), Exits[0].Equals(-Exits[1], .1));
 	}
 	return true;
 }

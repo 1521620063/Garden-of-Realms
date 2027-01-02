@@ -44,7 +44,8 @@ TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEnt
 		}
 		for (double Offset : {350., -350., 700., -700.})
 		{
-			const FVector Goal = Exit + FVector(Offset, 0., 0.);
+			const bool bReverse = Bay && Bay->IsOpenField() && Exit.Y < Plant.Location.Y;
+			const FVector Goal = Exit + FVector(bReverse ? -Offset : Offset, 0., 0.);
 			const bool bOccupied = View.Entities.ContainsByPredicate([&](const auto& Other)
 			{
 				if (Other.Id == Unit.Id || Other.bRemembered || Other.Layer != Unit.Layer || Other.bAir != Unit.bAir)
@@ -149,6 +150,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		: Approaches[(Step / SearchSteps) % Approaches.Num()];
 	const FVector Goal = Memory && !Core ? FVector(Memory->Location.X, Memory->Location.Y, 0.) : Site;
 	const bool bOpenField = Bay && Bay->IsOpenField();
+	const int32 Orientation = bOpenField ? Bay->MineSide(Home->Location) : 1;
 	const bool bDuel = Approaches.Num() == 1 && Fronts >= 2;
 	// Approach the neighbouring field by the near flank. Opposite homes have
 	// opposite flanks, so their siege columns can pass instead of meeting head-on.
@@ -245,7 +247,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 				{
 					continue;
 				}
-				Order.Destination = Home->Location + FVector(900, -600. * Side, 0);
+				Order.Destination = Home->Location + FVector(900. * Orientation, -600. * Side, 0);
 			}
 		}
 		else if (!bCanFight)
@@ -316,7 +318,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
 		{
 			Order.Kind = K::Move;
-			Order.Destination = Home->Location + FVector((int32(Unit.Id % 7) - 3) * 350., -3200. * Side, 0.);
+			Order.Destination = Home->Location + FVector((int32(Unit.Id % 7) - 3) * 350. * Orientation, -3200. * Side, 0.);
 		}
 		else
 		{

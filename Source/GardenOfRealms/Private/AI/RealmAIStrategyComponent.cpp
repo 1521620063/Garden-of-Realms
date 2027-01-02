@@ -1,4 +1,5 @@
 #include "AI/RealmAIStrategyComponent.h"
+#include "Core/RealmCatalog.h"
 
 #include "AI/RealmEconomyPlanner.h"
 #include "AI/RealmFactionPlanner.h"
@@ -161,7 +162,9 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 		{
 			const auto* Hub = View.Own(View.Type(TEXT("_B01")));
 			const int32 MineSide = Bay ? Bay->MineSide(Hub->Location) : 1;
-			for (FIntPoint Cell : FRealmEconomyPlanner::Sites(Hub->Location, Order.DefinitionId, MineSide))
+			const auto* Building = Catalog->FindBuilding(Order.DefinitionId);
+			const FIntPoint Grid = Bay && Bay->IsOpenField() && Building ? Building->Grid : FIntPoint::ZeroValue;
+			for (FIntPoint Cell : FRealmEconomyPlanner::Sites(Hub->Location, Order.DefinitionId, MineSide, Grid))
 			{
 				if (Rules.Check(SeatId, Order.DefinitionId, Cell) == ERealmPlacementResult::Allowed)
 				{
