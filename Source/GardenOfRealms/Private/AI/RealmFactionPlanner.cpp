@@ -283,6 +283,24 @@ TOptional<FRealmOrder> AidAtHome(const FRealmSeatView& View, const FRealmCatalog
 	return {};
 }
 
+TOptional<FRealmOrder> PrimeRunes(const FRealmSeatView& View)
+{
+	// Wait for deployment so a self-cast cannot delay the first march.
+	for (const auto& Unit : View.Entities)
+	{
+		if (!RealmReadiness::Available(View, Unit, TEXT("ARC_U06")) || Unit.bIdle
+			|| (Unit.OrderKind != ERealmOrderKind::AttackMove && Unit.OrderKind != ERealmOrderKind::Attack)
+			|| Unit.StunSteps || Unit.AbilityCooldown || Unit.bRunesArmed || Unit.RuneSteps)
+		{
+			continue;
+		}
+		auto Order = Action(Unit.Id, TEXT("ARC_A06"));
+		Order.RoadLayer = Unit.Layer;
+		return Order;
+	}
+	return {};
+}
+
 TOptional<FRealmOrder> RotateDisciples(const FRealmSeatView& View)
 {
 	const auto* Anchor = View.Own(TEXT("TAI_B04"));
@@ -440,7 +458,11 @@ TOptional<FRealmOrder> FRealmFactionPlanner::ChooseAbility(const FRealmSeatView&
 		{
 			return Order;
 		}
-		return AidAtHome(View, Catalog, bOpenField);
+		if (auto Order = AidAtHome(View, Catalog, bOpenField))
+		{
+			return Order;
+		}
+		return bOpenField ? PrimeRunes(View) : TOptional<FRealmOrder>();
 	}
 	if (View.Core && View.Civilization == TEXT("TAI"))
 	{

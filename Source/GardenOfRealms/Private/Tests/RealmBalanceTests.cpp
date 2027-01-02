@@ -363,6 +363,7 @@ namespace RealmBalance
 		}
 		FSeatStats Stats[MaxRealmSeats];
 		bool bLayerViolation = false;
+		uint32 FirstGolem = 0;
 		FOfflineWorld Game(*Catalog);
 		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
 		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
@@ -378,14 +379,25 @@ namespace RealmBalance
 		Game.Match.Production.OnProduced.AddLambda([&](ARealmUnit* Unit)
 		{
 			++Stats[Unit->GetOwnerSeat()].Trained.FindOrAdd(Unit->GetDefinitionId());
+			if (bTrace && !FirstGolem && Unit->GetDefinitionId() == TEXT("ARC_U06"))
+			{
+				FirstGolem = Unit->GetEntityId();
+			}
 		});
 		ObserveHits(Game, Stats);
 		if (bTrace)
 		{
 			// Each faction occupies one spawn. Keep the first impact on each type separate from the attacker's hits.
-			Game.Match.Combat.OnTestHit.AddLambda([&Id, Seen = TSet<FName>()](int64 Step, uint8 Attacker,
-				const ARealmEntity& Target, int32) mutable
+			Game.Match.Combat.OnTestHit.AddLambda([&Id, &FirstGolem, Seen = TSet<FName>()](int64 Step, uint8 Attacker,
+				const ARealmEntity& Target, int32 Amount) mutable
 			{
+				// The impact is observed before the first hit activates the runes.
+				if (FirstGolem && Target.GetEntityId() == FirstGolem && Step <= 8000)
+				{
+					const auto& Golem = *CastChecked<ARealmUnit>(&Target);
+					UE_LOG(LogTemp, Display, TEXT("Q03 runes %s step=%lld id=%u armed=%d active=%d hit=%d"), *Id, Step,
+						FirstGolem, int32(Golem.RunesArmed()), int32(Golem.RuneSteps()), Amount);
+				}
 				const FName Type = Target.GetDefinitionId();
 				if (!Seen.Contains(Type))
 				{
@@ -490,6 +502,12 @@ namespace RealmBalance
 				return false;
 			}
 			Outcome = Classify(Step, State.IsFinished(), State.IsDraw());
+			if (bTrace && Step == 8000 && FirstGolem)
+			{
+				const auto* Golem = Cast<ARealmUnit>(Registry->Find(FirstGolem));
+				UE_LOG(LogTemp, Display, TEXT("Q03 golem %s step=%lld id=%u hp=%d max=%d"), *Id, Step,
+					FirstGolem, Golem ? Golem->GetHealth() : 0, Golem ? Golem->GetMaxHealth() : 0);
+			}
 			if (bTrace && Count > 2 && Step % 120 == 0)
 			{
 				TraceSearch();
