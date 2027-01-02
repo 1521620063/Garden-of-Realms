@@ -302,6 +302,19 @@ OpenRetreat01 至 16 共 310 场、790 席，326,519 条命令，零拒单、零
 - 复跑上一版全部 13 场超时，33,681 条命令，零拒单。`OPEN_3_021.2` 和 `OPEN_4_010.2` 分别由永夜和太虚获胜，其余 11 场超时。联邦与永夜 93 个席位快照合计 1,538 个近家低血空队列人次，无同席同刻坐标重叠。样本按上轮超时筛选，不能用于估算全矩阵超时率。
 - OpenHomeFinalCoverage 66 项 UE 自动化通过，16 项有临时世界销毁告警。Python 审计 39 项通过。单机 PIE 核对四套布局与五文明，同机双端 PIE 核对五席开局倒计时、镜头、15 处矿、15 个初始单位和地形。未执行异机或真人测试。验证模块 SHA-256 为 `4c18d74718822af99a2eefb02b61273dd57f2908fc49e0aca6723012fb1d2f4b`。
 
+## 守军站位和工坊出口
+
+2027-01-02 · OPEN · 规则 53 · 内容 3 · 普通 AI · [17 场结果](OPEN-Q03/GuardPosts/Samples.csv) · [13 场前后对照](OPEN-Q03/GuardPosts/Posts.csv)。
+
+`OPEN_4_004.2` 第 72,000 步，席 1 的 98、287、469、476 号联邦守军同在 (19419, -41146) 厘米。原先用编号除以 7 的余数选列，单人移动没有编队偏移。四人的余数均为零。
+
+- OPEN 地面守军空闲且无需撤退、应敌或出击时，优先使用原列，冲突时改选邻列，再查外排。7 列间隔 3.5 米，4 排距核心纵向 32、34.5、37、39.5 米。避开已占和在途位置、建筑、施工、出兵口与岩石。读入旧站位时保留同岗中编号最小者。满员或远处迁移工坊有已付款、预留、完成的待出厂新兵时，堵在出口的空闲守军可以就近让道。
+- OpenGuardRed 在两个相对出生方向复现重合。OpenGuardEdgeRed 另复现 4 条断言失败，覆盖第 29 人挡住满员防线的出兵口和迁移工坊远端堵口。OpenGuardEdgeGreen 的 11 项定向测试通过，含未付清等待、施工避让、遇袭优先及到岗后不重复下令。
+- 用上轮 13 个超时键复测。到家停追版 `ed6a87c` 有 2 场自然结束，GuardFinalTrialA 至 D 有 8 场自然结束、5 场超时。另跑 GuardFinalRotations 的种子 11 四方向，3 场自然结束，`OPEN_4_002.11` 仍超时。两批共 32,689 条命令，零拒单。选样集中在旧超时局，不能外推到全矩阵。
+- 每 12,000 步按存活席采样。仅统计空队列、地面、生命至少达基础值 30% 的 U03 至 U08。日志无闭关层级，不能据此认定全部可战。相同单位可跨步重复计数。重合指同场同席同步的整厘米坐标相同，组内所有成员计入人次。
+- 固定岗格内的重合由 160 份快照中 119/257 人次（51 组，最多 4 人）降到 110 份中的 0/118。仅对照两版均存活的 94 份相同场次、步数、席位样本，重合从 47/111 降至 0/104。整圈 42 米内，全部快照从 150/308 降到 24/160。岗格外仍有重合，如 `OPEN_4_010.2` 第 36,000 步席 0 有 7 人同位。另按既有联邦、永夜近家伤员口径，47 份快照中的 654 人次无同位。
+- GuardFinalCoverage 的 67 项 UE 测试通过，16 项带临时世界销毁告警。Python 43 项通过。单机 PIE 覆盖四套布局、五文明。同机双端 PIE 核对五席开局倒计时、镜头、15 个初始单位、15 处矿、15 块岩石和 137 棵树。未做异机或真人测试。验证模块 SHA-256 为 `94be85f0ecff5d85234a7d2380b672a148ab12590b4c8d1e71fc95f850164d97`。
+
 ## 复现
 
 在工程根目录加载测试环境，按 AGENTS.md 编译验证副本。下例使用未占用的输出目录。若分批采集，给每批独立的名称，用加号连接该批的完整键，例如 `OPEN_2_001.1+OPEN_2_005.1`。审计时在 `$reports` 中传入同一构建的全部报告目录，核实二进制和矩阵一致。不同构建的战报不得合计。
@@ -334,7 +347,10 @@ python -B Docs/Verification/ReviewOpenBalance.py @reports --seed 11 --out "$env:
 ```powershell
 python -B Docs/Verification/ReadOpenTimeouts.py @reports --wounded-bounds --out "$env:TEMP\$run-Bounds.csv"
 python -B Docs/Verification/ReadOpenRetreats.py @reports --out "$env:TEMP\$run-Retreats.csv"
+python -B Docs/Verification/ReadOpenGuards.py @reports --out "$env:TEMP\$run-Guards.csv"
 ```
+
+[守军统计](ReadOpenGuards.py)同样需要普通场次或原键复跑的完整跟踪日志。Guards、DistinctSites、Stacked、StackedGroups、LargestGroup 只计算 28 个岗格。DefenseUnits 和 DefenseStacked 计算整个 42 米半径内的人次与重合人次，包含岗格。
 
 [换位复核](ReviewOpenBalance.py)输出 ControllerMirrors.csv。A、B 按矩阵文明顺序，AB 表示 A 在出生位 0，BA 表示 B 在出生位 0。两场都分出胜负才记录同一文明连胜或同一出生位连胜。Controller 单独记录控制席是否连胜，Split 表示两席各胜一场。NoCoreHitA 和 NoCoreHitB 分别统计该文明在两场中没有命中敌方核心的场数。缺场、超时或平局时这些列保留为短横线。换位结果只能帮助定位异常，不能单独证明成因。
 

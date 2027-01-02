@@ -9,12 +9,18 @@
 namespace
 {
 // Individual move orders get no formation offsets. Reserve home arrivals from
-// the seat view before assigning a slot to the next wounded ground unit.
-struct FRetreatSlots
+// the seat view before assigning recovery positions or guard posts.
+struct FHomeSlots
 {
 	static constexpr double Spacing = 2. * FRealmPlacement::ExitRadius;
 	static constexpr double Radius = 1250.;
 	static constexpr double Outer = Radius + 2. * Spacing;
+	static constexpr double DefenseRadius = 4200.;
+	static constexpr double GuardDepth = 3200.;
+	static constexpr double RowSpacing = 250.;
+	static constexpr double ColumnSpacing = 350.;
+	static constexpr int32 GuardRows = 4;
+	static constexpr int32 GuardColumns = 7;
 	const FRealmRoadGraph& Graph;
 	const FVector Home;
 	TArray<FBox2D> Buildings;
@@ -28,7 +34,7 @@ struct FRetreatSlots
 			&& FVector::DistSquared2D(Unit.Goal, Center) < FMath::Square(bUseSlots ? Outer : Radius);
 	}
 
-	FRetreatSlots(const FRealmSeatView& View, const FRealmCatalog& Catalog, const FRealmRoadGraph& Field, FVector Center)
+	FHomeSlots(const FRealmSeatView& View, const FRealmCatalog& Catalog, const FRealmRoadGraph& Field, FVector Center)
 		: Graph(Field), Home(Center)
 	{
 		auto Block = [&](const FRealmBuildingDefinition& Site, FVector Location)
@@ -59,7 +65,7 @@ struct FRetreatSlots
 					&& FVector::DistSquared2D(Item.Location, Home) < FMath::Square(Radius)))
 			{
 				// A wounded unit about to stop also holds its current position.
-				if (FVector::DistSquared2D(Item.Location, Home) < FMath::Square(Outer + Spacing))
+				if (FVector::DistSquared2D(Item.Location, Home) < FMath::Square(DefenseRadius + Spacing))
 				{
 					Occupied.Add(Item.Location);
 				}
@@ -71,7 +77,7 @@ struct FRetreatSlots
 		{
 			if (Item.Owner != View.Seat || Item.bRemembered || Item.bBuilding || Item.bAir || Item.Layer
 				|| Item.bIdle || Item.OrderKind != ERealmOrderKind::Move || Item.GoalLayer
-				|| FVector::DistSquared2D(Item.Goal, Home) >= FMath::Square(Outer + Spacing))
+				|| FVector::DistSquared2D(Item.Goal, Home) >= FMath::Square(DefenseRadius + Spacing))
 			{
 				continue;
 			}
@@ -101,7 +107,52 @@ struct FRetreatSlots
 			&& !Graph.OverlapsRock(Point, FVector2D(FRealmPlacement::ExitRadius, FRealmPlacement::ExitRadius));
 	}
 
-	TOptional<FVector> Claim(FVector Preferred, int32 Orientation, bool bAllowOverflow)
+	// Repair a shared post after loading an old match without recalling idle
+	// units elsewhere. The first guard in seat order stays where it is.
+	static bool SharesPost(const FRealmSeatView& View, const FRealmObservedEntity& Unit, FVector Center, double Side)
+	{
+		const FVector Delta = Unit.Location - Center;
+		const int32 Row = FMath::RoundToInt((-Side * Delta.Y - GuardDepth) / RowSpacing);
+		const int32 Column = FMath::RoundToInt(Delta.X / ColumnSpacing);
+		if (Row < 0 || Row >= GuardRows || FMath::Abs(Column) > GuardColumns / 2
+			|| !FMath::IsNearlyEqual(-Side * Delta.Y, GuardDepth + Row * RowSpacing, 1.)
+			|| !FMath::IsNearlyEqual(Delta.X, Column * ColumnSpacing, 1.))
+		{
+			return false;
+		}
+		return View.Entities.ContainsByPredicate([&](const auto& Other)
+		{
+			return Other.Owner == View.Seat && Other.Id < Unit.Id && Other.bIdle && !Other.bBuilding
+				&& !Other.bAir && !Other.Layer && !Other.bRemembered && Other.Definition != TEXT("SoulLamp")
+				&& FVector::DistSquared2D(Other.Location, Unit.Location) < FMath::Square(Spacing);
+		});
+	}
+
+	TOptional<FVector> ClaimPost(uint32 Id, int32 Orientation, double Side)
+	{
+		const int32 Preferred = int32(Id % GuardColumns) - GuardColumns / 2;
+		for (int32 Row = 0; Row < GuardRows; ++Row)
+		{
+			// Scan the preferred column, then alternating neighbours at increasing distances.
+			for (int32 I = 0; I < 2 * GuardColumns - 1; ++I)
+			{
+				const int32 Column = Preferred + (I % 2 ? (I + 1) / 2 : -I / 2);
+				if (FMath::Abs(Column) > GuardColumns / 2)
+				{
+					continue;
+				}
+				const FVector Point = Home + FVector(Column * ColumnSpacing * Orientation, -(GuardDepth + Row * RowSpacing) * Side, 0.);
+				if (Free(Point))
+				{
+					Occupied.Add(Point);
+					return Point;
+				}
+			}
+		}
+		return {};
+	}
+
+	TOptional<FVector> ClaimRetreat(FVector Preferred, int32 Orientation, bool bAllowOverflow)
 	{
 		if (Free(Preferred))
 		{
@@ -360,14 +411,14 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		});
 	const FVector Flank(Site.X < 0. ? -19500. : 12500., -8200. * Side, 0.);
 	TMap<uint32, FAdvance> Active;
-	TOptional<FRetreatSlots> RetreatSlots;
-	auto Slots = [&]() -> FRetreatSlots&
+	TOptional<FHomeSlots> HomeSlots;
+	auto Slots = [&]() -> FHomeSlots&
 	{
-		if (!RetreatSlots)
+		if (!HomeSlots)
 		{
-			RetreatSlots.Emplace(View, *Catalog, *Bay, Home->Location);
+			HomeSlots.Emplace(View, *Catalog, *Bay, Home->Location);
 		}
-		return *RetreatSlots;
+		return *HomeSlots;
 	};
 	int32 Column = 0;
 	for (const auto& Unit : View.Entities)
@@ -401,7 +452,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			const bool bUseSlots = !bToSpring && bOpenField && Catalog && !Unit.bAir && !Unit.Layer;
 			const bool bArrived = bToSpring
 				? FVector::DistSquared2D(Unit.Location, Spring->Location) <= FMath::Square(SpringRange)
-				: Distance(Unit) < FMath::Square(FRetreatSlots::Radius);
+				: Distance(Unit) < FMath::Square(FHomeSlots::Radius);
 			if (bArrived)
 			{
 				if (!bOpenField)
@@ -430,7 +481,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 				const bool bLocalMove = bToSpring
 					? Unit.OrderKind == K::Move && Unit.GoalLayer == Spring->Layer
 						&& FVector::DistSquared2D(Unit.Goal, Spring->Location) <= FMath::Square(SpringRange)
-					: FRetreatSlots::HeadingHome(Unit, Home->Location, bUseSlots);
+					: FHomeSlots::HeadingHome(Unit, Home->Location, bUseSlots);
 				if (bLocalMove && !bUseSlots)
 				{
 					continue;
@@ -457,8 +508,8 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 					{
 						continue;
 					}
-					const auto Slot = Rally.Claim(Order.Destination, Orientation,
-						Distance(Unit) >= FMath::Square(FRetreatSlots::Outer));
+					const auto Slot = Rally.ClaimRetreat(Order.Destination, Orientation,
+						Distance(Unit) >= FMath::Square(FHomeSlots::Outer));
 					if (!Slot)
 					{
 						continue;
@@ -547,6 +598,29 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 					continue;
 				}
 			}
+		}
+		else if (Unit.bIdle && bOpenField && Catalog && !Unit.bAir && !Unit.Layer)
+		{
+			if (Unit.LockSteps || Unit.bSiegeLocked || Unit.RetreatSteps)
+			{
+				continue;
+			}
+			TOptional<FVector> Post;
+			if (Distance(Unit) < FMath::Square(3000.) || FHomeSlots::SharesPost(View, Unit, Home->Location, Side))
+			{
+				Post = Slots().ClaimPost(Unit.Id, Orientation, Side);
+			}
+			// A full line or a relocated workshop must not strand a ready recruit.
+			if (!Post)
+			{
+				Post = YieldExit(View, Unit, *Catalog, Bay);
+			}
+			if (!Post)
+			{
+				continue;
+			}
+			Order.Kind = K::Move;
+			Order.Destination = *Post;
 		}
 		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
 		{

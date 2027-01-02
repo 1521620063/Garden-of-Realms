@@ -1,0 +1,14 @@
+Run,BeforeResult,BeforeSteps,BeforeSamples,BeforeGuards,BeforeStacked,BeforeStackedGroups,BeforeLargestGroup,BeforeDefenseUnits,BeforeDefenseStacked,AfterResult,AfterSteps,AfterSamples,AfterGuards,AfterStacked,AfterStackedGroups,AfterLargestGroup,AfterDefenseUnits,AfterDefenseStacked,SharedSamples,BeforeSharedGuards,BeforeSharedStacked,AfterSharedGuards,AfterSharedStacked
+OPEN_2_008.5,Timeout,72000,12,9,0,0,1,14,2,Victory,27749,4,2,0,0,1,4,2,4,2,0,2,0
+OPEN_3_001.2,Timeout,72000,12,33,20,7,4,45,32,Victory,69021,10,7,0,0,1,14,2,10,25,13,7,0
+OPEN_3_019.2,Timeout,72000,12,29,10,5,2,36,10,Timeout,72000,12,16,0,0,1,16,0,6,13,6,13,0
+OPEN_3_021.2,Victory,40530,7,1,0,0,1,1,0,Victory,45885,7,3,0,0,1,5,2,7,1,0,3,0
+OPEN_3_033.2,Timeout,72000,13,0,0,0,0,1,0,Timeout,72000,13,40,0,0,1,43,0,13,0,0,40,0
+OPEN_4_004.2,Timeout,72000,13,46,29,12,4,46,29,Victory,14700,3,1,0,0,1,1,0,2,0,0,0,0
+OPEN_4_010.2,Victory,41363,10,3,0,0,1,5,0,Victory,50885,10,8,0,0,1,15,7,6,3,0,6,0
+OPEN_4_034.1,Timeout,72000,12,24,10,4,4,25,10,Timeout,72000,12,7,0,0,1,9,0,12,24,10,7,0
+OPEN_4_067.1,Timeout,72000,15,38,18,9,2,42,22,Victory,19444,3,1,0,0,1,1,0,3,1,0,1,0
+OPEN_4_091.1,Timeout,72000,14,8,0,0,1,12,4,Victory,42005,7,9,0,0,1,9,0,3,1,0,1,0
+OPEN_4_091.2,Timeout,72000,13,25,14,6,4,32,18,Victory,13287,2,0,0,0,0,0,0,1,0,0,0,0
+OPEN_4_094.1,Timeout,72000,13,9,4,2,2,17,9,Timeout,72000,13,10,0,0,1,13,0,13,9,4,10,0
+OPEN_4_106.2,Timeout,72000,14,32,14,6,3,32,14,Timeout,72000,14,14,0,0,1,30,11,14,32,14,14,0
