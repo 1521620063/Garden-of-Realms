@@ -8,6 +8,122 @@
 
 namespace
 {
+// Individual move orders get no formation offsets. Reserve home arrivals from
+// the seat view before assigning a slot to the next wounded ground unit.
+struct FRetreatSlots
+{
+	static constexpr double Spacing = 2. * FRealmPlacement::ExitRadius;
+	static constexpr double Radius = 1250.;
+	static constexpr double Outer = Radius + 2. * Spacing;
+	const FRealmRoadGraph& Graph;
+	const FVector Home;
+	TArray<FBox2D> Buildings;
+	TArray<FVector> Occupied;
+	TSet<uint32> Inbound;
+
+	FRetreatSlots(const FRealmSeatView& View, const FRealmCatalog& Catalog, const FRealmRoadGraph& Field, FVector Center)
+		: Graph(Field), Home(Center)
+	{
+		auto Block = [&](const FRealmBuildingDefinition& Site, FVector Location)
+		{
+			const FVector2D Half = FVector2D(Site.Grid) * 100. + FVector2D(FRealmPlacement::ExitRadius, FRealmPlacement::ExitRadius);
+			Buildings.Emplace(FVector2D(Location) - Half, FVector2D(Location) + Half);
+			Occupied.Add(FRealmPlacement::ExitPoint(Site, Location, false, &Graph));
+		};
+		if (const auto* Site = Catalog.FindBuilding(View.Construction))
+		{
+			Block(*Site, FRealmPlacement::FootprintCenter(View.BuildCell, Site->Grid));
+		}
+		for (const auto& Item : View.Entities)
+		{
+			if (Item.bRemembered || Item.bAir || Item.Layer || Item.Definition == TEXT("SoulLamp"))
+			{
+				continue;
+			}
+			if (Item.bBuilding)
+			{
+				if (const auto* Site = Catalog.FindBuilding(Item.Definition))
+				{
+					Block(*Site, Item.Location);
+				}
+			}
+			else if (Item.Owner != View.Seat || Item.bIdle || Item.OrderKind != ERealmOrderKind::Move)
+			{
+				if (FVector::DistSquared2D(Item.Location, Home) < FMath::Square(Outer + Spacing))
+				{
+					Occupied.Add(Item.Location);
+				}
+			}
+		}
+		// Seat views are sorted by ID. Keep the first valid arrival when old
+		// orders share a goal, after accounting for any newly started building.
+		for (const auto& Item : View.Entities)
+		{
+			if (Item.Owner != View.Seat || Item.bRemembered || Item.bBuilding || Item.bAir || Item.Layer
+				|| Item.bIdle || Item.OrderKind != ERealmOrderKind::Move || Item.GoalLayer
+				|| FVector::DistSquared2D(Item.Goal, Home) >= FMath::Square(Outer + Spacing))
+			{
+				continue;
+			}
+			if (FVector::DistSquared2D(Item.Goal, Home) < FMath::Square(Outer) && Free(Item.Goal))
+			{
+				Inbound.Add(Item.Id);
+			}
+			Occupied.Add(Item.Goal);
+		}
+	}
+
+	bool Free(FVector Point) const
+	{
+		return !Occupied.ContainsByPredicate([&](const FVector& Other)
+			{
+				return FVector::DistSquared2D(Other, Point) < FMath::Square(Spacing);
+			})
+			&& !Buildings.ContainsByPredicate([&](const FBox2D& Box) { return Box.IsInsideOrOn(FVector2D(Point)); })
+			&& !Graph.OverlapsRock(Point, FVector2D(FRealmPlacement::ExitRadius, FRealmPlacement::ExitRadius));
+	}
+
+	TOptional<FVector> Claim(FVector Preferred, int32 Orientation, bool bAllowOverflow)
+	{
+		if (Free(Preferred))
+		{
+			Occupied.Add(Preferred);
+			return Preferred;
+		}
+		// Stagger rows by half a diameter. Round the row pitch up so neighbours
+		// cannot overlap. Try the treatment radius before using the outer rows.
+		const double RowPitch = FMath::CeilToDouble(Spacing * FMath::Sqrt(.75));
+		for (double Range : {Radius, Outer})
+		{
+			if (Range == Outer && !bAllowOverflow)
+			{
+				break;
+			}
+			const int32 Rows = FMath::FloorToInt(Range / RowPitch);
+			const int32 Columns = FMath::CeilToInt(Range / Spacing);
+			for (int32 Row = -Rows; Row <= Rows; ++Row)
+			{
+				for (int32 Column = -Columns; Column <= Columns; ++Column)
+				{
+					const FVector Offset((Column + (Row % 2 ? 0. : .5)) * Spacing, Row * RowPitch, 0.);
+					if (Offset.SizeSquared2D() >= FMath::Square(Range)
+						|| (Range == Outer && Offset.SizeSquared2D() < FMath::Square(Radius)))
+					{
+						continue;
+					}
+					const FVector Point = Home + Offset * Orientation;
+					if (Free(Point))
+					{
+						Occupied.Add(Point);
+						return Point;
+					}
+				}
+			}
+		}
+		return {};
+	}
+};
+
 // Support units have no attack target to draw them away from their spawn point.
 // Only clear a paid deployment. Current support orders take precedence in Think.
 TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEntity& Unit, const FRealmCatalog& Catalog,
@@ -225,6 +341,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		});
 	const FVector Flank(Site.X < 0. ? -19500. : 12500., -8200. * Side, 0.);
 	TMap<uint32, FAdvance> Active;
+	TOptional<FRetreatSlots> RetreatSlots;
 	int32 Column = 0;
 	for (const auto& Unit : View.Entities)
 	{
@@ -260,11 +377,32 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			}
 			else
 			{
-				if (Distance(Unit) < FMath::Square(1250.))
+				const bool bUseSlots = bOpenField && Catalog && !Unit.bAir && !Unit.Layer;
+				if (Distance(Unit) < FMath::Square(FRetreatSlots::Radius)
+					&& !(bUseSlots && !Unit.bIdle && Unit.OrderKind == K::Move && !Unit.GoalLayer
+						&& FVector::DistSquared2D(Unit.Goal, Home->Location) < FMath::Square(FRetreatSlots::Outer)))
 				{
 					continue;
 				}
 				Order.Destination = Home->Location + FVector(900. * Orientation, -600. * Side, 0);
+				if (bUseSlots)
+				{
+					if (!RetreatSlots)
+					{
+						RetreatSlots.Emplace(View, *Catalog, *Bay, Home->Location);
+					}
+					if (RetreatSlots->Inbound.Contains(Unit.Id))
+					{
+						continue;
+					}
+					const auto Slot = RetreatSlots->Claim(Order.Destination, Orientation,
+						Distance(Unit) >= FMath::Square(FRetreatSlots::Outer));
+					if (!Slot)
+					{
+						continue;
+					}
+					Order.Destination = *Slot;
+				}
 			}
 		}
 		else if (!bCanFight)
