@@ -2,7 +2,7 @@
 
 2027-01-02 · UE 5.9 Win64 Development Editor · GOR-Verify 验证副本
 
-[八区母版规划](OPEN-8.png) · [五席实机全图](OPEN-Overview.png) · [资源标注](OPEN-Guide.jpg) · [开局玩家视角](OPEN-Player.png) · [实施计划](../superpowers/plans/2027-01-02-open-eight.md)
+[八区母版规划](OPEN-8.png) · [五席实机全图](OPEN-Overview.png) · [资源标注](OPEN-Guide.jpg) · [开局玩家视角](OPEN-Player.png) · [岩区对比](OPEN-Ridge.jpg) · [实施计划](../superpowers/plans/2027-01-02-open-eight.md)
 
 ## 地图和开局
 
@@ -83,4 +83,28 @@ ProductionMirror 首次运行时，兵营、重型工厂和空军基地的中心
 2. 原来太虚对永夜的一局超时。永夜魂灯等距落点改为随所在半场旋转，祭司从塔外侧交接，保留生产出口。倒置席位又复现太虚出关相差 11 米、翡翠工坊展开相差一格和医疗单位待命方向固定，分别修正出关位置、4 × 3 占地中心、移动工坊出口与待命朝向。守名塔、采集、修炼和工坊改动限于地图方向适配。
 3. 地图专项 12 项全部成功。单机 PIE 复查 2–5 席和五文明，同机监听服务器和客户端复查五席地图、镜头、倒计时、15 处资源与 15 个初始单位。保留 O1–O4 的地形绕行与实机截图证据。未执行异机联机、发布验证及全量文明矩阵。
 
-复现日志位于本机 GOR-Tests/Temp，依次为 OPEN-convoy-red.log、OPEN-convoy-green.log（含超时）、OPEN-probe2.log、OPEN-probe3.log、OPEN-reversed.log。最终日志为 OPEN-refresh.log、OPEN-orient.log、OPEN-orient-PIE.txt、OPEN-orient-LAN.txt。复跑时按 AGENTS.md 编译隔离项目，运行 GardenOfRealms.OpenMap，再分别运行 CheckBattlefieldPIE.py 与 CheckTravelPIE.py。视觉仍需改进岩堆和树林，当前验收范围为地图布局、规则与实战换位。
+复现日志位于本机 GOR-Tests/Temp，依次为 OPEN-convoy-red.log、OPEN-convoy-green.log（含超时）、OPEN-probe2.log、OPEN-probe3.log、OPEN-reversed.log。最终日志为 OPEN-refresh.log、OPEN-orient.log、OPEN-orient-PIE.txt、OPEN-orient-LAN.txt。复跑时按 AGENTS.md 编译隔离项目，运行 GardenOfRealms.OpenMap，再分别运行 CheckBattlefieldPIE.py 与 CheckTravelPIE.py。O5 验收范围为地图布局、规则与实战换位。
+
+## O6 岩区与树群
+
+2027-01-02 · GOR-Verify · Win64 Development Editor · [同机位改造前后](OPEN-Ridge.jpg)
+
+用三种原创岩体替换方块与圆盘，复用项目自制松树、冷杉模型。未改动地图布局、资源储量、寻路或迷雾规则。五席局按五组网格批量绘制 15 座岩体和 137 棵树。实测三种岩体所有顶点的最大水平半径均为 21.95 米，游戏中的阻挡半径仍为 22 米。岩体居中、等比原尺寸，只绕竖轴旋转。每棵树的根都在阻挡区内。全部组件禁用碰撞、重叠事件和导航影响。
+
+| 原创模型 | 宽 × 深 × 高（米） | 导出三角面 | 读回的顶点颜色数 |
+| --- | --- | --- | --- |
+| Spine | 43.81 × 43.82 × 15.71 | 8,929 | 1,019 |
+| Saddle | 43.88 × 43.82 × 13.53 | 9,012 | 1,031 |
+| Crescent | 43.87 × 43.73 × 12.69 | 8,960 | 1,064 |
+
+**验证经过**
+
+1. 新增 RidgeVisuals 测试，旧版本检测到基础形状、重叠事件开启、没有正式岩体或树木。首次导入比例缩小 100 倍，改为在 FBX 内烘焙单位。首次实拍发现实例采用默认材质，已在 M_OpenTor 启用实例化，补齐逐面 UV 并按线性颜色导出。测试覆盖网格尺寸、半径、材质、顶点色、树根、实例归属和碰撞设置。
+2. 运行 GardenOfRealms.OpenMap，13 项全部通过，包括出生位交换。CheckBattlefieldPIE.py 在 2、3、4、5 席分别查到 6、9、12、15 处岩区，覆盖五种文明。CheckTravelPIE.py 确认同机监听主机与客户端五席局的 152 个实例模型、世界坐标、旋转和缩放逐一相同。未重新打包，未做异机验证。
+3. CaptureOpenMap.py 核验本次新拍的开局、三处岩区、单幅全景及 25 张分块图，共 30 张。无迷雾的五席俯视图取自单机检查镜头。资源位置与基地编号按布局坐标后加，玩家开局图保留迷雾和操作面板。
+
+**资产与复现**
+
+[Blender 生成脚本](../../ArtSource/Tools/export_open_tors.py)和[导出的 FBX](../../ArtSource/Environment/Open/)均为项目原创。使用 Blender 5.3.1 后台运行脚本，把输出目录作为 `--` 后的参数。用隔离编辑器的 D3D12 模式运行 [UE 导入脚本](../../ArtSource/Tools/import_open_tors.py)，启动参数包含 `-ExecCmds="Interchange.FeatureFlags.Import.FBX 0"`。三个网格和一个材质保存在 `/Game/Environment/Open`。核对验证副本与项目的四份资产 SHA-256 一致。
+
+证据保留在本机 GOR-Tests/Temp。初次失败见 OPEN-rock-red.log，最终导出与导入见 OPEN-tor-export.txt、OPEN-finaltor-ue.txt，编译、测试和实拍依次见 OPEN-rock-build.log、OPEN-rock-all.log、OPEN-rock-PIE.txt、OPEN-rock-LAN.txt、OPEN-finaltor-views.txt。导入和实拍的引擎启动阶段仍有与改动前相同的 Condition failed 日志，独立检查了测试控制器结果、Python 脚本通过标记与截图时间。

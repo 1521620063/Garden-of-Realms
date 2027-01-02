@@ -1,6 +1,6 @@
 # 《万象之庭》完整开发总计划 Implementation Plan
 
-> **2027-01-02 排期变更**　先执行[八区大地图 O1–O5](2027-01-02-open-eight.md)，地图验收前暂停其他开发与测试。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
+> **2027-01-02 排期变更**　先执行[八区大地图 O1–O6](2027-01-02-open-eight.md)，地图验收前暂停其他开发与测试。OPEN 取代白鹭湾，取消界潮和跨河限制。下文涉及 BAY 的任务与结果仅供历史追溯。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

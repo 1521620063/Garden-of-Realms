@@ -143,43 +143,48 @@ void FRealmBlockout::OpenField(UWorld* World, const FRealmLayoutData& Sites)
 	auto* Root = NewObject<USceneComponent>(Terrain);
 	Terrain->SetRootComponent(Root);
 	Root->RegisterComponent();
-	auto Batch = [Terrain, Root](const TCHAR* Shape, const TCHAR* Surface)
+	auto Batch = [Terrain, Root](const TCHAR* Path)
 	{
 		auto* Parts = NewObject<UInstancedStaticMeshComponent>(Terrain);
 		Parts->SetupAttachment(Root);
-		Parts->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
-		Parts->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, Surface));
+		Parts->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Path));
+		Parts->SetGenerateOverlapEvents(false);
 		Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Parts->SetCanEverAffectNavigation(false);
 		Parts->RegisterComponent();
 		return Parts;
 	};
-	auto* Stone = Batch(TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Game/Environment/Bay/Surface/MI_Rock.MI_Rock"));
-	auto* Shale = Batch(TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Game/Environment/Bay/Surface/MI_Iron.MI_Iron"));
-	auto* Pine = Batch(TEXT("/Engine/BasicShapes/Cone.Cone"), TEXT("/Game/Environment/Bay/Surface/MI_Pine.MI_Pine"));
-	auto* Crown = Batch(TEXT("/Engine/BasicShapes/Cone.Cone"), TEXT("/Game/Environment/Bay/Surface/MI_Fern.MI_Fern"));
-	auto* Base = Batch(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), TEXT("/Game/Environment/Bay/Surface/MI_Moss.MI_Moss"));
+	UInstancedStaticMeshComponent* Crags[] = {
+		Batch(TEXT("/Game/Environment/Open/SM_OpenTor_Spine.SM_OpenTor_Spine")),
+		Batch(TEXT("/Game/Environment/Open/SM_OpenTor_Saddle.SM_OpenTor_Saddle")),
+		Batch(TEXT("/Game/Environment/Open/SM_OpenTor_Crescent.SM_OpenTor_Crescent"))
+	};
+	auto* Pine = Batch(TEXT("/Game/Environment/Bay/BayForest/BAY_Forest_Pine.BAY_Forest_Pine"));
+	auto* Fir = Batch(TEXT("/Game/Environment/Bay/BayForest/BAY_Forest_Fir.BAY_Forest_Fir"));
+
+	// Keep scenery deterministic without consuming the simulation's random stream.
 	FRandomStream Random(418);
-	const double Radius = FRealmRoadGraph::RockRadius;
-	for (const FVector& Center : Sites.Rocks)
+	for (int32 Index = 0; Index < Sites.Rocks.Num(); ++Index)
 	{
-		Base->AddInstance(FTransform(FRotator::ZeroRotator, Center, FVector(Radius / 50., Radius / 50., .08)));
-		for (int32 I = 0; I < 27; ++I)
+		const FVector& Center = Sites.Rocks[Index];
+		const double Yaw = Random.FRandRange(0.f, 360.f);
+		Crags[Index % UE_ARRAY_COUNT(Crags)]->AddInstance(FTransform(FRotator(0., Yaw, 0.), Center));
+
+		// Two uneven stands leave the broken edge of the outcrop visible.
+		const double Start = FMath::DegreesToRadians(Yaw);
+		for (int32 Stand = 0; Stand < 2; ++Stand)
 		{
-			const double Angle = 2.4 * I;
-			const FVector Dir(FMath::Cos(Angle), FMath::Sin(Angle), 0.);
-			const double T = FMath::Sqrt(I / 27.);
-			const double Size = 3. + 7. * (1. - T);
-			const double Height = Random.FRandRange(7.f, 16.f) * (1.1 - .68 * T);
-			const FVector Offset = Dir * (Radius * .87 * T) + FVector(0., 0., Height * 32.);
-			const FRotator Rotation(Random.FRandRange(-21.f, 21.f), Random.FRandRange(0.f, 90.f), 13.);
-			(I % 4 ? Stone : Shale)->AddInstance(FTransform(Rotation, Center + Offset, FVector(Size, 1.16 * Size, Height)));
-			if (I > 11)
+			const double Bearing = Start + (Stand ? Random.FRandRange(2.2f, 4.1f) : 0.);
+			const int32 Count = Random.RandRange(3, 6);
+			for (int32 Tree = 0; Tree < Count; ++Tree)
 			{
-				const double H = Random.FRandRange(4.f, 9.f);
-				const FVector Tree = Center + Dir * (Radius * Random.FRandRange(.77f, .96f));
-				Pine->AddInstance(FTransform(FRotator::ZeroRotator, Tree + FVector(0., 0., H * 49.), FVector(.52 * H, .52 * H, H)));
-				Crown->AddInstance(FTransform(FRotator::ZeroRotator, Tree + FVector(0., 0., H * 79.), FVector(.37 * H, .37 * H, .81 * H)));
+				const double Angle = Bearing + .24 * Tree + Random.FRandRange(-.054f, .054f);
+				const double Distance = FRealmRoadGraph::RockRadius * Random.FRandRange(.69f, .88f);
+				const FVector RootPoint = Center + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.) * Distance;
+				const FRotator Facing(0., Random.FRandRange(0.f, 360.f), 0.);
+				const double Scale = Random.FRandRange(.88f, 1.53f);
+				auto* Trees = (Tree + Stand + Index) % 3 == 0 ? Fir : Pine;
+				Trees->AddInstance(FTransform(Facing, RootPoint, FVector(Scale)));
 			}
 		}
 	}

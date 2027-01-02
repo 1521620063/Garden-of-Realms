@@ -30,7 +30,8 @@ void InspectOpenMap(const TArray<FString>& Args, UWorld* World)
 	{
 		return;
 	}
-	if (Args[0] == TEXT("Home") || Args[0] == TEXT("Field") || Args[0] == TEXT("Ridge") || Args[0].StartsWith(TEXT("Tile")))
+	if (Args[0] == TEXT("Home") || Args[0] == TEXT("Field") || Args[0] == TEXT("Ridge")
+		|| Args[0] == TEXT("Saddle") || Args[0] == TEXT("Crescent") || Args[0].StartsWith(TEXT("Tile")))
 	{
 		const FString File = FPaths::ScreenShotDir() / (TEXT("Open") + Args[0] + TEXT(".png"));
 		FScreenshotRequest::RequestScreenshot(File, Args[0] == TEXT("Home"), false);
@@ -58,10 +59,15 @@ void InspectOpenMap(const TArray<FString>& Args, UWorld* World)
 	View.AutoExposureApplyPhysicalCameraExposure = false;
 	View.bOverride_AutoExposureBias = true;
 	View.AutoExposureBias = -.65f;
-	if (Args[0] == TEXT("Overlook"))
+	if (Args[0] == TEXT("Overlook") || Args[0] == TEXT("Overlook1") || Args[0] == TEXT("Overlook2"))
 	{
 		Player->ConsoleCommand(TEXT("ShowFlag.Atmosphere 0"));
-		const auto Rock = Graph->PublicRocks()[0];
+		const int32 Index = FCString::Atoi(*Args[0].Mid(8));
+		if (!Graph->PublicRocks().IsValidIndex(Index))
+		{
+			return;
+		}
+		const auto Rock = Graph->PublicRocks()[Index];
 		Pawn->SetViewWidth(170.f);
 		Pawn->FocusGround(Rock);
 	}

@@ -14,6 +14,27 @@ last = 0
 seen = [set(), set()]
 
 
+def ridge_instances(world):
+    terrain, = ue.GameplayStatics.get_all_actors_with_tag(world, 'OpenFieldRocks')
+    batches = {}
+    for part in terrain.get_components_by_class(ue.InstancedStaticMeshComponent):
+        mesh = part.get_editor_property('static_mesh')
+        assert mesh and part.is_visible(), part
+        name = mesh.get_name()
+        assert name not in batches and part.get_instance_count() > 0, name
+        poses = []
+        for index in range(part.get_instance_count()):
+            transform = part.get_instance_transform(index, True)
+            assert transform is not None, (name, index)
+            p = transform.translation
+            q = transform.rotation
+            s = transform.scale3d
+            poses.append((p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z))
+        # Component registration and instance order need not match between worlds.
+        batches[name] = sorted(poses)
+    return batches
+
+
 def check():
     global phase, last
     if frames - last < 20:
@@ -105,7 +126,17 @@ def check():
     assert cameras[0] != cameras[1]
     for position, pc in zip(cameras, (host, guest)):
         assert any(abs(position.x - p.x) < 3000 and abs(position.y - p.y) < 3000 for p in layout.get_editor_property('Starts'))
-        assert len(ue.GameplayStatics.get_all_actors_with_tag(pc.get_world(), 'OpenFieldRocks')) == 1
+    server = ridge_instances(host.get_world())
+    client = ridge_instances(guest.get_world())
+    rocks = ('SM_OpenTor_Spine', 'SM_OpenTor_Saddle', 'SM_OpenTor_Crescent')
+    trees = ('BAY_Forest_Pine', 'BAY_Forest_Fir')
+    assert server.keys() == client.keys() == set(rocks + trees), (server.keys(), client.keys())
+    for name in rocks + trees:
+        assert server[name] == client[name], (name, 'host and guest world transforms differ')
+    patches = sum(len(server[name]) for name in rocks)
+    conifers = sum(len(server[name]) for name in trees)
+    assert patches == 15 and conifers >= 5 * patches, (patches, conifers)
+    ue.log(f'GARDEN PIE OPEN_5 host and guest match all world transforms for {patches} rocks and {conifers} trees')
     assert len(ue.GameplayStatics.get_all_actors_of_class(host.get_world(), ue.RealmDeposit)) == 15
     ue.log('GARDEN PIE OPEN_5 host and guest terrain, camera starts and 15 server deposits')
     ue.log("GARDEN PIE passed, countdown " + str(seen) + " server units " + str(len(units)))

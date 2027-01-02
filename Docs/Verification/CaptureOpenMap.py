@@ -12,10 +12,11 @@ out = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_dir()))
 started = time.monotonic()
 launched = done = False
 frame = 0
-actions = {1: 'Focus', 65: 'Home', 85: 'Overlook', 125: 'Ridge', 670: 'Overview', 721: 'Field'}
+actions = {1: 'Focus', 65: 'Home', 85: 'Overlook', 125: 'Ridge',
+           135: 'Overlook1', 165: 'Saddle', 175: 'Overlook2', 205: 'Crescent', 750: 'Overview', 801: 'Field'}
 for i in range(25):
-    actions[145 + i * 20] = f'Aim{i}'
-    actions[161 + i * 20] = f'Tile{i:02}'
+    actions[225 + i * 20] = f'Aim{i}'
+    actions[241 + i * 20] = f'Tile{i:02}'
 
 
 def check():
@@ -38,8 +39,8 @@ def check():
         if frame in actions:
             ue.log('GARDEN capture ' + actions[frame])
             ue.SystemLibrary.execute_console_command(world, 'Realm.InspectOpenMap ' + actions[frame], pc)
-        if frame > 745:
-            for key in ('Home', 'Ridge', 'Field'):
+        if frame > 825:
+            for key in ['Home', 'Ridge', 'Saddle', 'Crescent', 'Field'] + [f'Tile{i:02}' for i in range(25)]:
                 path = out / ('Open' + key + '.png')
                 assert path.is_file() and path.stat().st_mtime >= stamp, str(path)
             ue.log('GARDEN OPEN captures verified')

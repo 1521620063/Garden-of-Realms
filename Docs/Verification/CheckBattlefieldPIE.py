@@ -18,6 +18,24 @@ started = time.monotonic()
 phase = "boot"
 
 
+def check_ridges(world, seats):
+    terrain, = ue.GameplayStatics.get_all_actors_with_tag(world, 'OpenFieldRocks')
+    rocks = ('SM_OpenTor_Spine', 'SM_OpenTor_Saddle', 'SM_OpenTor_Crescent')
+    trees = ('BAY_Forest_Pine', 'BAY_Forest_Fir')
+    counts = {}
+    for part in terrain.get_components_by_class(ue.InstancedStaticMeshComponent):
+        mesh = part.get_editor_property('static_mesh')
+        assert mesh and part.is_visible(), part
+        name = mesh.get_name()
+        assert name not in counts, name
+        counts[name] = part.get_instance_count()
+    assert set(counts) == set(rocks + trees) and min(counts.values()) > 0, counts
+    patches = sum(counts[name] for name in rocks)
+    conifers = sum(counts[name] for name in trees)
+    assert patches == 3 * seats and conifers >= 5 * patches, counts
+    ue.log(f'GARDEN PIE OPEN_{seats} rocks={patches} trees={conifers} batches={counts}')
+
+
 def check():
     global index, phase
     code, count, faction = cases[index]
@@ -39,7 +57,7 @@ def check():
         markers = [a.get_actor_label() for a in ue.GameplayStatics.get_all_actors_of_class(world, ue.StaticMeshActor)
                    if a.get_actor_label().startswith("BayFront_")]
         assert not markers
-        assert len(ue.GameplayStatics.get_all_actors_with_tag(world, 'OpenFieldRocks')) == 1
+        check_ridges(world, count)
         deposits = ue.GameplayStatics.get_all_actors_of_class(world, ue.RealmDeposit)
         assert len(deposits) == 3 * count
         layout = ue.load_asset(f'/Game/Data/Maps/DA_OPEN_{count}')
