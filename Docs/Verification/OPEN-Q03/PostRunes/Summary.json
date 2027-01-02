@@ -1,0 +1,62 @@
+{
+  "observed": 310,
+  "missing": 0,
+  "natural": 294,
+  "timeouts": 16,
+  "draws": 0,
+  "controllerSetups": 100,
+  "distinctReportsWithoutSeedOrDuration": 290,
+  "reviewPairs": [
+    "ARC/EMR",
+    "ARC/NGT",
+    "ARC/TAI",
+    "EMR/NGT",
+    "FED/ARC",
+    "FED/EMR",
+    "FED/TAI",
+    "TAI/EMR",
+    "TAI/NGT"
+  ],
+  "duels": {
+    "ARC/EMR": {
+      "EMR": 13,
+      "ARC": 7
+    },
+    "ARC/NGT": {
+      "ARC": 14,
+      "NGT": 6
+    },
+    "ARC/TAI": {
+      "TAI": 18,
+      "ARC": 2
+    },
+    "EMR/NGT": {
+      "EMR": 18,
+      "NGT": 2
+    },
+    "FED/ARC": {
+      "FED": 14,
+      "ARC": 6
+    },
+    "FED/EMR": {
+      "FED": 6,
+      "EMR": 14
+    },
+    "FED/NGT": {
+      "FED": 10,
+      "NGT": 10
+    },
+    "FED/TAI": {
+      "TAI": 15,
+      "FED": 5
+    },
+    "TAI/EMR": {
+      "EMR": 3,
+      "TAI": 17
+    },
+    "TAI/NGT": {
+      "TAI": 19,
+      "NGT": 1
+    }
+  }
+}
