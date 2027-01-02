@@ -13,6 +13,7 @@ struct GARDENOFREALMS_API FRealmResearch
 	bool HasCompleted(FName Id) const { return Completed.Contains(Id); }
 	int32 CargoLimit() const;
 	double WeaponRange(FName Definition, double BaseCm, bool bInWoodland = false) const;
+	static double ResolveWeaponRange(FName Definition, double BaseCm, bool bInWoodland, TFunctionRef<bool(FName)> HasTech);
 	void ApplyHealth(FName Definition, int32 Base, int32 Rank, int32& Health, int32& MaxHealth) const;
 	int32 LoadSteps(bool bBySpring) const;
 	int32 UnloadSteps(FName Civilization) const;

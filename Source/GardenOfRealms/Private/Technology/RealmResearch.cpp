@@ -46,15 +46,20 @@ void FRealmResearch::ApplyHealth(FName Definition, int32 Base, int32 Rank, int32
 
 double FRealmResearch::WeaponRange(FName Definition, double BaseCm, bool bInWoodland) const
 {
-	if (Definition == TEXT("EMR_U03") && bInWoodland && HasCompleted(TEXT("EMR_T04")))
+	return ResolveWeaponRange(Definition, BaseCm, bInWoodland, [this](FName Id) { return HasCompleted(Id); });
+}
+
+double FRealmResearch::ResolveWeaponRange(FName Definition, double BaseCm, bool bInWoodland, TFunctionRef<bool(FName)> HasTech)
+{
+	if (Definition == TEXT("EMR_U03") && bInWoodland && HasTech(TEXT("EMR_T04")))
 	{
 		return BaseCm + 300.;
 	}
-	if ((Definition == TEXT("FED_U11") || Definition == TEXT("FED_U14")) && HasCompleted(TEXT("FED_T06")))
+	if ((Definition == TEXT("FED_U11") || Definition == TEXT("FED_U14")) && HasTech(TEXT("FED_T06")))
 	{
 		return BaseCm + 300.;
 	}
-	return Definition == TEXT("FED_B09") && HasCompleted(TEXT("FED_T09")) ? BaseCm + 400. : BaseCm;
+	return Definition == TEXT("FED_B09") && HasTech(TEXT("FED_T09")) ? BaseCm + 400. : BaseCm;
 }
 
 int32 FRealmResearch::CargoLimit() const

@@ -197,4 +197,160 @@ bool FRealmOpenGuardPosts::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmOpenGuardFlank, "GardenOfRealms.AI.OpenGuardFlank",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmOpenGuardFlank::RunTest(const FString& Parameters)
+{
+	using K = ERealmOrderKind;
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("OPEN"), 4, TEXT("TAI"), 1, 2);
+	FRealmLayoutData Layout;
+	if (!TestNotNull(TEXT("Catalog"), Data) || !TestNotNull(TEXT("OPEN layout"), URealmLayout::LoadForMatch(Config, Layout)))
+	{
+		return false;
+	}
+	FRealmRoadGraph Graph;
+	Graph.ConfigureLayout(Layout);
+	TArray<FVector> First;
+	for (int32 Spawn : {1, 3})
+	{
+		const FVector Home = Layout.Starts[Spawn];
+		const double Turn = Spawn == 1 ? 1. : -1.;
+		const FVector Point = FVector(40741., 19403., 0.) * Turn;
+		const TArray<FVector> Sites{Layout.Starts[0], Layout.Starts[2], Layout.Starts[(Spawn + 2) % 4]};
+		FRealmSeatView View;
+		View.Seat = 0;
+		View.Civilization = TEXT("TAI");
+		View.Core = 1;
+		auto& Core = View.Entities.AddDefaulted_GetRef();
+		Core.Owner = View.Seat;
+		Core.Id = View.Core;
+		Core.Definition = TEXT("TAI_B01");
+		Core.bBuilding = true;
+		Core.Location = Home;
+		Core.Health = 6500;
+		FRealmTacticsPlanner Planner;
+		auto Decide = [&]() { return Planner.Choose(View, 36000, 2, 0, &Data->GetCatalog(), Sites, &Graph); };
+		auto Add = [&](uint32 Id, FName Type, int32 Health)
+		{
+			auto& Unit = View.Entities.AddDefaulted_GetRef();
+			Unit.Id = Id;
+			Unit.Owner = View.Seat;
+			Unit.Location = Point;
+			Unit.Definition = Type;
+			Unit.Health = Health;
+			Unit.MaxHealth = Data->GetCatalog().GetUnits().FindChecked(Type).Health;
+			Unit.bIdle = true;
+			Unit.Targets = TEXT("地");
+		};
+
+		// OPEN_4_010.2, step 36000. Seven idle defenders share a flank away from the posts.
+		Add(226, TEXT("TAI_U04"), 144);
+		TestTrue(TEXT("An isolated guard keeps the flank"), Decide().IsEmpty());
+		Add(248, TEXT("TAI_U06"), 226);
+		Add(272, TEXT("TAI_U03"), 155);
+		Add(275, TEXT("TAI_U04"), 144);
+		Add(276, TEXT("TAI_U04"), 144);
+		Add(279, TEXT("TAI_U03"), 155);
+		Add(281, TEXT("TAI_U03"), 155);
+		const auto Spread = Decide();
+		if (!TestEqual(TEXT("Keep the first defender and separate the other six"), Spread.Num(), 6))
+		{
+			return false;
+		}
+		TArray<FVector> Taken{Point};
+		for (int32 I = 0; I < Spread.Num(); ++I)
+		{
+			const auto& Order = Spread[I];
+			const FVector P = Order.Destination;
+			TestTrue(TEXT("Move locally, stay in the defense ring, and reserve distinct positions"),
+				Order.Kind == K::Move && Order.UnitIds.Num() == 1 && Order.UnitIds[0] == View.Entities[I + 2].Id
+				&& FVector::Dist2D(P, Point) <= 700. && FVector::Dist2D(P, Home) >= 3000. && FVector::Dist2D(P, Home) < 4200.
+				&& !Taken.ContainsByPredicate([&](FVector Q) { return FVector::Dist2D(Q, P) < 2. * FRealmPlacement::ExitRadius; }));
+			Taken.Add(P);
+			if (Spawn == 1)
+			{
+				First.Add(P);
+			}
+			else
+			{
+				TestTrue(TEXT("Local placement rotates with the opposite base"), First.IsValidIndex(I) && First[I].Equals(-P, 1.));
+			}
+			View.Entities[I + 2].Location = P;
+		}
+		TestTrue(TEXT("No repeat after local separation"), Decide().IsEmpty());
+
+		View.Entities.SetNum(4);
+		View.Entities[2].Location = Point;
+		View.Entities[3].bIdle = false;
+		View.Entities[3].OrderKind = K::Move;
+		View.Entities[3].Goal = Taken[1];
+		const auto Late = Decide();
+		TestTrue(TEXT("A later pursuer respects an inbound move"), Late.Num() == 1
+			&& Late[0].UnitIds.Contains(248) && Late[0].Destination.Equals(Taken[2], 1.));
+		View.Construction = TEXT("TAI_B05");
+		View.BuildCell = FRealmPlacement::Snap(Taken[2]);
+		const auto Avoid = Decide();
+		TestTrue(TEXT("New construction also blocks a flank position"), Avoid.Num() == 1
+			&& !Avoid[0].Destination.Equals(Taken[1], 1.) && !Avoid[0].Destination.Equals(Taken[2], 1.));
+		View.Construction = NAME_None;
+		View.Entities[3].Owner = 1;
+		View.Entities[3].Definition = TEXT("NGT_U03");
+		const auto Raid = Decide();
+		TestTrue(TEXT("An active raid takes priority over separating"), Raid.Num() == 2
+			&& Raid[0].Kind == K::Attack && Raid[1].Kind == K::Attack
+			&& Raid[0].TargetEntityId == 272 && Raid[1].TargetEntityId == 272);
+		auto& Raider = View.Entities[3];
+		Raider.Location = Point - FVector(800. * Turn, 0., 0.);
+		TestTrue(TEXT("Keep firing on an enemy just outside the home perimeter"),
+			FVector::Dist2D(Home, Raider.Location) > 4200. && Decide().IsEmpty());
+		Raider.bBuilding = true;
+		Raider.Definition = TEXT("NGT_B05");
+		TestTrue(TEXT("Keep firing on a nearby tower"), Decide().IsEmpty());
+		Raider.bRemembered = true;
+		TestEqual(TEXT("A remembered contact cannot pin the flank"), Decide().Num(), 1);
+		Raider.bRemembered = false;
+		Raider.Location = Point - FVector(1400. * Turn, 0., 0.);
+		View.Entities[2].Definition = TEXT("EMR_U03");
+		View.Entities[2].bInWoodland = true;
+		TestEqual(TEXT("An out-of-range tower does not block separation"), Decide().Num(), 1);
+		View.Technologies.Add(TEXT("EMR_T04"));
+		TestTrue(TEXT("Respect the researched woodland range"), Decide().IsEmpty());
+		View.Technologies.Reset();
+		View.Entities[2].Definition = TEXT("TAI_U06");
+		View.Entities[2].bInWoodland = false;
+
+		View.Entities.SetNum(3);
+		auto& Lead = View.Entities[1];
+		auto& Wing = View.Entities[2];
+		Wing.Location = Lead.Location + FVector(100., 0., 0.);
+		TestTrue(TEXT("Do not rearrange a nearby but separate formation"), Decide().IsEmpty());
+		Wing.Location = Lead.Location;
+		Wing.LockSteps = 2;
+		TestTrue(TEXT("Keep a locked volley in place"), Decide().IsEmpty());
+		Wing.LockSteps = 0;
+		Wing.RetreatSteps = 5;
+		TestTrue(TEXT("Do not interrupt cultivation"), Decide().IsEmpty());
+		Wing.RetreatSteps = 0;
+		Wing.RootSteps = 5;
+		TestTrue(TEXT("Leave a rooted pursuer alone"), Decide().IsEmpty());
+		Wing.RootSteps = 0;
+		Wing.BindSteps = 5;
+		TestTrue(TEXT("Leave a bound pursuer alone"), Decide().IsEmpty());
+		Wing.BindSteps = 0;
+		Wing.StunSteps = 5;
+		TestTrue(TEXT("Leave a stunned pursuer alone"), Decide().IsEmpty());
+		Wing.StunSteps = 0;
+		Lead.Location = Wing.Location = Home + FVector(4200. * Turn, 0., 0.);
+		TestTrue(TEXT("Do not recall a column beyond the defense ring"), Decide().IsEmpty());
+		Lead.Location = Wing.Location = Home + FVector(4199. * Turn, 0., 0.);
+		const auto Edge = Decide();
+		TestTrue(TEXT("A guard near the edge stays inside the ring"), Edge.Num() == 1
+			&& FVector::Dist2D(Edge[0].Destination, Home) < 4200. && FVector::Dist2D(Edge[0].Destination, Wing.Location) <= 700.);
+	}
+	return true;
+}
+
 #endif

@@ -5,6 +5,7 @@
 #include "Buildings/RealmPlacement.h"
 #include "Core/RealmCatalog.h"
 #include "Core/RealmTypes.h"
+#include "Technology/RealmResearch.h"
 
 namespace
 {
@@ -15,6 +16,7 @@ struct FHomeSlots
 	static constexpr double Spacing = 2. * FRealmPlacement::ExitRadius;
 	static constexpr double Radius = 1250.;
 	static constexpr double Outer = Radius + 2. * Spacing;
+	static constexpr double RallyRadius = 3000.;
 	static constexpr double DefenseRadius = 4200.;
 	static constexpr double GuardDepth = 3200.;
 	static constexpr double RowSpacing = 250.;
@@ -107,25 +109,50 @@ struct FHomeSlots
 			&& !Graph.OverlapsRock(Point, FVector2D(FRealmPlacement::ExitRadius, FRealmPlacement::ExitRadius));
 	}
 
-	// Repair a shared post after loading an old match without recalling idle
-	// units elsewhere. The first guard in seat order stays where it is.
-	static bool SharesPost(const FRealmSeatView& View, const FRealmObservedEntity& Unit, FVector Center, double Side)
+	static bool IsPost(FVector Delta, double Side)
 	{
-		const FVector Delta = Unit.Location - Center;
 		const int32 Row = FMath::RoundToInt((-Side * Delta.Y - GuardDepth) / RowSpacing);
 		const int32 Column = FMath::RoundToInt(Delta.X / ColumnSpacing);
-		if (Row < 0 || Row >= GuardRows || FMath::Abs(Column) > GuardColumns / 2
-			|| !FMath::IsNearlyEqual(-Side * Delta.Y, GuardDepth + Row * RowSpacing, 1.)
-			|| !FMath::IsNearlyEqual(Delta.X, Column * ColumnSpacing, 1.))
-		{
-			return false;
-		}
+		return Row >= 0 && Row < GuardRows && FMath::Abs(Column) <= GuardColumns / 2
+			&& FMath::IsNearlyEqual(-Side * Delta.Y, GuardDepth + Row * RowSpacing, 1.)
+			&& FMath::IsNearlyEqual(Delta.X, Column * ColumnSpacing, 1.);
+	}
+
+	// The first idle defender in seat order holds the position.
+	static bool SharesPosition(const FRealmSeatView& View, const FRealmObservedEntity& Unit, double Tolerance)
+	{
 		return View.Entities.ContainsByPredicate([&](const auto& Other)
 		{
 			return Other.Owner == View.Seat && Other.Id < Unit.Id && Other.bIdle && !Other.bBuilding
 				&& !Other.bAir && !Other.Layer && !Other.bRemembered && Other.Definition != TEXT("SoulLamp")
-				&& FVector::DistSquared2D(Other.Location, Unit.Location) < FMath::Square(Spacing);
+				&& FVector::DistSquared2D(Other.Location, Unit.Location) < FMath::Square(Tolerance);
 		});
+	}
+
+	// Pursuers may all stop at the same last sighting. Keep them on that flank.
+	TOptional<FVector> ClaimFlank(FVector Origin, int32 Orientation)
+	{
+		for (int32 Ring = 1; Ring <= 2; ++Ring)
+		{
+			for (int32 Y = -Ring; Y <= Ring; ++Y)
+			{
+				for (int32 X = -Ring; X <= Ring; ++X)
+				{
+					if (FMath::Max(FMath::Abs(X), FMath::Abs(Y)) != Ring)
+					{
+						continue;
+					}
+					const FVector Point = Origin + FVector(X, Y, 0.) * (Spacing * Orientation);
+					const double Range2 = FVector::DistSquared2D(Point, Home);
+					if (Range2 >= FMath::Square(RallyRadius) && Range2 < FMath::Square(DefenseRadius) && Free(Point))
+					{
+						Occupied.Add(Point);
+						return Point;
+					}
+				}
+			}
+		}
+		return {};
 	}
 
 	TOptional<FVector> ClaimPost(uint32 Id, int32 Orientation, double Side)
@@ -377,6 +404,24 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	{
 		return Unit.Targets == TEXT("空") || Unit.Targets == TEXT("地空");
 	};
+	// Empty queues still fire at visible enemies, even beyond the home perimeter.
+	auto CanFireFromHere = [&](const FRealmObservedEntity& Unit)
+	{
+		const auto* Spec = Catalog->FindUnit(Unit.Definition);
+		if (!Spec || !Spec->HasWeapon())
+		{
+			return false;
+		}
+		const double Reach = FRealmResearch::ResolveWeaponRange(Unit.Definition, Spec->RangeCm, Unit.bInWoodland,
+			[&](FName Tech) { return View.Technologies.Contains(Tech); });
+		return View.Entities.ContainsByPredicate([&](const auto& Enemy)
+		{
+			return Enemy.Owner < MaxRealmSeats && Enemy.Owner != View.Seat && !Enemy.bRemembered
+				&& Enemy.Health > 0 && Enemy.Layer == Unit.Layer && Enemy.Definition != TEXT("SoulLamp")
+				&& (Enemy.bAir ? CanHitAir(Unit) : CanHitGround(Unit))
+				&& FVector::DistSquared2D(Unit.Location, Enemy.Location) <= FMath::Square(Reach);
+		});
+	};
 	auto SelectThreat = [&](const FRealmObservedEntity& Unit)
 	{
 		// Only nearby guards respond to a raid on a distant worker.
@@ -601,14 +646,23 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		}
 		else if (Unit.bIdle && bOpenField && Catalog && !Unit.bAir && !Unit.Layer)
 		{
-			if (Unit.LockSteps || Unit.bSiegeLocked || Unit.RetreatSteps)
+			if (Unit.LockSteps || Unit.bSiegeLocked || Unit.RetreatSteps || Unit.RootSteps || Unit.StunSteps || Unit.BindSteps)
 			{
 				continue;
 			}
 			TOptional<FVector> Post;
-			if (Distance(Unit) < FMath::Square(3000.) || FHomeSlots::SharesPost(View, Unit, Home->Location, Side))
+			const double Range2 = Distance(Unit);
+			if (Range2 < FMath::Square(FHomeSlots::RallyRadius))
 			{
 				Post = Slots().ClaimPost(Unit.Id, Orientation, Side);
+			}
+			else if (Range2 < FMath::Square(FHomeSlots::DefenseRadius))
+			{
+				const bool bOnPost = FHomeSlots::IsPost(Unit.Location - Home->Location, Side);
+				if (FHomeSlots::SharesPosition(View, Unit, bOnPost ? FHomeSlots::Spacing : 1.) && !CanFireFromHere(Unit))
+				{
+					Post = bOnPost ? Slots().ClaimPost(Unit.Id, Orientation, Side) : Slots().ClaimFlank(Unit.Location, Orientation);
+				}
 			}
 			// A full line or a relocated workshop must not strand a ready recruit.
 			if (!Post)
@@ -622,7 +676,7 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 			Order.Kind = K::Move;
 			Order.Destination = *Post;
 		}
-		else if (Unit.bIdle && Distance(Unit) < FMath::Square(3000.))
+		else if (Unit.bIdle && Distance(Unit) < FMath::Square(FHomeSlots::RallyRadius))
 		{
 			Order.Kind = K::Move;
 			Order.Destination = Home->Location + FVector((int32(Unit.Id % 7) - 3) * 350. * Orientation, -3200. * Side, 0.);
