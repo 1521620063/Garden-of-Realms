@@ -47,8 +47,10 @@ def make_layout(n):
 
 
 import json
-with open(os.path.join(os.environ['TEMP'], 'OPEN-coords.json'), 'w', encoding='utf8') as coordinates:
-    json.dump({n: make_layout(n) for n in (2, 3, 4, 5, 8)}, coordinates)
+material_only = os.environ.get('GOR_OPEN_GROUND_ONLY') == '1'
+if not material_only:
+    with open(os.path.join(os.environ['TEMP'], 'OPEN-coords.json'), 'w', encoding='utf8') as coordinates:
+        json.dump({n: make_layout(n) for n in (2, 3, 4, 5, 8)}, coordinates)
 
 def ground_material():
     tools = ue.AssetToolsHelpers.get_asset_tools()
@@ -70,18 +72,9 @@ def ground_material():
     edit.delete_all_material_expressions(mat)
     sample = edit.create_material_expression(mat, ue.MaterialExpressionTextureSample, -850, -60)
     sample.set_editor_property('texture', texture)
-    # Mix the field-scale pattern with the original small-scale meadow surface for close camera views.
-    fine = edit.create_material_expression(mat, ue.MaterialExpressionTextureSample, -850, 320)
-    fine.set_editor_property('texture', ue.load_asset('/Game/Environment/Bay/Surface/T_Bay_Meadow'))
-    uv = edit.create_material_expression(mat, ue.MaterialExpressionTextureCoordinate, -1120, 350)
-    uv.set_editor_property('u_tiling', 95.)
-    uv.set_editor_property('v_tiling', 95.)
-    assert edit.connect_material_expressions(uv, '', fine, 'UVs')
-    mix = edit.create_material_expression(mat, ue.MaterialExpressionLinearInterpolate, -330, 0)
-    mix.set_editor_property('const_alpha', .145)
-    assert edit.connect_material_expressions(sample, 'RGB', mix, 'A')
-    assert edit.connect_material_expressions(fine, 'RGB', mix, 'B')
-    assert edit.connect_material_property(mix, '', ue.MaterialProperty.MP_BASE_COLOR)
+    # Keep a single field-scale surface. Repeating a meadow sample here produced
+    # a visible square grid from the overview camera.
+    assert edit.connect_material_property(sample, 'RGB', ue.MaterialProperty.MP_BASE_COLOR)
     rough = edit.create_material_expression(mat, ue.MaterialExpressionConstant, -330, 300)
     rough.set_editor_property('r', .91)
     assert edit.connect_material_property(rough, '', ue.MaterialProperty.MP_ROUGHNESS)
@@ -93,36 +86,39 @@ def ground_material():
 
 ground = ground_material()
 
-level_path = '/Game/Maps/L_OPEN'
-if not lib.does_asset_exist(level_path):
-    assert levels.new_level(level_path)
+if material_only:
+    ue.log('GARDEN OPEN ground saved')
 else:
-    assert levels.load_level(level_path)
-    for actor in actors.get_all_level_actors():
-        if actor.get_actor_label().startswith('OpenField_'):
-            assert actors.destroy_actor(actor)
+    level_path = '/Game/Maps/L_OPEN'
+    if not lib.does_asset_exist(level_path):
+        assert levels.new_level(level_path)
+    else:
+        assert levels.load_level(level_path)
+        for actor in actors.get_all_level_actors():
+            if actor.get_actor_label().startswith('OpenField_'):
+                assert actors.destroy_actor(actor)
 
 
-def spawn(cls, label, pos, rotation=ue.Rotator()):
-    a = actors.spawn_actor_from_class(cls, pos, rotation)
-    assert a
-    a.set_actor_label('OpenField_' + label)
-    return a
+    def spawn(cls, label, pos, rotation=ue.Rotator()):
+        a = actors.spawn_actor_from_class(cls, pos, rotation)
+        assert a
+        a.set_actor_label('OpenField_' + label)
+        return a
 
 
-floor = spawn(ue.StaticMeshActor, 'Terrain', v(0, 0, -50))
-mesh = floor.static_mesh_component
-mesh.set_static_mesh(ue.load_asset('/Engine/BasicShapes/Cube'))
-floor.set_actor_scale3d(v(1200, 1200, 1))
-mesh.set_material(0, ground)
-sun = spawn(ue.DirectionalLight, 'Sun', v(0, 0, 24000), ue.Rotator(0, -51, -37))
-sun.light_component.set_mobility(ue.ComponentMobility.MOVABLE)
-sun.light_component.set_intensity(5.5)
-sun.light_component.set_light_color(ue.LinearColor(1, .928, .82, 1))
-sky = spawn(ue.SkyLight, 'Sky', v(0, 0, 29000))
-sky.light_component.set_mobility(ue.ComponentMobility.MOVABLE)
-sky.light_component.set_intensity(1.15)
-spawn(ue.SkyAtmosphere, 'Air', v(0, 0, 0))
-spawn(ue.PlayerStart, 'Start', v(0, 0, 130))
-assert levels.save_current_level()
-ue.log('GARDEN OPEN level saved')
+    floor = spawn(ue.StaticMeshActor, 'Terrain', v(0, 0, -50))
+    mesh = floor.static_mesh_component
+    mesh.set_static_mesh(ue.load_asset('/Engine/BasicShapes/Cube'))
+    floor.set_actor_scale3d(v(1200, 1200, 1))
+    mesh.set_material(0, ground)
+    sun = spawn(ue.DirectionalLight, 'Sun', v(0, 0, 24000), ue.Rotator(0, -51, -37))
+    sun.light_component.set_mobility(ue.ComponentMobility.MOVABLE)
+    sun.light_component.set_intensity(5.5)
+    sun.light_component.set_light_color(ue.LinearColor(1, .928, .82, 1))
+    sky = spawn(ue.SkyLight, 'Sky', v(0, 0, 29000))
+    sky.light_component.set_mobility(ue.ComponentMobility.MOVABLE)
+    sky.light_component.set_intensity(1.15)
+    spawn(ue.SkyAtmosphere, 'Air', v(0, 0, 0))
+    spawn(ue.PlayerStart, 'Start', v(0, 0, 130))
+    assert levels.save_current_level()
+    ue.log('GARDEN OPEN level saved')

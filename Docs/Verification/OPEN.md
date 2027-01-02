@@ -2,14 +2,14 @@
 
 2027-01-02 · UE 5.9 Win64 Development Editor · GOR-Verify 验证副本
 
-[八区母版规划](OPEN-8.png) · [五席实机全图](OPEN-Overview.png) · [开局玩家视角](OPEN-Player.png) · [实施计划](../superpowers/plans/2027-01-02-open-eight.md)
+[八区母版规划](OPEN-8.png) · [五席实机全图](OPEN-Overview.png) · [资源标注](OPEN-Guide.jpg) · [开局玩家视角](OPEN-Player.png) · [实施计划](../superpowers/plans/2027-01-02-open-eight.md)
 
 ## 地图和开局
 
 - O1　旧版缺少关卡和布局，Geometry 未通过。生成 L_OPEN、四套开局和八区母版后，核对 1200 × 1200 米边界、480 米起点半径、等角间隔、内圈矿对两邻席等距。实际会战仍为 2–5 席，八区母版只用于设计。
 - O2　FieldRoutes、FieldPlacement、DuelHarvestCover、DuelLaunch、DuelRefineryRebuild 验证地面、绕岩、保护区与生产出口。处理站首次重建失败，修正偶数占格中心后复测通过。HarvestParity 逐对检查重型单位两侧进路和所有富矿的可达性。
 - O3　SingleAndLanEntry 和 Save.MapIdentityAndEdges 核对开局、旅行、地图标识及边界。CheckBattlefieldPIE.py 检查四种人数和五文明开局。CheckTravelPIE.py 以同机监听服务器和一台客户端进入五席战场，确认双端镜头、倒计时和地形，服务端 15 处矿、15 个初始单位。未做异机局域网实测。
-- O4　通过隔离副本编译并运行 GardenOfRealms.OpenMap 专项。CaptureOpenMap.py 保留玩家界面和无迷雾俯视画面。全图由 25 张固定曝光俯视截图拼接。地表重复和岩区造型仍需美术调整。
+- O4　通过隔离副本编译并运行 GardenOfRealms.OpenMap 专项。CaptureOpenMap.py 保留玩家界面和无迷雾俯视画面。全图由 25 张固定曝光俯视截图拼接。初版地表存在周期性重复，岩区造型仍需调整。
 
 每席各有近矿 12,000、侧翼扩张矿 9,000 和内圈富矿 18,000。核心至近矿 36 米，处理站至近矿 23 米，核心至扩张矿 150 米。使用相同 FED 采集车在每个起点实测，模拟每秒 20 步。
 
@@ -51,3 +51,9 @@ ProductionMirror 首次运行时，兵营、重型工厂和空军基地的中心
 四对换位的首次观测时间相同。第 6000 步，各文明攻城兵离基地的最远距离在换位前后一致，联邦 292.7 米、翡翠 295.5 米、奥术 274.2 米、太虚 285.2 米、永夜 197.0 米。两处出生位各赢四场，均由席位 0 获胜。前面三对换位的结束时间相差至多 1.8 秒，太虚对永夜相差 435.3 秒。尚未分离席位顺序与文明强弱，也未证明后期扩张效率相同。O5 保留待验，优先复核该长局和席位顺序，其他开发和测试继续暂停。
 
 本轮编译成功，地图专项 11 项通过，单机四布局、五文明以及同机双端五席 PIE 复测通过。复核日志为 OPEN-mirror-red.log、OPEN-rotated.log、OPEN-rotated-PIE.txt 和 OPEN-rotated-LAN.txt。旧白鹭湾测试结果未计入。
+
+## 地表复核
+
+旧材质将另一张草地纹理重复铺设 95 × 95 次，约每 12.63 米重复一次。更新后的 4096 × 4096 地表直接使用整张场地纹理，包含不规则草簇、薄土、碎石和断续车辙。以上细节只影响外观。使用 GOR_OPEN_GROUND_ONLY=1 重新导入地表，未重建关卡或布局。隔离 PIE 重新拍摄了 25 张分块俯视图、单张全景、岩区及开局画面。图中矿位标记依据五席坐标后加。
+
+将更新前后的 3545 × 3545 实机拼图分别转为灰度并缩至 1900 像素，以半径 1 和 6 像素高斯模糊的差值提取纹理。平移 20 像素对应原重复周期，横向亮度相关系数由 0.366 降至 −0.0003，纵向由 0.357 降至 −0.0052。现场复核未见原有方格。日志为 OPEN-ground2.txt 和 OPEN-v2-views.txt。

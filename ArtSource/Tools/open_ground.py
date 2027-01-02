@@ -50,6 +50,35 @@ def field(rng, periods, deviation=40):
     return stretch(result, deviation)
 
 
+def distort(rng, channel, metres):
+    """Displace broad patches along a continuous mesh before adding fine texture."""
+    step = 32
+    count = SIZE // step + 1
+
+    def shifts():
+        def grid(side):
+            image = Image.frombytes("L", (side, side), rng.randbytes(side * side))
+            return image.resize((count, count), Image.Resampling.BICUBIC)
+
+        return Image.blend(grid(13), grid(51), .26)
+
+    dx, dy = shifts(), shifts()
+
+    def point(i, j):
+        # Fade displacement near the perimeter so the inverse map stays on the texture.
+        x, y = i * step, j * step
+        span = min(metres * METRE, x, y, SIZE - x, SIZE - y) / 128.
+        return x + (dx.getpixel((i, j)) - 128) * span, y + (dy.getpixel((i, j)) - 128) * span
+
+    mesh = []
+    for i in range(count - 1):
+        for j in range(count - 1):
+            rect = (i * step, j * step, (i + 1) * step, (j + 1) * step)
+            quad = point(i, j) + point(i, j + 1) + point(i + 1, j + 1) + point(i + 1, j)
+            mesh.append((rect, quad))
+    return channel.transform(channel.size, Image.Transform.MESH, mesh, Image.Resampling.BILINEAR)
+
+
 def spline(points):
     """Interpolate soft bends and sample at approximately one-metre spacing."""
     stops = [points[0], *points, points[-1]]
@@ -112,7 +141,7 @@ def wear(rng, texture, flecks):
             pressure = 0.74 + .21 * math.sin(i * .021 + phase) + .08 * math.sin(i * .063)
             pressure *= min(1, i / 65, (len(points) - i) / 65)
             radius = width * METRE * (.36 + .22 * pressure)
-            alpha = round(pressure * (207 if index < 4 else 151))
+            alpha = round(pressure * (239 if index < 4 else 175))
             brush.ellipse((px - radius, py - radius, px + radius, py + radius), alpha)
             if index < 5 or index == 7:
                 axle = METRE * (1.02 + .09 * math.sin(i * .22))
@@ -135,51 +164,58 @@ def add_grain(color, values):
 
 def bake():
     rng = random.Random(SEED)
-    moisture = field(rng, [(194, 1), (101, .95), (48, .72), (23, .52), (9, .45), (4, .31), (1.6, .26)])
-    soil = field(rng, [(89, 1), (51, .84), (26, .71), (13, .6), (5, .47), (2.3, .37), (.9, .31)])
-    flecks = field(rng, [(3.0, .75), (1.5, .82), (.67, .96), (.29, 1.0)], 47)
+    # Each layer spans the full level. Physical distances stay consistent for every seat count.
+    moisture = field(rng, [(225, 1), (126, .86), (55, .64), (27, .46), (11, .32), (5, .25)])
+    moisture = distort(rng, moisture, 24)
+    soil = field(rng, [(88, 1), (46, .82), (23, .61), (12, .52), (6, .4), (3, .34)])
+    soil = distort(rng, soil, 19)
+    flecks = field(rng, [(3.2, .72), (1.7, .85), (.71, .91), (.29, 1)], 47)
     rock = field(rng, [(34, .84), (19, 1), (9, .76), (4, .64), (1.8, .51), (.76, .41)])
-    grass = ramp(moisture, [
-        (0, (51, 74, 46)), (62, (66, 89, 52)), (116, (86, 103, 58)),
-        (148, (104, 113, 62)), (194, (121, 119, 69)), (255, (142, 126, 78)),
+    # Pocketed tufts and dry fringes interrupt the boundaries of the larger meadows.
+    cover = stretch(Image.blend(Image.blend(moisture, rock, .22), flecks, .14), 40)
+    grass = ramp(cover, [
+        (0, (42, 72, 53)), (66, (55, 86, 59)), (112, (72, 104, 63)),
+        (152, (94, 117, 68)), (189, (120, 125, 75)), (255, (151, 133, 83)),
     ])
     earth = ramp(soil, [
-        (0, (78, 68, 47)), (72, (107, 84, 58)), (145, (137, 111, 75)),
-        (212, (156, 132, 89)), (255, (166, 144, 107)),
+        (0, (104, 79, 56)), (72, (130, 98, 69)), (145, (148, 119, 83)),
+        (212, (154, 129, 95)), (255, (166, 145, 108)),
     ])
     shale = ramp(rock, [
-        (0, (70, 67, 56)), (134, (96, 90, 73)), (202, (120, 110, 90)),
-        (231, (137, 126, 105)), (255, (151, 141, 119)),
+        (0, (67, 68, 60)), (134, (87, 85, 71)), (202, (106, 102, 85)),
+        (231, (119, 113, 97)), (255, (138, 131, 112)),
     ])
     wear_mask, ruts = wear(rng, soil, flecks)
-    mud = stretch(Image.blend(Image.blend(soil, moisture, .23), flecks, .18), 41)
-    exposed = ramp(mud, [(0, 0), (132, 2), (160, 25), (178, 91), (204, 177), (229, 204), (255, 229)])
+    mud = stretch(Image.blend(Image.blend(soil, cover, .25), flecks, .15), 41)
+    exposed = ramp(mud, [(0, 0), (138, 1), (158, 14), (179, 78), (196, 175), (220, 209), (255, 224)])
     exposed = ImageChops.screen(exposed, wear_mask)
     result = Image.composite(earth, grass, exposed)
-    del grass, earth, exposed, mud
-    outcrops = stretch(Image.blend(Image.blend(rock, soil, .24), flecks, .21), 42)
-    stones = ramp(outcrops, [(0, 0), (156, 0), (177, 18), (201, 72), (212, 173), (233, 217), (255, 229)])
+    del grass, earth, mud, moisture
+    outcrops = stretch(Image.blend(Image.blend(rock, soil, .24), flecks, .18), 42)
+    stones = ramp(outcrops, [(0, 0), (161, 0), (180, 18), (199, 85), (215, 153), (233, 205), (255, 223)])
     stones = ImageChops.multiply(stones, ImageChops.invert(wear_mask))
     result = Image.composite(shale, result, stones)
-    del shale, outcrops, wear_mask
-    relief = ImageChops.subtract(flecks, ImageChops.offset(flecks, 1, 2), scale=2.6, offset=128)
-    gravel = ImageChops.add(stretch(flecks, 12), relief, offset=-128)
-    grain = Image.composite(gravel, stretch(flecks, 7.3), stones)
+    del shale, outcrops, wear_mask, rock, soil
+    relief = ImageChops.subtract(flecks, ImageChops.offset(flecks, 1, 2), scale=3.3, offset=128)
+    gravel = ImageChops.add(stretch(flecks, 10), relief, offset=-128)
+    grain = Image.composite(gravel, stretch(flecks, 6.5), stones)
     result = add_grain(result, grain)
-    del grain, relief, gravel, stones
-    # Small, scattered grass tufts. No baked objects or strategic markers.
+    del grain, relief, gravel
+
+    # Sparse, wind-combed grass clusters. Reserve wheel tracks and stony ground.
     draw = ImageDraw.Draw(result, "RGBA")
-    for _ in range(7400):
+    for _ in range(24500):
         x, y = rng.randrange(SIZE), rng.randrange(SIZE)
-        if moisture.getpixel((x, y)) > 178 or soil.getpixel((x, y)) > 177:
+        if exposed.getpixel((x, y)) > 64 or stones.getpixel((x, y)) > 60:
             continue
-        tone = rng.choice([(166, 163, 90, 49), (56, 75, 42, 57), (123, 136, 67, 71)])
-        for _ in range(rng.randint(4, 15)):
-            a, b = x + rng.gauss(0, 5), y + rng.gauss(0, 4)
-            draw.line((a, b, a + rng.uniform(-.5, 2), b - rng.uniform(1, 3)), tone, 1)
+        tone = rng.choice([(185, 170, 100, 71), (40, 65, 41, 79), (139, 153, 79, 84)])
+        lean = (cover.getpixel((x, y)) - 100) * .022
+        for _ in range(rng.randint(5, 16)):
+            a, b = x + rng.gauss(0, 4), y + rng.gauss(0, 2.4)
+            draw.line((a, b, a + lean + rng.uniform(-.8, .8), b - rng.uniform(1, 2.6)), tone, 1)
     del draw
-    result = Image.composite(Image.new("RGB", result.size, (74, 57, 36)), result,
-                             ruts.point(lambda x: x * .65))
+    result = Image.composite(Image.new("RGB", result.size, (78, 58, 38)), result,
+                             ruts.point(lambda x: x * .62))
     return result
 
 
