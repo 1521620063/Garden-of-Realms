@@ -43,11 +43,18 @@ def read_log(path, batch, plan):
     return positions
 
 
-def summarize(seat, body, units, building_ids, seen, *, wounded_bounds=False):
-    faction = seat['Faction']
-    tag = f"{seat['Run']} seat {seat['Seat']}"
-    require(seat['Age'] == '2' and set(seat['TechIds'].split('|')) <= {'-', faction + '_T01', faction + '_T02'},
-            f'{tag} unsupported age or research')
+def load_buildings():
+    with audit.MATRIX.with_name('Buildings.csv').open(encoding='utf-8-sig', newline='') as stream:
+        return {r['BuildingId'] for r in csv.DictReader(stream)}
+
+
+def max_health(kind, base):
+    # RealmCultivation::IsDisciple allows up to two ranks. The log omits rank.
+    return (base * 12 + 5) // 10 if kind in DISCIPLES else base
+
+
+def read_entities(body, faction, units, building_ids, seen, tag):
+    """Validate a live seat. Share seen between seats of the same sampled step."""
     buildings = set()
     troops = []
     core = None
@@ -58,23 +65,32 @@ def summarize(seat, body, units, building_ids, seen, *, wounded_bounds=False):
         require(ident not in seen and kind.startswith(faction + '_'), f'{tag} duplicate or foreign entity {token}')
         seen.add(ident)
         if kind.endswith('_B01'):
-            require(core is None and hp == seat['CoreHP'], f'{tag} core mismatch')
-            core = int(x), int(y)
+            require(core is None, f'{tag} duplicate core')
+            core = int(x), int(y), int(hp)
         elif kind[4] == 'B':
             require(kind in building_ids, f'{tag} unknown building {kind}')
             buildings.add(kind)
         else:
             require(kind in units, f'{tag} unknown unit {kind}')
+            require(int(hp) <= max_health(kind, units[kind][0]), f'{tag} impossible health {kind}')
             troops.append((kind, int(hp), int(x), int(y), order))
     require(core is not None, f'{tag} missing core')
+    return core, troops, buildings
+
+
+def summarize(seat, body, units, building_ids, seen, *, wounded_bounds=False):
+    faction = seat['Faction']
+    tag = f"{seat['Run']} seat {seat['Seat']}"
+    require(seat['Age'] == '2' and set(seat['TechIds'].split('|')) <= {'-', faction + '_T01', faction + '_T02'},
+            f'{tag} unsupported age or research')
+    core, troops, buildings = read_entities(body, faction, units, building_ids, seen, tag)
+    require(core[2] == int(seat['CoreHP']), f'{tag} core mismatch')
     require(len(troops) == 3 + int(seat['Produced']) - int(seat['UnitsLost']), f'{tag} inconsistent unit count')
     population = wounded = possible = guns = 0
     for kind, hp, x, y, order in troops:
         base, slots = units[kind]
         population += slots
-        # RealmCultivation::IsDisciple allows up to two ranks. The log omits rank.
-        upper = (base * 12 + 5) // 10 if kind in DISCIPLES else base
-        require(hp <= upper, f'{tag} impossible health {kind}')
+        upper = max_health(kind, base)
         if order == '-' and (x - core[0]) ** 2 + (y - core[1]) ** 2 < 1250 ** 2:
             require(wounded_bounds or not 3 * base <= 10 * hp < 3 * upper, f'{tag} missing rank changes threshold for {kind}')
             wounded += 10 * hp < 3 * base
@@ -93,8 +109,7 @@ def read_timeouts(folders, *, wounded_bounds):
     require(len(set(sources.values())) == len(folders), 'ambiguous report names')
     with audit.MATRIX.with_name('Units.csv').open(encoding='utf-8-sig', newline='') as stream:
         units = {r['UnitId']: (int(r['Health']), int(r['Population'])) for r in csv.DictReader(stream)}
-    with audit.MATRIX.with_name('Buildings.csv').open(encoding='utf-8-sig', newline='') as stream:
-        building_ids = {r['BuildingId'] for r in csv.DictReader(stream)}
+    building_ids = load_buildings()
     rows = []
     finals = {}
     for folder in folders:

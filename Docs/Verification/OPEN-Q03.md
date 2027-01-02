@@ -536,6 +536,10 @@ OpenBlackGuardReplayA 至 D 对 15 场超时[原键复跑](OPEN-Q03/PostBlackGua
 
 每 12,000 步采样一次。190 份存活席[守军快照](OPEN-Q03/PostBlackGuard/Guards.csv)中，标准岗格的 277 人次和整个 42 米防圈的 323 人次均无同位。另按联邦与永夜近家[空闲伤员](OPEN-Q03/PostBlackGuard/Retreats.csv)口径，94 份快照中 1,800 人次无同位。采样只检查当步整厘米坐标。
 
+### 攻城炮与护卫距离
+
+15 场超时局从第 24,000 步起每 12,000 步取一次[双方阵形](OPEN-Q03/BlackGuard/Columns.csv)，直到第 72,000 步。五次均只有两方存活，10 场双方核心血量在五个采样点上各自相同。150 份存活席快照中，生命至少为基础生命 30% 的攻城炮共 85 门次，72 门次离己方核心超过 90 米。24 门次在 40 米内有同一生命口径的 U06，放宽到 U02、U03、U04、U06、U07 后为 44 门次。敌方核心最近为 35.01 米，均超出 32 米基础射程。日志不能说明采样间隔内是否曾接近核心或开炮。
+
 ## 复现
 
 在工程根目录加载测试环境，按 AGENTS.md 编译验证副本。下例使用未占用的输出目录。若分批采集，给每批独立的名称，用加号连接该批的完整键，例如 `OPEN_2_001.1+OPEN_2_005.1`。审计时在 `$reports` 中传入同一构建的全部报告目录，核实二进制和矩阵一致。不同构建的战报不得合计。
@@ -571,10 +575,14 @@ python -B Docs/Verification/ReadOpenRetreats.py @reports --out "$env:TEMP\$run-R
 python -B Docs/Verification/ReadOpenGuards.py @reports --out "$env:TEMP\$run-Guards.csv"
 ```
 
+[阵形统计](ReadOpenColumns.py)只取超时局第 24,000 至 72,000 步的五次快照，包含正在执行命令的单位。ReadyU06、ReadyU08 仅按基础生命的 30% 计算，未计入太虚修炼等级。Away 指离己方核心超过 90 米的炮数。NearU06 和 NearEscort 分别统计 40 米内有 U06 或上文五类护卫之一的炮数。InCoreRange 统计至少有一个存活敌核在基础射程内的炮数。每门炮在同一列最多计一次。ClosestCoreCm 按炮与所有存活敌核的最近距离取整，射程判定在取整前完成。该统计不判断视野、状态或实际攻击意图。
+
 把 `$reports` 设为基线报告目录列表，`$replays` 设为同一构建、独立命名的超时复跑报告目录列表。下列命令要求复跑覆盖所给基线的全部超时且没有额外场次。脚本拒绝改名复用的报告，检查报告和同名日志在读取前后是否一致，逐项比较除 Seconds 外的战报、全部席位及末步的完整实体记录，并输出两批 index.json 的 SHA-256。末步坐标精度为整厘米。报告内没有模块摘要，运行前后还需单独核对 DLL。
 
 ```powershell
 python -B Docs/Verification/ReadOpenTimeouts.py @reports --replays @replays --out "$env:TEMP\$run-Replays.csv"
+# BlackGuard/Columns.csv 的 Report 列来自 OpenBlackGuardReplayA 至 D
+python -B Docs/Verification/ReadOpenColumns.py @replays --out "$env:TEMP\$run-Columns.csv"
 ```
 
 [守军统计](ReadOpenGuards.py)同样需要普通场次或原键复跑的完整跟踪日志。Guards、DistinctSites、Stacked、StackedGroups、LargestGroup 只计算 28 个岗格。DefenseUnits 和 DefenseStacked 计算整个 42 米半径内的人次与重合人次，包含岗格。

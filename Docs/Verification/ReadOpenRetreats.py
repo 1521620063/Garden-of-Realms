@@ -10,35 +10,11 @@ from pathlib import Path
 
 import CheckBalance as audit
 from CheckBalance import require
-from ReadOpenTimeouts import DISCIPLES, ENTITY, POSITION, read_log
+from ReadOpenTimeouts import POSITION, load_buildings, read_entities, read_log
 
 
 FIELDS = 'Run RunId Step Seat Faction WoundedIdleHome DistinctSites Stacked LargestGroup'.split()
 INTERVAL = 12000
-
-
-def idle_units(body, faction, units, tag):
-    seen = set()
-    core = None
-    idle = []
-    for token in body.split('|'):
-        match = ENTITY.fullmatch(token)
-        require(match, f'{tag} malformed entity {token}')
-        ident, kind, hp, x, y, order = match.groups()
-        require(ident not in seen and kind.startswith(faction + '_'), f'{tag} duplicate or foreign entity {token}')
-        seen.add(ident)
-        if kind.endswith('_B01'):
-            require(core is None, f'{tag} duplicate core')
-            core = int(x), int(y)
-        elif kind[4] == 'U':
-            require(kind in units, f'{tag} invalid unit {token}')
-            base, movement = units[kind]
-            upper = (base * 12 + 5) // 10 if kind in DISCIPLES else base
-            require(int(hp) <= upper, f'{tag} invalid health {token}')
-            if order == '-':
-                idle.append((kind, int(hp), base, movement, int(x), int(y)))
-    require(core is not None, f'{tag} missing core')
-    return core, idle
 
 
 def groups(core, idle):
@@ -50,6 +26,7 @@ def groups(core, idle):
 def snapshots(path, batch, plan, units, factions, measure):
     # Validate report messages, keys, bounds and snapshot syntax before consuming intermediate steps.
     read_log(path, batch, plan)
+    buildings = load_buildings()
     expected = {(key, step, seat['Seat']) for key, (game, seats) in batch.items()
                 for step in range(INTERVAL, int(game['Steps']) + 1, INTERVAL) for seat in seats}
     with path.open(encoding='utf-8-sig') as stream:
@@ -68,8 +45,9 @@ def snapshots(path, batch, plan, units, factions, measure):
             if alive and faction in factions:
                 require(set(seat['TechIds'].split('|')) <= {'-', faction + '_T01', faction + '_T02'},
                         f'{tag} unsupported research')
-                core, idle = idle_units(body, faction, units, tag)
-                yield key, path.stem, step, index, faction, *measure(core, idle)
+                core, troops, _ = read_entities(body, faction, units, buildings, set(), tag)
+                idle = [(kind, hp, *units[kind], x, y) for kind, hp, x, y, order in troops if order == '-']
+                yield key, path.stem, step, index, faction, *measure(core[:2], idle)
     require(not expected, f'{path} missing {len(expected)} snapshots, use -RealmBalanceTrace')
 
 
