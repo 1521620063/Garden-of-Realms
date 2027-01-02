@@ -450,6 +450,12 @@ python -B Docs/Verification/ReadOpenRetreats.py @reports --out "$env:TEMP\$run-R
 python -B Docs/Verification/ReadOpenGuards.py @reports --out "$env:TEMP\$run-Guards.csv"
 ```
 
+把 `$reports` 设为基线报告目录列表，`$replays` 设为同一构建、独立命名的超时复跑报告目录列表。下列命令要求复跑覆盖所给基线的全部超时且没有额外场次。脚本拒绝改名复用的报告，检查报告和同名日志在读取前后是否一致，逐项比较除 Seconds 外的战报、全部席位及末步的完整实体记录，并输出两批 index.json 的 SHA-256。末步坐标精度为整厘米。报告内没有模块摘要，运行前后还需单独核对 DLL。
+
+```powershell
+python -B Docs/Verification/ReadOpenTimeouts.py @reports --replays @replays --out "$env:TEMP\$run-Replays.csv"
+```
+
 [守军统计](ReadOpenGuards.py)同样需要普通场次或原键复跑的完整跟踪日志。Guards、DistinctSites、Stacked、StackedGroups、LargestGroup 只计算 28 个岗格。DefenseUnits 和 DefenseStacked 计算整个 42 米半径内的人次与重合人次，包含岗格。
 
 [换位复核](ReviewOpenBalance.py)输出 ControllerMirrors.csv。A、B 按矩阵文明顺序，AB 表示 A 在出生位 0，BA 表示 B 在出生位 0。两场都分出胜负才记录同一文明连胜或同一出生位连胜。Controller 单独记录控制席是否连胜，Split 表示两席各胜一场。NoCoreHitA 和 NoCoreHitB 分别统计该文明在两场中没有命中敌方核心的场数。缺场、超时或平局时这些列保留为短横线。换位结果只能帮助定位异常，不能单独证明成因。

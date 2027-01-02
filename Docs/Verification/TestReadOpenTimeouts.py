@@ -1,9 +1,11 @@
 """Exercise the terminal snapshot reader with paired UE log and report fixtures."""
 import csv
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from TestBalance import sample
 import ReadOpenTimeouts as reader
@@ -42,6 +44,64 @@ class TimeoutSnapshots(unittest.TestCase):
     def run_reader(self, lines):
         self.log.write_text('\n'.join(lines), encoding='utf-8')
         reader.export([self.folder], self.out)
+
+    def replay(self, *changes):
+        folder = self.folder.parent / 'Repeat'
+        folder.mkdir(exist_ok=True)
+        report = (self.folder / 'index.json').read_text()
+        log = '\n'.join(self.lines)
+        self.log.write_text(log, encoding='utf-8')
+        for old, new in changes:
+            report = report.replace(old, new)
+            log = log.replace(old, new)
+        (folder / 'index.json').write_text(report)
+        (self.log.parent / 'Repeat.log').write_text(log, encoding='utf-8')
+        return folder
+
+    def test_replay_ignores_duration_only_and_fingerprints_report_bytes(self):
+        repeat = self.replay(('2.345', '4.567'))
+        reader.verify_replays([self.folder], [repeat], self.out)
+        with self.out.open(encoding='utf-8') as stream:
+            header, row = csv.reader(stream)
+        self.assertEqual(','.join(header), 'Run,Baseline,Replay,Result,Steps,SameExceptSeconds,BaselineSHA256,ReplaySHA256')
+        hashes = [hashlib.sha256((p / 'index.json').read_bytes()).hexdigest() for p in (self.folder, repeat)]
+        self.assertEqual(row, [self.key, 'Trial', 'Repeat', 'Timeout', '72000', 'yes', *hashes])
+        with self.assertRaises(FileExistsError):
+            reader.verify_replays([self.folder], [repeat], self.out)
+
+    def test_replay_requires_distinct_batches_and_complete_timeout_keys(self):
+        repeat = self.replay((self.key, 'OPEN_2_002.2'))
+        for folders in [[self.folder], [repeat], [self.folder, repeat]]:
+            with self.subTest(folders=folders), self.assertRaises(ValueError):
+                reader.verify_replays([self.folder], folders, self.out)
+            self.assertFalse(self.out.exists())
+
+    def test_replay_rejects_renamed_copy_of_report(self):
+        repeat = self.replay()
+        with self.assertRaisesRegex(ValueError, 'reused report content'):
+            reader.verify_replays([self.folder], [repeat], self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_replay_rejects_log_replacement_during_read(self):
+        repeat = self.replay(('2.345', '4.567'))
+        read_log = reader.read_log
+
+        def replace(path, batch, plan):
+            result = read_log(path, batch, plan)
+            path.write_text('replacement', encoding='utf-8')
+            return result
+
+        with patch.object(reader, 'read_log', replace), self.assertRaisesRegex(ValueError, 'changed while verifying'):
+            reader.verify_replays([self.folder], [repeat], self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_replay_compares_counters_revisions_and_raw_positions(self):
+        for old, new, why in [(',215,0', ',216,0', 'seat'), (',53,3,', ',53,4,', 'ContentRevision'),
+                              ('1049:0:-', '1048:0:-', 'snapshot'), ('0:0:1:1', '0:0:2:1', 'snapshot')]:
+            repeat = self.replay((old, new))
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, why):
+                reader.verify_replays([self.folder], [repeat], self.out)
+            self.assertFalse(self.out.exists())
 
     def test_surviving_seats_and_strict_cutoffs(self):
         self.run_reader([self.lines[0].replace('72000', '60000'), *self.lines])
