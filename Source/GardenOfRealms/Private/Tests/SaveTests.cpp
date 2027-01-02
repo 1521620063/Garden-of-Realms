@@ -625,7 +625,7 @@ bool FRealmSaveMovement::RunTest(const FString& Parameters)
 	}
 	using Motion = FRealmMovementSnapshot;
 	using Economy = FRealmProductionSnapshot;
-	const auto Config = URealmMatchTravel::Duel(false, 0, 123);
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("FED"), 0, 123);
 	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
 	auto Prepare = [](FResearchMatch& M)
 	{
@@ -731,7 +731,7 @@ bool FRealmSaveGate::RunTest(const FString& Parameters)
 		return false;
 	}
 	using Snapshot = FRealmMovementSnapshot;
-	const auto Config = URealmMatchTravel::Duel(false, 0, 72);
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("FED"), 0, 72);
 	auto Setup = [Catalog]()
 	{
 		auto* World = UWorld::CreateWorld(EWorldType::Game, false);
@@ -811,7 +811,7 @@ bool FRealmSaveEntities::RunTest(const FString& Parameters)
 		return false;
 	}
 	using Snapshot = FRealmEntitySnapshot;
-	const auto Config = URealmMatchTravel::Duel(false, 0, 73);
+	const auto Config = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("FED"), 0, 73);
 	FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
 	const auto& Catalog = Data->GetCatalog();
 	const uint32 Mine = Live.Harvest->AddDeposit(FVector(0,3800,0), 145, 0);
@@ -891,7 +891,7 @@ bool FRealmSaveEntities::RunTest(const FString& Parameters)
 	Broken.Pop();
 	TestTrue(TEXT("Reject incomplete roster before registering actors"), !Snapshot::Restore(*Harvest, *Data, Config, Broken)
 		&& !Harvest->GetEconomy(0) && Registry->OwnedIds(0).IsEmpty() && !Registry->Find(Mine));
-	auto Wrong = URealmMatchTravel::Duel(true, 0, 73);
+	auto Wrong = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("EMR"), 0, 73);
 	TestTrue(TEXT("Reject swapped faction ownership"), !Snapshot::Restore(*Harvest, *Data, Wrong, Entities)
 		&& Registry->OwnedIds(0).IsEmpty() && !Harvest->GetEconomy(1));
 	if (!TestTrue(TEXT("Rebuild without opening default seats"), Snapshot::Restore(*Harvest, *Data, Config, Entities)
@@ -2043,7 +2043,7 @@ bool FRealmSaveStrategy::RunTest(const FString& Parameters)
 	for (auto Difficulty : {ERealmAIDifficulty::Easy, ERealmAIDifficulty::Normal, ERealmAIDifficulty::Hard})
 	{
 		FRealmOfflineSnapshot Save, Read;
-		Save.Match = URealmMatchTravel::Duel(false, 0, 845);
+		Save.Match = URealmMatchTravel::Skirmish(TEXT("BAY"), 2, TEXT("FED"), 0, 845);
 		Save.Match.Seats[1].Difficulty = Difficulty;
 		FResearchMatch Live(Data, TEXT("FED"), NAME_None, TEXT("EMR"));
 		const FVector Mine(14000,2850,0);
