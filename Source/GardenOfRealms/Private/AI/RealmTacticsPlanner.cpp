@@ -18,8 +18,15 @@ struct FRetreatSlots
 	const FRealmRoadGraph& Graph;
 	const FVector Home;
 	TArray<FBox2D> Buildings;
+	TArray<FVector> Exits;
 	TArray<FVector> Occupied;
 	TSet<uint32> Inbound;
+
+	static bool HeadingHome(const FRealmObservedEntity& Unit, FVector Center, bool bUseSlots)
+	{
+		return !Unit.bIdle && Unit.OrderKind == ERealmOrderKind::Move && !Unit.GoalLayer
+			&& FVector::DistSquared2D(Unit.Goal, Center) < FMath::Square(bUseSlots ? Outer : Radius);
+	}
 
 	FRetreatSlots(const FRealmSeatView& View, const FRealmCatalog& Catalog, const FRealmRoadGraph& Field, FVector Center)
 		: Graph(Field), Home(Center)
@@ -28,7 +35,7 @@ struct FRetreatSlots
 		{
 			const FVector2D Half = FVector2D(Site.Grid) * 100. + FVector2D(FRealmPlacement::ExitRadius, FRealmPlacement::ExitRadius);
 			Buildings.Emplace(FVector2D(Location) - Half, FVector2D(Location) + Half);
-			Occupied.Add(FRealmPlacement::ExitPoint(Site, Location, false, &Graph));
+			Exits.Add(FRealmPlacement::ExitPoint(Site, Location, false, &Graph));
 		};
 		if (const auto* Site = Catalog.FindBuilding(View.Construction))
 		{
@@ -47,8 +54,11 @@ struct FRetreatSlots
 					Block(*Site, Item.Location);
 				}
 			}
-			else if (Item.Owner != View.Seat || Item.bIdle || Item.OrderKind != ERealmOrderKind::Move)
+			else if (Item.Owner != View.Seat || Item.bIdle || Item.OrderKind != ERealmOrderKind::Move
+				|| (RealmReadiness::Withdrawing(Item) && !HeadingHome(Item, Home, true)
+					&& FVector::DistSquared2D(Item.Location, Home) < FMath::Square(Radius)))
 			{
+				// A wounded unit about to stop also holds its current position.
 				if (FVector::DistSquared2D(Item.Location, Home) < FMath::Square(Outer + Spacing))
 				{
 					Occupied.Add(Item.Location);
@@ -73,9 +83,17 @@ struct FRetreatSlots
 		}
 	}
 
+	bool BlocksExit(FVector Point) const
+	{
+		return Exits.ContainsByPredicate([&](const FVector& Exit)
+		{
+			return FVector::DistSquared2D(Exit, Point) < FMath::Square(Spacing);
+		});
+	}
+
 	bool Free(FVector Point) const
 	{
-		return !Occupied.ContainsByPredicate([&](const FVector& Other)
+		return !BlocksExit(Point) && !Occupied.ContainsByPredicate([&](const FVector& Other)
 			{
 				return FVector::DistSquared2D(Other, Point) < FMath::Square(Spacing);
 			})
@@ -124,10 +142,10 @@ struct FRetreatSlots
 	}
 };
 
-// Support units have no attack target to draw them away from their spawn point.
-// Only clear a paid deployment. Current support orders take precedence in Think.
+// Idle support and resting casualties can block a finished deployment.
+// Current support orders take precedence in Think.
 TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEntity& Unit, const FRealmCatalog& Catalog,
-	const FRealmRoadGraph* Bay)
+	const FRealmRoadGraph* Bay, const FRealmObservedEntity* Shelter = nullptr)
 {
 	if (!Unit.bIdle || Unit.Health <= 0 || Unit.StunSteps || Unit.RootSteps || Unit.RetreatSteps
 		|| Unit.bCarryingSoul || Unit.CampPhase != MAX_uint8)
@@ -158,10 +176,11 @@ TOptional<FVector> YieldExit(const FRealmSeatView& View, const FRealmObservedEnt
 		{
 			continue;
 		}
+		const bool bReverse = Shelter && Shelter->Location.X != Exit.X
+			? Shelter->Location.X < Exit.X : Bay && Bay->IsOpenField() && Exit.Y < Plant.Location.Y;
 		for (double Offset : {350., -350., 700., -700.})
 		{
-			const bool bReverse = Bay && Bay->IsOpenField() && Exit.Y < Plant.Location.Y;
-			const FVector Goal = Exit + FVector(bReverse ? -Offset : Offset, 0., 0.);
+			const FVector Goal(Exit.X + (bReverse ? -Offset : Offset), Exit.Y, 0.);
 			const bool bOccupied = View.Entities.ContainsByPredicate([&](const auto& Other)
 			{
 				if (Other.Id == Unit.Id || Other.bRemembered || Other.Layer != Unit.Layer || Other.bAir != Unit.bAir)
@@ -342,6 +361,14 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	const FVector Flank(Site.X < 0. ? -19500. : 12500., -8200. * Side, 0.);
 	TMap<uint32, FAdvance> Active;
 	TOptional<FRetreatSlots> RetreatSlots;
+	auto Slots = [&]() -> FRetreatSlots&
+	{
+		if (!RetreatSlots)
+		{
+			RetreatSlots.Emplace(View, *Catalog, *Bay, Home->Location);
+		}
+		return *RetreatSlots;
+	};
 	int32 Column = 0;
 	for (const auto& Unit : View.Entities)
 	{
@@ -366,36 +393,71 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		const bool bAdvance = bGround && (bReady || bAcross);
 		if (bHurt && (bCanFight || Unit.Definition == Scout))
 		{
-			Order.Kind = K::Move;
-			if (Spring && Unit.Layer == Spring->Layer && Distance(Unit) <= FMath::Square(4200.))
+			if (bOpenField && (Unit.RetreatSteps || Unit.LockSteps || Unit.bSiegeLocked))
 			{
-				if (FVector::DistSquared2D(Unit.Location, Spring->Location) <= FMath::Square(SpringRange))
+				continue;
+			}
+			const bool bToSpring = Spring && Unit.Layer == Spring->Layer && Distance(Unit) <= FMath::Square(4200.);
+			const bool bUseSlots = !bToSpring && bOpenField && Catalog && !Unit.bAir && !Unit.Layer;
+			const bool bArrived = bToSpring
+				? FVector::DistSquared2D(Unit.Location, Spring->Location) <= FMath::Square(SpringRange)
+				: Distance(Unit) < FMath::Square(FRetreatSlots::Radius);
+			if (bArrived)
+			{
+				if (!bOpenField)
 				{
 					continue;
 				}
+				if (Unit.bIdle)
+				{
+					if (Catalog)
+					{
+						if (const auto Point = YieldExit(View, Unit, *Catalog, Bay, bToSpring ? Spring : Home))
+						{
+							Order.Kind = K::Move;
+							Order.Destination = *Point;
+							Orders.Add(Order);
+						}
+					}
+					continue;
+				}
+				if (Unit.OrderKind != K::Attack && Unit.OrderKind != K::AttackMove && Unit.OrderKind != K::Move)
+				{
+					continue;
+				}
+				// Finish a local move, rechecking ground slots for conflicts. A queued
+				// pursuit would take the casualty back out and prevent treatment.
+				const bool bLocalMove = bToSpring
+					? Unit.OrderKind == K::Move && Unit.GoalLayer == Spring->Layer
+						&& FVector::DistSquared2D(Unit.Goal, Spring->Location) <= FMath::Square(SpringRange)
+					: FRetreatSlots::HeadingHome(Unit, Home->Location, bUseSlots);
+				if (bLocalMove && !bUseSlots)
+				{
+					continue;
+				}
+				if (!bLocalMove && (!bUseSlots || !Slots().BlocksExit(Unit.Location)))
+				{
+					Order.Kind = K::Stop;
+					Orders.Add(Order);
+					continue;
+				}
+			}
+			Order.Kind = K::Move;
+			if (bToSpring)
+			{
 				Order.Destination = Spring->Location + (Home->Location - Spring->Location).GetSafeNormal2D() * 700.;
 			}
 			else
 			{
-				const bool bUseSlots = bOpenField && Catalog && !Unit.bAir && !Unit.Layer;
-				if (Distance(Unit) < FMath::Square(FRetreatSlots::Radius)
-					&& !(bUseSlots && !Unit.bIdle && Unit.OrderKind == K::Move && !Unit.GoalLayer
-						&& FVector::DistSquared2D(Unit.Goal, Home->Location) < FMath::Square(FRetreatSlots::Outer)))
-				{
-					continue;
-				}
 				Order.Destination = Home->Location + FVector(900. * Orientation, -600. * Side, 0);
 				if (bUseSlots)
 				{
-					if (!RetreatSlots)
-					{
-						RetreatSlots.Emplace(View, *Catalog, *Bay, Home->Location);
-					}
-					if (RetreatSlots->Inbound.Contains(Unit.Id))
+					auto& Rally = Slots();
+					if (Rally.Inbound.Contains(Unit.Id))
 					{
 						continue;
 					}
-					const auto Slot = RetreatSlots->Claim(Order.Destination, Orientation,
+					const auto Slot = Rally.Claim(Order.Destination, Orientation,
 						Distance(Unit) >= FMath::Square(FRetreatSlots::Outer));
 					if (!Slot)
 					{

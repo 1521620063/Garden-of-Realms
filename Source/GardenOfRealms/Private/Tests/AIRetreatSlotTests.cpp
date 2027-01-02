@@ -104,6 +104,18 @@ bool FRealmOpenRetreatSlotsTest::RunTest(const FString& Parameters)
 		}
 		View.Entities.SetNum(1);
 		Add(TEXT("FED_U03"), Home * .8);
+		Add(TEXT("FED_U04"), Preferred);
+		Inbound(Sites[0]);
+		const auto Stopping = Decide(24);
+		TestTrue(TEXT("Do not assign the position of a casualty about to stop"), Stopping.Num() == 2
+			&& Stopping[0].Kind == K::Move && Stopping[1].Kind == K::Stop
+			&& FVector::Dist2D(Stopping[0].Destination, Preferred) >= 2. * FRealmPlacement::ExitRadius);
+		View.Entities.Last().Location = Exit;
+		const auto AtExit = Decide(25);
+		TestTrue(TEXT("Leave a production exit clear when breaking pursuit"), AtExit.Num() == 2
+			&& AtExit[1].Kind == K::Move && FVector::Dist2D(AtExit[1].Destination, Exit) >= 2. * FRealmPlacement::ExitRadius
+			&& FVector::Dist2D(AtExit[1].Destination, AtExit[0].Destination) >= 2. * FRealmPlacement::ExitRadius);
+		View.Entities.Pop();
 		// The first unit in the view will be the last one hurt. It must respect later units' destinations.
 		View.Entities[1].Health = 100;
 		for (int32 I = 0; I < 8; ++I)
