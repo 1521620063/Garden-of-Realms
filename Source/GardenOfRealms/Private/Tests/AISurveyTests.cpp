@@ -6,6 +6,185 @@
 #include "Misc/ScopeExit.h"
 #include "Tests/RealmOfflineWorld.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAIOpenSearch, "GardenOfRealms.AI.OpenSearchClearedStarts",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRealmAIOpenSearch::RunTest(const FString& Parameters)
+{
+	TArray<FString> Errors;
+	const auto* Data = URealmCatalogAsset::LoadValidated(Errors);
+	if (!TestNotNull(TEXT("Catalog"), Data))
+	{
+		return false;
+	}
+	for (int32 Own : {0, 2, 3})
+	{
+		const int32 Count = Own == 3 ? 4 : 3;
+		auto Config = URealmMatchTravel::Skirmish(TEXT("OPEN"), Count, TEXT("EMR"), INDEX_NONE, 2177);
+		Config.Seats[1].SpawnIndex = Own;
+		Config.Seats[2].SpawnIndex = (Own + 1) % Count;
+		Config.Seats[0].SpawnIndex = (Own + 2) % Count;
+		if (Count == 4)
+		{
+			Config.Seats[3].SpawnIndex = (Own + 3) % Count;
+		}
+		FRealmLayoutData Layout;
+		FOfflineWorld Game(*Data);
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Game.World);
+		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Game.World); };
+		if (!TestTrue(TEXT("Load OPEN seats"), URealmLayout::LoadForMatch(Config, Layout) && Game.Start(Config)))
+		{
+			return false;
+		}
+		const FVector Home = Layout.Starts[Own];
+		const FVector First = Layout.Starts[Config.Seats[2].SpawnIndex];
+		const FVector Next = Layout.Starts[Config.Seats[0].SpawnIndex];
+		auto* Fog = Game.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		auto* Router = Game.World->GetSubsystem<URealmOrderRouter>();
+		auto* Registry = Game.World->GetSubsystem<URealmEntityRegistry>();
+		const auto View = FRealmSeatView::Build(1, Game.Match.Harvest, Game.Match.Production);
+		const auto* ScoutView = View.Own(TEXT("FED_U02"));
+		auto* Scout = ScoutView ? Registry->Find(ScoutView->Id) : nullptr;
+		auto* Gun = Game.World->SpawnActor<ARealmUnit>(Home + FVector(1000., 0., 0.), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Scout"), Scout) || !TestNotNull(TEXT("Siege"), Gun))
+		{
+			return false;
+		}
+		Gun->Initialize(1, TEXT("FED_U08"));
+		Gun->SetMaxHealth(295);
+		auto Advance = [&]()
+		{
+			for (int32 I = 0; I < 10; ++I)
+			{
+				Game.Nav->Step();
+			}
+		};
+		auto MovingTo = [&](FVector Site)
+		{
+			const auto& Orders = Router->GetQueue(Gun->GetEntityId());
+			return Orders.Num() == 1 && Orders[0].Kind == ERealmOrderKind::AttackMove && !Orders[0].TargetEntityId
+				&& FVector::DistSquared2D(Orders[0].Destination, Site) < FMath::Square(1100.);
+		};
+		if (!TestTrue(TEXT("Third party eliminates the first opponent outside our vision"),
+			!Fog->Visible(1, First, 0) && Game.Match.Combat.ScheduleImpact(0, Game.Match.Harvest.GetCore(2), 10000, 1)))
+		{
+			return false;
+		}
+		Advance();
+		if (!TestTrue(TEXT("Do not infer the empty site from an unseen death"),
+			Game.State->Eliminated(2) && !Fog->Visible(1, First, 0) && MovingTo(First)))
+		{
+			return false;
+		}
+		const FVector Exit = Router->GetQueue(Gun->GetEntityId())[0].Destination;
+		Scout->SetActorLocation(First + (Exit - First).GetSafeNormal2D() * 3000.);
+		Advance();
+		TestTrue(TEXT("Seeing the approach alone is insufficient"),
+			Fog->Visible(1, Exit, 0) && !Fog->Visible(1, First, 0) && MovingTo(First));
+		Scout->SetActorLocation(Exit);
+		Advance();
+		TestTrue(TEXT("Seeing the empty core site redirects the column before the six minute rotation"),
+			Fog->Visible(1, First, 0) && MovingTo(Next));
+		Scout->SetActorLocation(Home + FVector(-1100., 0., 0.));
+		Advance();
+		TestTrue(TEXT("Retain the observation in fog without using a duel detour"),
+			!Fog->Visible(1, First, 0) && MovingTo(Next));
+		auto* AI = Game.Match.Strategies[0];
+		TestEqual(TEXT("No rejected commands"), AI->RejectedOrders(), 0u);
+		FRealmOfflineSnapshot Save;
+		FOfflineWorld Loaded(*Data);
+		GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(Loaded.World);
+		ON_SCOPE_EXIT { GEngine->DestroyWorldContext(Loaded.World); };
+		if (!TestTrue(TEXT("Save the battle out of sight of the cleared start"), Game.Match.Capture(Config, Save))
+			|| !TestTrue(TEXT("Restore the battle after an elimination"), Loaded.Match.RestoreFresh(Save)))
+		{
+			return false;
+		}
+		TArray<uint8> Bytes, Again;
+		if (!TestTrue(TEXT("Strategy contains the cleared spawn index, not the seat id"),
+			AI->CaptureStrategy(Bytes) && Bytes.Num() > 4 && Bytes[0] == 2 && Bytes.Last() == (1 << Config.Seats[2].SpawnIndex)))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Restoring the battle preserves the strategy bytes"),
+			Loaded.Match.Strategies[0]->CaptureStrategy(Again) && Again == Bytes);
+		auto Old = Bytes;
+		Old.Pop();
+		TestFalse(TEXT("Reject a truncated observation"), AI->RestoreStrategy(Old));
+		for (int32 Invalid : {1 << Own, 1 << Count, ((1 << Count) - 1) & ~(1 << Own)})
+		{
+			auto Corrupt = Bytes;
+			Corrupt.Last() |= Invalid;
+			TestFalse(TEXT("Reject own or out-of-layout sites"), AI->RestoreStrategy(Corrupt));
+		}
+		TestTrue(TEXT("Bad input cannot change the remembered site"), AI->CaptureStrategy(Again) && Again == Bytes);
+		Old[0] = 1;
+		TestTrue(TEXT("Reading a v1 strategy starts with no observations"),
+			AI->RestoreStrategy(Old) && AI->CaptureStrategy(Again) && Again == Old);
+		Advance();
+		TestTrue(TEXT("Without the observation the original site is still a candidate"), MovingTo(First));
+		for (int32 I = 0; I < 10; ++I)
+		{
+			Loaded.Nav->Step();
+		}
+		const auto* RestoredRouter = Loaded.World->GetSubsystem<URealmOrderRouter>();
+		const auto& Orders = RestoredRouter->GetQueue(Gun->GetEntityId());
+		TestTrue(TEXT("After loading, the gun keeps advancing toward the remaining site"),
+			Loaded.Nav->SimulationStep() == Game.Nav->SimulationStep() && Orders.Num() == 1
+			&& Orders[0].Kind == ERealmOrderKind::AttackMove && !Orders[0].TargetEntityId
+			&& FVector::DistSquared2D(Orders[0].Destination, Next) < FMath::Square(1100.));
+		auto Remembered = FRealmSeatView::Build(1, Loaded.Match.Harvest, Loaded.Match.Production);
+		auto HeadingTo = [&](const FVector& Site)
+		{
+			const auto& Queue = RestoredRouter->GetQueue(Gun->GetEntityId());
+			return Queue.Num() == 1 && Queue[0].Kind == ERealmOrderKind::AttackMove
+				&& FVector::DistSquared2D(Queue[0].Destination, Site) < FMath::Square(1100.);
+		};
+		if (Count == 4)
+		{
+			Loaded.Match.Strategies[0]->Think(Remembered, 7200);
+			TestTrue(TEXT("An earlier cleared start cannot change the next sector's time slot"), HeadingTo(Next));
+			Remembered = FRealmSeatView::Build(1, Loaded.Match.Harvest, Loaded.Match.Production);
+			Loaded.Match.Strategies[0]->Think(Remembered, 14400);
+			TestTrue(TEXT("The final sector keeps its original slot"), HeadingTo(Layout.Starts[Config.Seats[3].SpawnIndex]));
+			Remembered = FRealmSeatView::Build(1, Loaded.Match.Harvest, Loaded.Match.Production);
+			Loaded.Match.Strategies[0]->Think(Remembered, 21600);
+			TestTrue(TEXT("Wrap the search without revisiting the cleared site"), HeadingTo(Next));
+			Remembered = FRealmSeatView::Build(1, Loaded.Match.Harvest, Loaded.Match.Production);
+			const FVector Known = Layout.Starts[Config.Seats[3].SpawnIndex];
+			auto& Marker = Remembered.Entities.AddDefaulted_GetRef();
+			Marker.bRemembered = Marker.bBuilding = true;
+			Marker.Id = Loaded.Match.Harvest.GetCore(3);
+			Marker.Location = Known;
+			Marker.ObservedAt = 21600;
+			Loaded.Match.Strategies[0]->Think(Remembered, 21610);
+			const auto& Search = RestoredRouter->GetQueue(Gun->GetEntityId());
+			TestTrue(TEXT("A recently sighted core supplies a coordinate goal, never a hidden target id"),
+				HeadingTo(Known) && !Search[0].TargetEntityId);
+			Remembered = FRealmSeatView::Build(1, Loaded.Match.Harvest, Loaded.Match.Production);
+			auto& Expired = Remembered.Entities.AddDefaulted_GetRef();
+			Expired.bRemembered = Expired.bBuilding = true;
+			Expired.Location = Known + FVector(1300., 0., 0.);
+			Expired.ObservedAt = 30;
+			Loaded.Match.Strategies[0]->Think(Remembered, 21620);
+			TestTrue(TEXT("An ordinary building still expires"), HeadingTo(Next));
+			continue;
+		}
+		auto& Station = Remembered.Entities.AddDefaulted_GetRef();
+		Station.bRemembered = Station.bBuilding = true;
+		Station.ObservedAt = 10;
+		Station.Location = First + FVector(1300., 0., 0.);
+		Loaded.Match.Strategies[0]->Think(Remembered, 50);
+		TestTrue(TEXT("An older refinery marker cannot draw the gun back to a cleared base"),
+			HeadingTo(Next));
+		Station.Location = Next + FVector(1300., 0., 0.);
+		Loaded.Match.Strategies[0]->Think(Remembered, 50);
+		const auto& Final = RestoredRouter->GetQueue(Gun->GetEntityId());
+		TestTrue(TEXT("Markers by other bases remain actionable"), Final.Num() == 1 && Final[0].Destination == Station.Location);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRealmAISurveyTest, "GardenOfRealms.AI.SurveyBay",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

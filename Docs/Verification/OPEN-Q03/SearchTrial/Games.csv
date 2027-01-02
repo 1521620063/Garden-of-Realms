@@ -1,0 +1,18 @@
+BuildId,RunId,Log,CaseId,Seed,HumanPlayers,Difficulty,Owner,Expected,Status,Run,RulesVersion,ContentRevision,Seats,Openings,Steps,Result,Winner,Alive,Seconds
+UE59-OPEN-ed21d3c7,OpenSearchFinalC,Saved/Logs/OpenSearchFinalC.log,OPEN_2_004,4,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.4,53,3,2,0,18534,Victory,0,1,6.210
+UE59-OPEN-ed21d3c7,OpenSearchFinalB,Saved/Logs/OpenSearchFinalB.log,OPEN_2_004,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.7,53,3,2,0,17458,Victory,1,1,5.310
+UE59-OPEN-ed21d3c7,OpenSearchFinalA,Saved/Logs/OpenSearchFinalA.log,OPEN_2_004,9,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_004.9,53,3,2,0,17458,Victory,1,1,5.279
+UE59-OPEN-ed21d3c7,OpenSearchFinalA,Saved/Logs/OpenSearchFinalA.log,OPEN_2_017,4,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.4,53,3,2,0,49928,Victory,0,1,18.674
+UE59-OPEN-ed21d3c7,OpenSearchFinalC,Saved/Logs/OpenSearchFinalC.log,OPEN_2_017,7,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.7,53,3,2,0,49928,Victory,1,1,18.648
+UE59-OPEN-ed21d3c7,OpenSearchFinalB,Saved/Logs/OpenSearchFinalB.log,OPEN_2_017,9,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_2_017.9,53,3,2,0,49928,Victory,1,1,19.134
+UE59-OPEN-ed21d3c7,OpenSearchFinalB,Saved/Logs/OpenSearchFinalB.log,OPEN_4_010,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_4_010.2,53,3,4,0,63477,Victory,0,1,35.997
+UE59-OPEN-ed21d3c7,OpenSearchFinalA,Saved/Logs/OpenSearchFinalA.log,OPEN_5_001,1,0,Normal,Codex,Natural finish by step 72000,失败,OPEN_5_001.1,53,3,5,0,72000,Timeout,-1,2,55.680
+UE59-OPEN-ed21d3c7,OpenSearchFinalB,Saved/Logs/OpenSearchFinalB.log,OPEN_5_001,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_001.2,53,3,5,0,15334,Victory,4,1,11.262
+UE59-OPEN-ed21d3c7,OpenSearchFinalC,Saved/Logs/OpenSearchFinalC.log,OPEN_5_034,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_034.1,53,3,5,0,69812,Victory,3,1,34.889
+UE59-OPEN-ed21d3c7,OpenSearchFinalA,Saved/Logs/OpenSearchFinalA.log,OPEN_5_034,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_034.2,53,3,5,0,22261,Victory,1,1,16.981
+UE59-OPEN-ed21d3c7,OpenSearchFinalB,Saved/Logs/OpenSearchFinalB.log,OPEN_5_065,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_065.1,53,3,5,0,19590,Victory,3,1,13.219
+UE59-OPEN-ed21d3c7,OpenSearchFinalC,Saved/Logs/OpenSearchFinalC.log,OPEN_5_065,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_065.2,53,3,5,0,19159,Victory,1,1,11.483
+UE59-OPEN-ed21d3c7,OpenSearchFinalA,Saved/Logs/OpenSearchFinalA.log,OPEN_5_091,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_091.1,53,3,5,0,11361,Victory,0,1,8.026
+UE59-OPEN-ed21d3c7,OpenSearchFinalB,Saved/Logs/OpenSearchFinalB.log,OPEN_5_091,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_091.2,53,3,5,0,15940,Victory,0,1,10.707
+UE59-OPEN-ed21d3c7,OpenSearchFinalC,Saved/Logs/OpenSearchFinalC.log,OPEN_5_097,1,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_097.1,53,3,5,0,37253,Victory,3,1,22.068
+UE59-OPEN-ed21d3c7,OpenSearchFinalA,Saved/Logs/OpenSearchFinalA.log,OPEN_5_097,2,0,Normal,Codex,Natural finish by step 72000,通过,OPEN_5_097.2,53,3,5,0,14685,Victory,1,1,9.894

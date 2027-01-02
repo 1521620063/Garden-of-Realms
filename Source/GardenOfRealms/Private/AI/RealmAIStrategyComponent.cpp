@@ -9,6 +9,7 @@
 #include "Commands/RealmOrderRouter.h"
 #include "Core/RealmCatalogAsset.h"
 #include "Economy/RealmHarvestComponent.h"
+#include "FogOfWar/RealmFogOfWarSubsystem.h"
 #include "Navigation/RealmNavigationSubsystem.h"
 #include "Navigation/RealmTideSubsystem.h"
 
@@ -25,6 +26,11 @@ void URealmAIStrategyComponent::Configure(const FRealmSeat& Seat, FVector NearMi
 	const auto* Bay = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay();
 	if (Bay && Bay->PublicStarts().IsValidIndex(Seat.SpawnIndex))
 	{
+		const int32 Count = Bay->PublicStarts().Num();
+		if (Bay->IsOpenField() && Count > 2 && Count <= MaxRealmSeats)
+		{
+			SearchableStarts = ((1 << Count) - 1) & ~(1 << Seat.SpawnIndex);
+		}
 		FRandomStream Opening(MatchSeed);
 		// OPEN swap trials must move the same opening with the player, not the land.
 		const int32 OpeningIndex = Bay->IsOpenField() ? Seat.SeatId : Seat.SpawnIndex;
@@ -49,7 +55,26 @@ void URealmAIStrategyComponent::Update(int64 Step)
 {
 	if (Step % 10 == 0 && Economy.IsValid() && Lines.IsValid())
 	{
-		Think(FRealmSeatView::Build(SeatId, *Economy.Get(), *Lines.Get()), Step);
+		const auto View = FRealmSeatView::Build(SeatId, *Economy.Get(), *Lines.Get());
+		if (View.Core && SearchableStarts)
+		{
+			const auto Starts = GetWorld()->GetSubsystem<URealmNavigationSubsystem>()->Bay()->PublicStarts();
+			const auto* Fog = GetWorld()->GetSubsystem<URealmFogOfWarSubsystem>();
+			// A fixed core cannot be rebuilt. Only confirm absence on a fresh view of its exact centre.
+			for (int32 I = 0; I < Starts.Num(); ++I)
+			{
+				const uint8 Bit = 1 << I;
+				if ((SearchableStarts & Bit) && !(Tactics.ClearedStarts & Bit) && Fog->Visible(SeatId, Starts[I], 0)
+					&& !View.Entities.ContainsByPredicate([Point = Starts[I]](const auto& Item)
+					{
+						return Item.bBuilding && FVector::DistSquared2D(Item.Location, Point) < 1.;
+					}))
+				{
+					Tactics.ClearedStarts |= Bit;
+				}
+			}
+		}
+		Think(View, Step);
 	}
 }
 
@@ -134,12 +159,30 @@ void URealmAIStrategyComponent::Think(const FRealmSeatView& View, int64 Step)
 			{
 				RichMine = Bay->PublicRichMines()[Own];
 			}
+			// Preserve the original time slots. A cleared slot points to the next candidate.
 			for (int32 I = 1; I < Starts.Num(); ++I)
 			{
-				const FVector Point = Starts[(Own + I) % Starts.Num()];
+				const int32 Index = (Own + I) % Starts.Num();
+				if (Tactics.ClearedStarts & (1 << Index))
+				{
+					continue;
+				}
+				const FVector Point = Starts[Index];
 				// Both protected exits are within spotting distance of the public site.
 				const int32 Orientation = Bay->IsOpenField() ? Bay->MineSide(Point) : 1;
-				Approaches.Add(Point + FVector((bUseWestExit ? -1050. : 1050.) * Orientation, 0., 0.));
+				const FVector Exit = Point + FVector((bUseWestExit ? -1050. : 1050.) * Orientation, 0., 0.);
+				while (Approaches.Num() < I)
+				{
+					Approaches.Add(Exit);
+				}
+			}
+			if (!Approaches.IsEmpty())
+			{
+				const FVector First = Approaches[0];
+				while (Approaches.Num() < Starts.Num() - 1)
+				{
+					Approaches.Add(First);
+				}
 			}
 		}
 	}

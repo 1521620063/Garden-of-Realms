@@ -12,7 +12,8 @@
 
 namespace
 {
-constexpr uint32 StrategyVersion = 1;
+constexpr uint32 OriginalStrategy = 1;
+constexpr uint32 StrategyWithClearedStarts = 2;
 
 bool TransferStrategyPoint(FArchive& Ar, FVector& Point, double Limit)
 {
@@ -34,14 +35,15 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 	const auto* Registry = World->GetSubsystem<URealmEntityRegistry>();
 	const auto* Router = World->GetSubsystem<URealmOrderRouter>();
 	const int64 Current = World->GetSubsystem<URealmNavigationSubsystem>()->SimulationStep();
-	uint32 Version = StrategyVersion;
+	uint32 Version = Army.ClearedStarts ? StrategyWithClearedStarts : OriginalStrategy;
 	uint8 Seat = SeatId;
 	int64 Step = Current;
 	int32 Interval = Profile.StrategySteps;
 	int32 Fronts = Profile.Fronts;
 	FVector Mine = LocalMine;
 	Ar << Version << Seat << Step << Interval << Fronts << Issued << Failed;
-	if (!TransferStrategyPoint(Ar, Mine, Bounds.PointLimit) || Version != StrategyVersion || Seat != SeatId || Step < 0 || Step != Current
+	if (!TransferStrategyPoint(Ar, Mine, Bounds.PointLimit) || (Version != OriginalStrategy && Version != StrategyWithClearedStarts)
+		|| Seat != SeatId || Step < 0 || Step != Current
 		|| Interval != Profile.StrategySteps || Fronts != Profile.Fronts || Mine != LocalMine
 		|| Issued != Router->LastConsumed(SeatId) || Issued == MAX_uint32 || Failed > Issued)
 	{
@@ -103,6 +105,15 @@ bool URealmAIStrategyComponent::TransferStrategy(FArchive& Ar, FRealmScoutPlanne
 		{
 			March.bDetour = Detour != 0;
 			Army.Marches.Add(Id, March);
+		}
+	}
+	if (Version == StrategyWithClearedStarts)
+	{
+		Ar << Army.ClearedStarts;
+		// A running skirmish always has another core to find.
+		if (!Army.ClearedStarts || (Army.ClearedStarts & ~SearchableStarts) || Army.ClearedStarts == SearchableStarts)
+		{
+			return false;
 		}
 	}
 	return !Ar.IsError();

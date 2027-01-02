@@ -415,6 +415,66 @@ namespace RealmBalance
 				}
 			}
 		});
+		// Track only sites observed empty by the issuing seat. A hidden elimination is not evidence.
+		uint8 Cleared[MaxRealmSeats] = {};
+		int32 EmptyOrders[MaxRealmSeats] = {};
+		int32 EmptyVisits[MaxRealmSeats] = {};
+		const auto* Fog = Game.World->GetSubsystem<URealmFogOfWarSubsystem>();
+		const auto* Router = Game.World->GetSubsystem<URealmOrderRouter>();
+		auto TraceSearch = [&]()
+		{
+			const auto Starts = Game.Nav->Bay()->PublicStarts();
+			for (const auto& Seat : Run.Config.Seats)
+			{
+				const uint8 I = Seat.SeatId;
+				if (!State.IsAlive(I))
+				{
+					continue;
+				}
+				for (int32 Index = 0; Index < Starts.Num(); ++Index)
+				{
+					const FVector P = Starts[Index];
+					if (Index == Seat.SpawnIndex)
+					{
+						continue;
+					}
+					if (Fog->Visible(I, P, 0))
+					{
+						bool bOccupied = false;
+						for (const auto& Pair : Fog->Contacts(I))
+						{
+							bOccupied |= Pair.Value.bBuilding && FVector::DistSquared2D(Pair.Value.Position, P) < 1.;
+						}
+						if (!bOccupied)
+						{
+							Cleared[I] |= 1 << Index;
+						}
+					}
+					if (!(Cleared[I] & (1 << Index)))
+					{
+						continue;
+					}
+					for (uint32 Unit : Registry->OwnedIds(I))
+					{
+						const auto* Entity = Cast<ARealmUnit>(Registry->Find(Unit));
+						if (!Entity || !Entity->GetDefinitionId().ToString().EndsWith(TEXT("_U08")))
+						{
+							continue;
+						}
+						const auto& Queue = Router->GetQueue(Unit);
+						if (!Queue.IsEmpty() && Queue[0].Kind == ERealmOrderKind::AttackMove
+							&& FVector::DistSquared2D(Queue[0].Destination, P) < FMath::Square(1100.))
+						{
+							++EmptyOrders[I];
+						}
+						if (FVector::DistSquared2D(Entity->GetActorLocation(), P) < FMath::Square(2500.))
+						{
+							++EmptyVisits[I];
+						}
+					}
+				}
+			}
+		};
 		int32 Openings = 0;
 		EOutcome Outcome = EOutcome::Running;
 		for (int64 Step = 1; Outcome == EOutcome::Running; ++Step)
@@ -430,6 +490,10 @@ namespace RealmBalance
 				return false;
 			}
 			Outcome = Classify(Step, State.IsFinished(), State.IsDraw());
+			if (bTrace && Count > 2 && Step % 120 == 0)
+			{
+				TraceSearch();
+			}
 			if (Step % 12000 == 0 && bTrace)
 			{
 				LogPosition(Game, Run);
@@ -453,6 +517,11 @@ namespace RealmBalance
 		{
 			const uint8 I = Seat.SeatId;
 			const auto* AI = Game.Match.Strategies[I];
+			if (bTrace && Count > 2)
+			{
+				UE_LOG(LogTemp, Display, TEXT("Q03 search %s seat=%d cleared=%d emptyOrderSamples=%d nearbySiegeSamples=%d"),
+					*Id, I, Cleared[I], EmptyOrders[I], EmptyVisits[I]);
+			}
 			const auto* Wallet = Game.Match.Harvest.GetEconomy(I);
 			const auto* Report = bTimeout ? Game.Match.Combat.TestCounters(I) : Game.Match.Combat.Report(I);
 			const auto& S = Stats[I];

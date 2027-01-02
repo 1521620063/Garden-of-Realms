@@ -29,6 +29,7 @@ private:
 	TWeakObjectPtr<URealmHarvestComponent> Economy;
 	TWeakObjectPtr<URealmProductionComponent> Lines;
 	uint8 SeatId = MAX_uint8;
+	uint8 SearchableStarts = 0;
 	bool bUseWestExit = false;
 	FVector LocalMine = FVector::ZeroVector;
 	uint32 Sequence = 0;

@@ -95,6 +95,22 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 	{
 		return FVector::DistSquared2D(Home->Location, Item.Location);
 	};
+	auto AtClearedBase = [&](const FVector& Point)
+	{
+		// Other buildings in the core's construction radius may still be in fog.
+		if (ClearedStarts && Bay)
+		{
+			const auto Starts = Bay->PublicStarts();
+			for (int32 I = 0; I < Starts.Num(); ++I)
+			{
+				if ((ClearedStarts & (1 << I)) && FVector::DistSquared2D(Point, Starts[I]) <= FMath::Square(3600.))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 	for (const auto& Item : View.Entities)
 	{
 		if (Item.Owner == View.Seat || Item.Definition == TEXT("SoulLamp"))
@@ -103,7 +119,8 @@ TArray<FRealmOrder> FRealmTacticsPlanner::Choose(const FRealmSeatView& View, int
 		}
 		if (Item.bRemembered)
 		{
-			if (Item.bBuilding && Step - Item.ObservedAt < 6000 && (!Memory || Item.ObservedAt > Memory->ObservedAt))
+			if (Item.bBuilding && Step - Item.ObservedAt < 6000 && (!Memory || Item.ObservedAt > Memory->ObservedAt)
+				&& !AtClearedBase(Item.Location))
 			{
 				Memory = &Item;
 			}
