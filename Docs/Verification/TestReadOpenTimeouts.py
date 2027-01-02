@@ -83,6 +83,22 @@ class TimeoutSnapshots(unittest.TestCase):
                 self.run_reader([s.replace(old, new) for s in self.lines[:2]] + self.lines[2:])
             self.assertFalse(self.out.exists())
 
+    def test_explicit_bounds_for_unknown_disciple_rank(self):
+        self.log.write_text('\n'.join(self.lines).replace('TAI_U03:43', 'TAI_U03:47'), encoding='utf-8')
+        reader.export([self.folder], self.out, wounded_bounds=True)
+        with self.out.open(encoding='utf-8') as stream:
+            first, second = csv.DictReader(stream)
+        self.assertNotIn('WoundedIdleHome', second)
+        self.assertEqual((first['WoundedIdleHomeMin'], first['WoundedIdleHomeMax']), ('1', '1'))
+        self.assertEqual((second['WoundedIdleHomeMin'], second['WoundedIdleHomeMax']), ('1', '2'))
+        self.assertEqual((second['Population'], second['ReadyU08'], second['B07']), ('5', '0', '1'))
+
+    def test_bounds_still_reject_impossible_health(self):
+        self.log.write_text('\n'.join(self.lines).replace('TAI_U03:43', 'TAI_U03:187'), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'impossible health'):
+            reader.export([self.folder], self.out, wounded_bounds=True)
+        self.assertFalse(self.out.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

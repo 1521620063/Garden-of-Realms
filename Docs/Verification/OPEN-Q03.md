@@ -201,6 +201,45 @@ OpenCampaign01 至 OpenCampaign16 完成 310 场、790 席，288,564 条命令�
 - 护卫定向测试的 24 场、48 席和前置重建定向测试的 11 场多人局、54 席与本轮同键对照，排除构建、批次、路径和耗时后逐字段一致。
 - 验证模块 SHA-256 为 `c8a3ba60ffdce754ce0a879f5229567dd6ece64d987730d06e91fe0b372f9024`，输入矩阵与首轮相同。原始日志在 GOR-Verify 的 Saved/Logs 下。尚无真人试玩反馈。
 
+## 伤员撤退和基地拥挤
+
+2027-01-02 · 源码 `e72be03` · 模块 `5a853b3ce485ccfab948e26c3be0338ef8635b8d86cab379c8394ea3d3bb187d` · 规则 53 · 内容 3。沿用 OPEN 的矿量、兵种数值、治疗半径和胜负规则。
+
+[撤退测试](../../Source/GardenOfRealms/Private/Tests/AIRetreatSlotTests.cpp) · [三轮同键对照](OPEN-Q03/RetreatTrial/Comparison.csv) · [31 场战报](OPEN-Q03/RetreatTrial/Games.csv) · [98 席记录](OPEN-Q03/RetreatTrial/Seats.csv) · [超时末步](OPEN-Q03/RetreatTrial/Timeouts.csv)
+
+单人移动命令没有队形偏移。受伤单位原先各自收到同一基地坐标。现在 OPEN 地面单位撤回核心时，先保留已抵达单位和有效在途目标的位置，避让建筑、施工、出兵口与岩石。候选点间隔至少 2.1 米，优先使用核心周围 12.5 米以内的位置。内圈拥挤时允许外围等待，腾出位置后再回填。新施工占用目标或两名伤员共用旧目标时重新分配。翡翠安全泉水、空中单位和独立调度的支援兵沿用原有行为。
+
+### 定向复测
+
+RetreatFinalA 至 D 覆盖上一轮超时的 14 场、首轮超时的 5 场、双人换位和长局，去重后共 31 场。10 场双人、8 场三人、11 场四人、2 场五人，共 51,363 条命令，零拒单。25 场自然结束，6 场超时。对照表的 Winner 按控制席记录，超时为 -1。
+
+- 上轮 14 场超时中 11 场分出胜负。`OPEN_4_034.1`、`OPEN_4_094.1`、`OPEN_4_106.2` 仍超时。另有 3 场由自然结束转为超时，分别为 `OPEN_2_008.5`、`OPEN_4_004.2` 和首轮也曾超时的 `OPEN_4_010.2`。奥术与永夜种子 5 的两个出生方向中，原先超时的方向在第 49,775 步奥术胜，另一方向超时。
+- 6 场超时的 12 个存活席中，6 席有 B07、没有达到 30% 生命的 U08，余额低于各自攻城单位造价。另有 2 席缺 B07，均为永夜。`OPEN_4_094.1` 的太虚弟子闭关等级未知，近家低血空队列单位为 8 至 9 名。
+
+[修正前的采样](OPEN-Q03/RetreatTrial/PreviousRetreats.csv) · [修正后的采样](OPEN-Q03/RetreatTrial/Retreats.csv)
+
+每 12,000 步按存活席统计联邦、永夜距核心小于 12.5 米、低于基础生命 30% 且队列为空的单位。将同席同次采样中厘米坐标完全相同的两人及以上计入重叠人次。以原 14 场为共同样本，提前结束的局仅统计实际经过的采样步。
+
+| 阶段 | 席位快照 | 联邦重叠人次 / 符合条件人次 | 永夜重叠人次 / 符合条件人次 |
+| --- | ---: | ---: | ---: |
+| 上轮 14 场原键复跑 | 92 | 151 / 153 | 1,663 / 1,668 |
+| 修正后相同 14 场 | 48 | 0 / 28 | 0 / 502 |
+| 修正后全部 31 场，含上述 14 场 | 119 | 0 / 177 | 0 / 860 |
+
+同一单位可能多次计入。快照不能排除两次采样之间的重叠，空队列仍可自动开火。样本按问题筛选，不能用于估算全矩阵超时率。
+
+### 经费对照
+
+[各席支出](OPEN-Q03/RetreatTrial/BudgetControl.csv) · [三组结局](OPEN-Q03/RetreatTrial/BudgetTrial.csv)
+
+撤退修正前仅在验证副本加诊断，模块 `1a9dd9bdfb5a36283f3c4bdbe52e1065a01633c83c23fc5d6c034bc2566e927e`。关闭预留后，14 场、47 席除运行信息外与上一轮逐字段相符。观察二时代有空余人口、缺少可战攻城单位且未在重塑该兵种、核心 42 米内未见敌方单位、至少有 3 名可战 U03、U04 或 U06 的决策。B07 空闲但买不起 U08 时，轻兵和侦察补员在 633 次决策中合计占用 84,020 庭晶。缺 B07、已有 B06、无施工和新建命令、可用资金不足 800 时，另有 186 次合计 24,720 庭晶。统计的是计划支出，未追踪每笔订单的最终扣款。
+
+仅预留补炮费后 4 场自然结束，同时预留工厂重建费后 5 场自然结束，后者使 `OPEN_2_018.5` 再次超时。两种预留策略均未并入正式实现。撤退复测前已移除诊断并核对模块。
+
+### 自动化与开局验证
+
+RetreatSlotsRed 复现原有重叠，RetreatConflictRed 在两个方向均复现施工和共用旧目标冲突。RetreatConflictGreen 四项通过。新增测试覆盖单人、8 人分批、60 人同时撤退、80 人拥挤等待及释放一个位置后的回填。RetreatCoverage 共 63 项 UE 自动化通过，其中 15 项有临时世界销毁告警。Python 审计共 39 项通过。单机 PIE 核对四套开局和五文明，同机双端 PIE 核对五席局倒计时、镜头、15 处矿、15 个初始单位和地形。撤退行为由自动化与离线对局验证。尚未执行异机联机和真人试玩。
+
 ## 复现
 
 在工程根目录加载测试环境，按 AGENTS.md 编译验证副本。下例使用未占用的输出目录。若分批采集，给每批独立的名称，用加号连接该批的完整键，例如 `OPEN_2_001.1+OPEN_2_005.1`。审计时在 `$reports` 中传入同一构建的全部报告目录，核实二进制和矩阵一致。不同构建的战报不得合计。
@@ -218,7 +257,7 @@ $build = 'UE59-OPEN-' + (Get-FileHash 'D:\dev\GOR-Verify\Binaries\Win64\UnrealEd
   '-RealmBalanceRuns=all'
 $reports = @("$saved\$run")
 python -B -m unittest discover -s Docs/Verification -p 'Test*Balance.py' -v
-python -B -m unittest discover -s Docs/Verification -p 'TestReadOpenTimeouts.py' -v
+python -B -m unittest discover -s Docs/Verification -p 'TestReadOpen*.py' -v
 python -B Docs/Verification/ReadOpenTimeouts.py @reports --out "$env:TEMP\$run-Timeouts.csv"
 python -B Docs/Verification/CheckBalance.py @reports --build $build --out "$env:TEMP\$run-Audit"
 python -B Docs/Verification/ReviewOpenBalance.py @reports --seed 11 --out "$env:TEMP\$run-Review"
@@ -226,7 +265,14 @@ python -B Docs/Verification/ReviewOpenBalance.py @reports --seed 11 --out "$env:
 
 [战报审计](CheckBalance.py)检查结算、收支、生产、科技、伤亡、命中和席位。每场用 Run 关联 Games.csv 和 Seats.csv，按 Seat 查获胜控制席，按 Spawn 查出生位置。OPEN 没有潮路，相关计数必须为零。
 
-[超时快照](ReadOpenTimeouts.py)支持基线与原键复跑。脚本读取报告目录旁 Logs 下的同名日志，核对整批战报后，只输出超时局的存活席。限二时代且仅研究过 T01、T02 中的零至两项。人口不含生产预留。距离取日志中的整厘米坐标，血量以 Units.csv 为准，太虚弟子的闭关等级若会影响判断则拒绝导出。输出文件必须尚不存在。
+[超时快照](ReadOpenTimeouts.py)支持基线与原键复跑。脚本读取报告目录旁 Logs 下的同名日志，核对整批战报后，只输出超时局的存活席。限二时代且仅研究过 T01、T02 中的零至两项。人口不含生产预留。距离取日志中的整厘米坐标，基础血量以 Units.csv 为准。输出文件必须尚不存在。
+
+若闭关等级缺失会改变判定，默认拒绝导出。显式加 `--wounded-bounds` 可改为分别输出确定人数下限与可能人数上限，其余检查保持不变。[分组统计](ReadOpenRetreats.py)使用带 `-RealmBalanceTrace` 的普通场次或原键复跑报告。将下例中的 `$reports` 设为对应报告目录列表。
+
+```powershell
+python -B Docs/Verification/ReadOpenTimeouts.py @reports --wounded-bounds --out "$env:TEMP\$run-Bounds.csv"
+python -B Docs/Verification/ReadOpenRetreats.py @reports --out "$env:TEMP\$run-Retreats.csv"
+```
 
 [换位复核](ReviewOpenBalance.py)输出 ControllerMirrors.csv。A、B 按矩阵文明顺序，AB 表示 A 在出生位 0，BA 表示 B 在出生位 0。两场都分出胜负才记录同一文明连胜或同一出生位连胜。Controller 单独记录控制席是否连胜，Split 表示两席各胜一场。NoCoreHitA 和 NoCoreHitB 分别统计该文明在两场中没有命中敌方核心的场数。缺场、超时或平局时这些列保留为短横线。换位结果只能帮助定位异常，不能单独证明成因。
 

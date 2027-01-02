@@ -14,6 +14,7 @@ from CheckBalance import require
 
 
 FIELDS = 'Run RunId Seat Spawn Faction CoreHP Units Population WoundedIdleHome ReadyU08 B06 B07 Balance LastHit'.split()
+BOUNDED_FIELDS = ' '.join(FIELDS).replace('WoundedIdleHome', 'WoundedIdleHomeMin WoundedIdleHomeMax').split()
 DISCIPLES = {'TAI_U03', 'TAI_U04', 'TAI_U05', 'TAI_U06', 'TAI_U07', 'TAI_U10', 'TAI_U12'}
 POSITION = re.compile(r'Q03 positions (\S+) step=([1-9]\d*) seat=(0|[1-9]\d*)(?: (.+))?')
 ENTITY = re.compile(r'([1-9]\d*):([A-Z]{3}_[BU]\d\d):([1-9]\d*):(-?\d+):(-?\d+):(-|\d+:\d+:-?\d+:-?\d+)')
@@ -40,7 +41,7 @@ def read_log(path, batch, plan):
     return positions
 
 
-def summarize(seat, body, units, building_ids, seen):
+def summarize(seat, body, units, building_ids, seen, *, wounded_bounds=False):
     faction = seat['Faction']
     tag = f"{seat['Run']} seat {seat['Seat']}"
     require(seat['Age'] == '2' and set(seat['TechIds'].split('|')) <= {'-', faction + '_T01', faction + '_T02'},
@@ -65,7 +66,7 @@ def summarize(seat, body, units, building_ids, seen):
             troops.append((kind, int(hp), int(x), int(y), order))
     require(core is not None, f'{tag} missing core')
     require(len(troops) == 3 + int(seat['Produced']) - int(seat['UnitsLost']), f'{tag} inconsistent unit count')
-    population = wounded = guns = 0
+    population = wounded = possible = guns = 0
     for kind, hp, x, y, order in troops:
         base, slots = units[kind]
         population += slots
@@ -73,14 +74,17 @@ def summarize(seat, body, units, building_ids, seen):
         upper = (base * 12 + 5) // 10 if kind in DISCIPLES else base
         require(hp <= upper, f'{tag} impossible health {kind}')
         if order == '-' and (x - core[0]) ** 2 + (y - core[1]) ** 2 < 1250 ** 2:
-            require(not 3 * base <= 10 * hp < 3 * upper, f'{tag} missing rank changes threshold for {kind}')
+            require(wounded_bounds or not 3 * base <= 10 * hp < 3 * upper, f'{tag} missing rank changes threshold for {kind}')
             wounded += 10 * hp < 3 * base
+            possible += 10 * hp < 3 * upper
         guns += kind.endswith('_U08') and 10 * hp >= 3 * base
-    return dict(Units=len(troops), Population=population, WoundedIdleHome=wounded, ReadyU08=guns,
-                B06=int(faction + '_B06' in buildings), B07=int(faction + '_B07' in buildings))
+    counts = (dict(WoundedIdleHomeMin=wounded, WoundedIdleHomeMax=possible) if wounded_bounds
+              else dict(WoundedIdleHome=wounded))
+    return dict(Units=len(troops), Population=population, ReadyU08=guns,
+                B06=int(faction + '_B06' in buildings), B07=int(faction + '_B07' in buildings), **counts)
 
 
-def export(folders, out):
+def export(folders, out, *, wounded_bounds=False):
     plan = audit.schedule()
     runs, sources = audit.collect(folders, plan)
     audit.audit(runs, plan)
@@ -103,9 +107,10 @@ def export(folders, out):
                         f"{key} missing or inconsistent final snapshot for seat {seat['Seat']}")
                 if body:
                     row = {k: seat[k] for k in FIELDS if k in seat}
-                    rows.append(dict(row, RunId=folder.name, **summarize(seat, body, units, building_ids, seen)))
+                    snapshot = summarize(seat, body, units, building_ids, seen, wounded_bounds=wounded_bounds)
+                    rows.append(dict(row, RunId=folder.name, **snapshot))
     with out.open('x', encoding='utf-8', newline='') as stream:
-        writer = csv.DictWriter(stream, fieldnames=FIELDS, lineterminator='\n')
+        writer = csv.DictWriter(stream, fieldnames=BOUNDED_FIELDS if wounded_bounds else FIELDS, lineterminator='\n')
         writer.writeheader()
         writer.writerows(sorted(rows, key=lambda r: (r['Run'], r['Seat'])))
 
@@ -114,5 +119,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reports', nargs='+', type=Path)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--wounded-bounds', action='store_true',
+                        help='Report minimum and maximum wounded counts when disciple ranks are not logged')
     args = parser.parse_args()
-    export(args.reports, args.out)
+    export(args.reports, args.out, wounded_bounds=args.wounded_bounds)

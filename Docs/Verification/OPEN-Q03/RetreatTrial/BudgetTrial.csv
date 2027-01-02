@@ -1,0 +1,15 @@
+Run,ControlResult,ControlWinner,ControlSteps,ReserveGunResult,ReserveGunWinner,ReserveGunSteps,ReserveBothResult,ReserveBothWinner,ReserveBothSteps
+OPEN_2_017.5,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_2_018.5,Timeout,-1,72000,Victory,0,40556,Timeout,-1,72000
+OPEN_3_003.1,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_3_018.2,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_3_049.1,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_3_051.1,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_3_057.2,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_4_034.1,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_4_041.1,Timeout,-1,72000,Timeout,-1,72000,Victory,2,54694
+OPEN_4_066.2,Timeout,-1,72000,Victory,3,42180,Victory,3,42180
+OPEN_4_092.2,Timeout,-1,72000,Timeout,-1,72000,Victory,3,34722
+OPEN_4_094.1,Timeout,-1,72000,Timeout,-1,72000,Timeout,-1,72000
+OPEN_4_098.1,Timeout,-1,72000,Victory,0,29001,Victory,0,29001
+OPEN_4_106.2,Timeout,-1,72000,Victory,1,33141,Victory,1,33141
